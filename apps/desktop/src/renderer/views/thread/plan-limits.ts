@@ -1,7 +1,8 @@
 // The plan limits of the login a bot runs on, shown above the message box like a terminal's status line: the
 // 5-hour session and the week, from the usage the host reads on this computer (no model call).
 // Plain functions, so they can be tested without a window.
-import type { Usage, UsageWindow } from '../../../shared/models.ts'
+import { stepLogin, type Login } from '../../../shared/fallbacks.ts'
+import type { Bot, Usage, UsageWindow } from '../../../shared/models.ts'
 
 export type LimitLevel = 'ok' | 'warn' | 'over'
 
@@ -69,4 +70,13 @@ export function planLimits(usage: Usage, backend: string, loginProfile: string |
         level: levelOf(w.percent, pace),
       }
     })
+}
+
+/** The login a bot answers on right now: its fallback step's while it runs on one, else its own agent and login profile. */
+export const limitsLogin = (bot: Bot): Login => stepLogin(bot) ?? { backend: bot.backend, loginProfile: bot.loginProfile }
+
+/** The limits of the login `bot` is running on right now (see `limitsLogin`). */
+export function botPlanLimits(usage: Usage, bot: Bot, now = Date.now()): PlanLimit[] {
+  const { backend, loginProfile } = limitsLogin(bot)
+  return planLimits(usage, backend, loginProfile, now)
 }

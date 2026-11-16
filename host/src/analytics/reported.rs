@@ -95,6 +95,8 @@ pub enum Reported {
         /// Whether the search found anything; never the text searched for.
         found: bool,
     },
+    /// A chat's plan limits appear above its message box (desktop); never the readings or the account.
+    PlanLimitsShown,
     VoiceCallStarted {
         engine: Engine,
     },
@@ -580,6 +582,7 @@ mod tests {
                 Event::RemoteScreenPaused,
             ),
             (json!({"event": "image_preview_opened", "app": "desktop"}), Event::ImagePreviewOpened),
+            (json!({"event": "plan_limits_shown", "app": "desktop"}), Event::PlanLimitsShown),
             (
                 json!({"event": "image_preview_action", "app": "desktop", "action": "copy_image", "from": "menu", "outcome": "done"}),
                 Event::ImagePreviewAction,

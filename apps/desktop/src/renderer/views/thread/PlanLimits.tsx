@@ -1,26 +1,40 @@
+import { useEffect } from 'react'
 import { isGroup } from '@shared/models'
+import { ProgressBar } from '../../components/Controls'
+import { HStack } from '../../components/Stack'
+import { Text, type Tone } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
+import { useMinuteClock } from '../../lib/use-minute-clock'
+import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { planLimits, type PlanLimit } from './plan-limits'
+import { botPlanLimits, type LimitLevel, type PlanLimit } from './plan-limits'
 import './plan-limits.css'
 
+const LEVEL_TONE: Record<LimitLevel, Tone> = { ok: 'accent', warn: 'attention', over: 'danger' }
+
 /**
- * Above the message box: the plan limits of the login the bot runs on, as a terminal's status line shows them.
- * The week carries its day and a mark where a steady pace would be. Nothing while the login has no reading.
+ * Above the message box: the plan limits of the login the bot answers on (its fallback's while it runs on one), as a
+ * terminal's status line shows them. The week carries its day and a mark where a steady pace would be. Nothing while the
+ * login has no reading. The countdowns move every minute.
  */
 export function PlanLimits({ botId }: { botId: string }) {
   const store = useStore()
   const tr = useTr()
   const bot = store.bots.get(botId) ?? null
-  if (!bot || isGroup(bot)) return null
-  const limits = planLimits(store.usage, bot.backend, bot.loginProfile)
-  if (!limits.length) return null
+  const hasLimits = !!bot && !isGroup(bot) && botPlanLimits(store.usage, bot).length > 0
+  const now = useMinuteClock(hasLimits)
+  useEffect(() => {
+    if (hasLimits) analytics.track({ event: 'plan_limits_shown' })
+  }, [hasLimits])
+  if (!bot || isGroup(bot) || !hasLimits) return null
   return (
-    <div className="plan-limits" role="group" aria-label={tr('Plan limits')}>
-      {limits.slice(0, 3).map((l) => (
-        <LimitItem key={l.id} limit={l} />
-      ))}
-    </div>
+    <HStack className="plan-limits" gap={14} wrap role="group" aria-label={tr('Plan limits')}>
+      {botPlanLimits(store.usage, bot, now)
+        .slice(0, 3)
+        .map((l) => (
+          <LimitItem key={l.id} limit={l} />
+        ))}
+    </HStack>
   )
 }
 
@@ -35,15 +49,27 @@ function LimitItem({ limit }: { limit: PlanLimit }) {
     .filter(Boolean)
     .join(' · ')
   return (
-    <span className={`plan-limit ${limit.level}`} title={detail}>
-      <span className="plan-limit-title">{tr(limit.title)}</span>
-      <span className="plan-limit-value">{Math.round(limit.percent)}%</span>
+    <HStack className={`plan-limit ${limit.level}`} gap={6} title={detail}>
+      <Text size="callout" tone="tertiary" className="plan-limit-title">
+        {tr(limit.title)}
+      </Text>
+      <Text size="callout" weight="semibold" tone={LEVEL_TONE[limit.level]} tabular className="plan-limit-value">
+        {Math.round(limit.percent)}%
+      </Text>
       <span className="plan-limit-bar" aria-hidden="true">
-        <span className="plan-limit-fill" style={{ width: `${pct}%` }} />
+        <ProgressBar value={pct / 100} label={tr(limit.title)} className="plan-limit-track" />
         {limit.pace !== null ? <span className="plan-limit-pace" style={{ left: `${limit.pace}%` }} /> : null}
       </span>
-      {limit.reset ? <span className="plan-limit-reset">↻ {limit.reset}</span> : null}
-      {limit.day !== null ? <span className="plan-limit-day">{limit.day}/7</span> : null}
-    </span>
+      {limit.reset ? (
+        <Text size="callout" tone="tertiary" tabular className="plan-limit-reset">
+          ↻ {limit.reset}
+        </Text>
+      ) : null}
+      {limit.day !== null ? (
+        <Text size="callout" tone="tertiary" tabular className="plan-limit-day">
+          {limit.day}/7
+        </Text>
+      ) : null}
+    </HStack>
   )
 }

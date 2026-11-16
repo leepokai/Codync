@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Usage } from '../../../shared/models.ts'
-import { planLimits, untilShort } from './plan-limits.ts'
+import { normalizeBot, type Usage } from '../../../shared/models.ts'
+import { botPlanLimits, limitsLogin, planLimits, untilShort } from './plan-limits.ts'
 
 test('time left reads 2h55, 45m or 3d', () => {
   const now = 1_000_000_000_000
@@ -55,4 +55,25 @@ test('the week carries its day and the share a steady pace allows', () => {
 test('the session turns amber from 70% and red from 90%', () => {
   const level = (percent: number) => planLimits({ providers: [{ ...usage.providers[0], windows: [{ id: 'f', label: '5-hour', percent }] }] }, 'claude', null, now)[0].level
   assert.deepEqual([level(10), level(70), level(89), level(90)], ['ok', 'warn', 'warn', 'over'])
+})
+
+test('a bot on a fallback shows the limits of the agent and login answering, not its own', () => {
+  const withCodex: Usage = {
+    providers: [
+      ...usage.providers,
+      { id: 'codex', name: 'Codex', source: 'test', updatedAt: 0, windows: [{ id: 'five', label: '5-hour', percent: 33, resetsAt: now + 600_000 }] },
+    ],
+  }
+  const own = normalizeBot({ id: 'b', backend: 'claude', loginProfile: null })
+  assert.deepEqual(limitsLogin(own), { backend: 'claude', loginProfile: null })
+  assert.equal(botPlanLimits(withCodex, own, now)[0].percent, 59)
+
+  const onCodex = normalizeBot({ id: 'b', backend: 'claude', agentStep: { step: 1, agent: 'codex', model: null, since: now, reason: 'usageLimit' } })
+  assert.deepEqual(botPlanLimits(withCodex, onCodex, now).map((r) => [r.title, r.percent]), [['Session', 33]], 'the fallback agent answers')
+
+  const onOtherLogin = normalizeBot({ id: 'b', backend: 'claude', agentStep: { step: 1, agent: 'claude', loginProfile: 'perso', model: null, since: now, reason: 'usageLimit' } })
+  assert.deepEqual(botPlanLimits(withCodex, onOtherLogin, now).map((r) => [r.percent, r.level]), [[95, 'over']], 'a fallback to another login of the same agent')
+
+  const noReading = normalizeBot({ id: 'b', backend: 'claude', agentStep: { step: 1, agent: 'gemini', model: null, since: now, reason: 'usageLimit' } })
+  assert.deepEqual(botPlanLimits(withCodex, noReading, now), [], "the fallback agent has no reading: not the first agent's")
 })

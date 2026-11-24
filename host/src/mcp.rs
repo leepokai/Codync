@@ -22,11 +22,16 @@ const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAI
 /// is: some agents start MCP servers with a filtered environment (Hermes keeps only PATH, HOME and a few more), so a
 /// custom `CODYNC_HOME` wouldn't reach the server otherwise.
 pub fn acp_server(name: &str, exe: &std::path::Path, args: &[&str], port: u16) -> Value {
+    acp_server_in(name, exe, args, port, &crate::service::data_dir())
+}
+
+/// [`acp_server`] with another data directory, so the server finds the token kept there (scoped mode: a bot token).
+pub fn acp_server_in(name: &str, exe: &std::path::Path, args: &[&str], port: u16, home: &std::path::Path) -> Value {
     let port = port.to_string();
     let args: Vec<&str> = ["mcp"].into_iter().chain(args.iter().copied()).chain(["--port", &port]).collect();
     json!({
         "name": name, "command": exe, "args": args,
-        "env": [{"name": "CODYNC_HOME", "value": crate::service::data_dir()}],
+        "env": [{"name": "CODYNC_HOME", "value": home}],
     })
 }
 

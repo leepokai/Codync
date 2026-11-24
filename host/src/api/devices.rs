@@ -14,6 +14,8 @@ pub enum Caller {
     Local,
     /// An authorized device over an E2E channel.
     Device { key: String, scopes: Vec<Scope> },
+    /// An agent's own MCP server with its bot token (scoped mode): only [`agent_scope::ALLOWED`], only as `bot`.
+    Agent { bot: String },
     /// A channel opened to redeem a pairing code; may only call `pair`.
     Pairing { key: String },
 }
@@ -23,6 +25,7 @@ impl Caller {
     pub fn device_key(&self) -> &str {
         match self {
             Self::Local => "local",
+            Self::Agent { .. } => "agent",
             Self::Device { key, .. } | Self::Pairing { key } => key,
         }
     }
@@ -80,6 +83,8 @@ const LOCAL_ONLY: &[&str] = &[
     "setCloud",
     "setCloudUrl",
     "setApproval",
+    // Which authority an agent's own servers hold is the computer owner's choice.
+    "setScopedAgents",
     // Letting the cloud assistant in is decided at the computer, never through the cloud.
     "setAssistants",
     // So is letting an outside app drive this computer's work over MCP, and how far: phones may only list the apps and
@@ -119,12 +124,27 @@ pub fn permit(caller: &Caller, method: &str) -> Result<(), Forbidden> {
     let ok = match caller {
         Caller::Local => method != "pair",
         Caller::Pairing { .. } => false,
+        // Default deny: a method must be named in the allowlist.
+        Caller::Agent { .. } => super::agent_scope::ALLOWED.contains(&method),
         Caller::Device { scopes, .. } => {
             let needs = if SCREEN.contains(&method) { Scope::Screen } else { Scope::Control };
             !LOCAL_ONLY.contains(&method) && method != "pair" && scopes.contains(&needs)
         }
     };
     if ok { Ok(()) } else { Err(Forbidden) }
+}
+
+/// A bot token speaks for its own bot only: `botId` is set to it, and another bot's id is refused.
+pub fn pin_bot(caller: &Caller, mut body: serde_json::Value) -> Result<serde_json::Value, Forbidden> {
+    let Caller::Agent { bot } = caller else { return Ok(body) };
+    match body.get("botId") {
+        None | Some(serde_json::Value::Null) => {}
+        Some(given) if given == bot.as_str() => {}
+        Some(_) => return Err(Forbidden),
+    }
+    body = if body.is_object() { body } else { serde_json::json!({}) };
+    body["botId"] = bot.as_str().into();
+    Ok(body)
 }
 
 /// Why a channel refuses a device (`reject.code`).

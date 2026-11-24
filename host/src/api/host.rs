@@ -343,6 +343,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             tokio::task::spawn_blocking(move || crate::chat::work::archive::set_keep_days(&hub, days)).await??;
             json!({"days": days})
         }
+        "setScopedAgents" => {
+            let on = b["enabled"].as_bool().context("enabled must be a boolean")?;
+            super::agent_scope::set_enabled(&hub.store, on)?;
+            json!({"enabled": on})
+        }
         "setAutoOrder" => {
             hub.set_auto_order(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
             json!({"enabled": hub.auto_order()})

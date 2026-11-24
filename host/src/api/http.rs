@@ -67,6 +67,19 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
     is_loopback(peer.ip()) && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes())
 }
 
+/// Who a `POST /api/<method>` bearer is: the operator, or (scoped mode, loopback) one bot's token. The operator
+/// token is tried first, so nothing changes while scoped mode is off. Other routes accept the operator only.
+fn caller_of(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<Caller> {
+    if authorized(hub, headers, peer) {
+        return Some(Caller::Local);
+    }
+    let given = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
+    if !is_loopback(peer.ip()) {
+        return None;
+    }
+    super::agent_scope::bot_of(hub, given).map(|bot| Caller::Agent { bot })
+}
+
 fn unauthorized() -> ApiError {
     ApiError(StatusCode::UNAUTHORIZED, "invalid token".into())
 }
@@ -145,15 +158,13 @@ async fn command(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     // The token is checked before the body is even looked at.
-    if !authorized(&hub, &headers, peer) {
-        return Err(unauthorized());
-    }
+    let caller = caller_of(&hub, &headers, peer).ok_or_else(unauthorized)?;
     let body = if body.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
-    dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
+    dispatch(&hub, &caller, &method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })
@@ -354,5 +365,33 @@ mod tests {
         assert!(!is_loopback(ip("192.168.1.20")));
         assert!(!is_loopback(ip("::ffff:192.168.1.20")));
         assert!(!is_loopback(ip("100.101.102.103")));
+    }
+
+    fn bearer(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {token}").parse().expect("header"));
+        headers
+    }
+
+    #[test]
+    fn the_api_tells_the_operator_from_a_scoped_bot() {
+        use crate::api::agent_scope::{set_enabled, token_for};
+        let (hub, dir) = super::super::agent_scope::tests::hub_with("synthetic-operator-token");
+        let peer = |addr: &str| addr.parse::<SocketAddr>().expect("address");
+        let local = peer("127.0.0.1:50000");
+        let agent = token_for(&hub.token, "a");
+        assert!(matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)));
+        assert!(caller_of(&hub, &bearer(&agent), local).is_none(), "off by default");
+        set_enabled(&hub.store, true).expect("on");
+        assert!(matches!(caller_of(&hub, &bearer(&agent), local), Some(Caller::Agent { bot }) if bot == "a"));
+        assert!(
+            matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)),
+            "the operator is unchanged"
+        );
+        assert!(caller_of(&hub, &bearer(&agent), peer("192.0.2.20:50000")).is_none(), "loopback only");
+        assert!(caller_of(&hub, &bearer("a.forged"), local).is_none());
+        assert!(caller_of(&hub, &HeaderMap::new(), local).is_none(), "missing credentials");
+        assert!(!authorized(&hub, &bearer(&agent), local), "streams, terminals and icons are the operator's alone");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -119,6 +119,9 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
+        if crate::api::agent_scope::enabled(&self.hub.store) {
+            return self.scoped_mcp_servers(&exe, port);
+        }
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
@@ -150,6 +153,19 @@ impl Actor {
             servers.push(crate::mcp::acp_server(name, &exe, &[name, "--bot", &self.cfg.id], port));
         }
         Ok(Value::Array(servers))
+    }
+
+    /// Scoped mode (`setScopedAgents`): only the servers whose methods a bot token may call, in a data folder that
+    /// holds the bot's token and never the operator's. A bot's connectors, routines, workflows, management and
+    /// computer control are left out, since the host would refuse them.
+    fn scoped_mcp_servers(&self, exe: &std::path::Path, port: u16) -> Result<Value> {
+        if self.cfg.plain {
+            return Ok(json!([]));
+        }
+        let home = crate::api::agent_scope::home_for(&self.hub, &self.cfg.id)?;
+        let servers = ["chat", "team", "memory"]
+            .map(|name| crate::mcp::acp_server_in(name, exe, &[name, "--bot", &self.cfg.id], port, &home));
+        Ok(json!(servers))
     }
 
     /// Starts the agent one way: resolved first (a registry build can download), with the harness's own memory set

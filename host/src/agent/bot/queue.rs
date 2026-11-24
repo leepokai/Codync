@@ -288,6 +288,12 @@ impl Actor {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
+        if self.turn.is_none()
+            && std::mem::take(&mut self.stop_after_turn)
+            && let Some(conn) = self.conn.take()
+        {
+            conn.acp.kill().await;
+        }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && self.routine_completion.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only a bot request and

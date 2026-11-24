@@ -766,17 +766,6 @@ pub fn working_threads(store: &Store) -> Vec<BotConfig> {
         .collect()
 }
 
-/// The actors whose agent may hold what it started with (the keeper's grants, the MCP servers it was given): every
-/// bot, and the threads at work (a thread's agent holds them as its bot's does).
-pub fn agent_ids(store: &Store) -> Vec<String> {
-    let bots = store.bots().unwrap_or_else(|e| {
-        tracing::warn!(error = format!("{e:#}"), "couldn't list the bots to restart their agents");
-        Vec::new()
-    });
-    let bots = bots.into_iter().filter(|row| !row.deleted).map(|row| row.config);
-    bots.chain(working_threads(store)).map(|cfg| cfg.id).collect()
-}
-
 /// The setups the user's waiting threads will run with (`Setup::over` their bot's) where they name a login, each named
 /// by its bot (a thread without one by its title): a login profile they run on must still be there when they start.
 pub fn waiting_threads(store: &Store) -> Vec<BotConfig> {

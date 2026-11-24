@@ -60,8 +60,9 @@ restarted with it. A missing or malformed token is `401`; an allowed token on a 
 each thread whose agent is alive, found from the live actors rather than the store) receives `Cmd::ScopeChanged`. An
 agent at rest stops its process at once, so no idle process keeps the other mode's servers or token; it resumes its
 session on its next turn where the agent can, otherwise it starts a new one told the conversation so far. A turn in
-progress finishes under the old mode (its servers keep the token they started with), and the agent restarts when it
-ends. Setting the value it already has restarts nothing.
+progress finishes under the old mode (its servers keep the token they started with); when it ends, an agent that can
+reopen its session stops its process and resumes the session on its next turn, and any other agent restarts as it
+would after any stale process. Setting the value it already has restarts nothing.
 
 ## Keeping operator credentials from the agent process
 
@@ -93,8 +94,13 @@ separate feature, not part of this change:
 - or keep the operator token in the keychain / a socket with peer-credential checks instead of a file;
 - some allowed tools act through the host's own authority and so need a sandbox or a deny of their own once agents are
   isolated: `send_file` and `publish_artifact` read any path the host can read, and the status line command of an
-  agent may use the operator token inside the agent's process tree (not verified here);
+  agent reads the operator token: `codync-host statusline` reads `<data>/token` and posts it to `/ingest/statusline`, and
+  it is installed into `~/.claude/settings.json`, so it runs inside a Claude agent's process tree in either mode;
 - on Windows the token file has no owner-only permission restriction yet.
+
+Known follow-ups: scoped agents still see the tools of the `chat` server that the table above refuses and get a 403
+when they try one (the tool list isn't filtered by the mode); and the per-bot `agents/<id>/` token folders aren't
+removed when a bot or thread goes (their tokens stop working once the bot is deleted or the epoch changes).
 
 The token file is written to a new file next to it and renamed into place, and a symlinked `agents/<bot>` folder is
 refused, so a link an agent plants there is replaced, never followed. That matters once only that folder is mounted

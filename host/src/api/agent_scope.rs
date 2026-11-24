@@ -75,7 +75,7 @@ pub fn set_enabled(store: &Store, on: bool) -> Result<bool> {
 
 /// After the mode changed, every running actor (bots and threads alike) gets [`Cmd::ScopeChanged`]: the MCP servers
 /// and tokens its agent started with are those of the other mode. An idle agent stops at once; a turn in progress
-/// finishes under the old mode, then the agent restarts. An actor that doesn't run has nothing to restart.
+/// finishes under the old mode, then the agent stops or restarts. An actor that doesn't run has nothing to restart.
 pub fn restart_agents(hub: &Hub) {
     for id in hub.actor_ids() {
         let _ = hub.send_cmd(&id, Cmd::ScopeChanged);

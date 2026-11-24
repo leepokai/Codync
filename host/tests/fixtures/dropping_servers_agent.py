@@ -1,12 +1,13 @@
 """ACP agent that says it is OpenCode 2.x and runs the MCP servers a session is opened with, as OpenCode does. Prompts
 steer it: `EVICT` ends those servers and keeps the session, as OpenCode's idle eviction does (#508); `DETACH` starts a
-process in a session of its own, like a dev server, and `ATTACH` ends it. It logs every request, with its pid, to
+process in a session of its own, like a dev server, and `ATTACH` ends it; `SLOW` holds the turn for three seconds. It logs every request, with its pid, to
 requests.jsonl in its folder."""
 
 import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 
 servers, detached = [], []
@@ -57,6 +58,8 @@ for line in sys.stdin:
             detached.append(subprocess.Popen(sleeper, stdin=subprocess.DEVNULL, start_new_session=True))
         if "ATTACH" in text:
             end(detached)
+        if "SLOW" in text:
+            time.sleep(3)
         update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}
         send({"method": "session/update", "params": {"sessionId": params["sessionId"], "update": update}})
         send({"id": rid, "result": {"stopReason": "end_turn"}})

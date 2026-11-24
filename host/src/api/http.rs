@@ -375,14 +375,14 @@ mod tests {
 
     #[test]
     fn the_api_tells_the_operator_from_a_scoped_bot() {
-        use crate::api::agent_scope::{set_enabled, token_for};
+        use crate::api::agent_scope::{set_enabled, token_of};
         let (hub, dir) = super::super::agent_scope::tests::hub_with("synthetic-operator-token");
         let peer = |addr: &str| addr.parse::<SocketAddr>().expect("address");
         let local = peer("127.0.0.1:50000");
-        let agent = token_for(&hub.token, "a");
         assert!(matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)));
-        assert!(caller_of(&hub, &bearer(&agent), local).is_none(), "off by default");
+        assert!(caller_of(&hub, &bearer(&token_of(&hub, "a")), local).is_none(), "off by default");
         set_enabled(&hub.store, true).expect("on");
+        let agent = token_of(&hub, "a");
         assert!(matches!(caller_of(&hub, &bearer(&agent), local), Some(Caller::Agent { bot }) if bot == "a"));
         assert!(
             matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)),

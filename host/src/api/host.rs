@@ -345,7 +345,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "setScopedAgents" => {
             let on = b["enabled"].as_bool().context("enabled must be a boolean")?;
-            super::agent_scope::set_enabled(&hub.store, on)?;
+            if super::agent_scope::set_enabled(&hub.store, on)? {
+                super::agent_scope::restart_agents(hub);
+            }
             json!({"enabled": on})
         }
         "setAutoOrder" => {

@@ -75,7 +75,11 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else {
         call_event(method, b, &mut p)?
     };
-    let client = if matches!(caller, Caller::Local) { "local" } else { "remote" };
+    let client = match caller {
+        Caller::Local => "local",
+        Caller::Agent { .. } => "agent",
+        _ => "remote",
+    };
     p.insert("client".into(), client.into());
     Some((event, p))
 }
@@ -296,6 +300,14 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "revokeDevice" => Event::DeviceRevoked,
         _ => return None,
     })
+}
+
+/// A refused call of a bot token (scoped agent access): only its method, cut short, never its arguments.
+pub fn agent_call_refused(hub: &Hub, caller: &Caller, method: &str) {
+    if matches!(caller, Caller::Agent { .. }) {
+        let method: String = method.chars().take(40).collect();
+        crate::analytics::capture(hub, Event::AgentCallRefused, Map::from_iter([("method".to_owned(), method.into())]));
+    }
 }
 
 /// `observe` plus what only the store knows: a resent message (same `clientNonce`) is

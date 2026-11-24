@@ -45,7 +45,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+    Approval, Model, Setup, Source, Status, agent_ids, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
 };
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
 pub use thread_model::set_model as set_thread_model;

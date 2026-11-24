@@ -2,10 +2,11 @@
 //!
 //! By default every MCP server of a bot calls the host with the operator's token (`~/.codync/token`), so an
 //! agent holds the operator's authority. With `setScopedAgents` on, the host instead hands each bot's servers a
-//! *bot token* in a folder of its own (`agents/<bot>/token`), which authorizes only [`ALLOWED`] methods on
-//! behalf of that one bot. Everything else, including methods added later, is refused (default deny). The
+//! *bot token* in a folder of its own (`agents/<bot>/token`), which authorizes only [`ALLOWED`] tools on
+//! behalf of that one bot. Everything else, including methods and tools added later, is refused (default deny). The
 //! design and its limits: `docs/features/scoped-agent-access.md`.
 
+use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::remote::crypto;
 use crate::store::Store;
@@ -17,32 +18,90 @@ use std::path::PathBuf;
 /// The host setting (`kv`) that turns scoped mode on; absent means the operator-token behaviour.
 const KV: &str = "scopedAgents";
 
-/// The only methods a bot token may call: the `chat` tools (replies, files, artifacts), `team` (find a bot and hand
-/// work to it) and `memory` (the bot's own memory). Routines, follow-ups, workflows, connectors, bot
-/// management, computer control and every operator or host method are not here.
-pub const ALLOWED: &[&str] = &["chatCall", "teamCall", "memoryCall"];
+/// The kv key of the per-enable salt every bot token is derived with.
+const EPOCH: &str = "scopedAgentsEpoch";
+
+/// What a bot token may call, as `(method, tools)`: the `chat` tools that reply, share and read (never the ones that
+/// rewrite the bot's own instructions, agent or skills, spawn tasks or run dev servers), `team` (find a bot and hand
+/// work to it) and `memory` (the bot's own memory). Routines, follow-ups, workflows, connectors, bot management,
+/// computer control and every operator or host method are not here, and neither is a method or tool added later:
+/// whatever this table doesn't name is refused (default deny).
+pub const ALLOWED: &[(&str, &[&str])] = &[
+    (
+        "chatCall",
+        &[
+            "send_message",
+            "send_file",
+            "react",
+            "request_decision",
+            "publish_artifact",
+            "list_artifacts",
+            "list_agents",
+            "work_status",
+            "recall_task",
+            "list_dev_servers",
+            "dev_server_logs",
+        ],
+    ),
+    ("teamCall", &["list_bots", "message_bot"]),
+    ("memoryCall", &["search_memory", "search_history", "read_memory", "edit_memory"]),
+];
+
+/// Whether a bot token may call `tool` of `method`.
+pub fn allows(method: &str, tool: Option<&str>) -> bool {
+    let tools = ALLOWED.iter().find(|(allowed, _)| *allowed == method).map(|(_, tools)| *tools);
+    matches!((tools, tool), (Some(tools), Some(tool)) if tools.contains(&tool))
+}
+
+/// Whether a bot token may call `method` at all (the tool is checked by [`allows`]).
+pub fn allows_method(method: &str) -> bool {
+    ALLOWED.iter().any(|(allowed, _)| *allowed == method)
+}
 
 pub fn enabled(store: &Store) -> bool {
     store.kv_get(KV).as_deref() == Some("1")
 }
 
-pub fn set_enabled(store: &Store, on: bool) -> Result<()> {
-    store.kv_set(KV, if on { "1" } else { "0" })
+/// Turns the mode on or off; whether that changed it. Every turn-on starts a new epoch, so a token of an earlier one
+/// (a leaked copy, a file left on disk) never works again.
+pub fn set_enabled(store: &Store, on: bool) -> Result<bool> {
+    let changed = enabled(store) != on;
+    if on && changed {
+        store.kv_set(EPOCH, &uuid::Uuid::new_v4().to_string())?;
+    }
+    store.kv_set(KV, if on { "1" } else { "0" })?;
+    Ok(changed)
 }
 
-/// `<bot>.<mac>`: the mac is HMAC-SHA256 under the operator token over the bot id, so the host keeps no table
-/// of bot tokens. Rotating the operator token, turning scoped mode off or deleting the bot revokes it.
-pub fn token_for(operator_token: &str, bot: &str) -> String {
+/// After the mode changed, every running agent (and thread) starts again before its next turn: the MCP servers and
+/// tokens it started with are those of the other mode. Without a running actor there is nothing to restart.
+pub fn restart_agents(hub: &Hub) {
+    for id in crate::chat::work::agent_ids(&hub.store) {
+        let _ = hub.send_cmd(&id, Cmd::RefreshTools);
+    }
+}
+
+/// `<bot>.<mac>`: the mac is HMAC-SHA256 under the operator token over the epoch and the bot id, so the host keeps
+/// no table of bot tokens. A new epoch, rotating the operator token (after the host restarts) or deleting the bot
+/// revokes it.
+pub fn token_for(operator_token: &str, epoch: &str, bot: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(operator_token.as_bytes()).expect("HMAC takes a key of any length");
-    mac.update(b"codync/agent-token/v1\0");
+    mac.update(b"codync/agent-token/v2\0");
+    mac.update(epoch.as_bytes());
+    mac.update(b"\0");
     mac.update(bot.as_bytes());
     format!("{bot}.{}", crypto::b64(&mac.finalize().into_bytes()))
+}
+
+/// The token of `bot` in the current epoch.
+pub fn token_of(hub: &Hub, bot: &str) -> String {
+    token_for(&hub.token, &hub.store.kv_get(EPOCH).unwrap_or_default(), bot)
 }
 
 /// The bot a presented bearer token speaks for, when scoped mode is on, the token is genuine and the bot exists.
 pub fn bot_of(hub: &Hub, bearer: &str) -> Option<String> {
     let (bot, _) = bearer.rsplit_once('.')?;
-    let genuine = crypto::ct_eq(bearer.as_bytes(), token_for(&hub.token, bot).as_bytes());
+    let genuine = crypto::ct_eq(bearer.as_bytes(), token_of(hub, bot).as_bytes());
     (genuine && enabled(&hub.store) && hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted))
         .then(|| bot.to_owned())
 }
@@ -55,14 +114,26 @@ pub fn home_for(hub: &Hub, bot: &str) -> Result<PathBuf> {
     }
     let dir = crate::service::data_dir().join("agents").join(bot);
     std::fs::create_dir_all(&dir)?;
-    let file = dir.join("token");
-    std::fs::write(&file, token_for(&hub.token, bot))?;
+    write_private(&dir.join("token"), &token_of(hub, bot))?;
+    Ok(dir)
+}
+
+/// Creates (or replaces the content of) `file` readable by its owner only from the first byte.
+fn write_private(file: &std::path::Path, text: &str) -> Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        // A file left by an earlier version keeps its mode when opened, so it is set again.
+        if file.exists() {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+        }
     }
-    Ok(dir)
+    options.open(file)?.write_all(text.as_bytes())?;
+    Ok(())
 }
 
 #[cfg(test)]

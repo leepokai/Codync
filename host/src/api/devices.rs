@@ -14,7 +14,7 @@ pub enum Caller {
     Local,
     /// An authorized device over an E2E channel.
     Device { key: String, scopes: Vec<Scope> },
-    /// An agent's own MCP server with its bot token (scoped mode): only [`agent_scope::ALLOWED`], only as `bot`.
+    /// An agent's own MCP server with its bot token (scoped mode): only the [`agent_scope::ALLOWED`] tools, only as `bot`.
     Agent { bot: String },
     /// A channel opened to redeem a pairing code; may only call `pair`.
     Pairing { key: String },
@@ -125,13 +125,30 @@ pub fn permit(caller: &Caller, method: &str) -> Result<(), Forbidden> {
         Caller::Local => method != "pair",
         Caller::Pairing { .. } => false,
         // Default deny: a method must be named in the allowlist.
-        Caller::Agent { .. } => super::agent_scope::ALLOWED.contains(&method),
+        Caller::Agent { .. } => super::agent_scope::allows_method(method),
         Caller::Device { scopes, .. } => {
             let needs = if SCREEN.contains(&method) { Scope::Screen } else { Scope::Control };
             !LOCAL_ONLY.contains(&method) && method != "pair" && scopes.contains(&needs)
         }
     };
     if ok { Ok(()) } else { Err(Forbidden) }
+}
+
+/// What a caller may do with a call: the method and, for a bot token, the tool and the bot it speaks for. The body
+/// returned is the one to route.
+pub fn authorize_call(caller: &Caller, method: &str, body: serde_json::Value) -> Result<serde_json::Value, Forbidden> {
+    permit(caller, method)?;
+    let body = pin_bot(caller, body)?;
+    permit_tool(caller, method, &body)?;
+    Ok(body)
+}
+
+/// A bot token calls only the tools [`agent_scope::ALLOWED`] names (default deny); other callers are unchanged.
+pub fn permit_tool(caller: &Caller, method: &str, body: &serde_json::Value) -> Result<(), Forbidden> {
+    match caller {
+        Caller::Agent { .. } if !super::agent_scope::allows(method, body["name"].as_str()) => Err(Forbidden),
+        _ => Ok(()),
+    }
 }
 
 /// A bot token speaks for its own bot only: `botId` is set to it, and another bot's id is refused.

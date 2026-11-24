@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
-use crate::api::devices::{Caller, Forbidden, permit, pin_bot};
+use crate::api::devices::{Caller, Forbidden, permit, permit_tool, pin_bot};
 use crate::api::{dispatch, error_status};
 use crate::store::{BotConfig, Scope};
 use serde_json::{Value, json};
@@ -35,15 +35,21 @@ fn refused(result: &Result<Value>) -> bool {
 #[test]
 fn a_bot_token_works_only_while_scoped_mode_is_on_and_the_bot_exists() {
     let (hub, dir) = hub_with(OPERATOR);
-    let token = token_for(OPERATOR, "a");
-    assert_eq!(bot_of(&hub, &token), None, "scoped mode is off by default");
-    set_enabled(&hub.store, true).unwrap();
-    assert_eq!(bot_of(&hub, &token).as_deref(), Some("a"));
-    assert_eq!(bot_of(&hub, &token_for(OPERATOR, "b")).as_deref(), Some("b"));
+    assert_eq!(bot_of(&hub, &token_of(&hub, "a")), None, "scoped mode is off by default");
+    assert!(set_enabled(&hub.store, true).unwrap());
+    let token_a = token_of(&hub, "a");
+    assert_eq!(bot_of(&hub, &token_a).as_deref(), Some("a"));
+    assert_eq!(bot_of(&hub, &token_of(&hub, "b")).as_deref(), Some("b"));
+    assert!(!set_enabled(&hub.store, true).unwrap(), "on again is no change, so no new epoch");
+    assert_eq!(bot_of(&hub, &token_a).as_deref(), Some("a"));
     hub.store.delete_bot("a").unwrap();
-    assert_eq!(bot_of(&hub, &token), None, "a deleted bot's token is revoked");
-    set_enabled(&hub.store, false).unwrap();
-    assert_eq!(bot_of(&hub, &token_for(OPERATOR, "b")), None, "turning the mode off revokes every token");
+    assert_eq!(bot_of(&hub, &token_a), None, "a deleted bot's token is revoked");
+    let token_b = token_of(&hub, "b");
+    assert!(set_enabled(&hub.store, false).unwrap());
+    assert_eq!(bot_of(&hub, &token_b), None, "turning the mode off revokes every token");
+    set_enabled(&hub.store, true).unwrap();
+    assert_eq!(bot_of(&hub, &token_b), None, "and turning it on again does not bring an old token back");
+    assert!(bot_of(&hub, &token_of(&hub, "b")).is_some());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -51,7 +57,7 @@ fn a_bot_token_works_only_while_scoped_mode_is_on_and_the_bot_exists() {
 fn forged_missing_and_rotated_bot_tokens_are_refused() {
     let (hub, dir) = hub_with(OPERATOR);
     set_enabled(&hub.store, true).unwrap();
-    let genuine = token_for(OPERATOR, "a");
+    let genuine = token_of(&hub, "a");
     let (_, mac) = genuine.rsplit_once('.').unwrap();
     for bearer in [
         "",
@@ -62,7 +68,8 @@ fn forged_missing_and_rotated_bot_tokens_are_refused() {
         "a.AAAA",
         &format!("b.{mac}"),
         &format!("{genuine}x"),
-        &token_for("another-token", "a"),
+        &token_for("another-token", &hub.store.kv_get(EPOCH).unwrap_or_default(), "a"),
+        &token_for(OPERATOR, "another-epoch", "a"),
     ] {
         assert_eq!(bot_of(&hub, bearer), None, "{bearer:?} must not authorize");
     }
@@ -70,7 +77,8 @@ fn forged_missing_and_rotated_bot_tokens_are_refused() {
     let (rotated, rotated_dir) = hub_with("synthetic-rotated-token");
     set_enabled(&rotated.store, true).unwrap();
     assert_eq!(bot_of(&rotated, &genuine), None);
-    assert!(bot_of(&rotated, &token_for("synthetic-rotated-token", "a")).is_some());
+    let epoch = rotated.store.kv_get(EPOCH).unwrap_or_default();
+    assert!(bot_of(&rotated, &token_for("synthetic-rotated-token", &epoch, "a")).is_some());
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(rotated_dir);
 }
@@ -78,8 +86,11 @@ fn forged_missing_and_rotated_bot_tokens_are_refused() {
 #[test]
 fn a_bot_token_allows_reads_and_team_handoffs_only() {
     let caller = agent("a");
-    for method in ALLOWED {
+    for (method, tools) in ALLOWED {
         assert!(permit(&caller, method).is_ok(), "{method}");
+        for tool in *tools {
+            assert!(permit_tool(&caller, method, &json!({"name": tool})).is_ok(), "{method} {tool}");
+        }
     }
     for method in [
         "routineCall",
@@ -110,6 +121,46 @@ fn a_bot_token_allows_reads_and_team_handoffs_only() {
     ] {
         assert!(permit(&caller, method).is_err(), "{method} is default-denied for a bot token");
     }
+}
+
+#[test]
+fn a_bot_token_calls_named_tools_only() {
+    let caller = agent("a");
+    let call = |method: &str, name: Value| permit_tool(&caller, method, &json!({"name": name, "arguments": {}}));
+    for (method, tool) in [
+        ("chatCall", "send_message"),
+        ("chatCall", "publish_artifact"),
+        ("chatCall", "work_status"),
+        ("teamCall", "message_bot"),
+        ("teamCall", "list_bots"),
+        ("memoryCall", "search_memory"),
+        ("memoryCall", "edit_memory"),
+    ] {
+        assert!(call(method, json!(tool)).is_ok(), "{method} {tool}");
+    }
+    for (method, tool) in [
+        ("chatCall", "set_instructions"),
+        ("chatCall", "set_name"),
+        ("chatCall", "set_fallbacks"),
+        ("chatCall", "save_skill"),
+        ("chatCall", "add_task"),
+        ("chatCall", "steer_task"),
+        ("chatCall", "tell_task"),
+        ("chatCall", "start_dev_server"),
+        ("chatCall", "stop_dev_server"),
+        ("chatCall", "a_tool_added_next_year"),
+        ("teamCall", "create_bot"),
+        ("teamCall", "a_tool_added_next_year"),
+        ("memoryCall", "a_tool_added_next_year"),
+        ("routineCall", "list_routines"),
+    ] {
+        assert!(call(method, json!(tool)).is_err(), "{method} {tool} is default-denied");
+    }
+    assert!(call("chatCall", Value::Null).is_err(), "no tool name");
+    assert!(call("chatCall", json!(7)).is_err(), "a name that is no string");
+    assert!(permit_tool(&caller, "chatCall", &Value::Null).is_err());
+    let operator = permit_tool(&Caller::Local, "chatCall", &json!({"name": "set_instructions"}));
+    assert!(operator.is_ok(), "the operator is unchanged");
 }
 
 #[test]
@@ -150,6 +201,8 @@ async fn dispatch_refuses_what_a_bot_token_may_not_do_and_keeps_the_operator_unc
     let spoof = json!({"botId": "b", "name": "list_bots", "arguments": {}});
     assert!(refused(&ask(agent("a"), "teamCall", spoof).await), "delegation scope: another bot's identity");
     let routine = json!({"name": "list_routines", "arguments": {}});
+    let instructions = json!({"name": "set_instructions", "arguments": {"instructions": "x"}});
+    assert!(refused(&ask(agent("a"), "chatCall", instructions).await), "a tool outside the allowlist");
     for (method, body) in [
         ("routineCall", routine.clone()),
         ("workflowCall", routine.clone()),
@@ -179,7 +232,7 @@ fn a_scoped_server_folder_holds_the_bot_token_and_never_the_operator_one() {
     let (hub, dir) = hub_with(OPERATOR);
     let home = home_for(&hub, "a").unwrap();
     let written = std::fs::read_to_string(home.join("token")).unwrap();
-    assert_eq!(written, token_for(OPERATOR, "a"));
+    assert_eq!(written, token_of(&hub, "a"));
     assert!(!written.contains(OPERATOR));
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "the token and nothing else");
     #[cfg(unix)]
@@ -194,4 +247,44 @@ fn a_scoped_server_folder_holds_the_bot_token_and_never_the_operator_one() {
     assert_eq!(server["env"][0]["value"], json!(home));
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(home);
+}
+
+#[tokio::test]
+async fn changing_the_mode_restarts_running_agents_and_a_repeat_does_not() {
+    let (hub, dir) = hub_with(OPERATOR);
+    let mut running = hub.attach_bot_for_test("a");
+    let mut restarts = move || {
+        let mut count = 0;
+        while let Ok(cmd) = running.try_recv() {
+            count += usize::from(matches!(cmd, Cmd::RefreshTools));
+        }
+        count
+    };
+    let set = |on: bool| {
+        let hub = hub.clone();
+        async move { dispatch(&hub, &Caller::Local, "setScopedAgents", json!({"enabled": on})).await.unwrap() }
+    };
+    set(true).await;
+    assert_eq!(restarts(), 1, "its servers and tokens are those of the other mode: it starts again");
+    set(true).await;
+    assert_eq!(restarts(), 0, "no change, no restart");
+    set(false).await;
+    assert_eq!(restarts(), 1, "turning it off restarts too: the old bot token no longer works");
+    hub.shutdown().await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_token_file_left_with_loose_permissions_is_made_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("codync-scope-file-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("token");
+    std::fs::write(&file, "old and much longer than the new text").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    write_private(&file, "new").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let _ = std::fs::remove_dir_all(dir);
 }

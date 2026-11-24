@@ -302,12 +302,17 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
     })
 }
 
-/// A refused call of a bot token (scoped agent access): only its method, cut short, never its arguments.
+/// A refused call of a bot token (scoped agent access): its method when it is one a bot token may call at all (the
+/// tool or arguments were refused), otherwise `other`: the caller picks the text, so none of it is sent.
 pub fn agent_call_refused(hub: &Hub, caller: &Caller, method: &str) {
     if matches!(caller, Caller::Agent { .. }) {
-        let method: String = method.chars().take(40).collect();
+        let method = refused_method(method);
         crate::analytics::capture(hub, Event::AgentCallRefused, Map::from_iter([("method".to_owned(), method.into())]));
     }
+}
+
+fn refused_method(method: &str) -> &str {
+    if crate::api::agent_scope::allows_method(method) { method } else { "other" }
 }
 
 /// `observe` plus what only the store knows: a resent message (same `clientNonce`) is

@@ -1,5 +1,9 @@
 # Scoped agent access
 
+> **Authorization, not isolation.** These permissions are checked by the host's API. They do not replace
+> operating-system isolation: the agent still runs as the same OS user as the host and could read the operator token
+> or the host's data from disk. Real isolation is a separate feature and is not started here (see [Limits](#limits-and-the-process-isolation-feature-design)).
+
 A feature request, not a vulnerability report: inside Codync's trust model the agents a bot runs are as trusted as the
 computer's owner, and that stays the default. Some deployments want less: an agent that can read and answer, and hand
 work to another bot, but cannot schedule work or manage the host. This is that opt-in.
@@ -52,9 +56,12 @@ again, even after off and on. Rotating the operator token (`codync-host reset-to
 restarted with it. A missing or malformed token is `401`; an allowed token on a method or tool outside the list is
 `403`.
 
-**Switching the mode** is applied to what is running: when the setting changes, every bot's agent and every working
-thread starts again before its next turn (`Cmd::RefreshTools`), so no live process keeps the other mode's servers or
-token. Setting the value it already has restarts nothing.
+**Switching the mode** is applied to what is running: when the setting changes, every running actor (each bot, and
+each thread whose agent is alive, found from the live actors rather than the store) receives `Cmd::ScopeChanged`. An
+agent at rest stops its process at once, so no idle process keeps the other mode's servers or token; it resumes its
+session on its next turn where the agent can, otherwise it starts a new one told the conversation so far. A turn in
+progress finishes under the old mode (its servers keep the token they started with), and the agent restarts when it
+ends. Setting the value it already has restarts nothing.
 
 ## Keeping operator credentials from the agent process
 
@@ -88,3 +95,7 @@ separate feature, not part of this change:
   isolated: `send_file` and `publish_artifact` read any path the host can read, and the status line command of an
   agent may use the operator token inside the agent's process tree (not verified here);
 - on Windows the token file has no owner-only permission restriction yet.
+
+The token file is written to a new file next to it and renamed into place, and a symlinked `agents/<bot>` folder is
+refused, so a link an agent plants there is replaced, never followed. That matters once only that folder is mounted
+for an isolated agent.

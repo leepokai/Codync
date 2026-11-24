@@ -73,11 +73,12 @@ pub fn set_enabled(store: &Store, on: bool) -> Result<bool> {
     Ok(changed)
 }
 
-/// After the mode changed, every running agent (and thread) starts again before its next turn: the MCP servers and
-/// tokens it started with are those of the other mode. Without a running actor there is nothing to restart.
+/// After the mode changed, every running actor (bots and threads alike) gets [`Cmd::ScopeChanged`]: the MCP servers
+/// and tokens its agent started with are those of the other mode. An idle agent stops at once; a turn in progress
+/// finishes under the old mode, then the agent restarts. An actor that doesn't run has nothing to restart.
 pub fn restart_agents(hub: &Hub) {
-    for id in crate::chat::work::agent_ids(&hub.store) {
-        let _ = hub.send_cmd(&id, Cmd::RefreshTools);
+    for id in hub.actor_ids() {
+        let _ = hub.send_cmd(&id, Cmd::ScopeChanged);
     }
 }
 
@@ -114,26 +115,28 @@ pub fn home_for(hub: &Hub, bot: &str) -> Result<PathBuf> {
     }
     let dir = crate::service::data_dir().join("agents").join(bot);
     std::fs::create_dir_all(&dir)?;
+    if std::fs::symlink_metadata(&dir)?.file_type().is_symlink() {
+        bail!("`{}` is a symlink", dir.display());
+    }
     write_private(&dir.join("token"), &token_of(hub, bot))?;
     Ok(dir)
 }
 
-/// Creates (or replaces the content of) `file` readable by its owner only from the first byte.
+/// Creates (or replaces the content of) `file` readable by its owner only from the first byte. The text goes to a
+/// new file beside it that is then renamed over it, so a symlink planted at `file` is replaced, never followed.
 fn write_private(file: &std::path::Path, text: &str) -> Result<()> {
     use std::io::Write;
+    let temp = file.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(0o600);
-        // A file left by an earlier version keeps its mode when opened, so it is set again.
-        if file.exists() {
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
-        }
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written =
+        options.open(&temp).and_then(|mut f| f.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&temp, file));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
     }
-    options.open(file)?.write_all(text.as_bytes())?;
-    Ok(())
+    Ok(written?)
 }
 
 #[cfg(test)]

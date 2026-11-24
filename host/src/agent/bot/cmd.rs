@@ -10,6 +10,9 @@ use std::sync::Arc;
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
+    /// Scoped agent access was turned on or off: the agent's MCP servers and tokens are those of the other mode, so
+    /// an idle agent stops now and a busy one restarts after its turn (`scope_changed`).
+    ScopeChanged,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
     Routine(String),

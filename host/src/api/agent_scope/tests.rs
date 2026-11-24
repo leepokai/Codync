@@ -252,11 +252,16 @@ fn a_scoped_server_folder_holds_the_bot_token_and_never_the_operator_one() {
 #[tokio::test]
 async fn changing_the_mode_restarts_running_agents_and_a_repeat_does_not() {
     let (hub, dir) = hub_with(OPERATOR);
+    // `ghost` runs but isn't in the store (a thread whose task is gone): its agent holds the old servers too.
     let mut running = hub.attach_bot_for_test("a");
+    let mut ghost = hub.attach_bot_for_test("ghost");
     let mut restarts = move || {
         let mut count = 0;
+        while let Ok(cmd) = ghost.try_recv() {
+            count += usize::from(matches!(cmd, Cmd::ScopeChanged)) * 100;
+        }
         while let Ok(cmd) = running.try_recv() {
-            count += usize::from(matches!(cmd, Cmd::RefreshTools));
+            count += usize::from(matches!(cmd, Cmd::ScopeChanged));
         }
         count
     };
@@ -265,11 +270,11 @@ async fn changing_the_mode_restarts_running_agents_and_a_repeat_does_not() {
         async move { dispatch(&hub, &Caller::Local, "setScopedAgents", json!({"enabled": on})).await.unwrap() }
     };
     set(true).await;
-    assert_eq!(restarts(), 1, "its servers and tokens are those of the other mode: it starts again");
+    assert_eq!(restarts(), 101, "its servers and tokens are those of the other mode: it starts again");
     set(true).await;
     assert_eq!(restarts(), 0, "no change, no restart");
     set(false).await;
-    assert_eq!(restarts(), 1, "turning it off restarts too: the old bot token no longer works");
+    assert_eq!(restarts(), 101, "turning it off restarts too: the old bot token no longer works");
     hub.shutdown().await;
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -286,5 +291,24 @@ fn a_token_file_left_with_loose_permissions_is_made_private() {
     write_private(&file, "new").unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
     assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_where_the_token_goes_is_replaced_not_followed() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("codync-scope-link-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let victim = dir.join("victim");
+    std::fs::write(&victim, "synthetic operator token").unwrap();
+    let file = dir.join("token");
+    std::os::unix::fs::symlink(&victim, &file).unwrap();
+    write_private(&file, "bot token").unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "synthetic operator token", "the target is untouched");
+    assert!(!std::fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "bot token");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file is left");
     let _ = std::fs::remove_dir_all(dir);
 }

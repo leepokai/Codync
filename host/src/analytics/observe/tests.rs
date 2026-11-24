@@ -506,3 +506,10 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
 }
+
+#[test]
+fn a_refused_call_reports_only_a_method_a_bot_token_may_call() {
+    assert_eq!(refused_method("chatCall"), "chatCall");
+    assert_eq!(refused_method("saveRoutine"), "other");
+    assert_eq!(refused_method("synthetic-secret-in-a-method-name"), "other");
+}

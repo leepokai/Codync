@@ -312,3 +312,31 @@ fn a_symlink_where_the_token_goes_is_replaced_not_followed() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file is left");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn a_refused_agent_call_is_reported_by_its_method_only_when_a_bot_token_may_call_it() {
+    let (hub, dir) = hub_with(OPERATOR);
+    hub.analytics.set_enabled(&hub.store, true).unwrap();
+    let deny = |caller: Caller, method: &'static str, body: Value| {
+        let hub = hub.clone();
+        async move { assert!(refused(&dispatch(&hub, &caller, method, body).await), "{method}") }
+    };
+    deny(agent("a"), "chatCall", json!({"name": "add_task", "arguments": {}})).await;
+    deny(agent("a"), "synthetic-secret-in-a-method-name", json!({})).await;
+    deny(agent("a"), "routineCall", json!({"name": "list_routines"})).await;
+    // The operator is never reported as a refused agent, and a permitted call reports nothing.
+    dispatch(&hub, &Caller::Local, "teamCall", json!({"botId": "a", "name": "list_bots", "arguments": {}}))
+        .await
+        .unwrap();
+    dispatch(&hub, &agent("a"), "teamCall", json!({"name": "list_bots", "arguments": {}})).await.unwrap();
+    let reported: Vec<(String, Value)> = hub
+        .analytics
+        .queued_for_test()
+        .into_iter()
+        .filter(|e| e["event"] == "agent_call_refused")
+        .map(|e| (e["event"].as_str().unwrap().to_owned(), e["properties"]["method"].clone()))
+        .collect();
+    let methods: Vec<&Value> = reported.iter().map(|(_, m)| m).collect();
+    assert_eq!(methods, [&json!("chatCall"), &json!("other"), &json!("other")]);
+    let _ = std::fs::remove_dir_all(dir);
+}

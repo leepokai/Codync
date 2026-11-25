@@ -44,6 +44,8 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("teamCall", &["list_bots", "message_bot"]),
+    // `read_memory` and `edit_memory` with `"shared": true` reach the memory layer all the user's bots share, for a bot
+    // that uses it (`memory::shared`: on for managed bots by default, a bot setting). Known limit, policy unchanged.
     ("memoryCall", &["search_memory", "search_history", "read_memory", "edit_memory"]),
 ];
 

@@ -1,6 +1,7 @@
 """ACP agent that says it is OpenCode 2.x and runs the MCP servers a session is opened with, as OpenCode does. Prompts
 steer it: `EVICT` ends those servers and keeps the session, as OpenCode's idle eviction does (#508); `DETACH` starts a
-process in a session of its own, like a dev server, and `ATTACH` ends it; `SLOW` holds the turn for three seconds. It logs every request, with its pid, to
+process in a session of its own, like a dev server, and `ATTACH` ends it; `SLOW` holds the turn until a file named `release` appears in its folder (30 seconds at most).
+With the argument `noload` it can't reopen a session, as an agent without `loadSession`. It logs every request, with its pid, to
 requests.jsonl in its folder."""
 
 import json
@@ -40,7 +41,7 @@ for line in sys.stdin:
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params, "pid": os.getpid()}) + "\n")
     if method == "initialize":
-        result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True},
+        result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": "noload" not in sys.argv[1:]},
                   "agentInfo": {"name": "OpenCode", "version": "2.3.2"}}
         send({"id": rid, "result": result})
     elif method == "session/new":
@@ -59,7 +60,10 @@ for line in sys.stdin:
         if "ATTACH" in text:
             end(detached)
         if "SLOW" in text:
-            time.sleep(3)
+            for _ in range(300):
+                if os.path.exists("release"):
+                    break
+                time.sleep(0.1)
         update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}
         send({"method": "session/update", "params": {"sessionId": params["sessionId"], "update": update}})
         send({"id": rid, "result": {"stopReason": "end_turn"}})

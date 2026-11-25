@@ -43,6 +43,12 @@ adds it there on purpose.
 | `teamCall` | `list_bots`, `message_bot` |
 | `memoryCall` | `search_memory`, `search_history`, `read_memory`, `edit_memory` |
 
+`read_memory` and `edit_memory` take `"shared": true`, which reaches the memory layer all of the user's bots share (not
+only the bot's own) for a bot that uses shared memory (`chat::memory::shared`: on by default for a managed bot, and a
+setting per bot). So a scoped bot can read and write what the other bots share. This is a known limit of this change:
+the memory tools are allowed as they are, and their policy is unchanged. A bot that doesn't use shared memory gets
+"This bot doesn't use the shared memory." for `shared: true`.
+
 Refused on purpose, since each changes the bot or spawns work: `set_name`, `set_instructions` (the bot's own prompt),
 `set_fallbacks` (the agent it runs on), `save_skill`, `add_task` / `steer_task` / `tell_task` (threads),
 `start_dev_server` / `stop_dev_server` (host-supervised commands). Also refused: routines and follow-ups
@@ -97,6 +103,9 @@ separate feature, not part of this change:
   agent reads the operator token: `codync-host statusline` reads `<data>/token` and posts it to `/ingest/statusline`, and
   it is installed into `~/.claude/settings.json`, so it runs inside a Claude agent's process tree in either mode;
 - on Windows the token file has no owner-only permission restriction yet.
+
+Shared memory is reachable, as the section above says: with `"shared": true`, `read_memory` and `edit_memory` read and
+write the layer all the user's bots share, for a bot that uses it. Narrowing that is a separate decision.
 
 Known follow-ups: scoped agents still see the tools of the `chat` server that the table above refuses and get a 403
 when they try one (the tool list isn't filtered by the mode); and the per-bot `agents/<id>/` token folders aren't

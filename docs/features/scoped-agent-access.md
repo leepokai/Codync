@@ -75,8 +75,9 @@ would after any stale process. Setting the value it already has restarts nothing
 
 In scoped mode the host describes only the `chat`, `team` and `memory` servers to the agent, and sets their
 `CODYNC_HOME` to `<data>/agents/<bot>/`, a folder holding one file, `token` (created 0600), with that bot's token. The
-servers read `<CODYNC_HOME>/token` as they always did, so they need no change. The agent's MCP definition, environment
-and that folder never contain the operator token. Connectors, routines, workflows, management and computer servers are
+servers read `<CODYNC_HOME>/token` as they always did, so they need no change. The agent's MCP definition, the
+environment the host gives those servers and that folder never contain the operator token. The agent process itself inherits
+the host's own environment, and nothing strips variables the host was started with (for example `CODYNC_TOKEN`). Connectors, routines, workflows, management and computer servers are
 not offered, since the host would refuse them.
 
 ## Scope of the mode

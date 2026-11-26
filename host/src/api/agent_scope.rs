@@ -10,8 +10,9 @@ use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::remote::crypto;
 use crate::store::Store;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use hmac::{Hmac, KeyInit, Mac};
+use rusqlite::OptionalExtension;
 use sha2::Sha256;
 use std::path::PathBuf;
 
@@ -60,19 +61,31 @@ pub fn allows_method(method: &str) -> bool {
     ALLOWED.iter().any(|(allowed, _)| *allowed == method)
 }
 
-pub fn enabled(store: &Store) -> bool {
-    store.kv_get(KV).as_deref() == Some("1")
+/// Whether scoped mode is on. A failed read is an error, never "off": the caller must not fall back to the
+/// operator-token servers because the store couldn't answer.
+pub fn enabled(store: &Store) -> Result<bool> {
+    Ok(store.kv_read(KV)?.as_deref() == Some("1"))
+}
+
+/// The epoch bot tokens are derived with. Missing or unreadable is an error, never an empty default.
+fn epoch(store: &Store) -> Result<String> {
+    store.kv_read(EPOCH)?.filter(|epoch| !epoch.is_empty()).context("scoped mode has no credential epoch")
 }
 
 /// Turns the mode on or off; whether that changed it. Every turn-on starts a new epoch, so a token of an earlier one
-/// (a leaked copy, a file left on disk) never works again.
+/// (a leaked copy, a file left on disk) never works again. The flag and the epoch are written in one transaction:
+/// the mode is never on with an old epoch, and the epoch never changes without the mode.
 pub fn set_enabled(store: &Store, on: bool) -> Result<bool> {
-    let changed = enabled(store) != on;
-    if on && changed {
-        store.kv_set(EPOCH, &uuid::Uuid::new_v4().to_string())?;
-    }
-    store.kv_set(KV, if on { "1" } else { "0" })?;
-    Ok(changed)
+    store.with_immediate(|tx| {
+        let was = tx.query_row("SELECT v FROM kv WHERE k = ?", [KV], |r| r.get::<_, String>(0)).optional()?.as_deref()
+            == Some("1");
+        let set = "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2";
+        if on && !was {
+            tx.execute(set, [EPOCH, &uuid::Uuid::new_v4().to_string()])?;
+        }
+        tx.execute(set, [KV, if on { "1" } else { "0" }])?;
+        Ok(was != on)
+    })
 }
 
 /// After the mode changed, every running actor (bots and threads alike) gets [`Cmd::ScopeChanged`]: the MCP servers
@@ -97,16 +110,22 @@ pub fn token_for(operator_token: &str, epoch: &str, bot: &str) -> String {
 }
 
 /// The token of `bot` in the current epoch.
-pub fn token_of(hub: &Hub, bot: &str) -> String {
-    token_for(&hub.token, &hub.store.kv_get(EPOCH).unwrap_or_default(), bot)
+pub fn token_of(hub: &Hub, bot: &str) -> Result<String> {
+    Ok(token_for(&hub.token, &epoch(&hub.store)?, bot))
 }
 
 /// The bot a presented bearer token speaks for, when scoped mode is on, the token is genuine and the bot exists.
 pub fn bot_of(hub: &Hub, bearer: &str) -> Option<String> {
     let (bot, _) = bearer.rsplit_once('.')?;
-    let genuine = crypto::ct_eq(bearer.as_bytes(), token_of(hub, bot).as_bytes());
-    (genuine && enabled(&hub.store) && hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted))
-        .then(|| bot.to_owned())
+    // Any failed read refuses the token (fail closed), with the error logged.
+    let on = enabled(&hub.store)
+        .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't read the scoped mode"))
+        .ok()?;
+    let expected = token_of(hub, bot)
+        .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't derive a bot token"))
+        .ok()?;
+    let genuine = crypto::ct_eq(bearer.as_bytes(), expected.as_bytes());
+    (on && genuine && hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted)).then(|| bot.to_owned())
 }
 
 /// The folder a bot's MCP servers use as their data directory, holding only its bot token. Written 0600 each time
@@ -120,7 +139,7 @@ pub fn home_for(hub: &Hub, bot: &str) -> Result<PathBuf> {
     if std::fs::symlink_metadata(&dir)?.file_type().is_symlink() {
         bail!("`{}` is a symlink", dir.display());
     }
-    write_private(&dir.join("token"), &token_of(hub, bot))?;
+    write_private(&dir.join("token"), &token_of(hub, bot)?)?;
     Ok(dir)
 }
 

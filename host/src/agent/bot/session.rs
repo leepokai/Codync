@@ -119,7 +119,7 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
-        if crate::api::agent_scope::enabled(&self.hub.store) {
+        if crate::api::agent_scope::enabled(&self.hub.store)? {
             return self.scoped_mcp_servers(&exe, port);
         }
         if self.cfg.plain {

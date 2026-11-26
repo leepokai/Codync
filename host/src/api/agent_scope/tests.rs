@@ -35,21 +35,22 @@ fn refused(result: &Result<Value>) -> bool {
 #[test]
 fn a_bot_token_works_only_while_scoped_mode_is_on_and_the_bot_exists() {
     let (hub, dir) = hub_with(OPERATOR);
-    assert_eq!(bot_of(&hub, &token_of(&hub, "a")), None, "scoped mode is off by default");
+    assert_eq!(bot_of(&hub, &token_for(OPERATOR, "synthetic-epoch", "a")), None, "scoped mode is off by default");
+    assert!(token_of(&hub, "a").is_err(), "and there is no epoch to derive a token from");
     assert!(set_enabled(&hub.store, true).unwrap());
-    let token_a = token_of(&hub, "a");
+    let token_a = token_of(&hub, "a").unwrap();
     assert_eq!(bot_of(&hub, &token_a).as_deref(), Some("a"));
-    assert_eq!(bot_of(&hub, &token_of(&hub, "b")).as_deref(), Some("b"));
+    assert_eq!(bot_of(&hub, &token_of(&hub, "b").unwrap()).as_deref(), Some("b"));
     assert!(!set_enabled(&hub.store, true).unwrap(), "on again is no change, so no new epoch");
     assert_eq!(bot_of(&hub, &token_a).as_deref(), Some("a"));
     hub.store.delete_bot("a").unwrap();
     assert_eq!(bot_of(&hub, &token_a), None, "a deleted bot's token is revoked");
-    let token_b = token_of(&hub, "b");
+    let token_b = token_of(&hub, "b").unwrap();
     assert!(set_enabled(&hub.store, false).unwrap());
     assert_eq!(bot_of(&hub, &token_b), None, "turning the mode off revokes every token");
     set_enabled(&hub.store, true).unwrap();
     assert_eq!(bot_of(&hub, &token_b), None, "and turning it on again does not bring an old token back");
-    assert!(bot_of(&hub, &token_of(&hub, "b")).is_some());
+    assert!(bot_of(&hub, &token_of(&hub, "b").unwrap()).is_some());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -57,7 +58,7 @@ fn a_bot_token_works_only_while_scoped_mode_is_on_and_the_bot_exists() {
 fn forged_missing_and_rotated_bot_tokens_are_refused() {
     let (hub, dir) = hub_with(OPERATOR);
     set_enabled(&hub.store, true).unwrap();
-    let genuine = token_of(&hub, "a");
+    let genuine = token_of(&hub, "a").unwrap();
     let (_, mac) = genuine.rsplit_once('.').unwrap();
     for bearer in [
         "",
@@ -68,7 +69,7 @@ fn forged_missing_and_rotated_bot_tokens_are_refused() {
         "a.AAAA",
         &format!("b.{mac}"),
         &format!("{genuine}x"),
-        &token_for("another-token", &hub.store.kv_get(EPOCH).unwrap_or_default(), "a"),
+        &token_for("another-token", &hub.store.kv_read(EPOCH).unwrap().unwrap(), "a"),
         &token_for(OPERATOR, "another-epoch", "a"),
     ] {
         assert_eq!(bot_of(&hub, bearer), None, "{bearer:?} must not authorize");
@@ -77,7 +78,7 @@ fn forged_missing_and_rotated_bot_tokens_are_refused() {
     let (rotated, rotated_dir) = hub_with("synthetic-rotated-token");
     set_enabled(&rotated.store, true).unwrap();
     assert_eq!(bot_of(&rotated, &genuine), None);
-    let epoch = rotated.store.kv_get(EPOCH).unwrap_or_default();
+    let epoch = rotated.store.kv_read(EPOCH).unwrap().unwrap();
     assert!(bot_of(&rotated, &token_for("synthetic-rotated-token", &epoch, "a")).is_some());
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(rotated_dir);
@@ -220,9 +221,9 @@ async fn dispatch_refuses_what_a_bot_token_may_not_do_and_keeps_the_operator_unc
     assert!(!refused(&ask(Caller::Local, "routineCall", json!({"botId": "a", "name": "list_routines"})).await));
     assert!(!refused(&ask(Caller::Local, "workflowCall", json!({"botId": "a", "name": "list_workflows"})).await));
     // Only the operator flips the mode.
-    assert!(!enabled(&hub.store));
+    assert!(!enabled(&hub.store).unwrap());
     ask(Caller::Local, "setScopedAgents", json!({"enabled": true})).await.unwrap();
-    assert!(enabled(&hub.store));
+    assert!(enabled(&hub.store).unwrap());
     assert!(ask(Caller::Local, "setScopedAgents", json!({})).await.is_err(), "enabled must be a boolean");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -230,9 +231,10 @@ async fn dispatch_refuses_what_a_bot_token_may_not_do_and_keeps_the_operator_unc
 #[test]
 fn a_scoped_server_folder_holds_the_bot_token_and_never_the_operator_one() {
     let (hub, dir) = hub_with(OPERATOR);
+    set_enabled(&hub.store, true).unwrap();
     let home = home_for(&hub, "a").unwrap();
     let written = std::fs::read_to_string(home.join("token")).unwrap();
-    assert_eq!(written, token_of(&hub, "a"));
+    assert_eq!(written, token_of(&hub, "a").unwrap());
     assert!(!written.contains(OPERATOR));
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "the token and nothing else");
     #[cfg(unix)]
@@ -338,5 +340,68 @@ async fn a_refused_agent_call_is_reported_by_its_method_only_when_a_bot_token_ma
         .collect();
     let methods: Vec<&Value> = reported.iter().map(|(_, m)| m).collect();
     assert_eq!(methods, [&json!("chatCall"), &json!("other"), &json!("other")]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Makes the stored value of `key` unreadable as text (a BLOB), so a read of it fails the way a damaged store does.
+fn corrupt(hub: &Hub, key: &str) {
+    hub.store
+        .with_immediate(|tx| {
+            tx.execute("INSERT INTO kv(k, v) VALUES(?1, X'ff') ON CONFLICT(k) DO UPDATE SET v = X'ff'", [key])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_failed_read_of_the_mode_is_an_error_never_off_and_refuses_every_bot_token() {
+    let (hub, dir) = hub_with(OPERATOR);
+    set_enabled(&hub.store, true).unwrap();
+    let token = token_of(&hub, "a").unwrap();
+    corrupt(&hub, KV);
+    assert!(enabled(&hub.store).is_err(), "an unreadable mode is not 'off'");
+    assert_eq!(bot_of(&hub, &token), None, "a bot token is refused while the mode can't be read");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_failed_or_missing_epoch_never_defaults_and_refuses_every_bot_token() {
+    let (hub, dir) = hub_with(OPERATOR);
+    set_enabled(&hub.store, true).unwrap();
+    let token = token_of(&hub, "a").unwrap();
+    corrupt(&hub, EPOCH);
+    assert!(token_of(&hub, "a").is_err());
+    assert_eq!(bot_of(&hub, &token), None);
+    assert_eq!(bot_of(&hub, &token_for(OPERATOR, "", "a")), None, "an empty epoch isn't a default that authorizes");
+    hub.store.kv_delete(EPOCH).unwrap();
+    assert!(token_of(&hub, "a").is_err(), "a missing epoch is an error too");
+    assert!(home_for(&hub, "a").is_err(), "and no token file is written without one");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn turning_the_mode_on_writes_the_flag_and_a_new_epoch_together_or_not_at_all() {
+    let (hub, dir) = hub_with(OPERATOR);
+    assert!(set_enabled(&hub.store, true).unwrap());
+    let first = hub.store.kv_read(EPOCH).unwrap().unwrap();
+    assert!(!set_enabled(&hub.store, true).unwrap(), "no change on a repeat");
+    assert_eq!(hub.store.kv_read(EPOCH).unwrap().unwrap(), first, "and no new epoch");
+    assert!(set_enabled(&hub.store, false).unwrap());
+    assert_eq!(hub.store.kv_read(EPOCH).unwrap().unwrap(), first, "turning it off keeps the epoch");
+    assert!(!set_enabled(&hub.store, false).unwrap());
+    assert!(set_enabled(&hub.store, true).unwrap());
+    assert_ne!(hub.store.kv_read(EPOCH).unwrap().unwrap(), first, "off then on rotates the epoch");
+    // A failing write rolls both rows back: break the mode row so the transaction fails after the epoch is staged.
+    set_enabled(&hub.store, false).unwrap();
+    let before = hub.store.kv_read(EPOCH).unwrap();
+    hub.store
+        .with_immediate(|tx| {
+            tx.execute("CREATE TRIGGER fail_mode BEFORE UPDATE ON kv WHEN NEW.k = 'scopedAgents' BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(set_enabled(&hub.store, true).is_err());
+    assert_eq!(hub.store.kv_read(EPOCH).unwrap(), before, "the epoch didn't change without the mode");
+    assert!(!enabled(&hub.store).unwrap());
     let _ = std::fs::remove_dir_all(dir);
 }

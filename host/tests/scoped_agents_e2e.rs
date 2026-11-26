@@ -33,6 +33,12 @@ fn chat_home(request: &Value) -> String {
         .to_owned()
 }
 
+/// Whether the turn the fixture held ended normally (it writes the marker only once released, so an agent stopped
+/// mid-turn never does).
+fn finished(host: &Host, bot: &str) -> bool {
+    host.workspace(bot).join("finished").exists()
+}
+
 /// Lets the turn the fixture holds (`SLOW`) end.
 fn release(host: &Host, bot: &str) {
     std::fs::write(host.workspace(bot).join("release"), "").unwrap();
@@ -71,8 +77,8 @@ async fn a_running_agent_gives_up_the_old_mode_at_rest_or_when_its_turn_ends() {
     })
     .await;
     set_mode(&host, false).await;
-    assert!(alive(second), "the turn in progress isn't cut off");
     release(&host, &bot);
+    eventually("the slow turn ended normally", Duration::from_secs(30), async || finished(&host, &bot)).await;
     eventually("the agent stopped after its turn", Duration::from_secs(30), async || !alive(second)).await;
     host.reply(&bot, "three").await;
     let loaded = host.requests(&bot, "session/load");
@@ -111,8 +117,8 @@ async fn an_agent_that_cannot_reopen_its_session_starts_a_new_one_in_the_new_mod
     })
     .await;
     set_mode(&host, false).await;
-    assert!(alive(second), "the turn in progress isn't cut off");
     release(&host, &bot);
+    eventually("the slow turn ended normally", Duration::from_secs(30), async || finished(&host, &bot)).await;
     eventually("the agent stopped after its turn", Duration::from_secs(30), async || !alive(second)).await;
     host.reply(&bot, "three").await;
     let opened = host.requests(&bot, "session/new");

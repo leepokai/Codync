@@ -47,7 +47,8 @@ adds it there on purpose.
 only the bot's own) for a bot that uses shared memory (`chat::memory::shared`: on by default for a managed bot, and a
 setting per bot). So a scoped bot can read and write what the other bots share. This is a known limit of this change:
 the memory tools are allowed as they are, and their policy is unchanged. A bot that doesn't use shared memory gets
-"This bot doesn't use the shared memory." for `shared: true`.
+"This bot doesn't use the shared memory." for `shared: true`. The shared `MEMORY.md` is also part of the opening
+instructions of every bot that shares memory.
 
 Refused on purpose, since each changes the bot or spawns work: `set_name`, `set_instructions` (the bot's own prompt),
 `set_fallbacks` (the agent it runs on), `save_skill`, `add_task` / `steer_task` / `tell_task` (threads),

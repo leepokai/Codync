@@ -246,7 +246,7 @@ import kotlinx.coroutines.withContext
     // A very large message is laid out a few thousand characters at a time, not as one block.
     val ranges = remember(text) { text.storedChunkRanges() }
     Column {
-        ModalHeader("Stored message")
+        ModalHeader(tr("Stored message"))
         LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(ranges) { range -> SelectionContainer { Text(text.substring(range), style = Type.body, color = Palette.text) } }
         }

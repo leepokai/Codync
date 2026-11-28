@@ -1467,6 +1467,8 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         let fifth = in_worktree(&host, &bot, "Fifth").await;
         host.reply(&bot, "ADD Sixth|TOUCH|after=Fifth").await;
         std::fs::write(folder(&fifth).join("release-fifth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fifth").await;
+        assert!(report.contains("on branch codync/fifth, whose folder is gone now"), "{report}");
         let report = relayed_for(&host, &bot, "Sixth").await;
         assert!(report.contains("Report Sixth: next"), "{report}");
         let sixth = task(&host, &bot, "Sixth", "done").await;

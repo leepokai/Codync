@@ -293,14 +293,9 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
         // It goes on where the thread it joins works: a worktree that thread is in is this task's from here.
         // One its thread removed (as the project's rules asked) is gone: the task goes on in its folder.
-        let inherited = before.filter(|_| matches!(standing, Standing::Join(_))).and_then(|before| {
-            let worktree = tasks[before].worktree.as_mut().filter(|w| w.left == worktree::Left::InUse)?;
-            if worktree::usable(worktree) {
-                return tasks[before].worktree.take();
-            }
-            worktree.left = worktree::Left::Gone;
-            None
-        });
+        let inherited = before
+            .filter(|_| matches!(standing, Standing::Join(_)))
+            .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());

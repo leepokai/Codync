@@ -167,17 +167,33 @@ pub(super) fn picked_up(task: &Task) -> String {
     if task.source == Source::User && task.said.is_none() && task.notes.is_empty() {
         return OPENED.to_owned();
     }
-    let said = said(task);
+    format!(
+        "[Task] You worked on \"{}\" before, in a session that can't be picked up, so this is a new one. What it \
+         was:\n\n{}\n\n\
+         [Codync: the user now writes to you about it. See what is already done before doing anything again.]",
+        task.title,
+        done_before(task)
+    )
+}
+
+/// What a new session of a thread is told before the task that goes on from `earlier` there, when the session that
+/// did `earlier` can't be picked up: that work and what it reported.
+pub(super) fn went_on(earlier: &Task) -> String {
+    format!(
+        "[Codync: you worked on \"{}\" in this thread before, in a session that can't be picked up, so this is a \
+         new one. What it was:]\n\n{}",
+        earlier.title,
+        done_before(earlier)
+    )
+}
+
+/// The work `task` was, what the user said about it and what it reported.
+fn done_before(task: &Task) -> String {
     let reported = task.said.as_deref().map_or_else(
         || "[Codync: it ended without a report.]".to_owned(),
         |text| format!("[Codync: what you reported when it ended:]\n{}", codync_agent::acp::truncate(text, 2_000)),
     );
-    format!(
-        "[Task] You worked on \"{}\" before, in a session that can't be picked up, so this is a new one. What it \
-         was:\n\n{}{said}\n\n{reported}\n\n\
-         [Codync: the user now writes to you about it. See what is already done before doing anything again.]",
-        task.title, task.brief
-    )
+    format!("{}{}\n\n{reported}", task.brief, said(task))
 }
 
 /// What a report says of the user's messages to the task's thread since its last report: their own words, the
@@ -299,6 +315,20 @@ mod tests {
             "The redirect drops the path.\n\n[The user's own words: «fix the login thing»]\n\n\
              [The user said since: «keep the query»]\n\n[Codync: what you reported when it ended:]\nAll green."
         ));
+    }
+
+    #[test]
+    fn a_new_session_for_work_that_goes_on_in_a_thread_is_told_the_earlier_work() {
+        let earlier: Task = serde_json::from_value(json!({
+            "id": "i1", "title": "Fix login", "brief": "The redirect drops the path.", "status": "done",
+            "order": 1, "createdAt": 0, "said": "Merged.",
+        }))
+        .expect("a task");
+        let prompt = went_on(&earlier);
+        assert!(prompt.starts_with("[Codync: you worked on \"Fix login\" in this thread before"), "{prompt}");
+        assert!(
+            prompt.ends_with("The redirect drops the path.\n\n[Codync: what you reported when it ended:]\nMerged.")
+        );
     }
 
     #[test]

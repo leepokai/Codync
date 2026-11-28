@@ -42,7 +42,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
-pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, written};
+pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
 pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, refuse_in_thread, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -420,8 +420,15 @@ type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
-    let task = end(tasks, thread, outcome)?;
+    let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
+    // Held for the work that follows it, but its thread removed it: its report says so, not that work goes on there.
+    if worktree.is_none()
+        && let Some(held) = tasks.iter_mut().find(|i| i.id == task.id).and_then(|i| i.worktree.as_mut())
+        && worktree::gone_meanwhile(held)
+    {
+        task.worktree = Some(held.clone());
+    }
     Some((task, worktree))
 }
 

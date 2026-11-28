@@ -229,6 +229,26 @@ pub fn usable(worktree: &Worktree) -> bool {
     worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
 }
 
+/// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
+/// project's rules asked, or by the user): it is marked gone then.
+pub(super) fn gone_meanwhile(worktree: &mut Worktree) -> bool {
+    let gone = worktree.left == Left::InUse && !usable(worktree);
+    if gone {
+        worktree.left = Left::Gone;
+    }
+    gone
+}
+
+/// The worktree of the task a joining one follows in its thread (`from`): handed on while it is in use there, none
+/// when there is none or it is gone ([`gone_meanwhile`]), and the task goes on in its folder.
+pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
+    let worktree = from.as_mut().filter(|w| w.left == Left::InUse)?;
+    if gone_meanwhile(worktree) {
+        return None;
+    }
+    from.take()
+}
+
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
 pub async fn create(workspace: &str, bot: &str, task: &str, title: &str) -> Result<Worktree> {
     let workspace = Path::new(workspace);
@@ -610,6 +630,26 @@ mod tests {
         let gone = Worktree { left: Left::Gone, ..worktree };
         assert!(gone.line().contains("whose folder is gone now: commits it made are still on that branch"));
         assert!(gone.wire().is_none() && !usable(&gone), "nothing is left to go to");
+    }
+
+    #[test]
+    fn work_that_follows_goes_on_in_a_worktree_only_while_it_is_there() {
+        let dir = folder(BOT, &task()).expect("a folder");
+        let path = dir.to_string_lossy().into_owned();
+        let in_use =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::InUse };
+        // Its thread removed it: the work that follows goes on in the folder, and its report says it is gone.
+        let mut held = Some(in_use.clone());
+        assert!(hand_on(&mut held).is_none());
+        assert_eq!(held.as_ref().map(|w| w.left), Some(Left::Gone));
+        assert!(!gone_meanwhile(held.as_mut().expect("kept")), "once");
+        let mut kept = Some(Worktree { left: Left::Kept, ..in_use.clone() });
+        assert!(hand_on(&mut kept).is_none() && kept.is_some_and(|w| w.left == Left::Kept), "only one in use");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let mut there = Some(in_use);
+        assert_eq!(hand_on(&mut there).map(|w| w.left), Some(Left::InUse));
+        assert!(there.is_none(), "handed on");
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[tokio::test]

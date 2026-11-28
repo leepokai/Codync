@@ -79,7 +79,7 @@ struct ModelPanel: View {
         // The one in use is never folded away.
         .onChange(of: models.catalog == nil) { unfoldSelected() }
         .onAppear(perform: unfoldSelected)
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0) }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
     }
 
     /// The agent in use, a menu of the agents' logins; then search.

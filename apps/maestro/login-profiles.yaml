@@ -66,8 +66,8 @@ onFlowComplete:
           file: login-profiles.js
           env:
             STEP: moved
-      # Add login profile…, at the end of the agent list, opens the agent's setup, which lists the account and removes
-      # it now that no bot uses it.
+      # Add login profile…, at the end of the agent list, opens the agent's login profiles page, which lists the account
+      # and removes it now that no bot uses it.
       - tapOn: ".*· ${output.profiles.home}"
       # Searching keeps it at the end of a short list.
       - tapOn: "Search agents"

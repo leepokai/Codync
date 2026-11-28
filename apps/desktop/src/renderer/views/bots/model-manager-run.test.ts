@@ -1,0 +1,266 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { RosterItem } from '../../store/app-model'
+import { applyBatch, createBatchRuns, pauseBatch, type BatchOutcome } from './model-manager-run.ts'
+import { runTally, countApplied, countFailure, tallyBody, type ApplyPlan } from './model-manager-logic.ts'
+
+/** The words the sheet passes a batch, as the view translates them. */
+const words = {
+  pauseText: (paused: boolean) => (paused ? 'Paused' : 'Resumed'),
+  notApplied: 'Not applied on this computer',
+  applied: 'Applied',
+  guard: (computer: string) => `Update Codync on ${computer} to apply models safely`,
+  error: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}
+
+type Call = { method: string; body: Record<string, unknown> }
+
+/**
+ * A roster row whose computer answers through `answer`, recording every call. `before` runs while the link wakes,
+ * so a test can cancel the run in that window. `hello` is what the computer said about itself; `computer` names it,
+ * so rows on different computers don't share a catalog.
+ */
+const row = (
+  botId: string,
+  answer: (method: string, body: Call['body']) => unknown,
+  options: { before?: () => Promise<void>; hello?: Record<string, unknown>; computer?: string } = {},
+) => {
+  const calls: Call[] = []
+  const client = {
+    call: async (method: string, body: Record<string, unknown>) => {
+      calls.push({ method, body })
+      return answer(method, body)
+    },
+  }
+  const store = {
+    hello: options.hello ?? { modelManagerApplyGuard: true },
+    ready: async () => {
+      if (options.before) await options.before()
+      return client
+    },
+  }
+  const computer = options.computer ?? 'mac'
+  const item = {
+    ref: { computerId: computer, botId },
+    bot: { id: botId, name: botId, backend: 'claude', loginProfile: null, lastMessage: null },
+    computer: { id: computer, name: computer },
+    store,
+  } as unknown as RosterItem
+  return { item, calls }
+}
+
+/** Nothing hidden: every checked row the batch captured is still shown. */
+const allShown = (items: RosterItem[]) => () => new Set(items.map((i) => `${i.ref.computerId}/${i.ref.botId}`))
+
+/** A run already started, for the tests that only need one. */
+const started = () => {
+  const runs = createBatchRuns()
+  const run = runs.begin()
+  assert.ok(run, 'the first batch starts')
+  return { runs, run }
+}
+
+test('one batch at a time: a second begin waits, a cancel goes stale and a closed sheet refuses', () => {
+  const runs = createBatchRuns()
+  const first = runs.begin()
+  assert.ok(first)
+  assert.equal(runs.begin(), null, 'a batch still running is not started twice')
+  assert.deepEqual([first.live(), first.open()], [true, true])
+
+  runs.cancel()
+  assert.deepEqual([first.live(), first.open()], [false, true], 'a changed pick is stale but the sheet stays open')
+  first.done()
+  const second = runs.begin()
+  assert.ok(second, 'the next batch starts once the first is done')
+
+  runs.close()
+  assert.deepEqual([second.live(), second.open()], [false, false], 'a closed sheet is stale and closed')
+  assert.equal(runs.begin(), null, 'a closed sheet starts nothing')
+})
+
+test('a pause the computer confirmed is applied, with the patch the pause change sends', async () => {
+  const { item, calls } = row('b1', () => ({ bot: { paused: true } }))
+  const { run } = started()
+  const reported: Record<string, BatchOutcome> = {}
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 1, failed: 0, unconfirmed: 0, error: 0 })
+  assert.deepEqual(calls, [{ method: 'updateBot', body: { id: 'b1', paused: true } }])
+  assert.deepEqual(reported, { 'mac/b1': { ok: true, text: 'Paused' } })
+})
+
+test('a computer that answers without the flag is unconfirmed, not applied and not an error', async () => {
+  const { item } = row('b1', () => ({ bot: {} }))
+  const { run } = started()
+  const reported: Record<string, BatchOutcome> = {}
+  const tally = await pauseBatch([item], false, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 1, error: 0 })
+  assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Not applied on this computer' } })
+})
+
+test('a pause call that failed is its own kind, not the echo failure', async () => {
+  const { item } = row('b1', () => {
+    throw new Error('Your computer is offline.')
+  })
+  const { run } = started()
+  const reported: Record<string, BatchOutcome> = {}
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 0, error: 1 })
+  assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
+})
+
+test('a pause batch counts each row once, and a hidden row is left alone', async () => {
+  const confirmed = row('b1', () => ({ bot: { paused: true } }))
+  const failed = row('b2', () => {
+    throw new Error('nope')
+  })
+  const hidden = row('b3', () => ({ bot: { paused: true } }))
+  const items = [confirmed.item, failed.item, hidden.item]
+  const { run } = started()
+  const shown = () => new Set(['mac/b1', 'mac/b2'])
+  const tally = await pauseBatch(items, true, run, shown, words, () => {})
+
+  assert.deepEqual(tally, { requested: 3, applied: 1, failed: 1, unconfirmed: 0, error: 1 })
+  assert.equal(hidden.calls.length, 0, 'a bot the filter hides is never sent a write')
+})
+
+test('a pause whose run went stale while the link woke never writes, even though the host would answer', async () => {
+  const { runs, run } = started()
+  const { item, calls } = row('b1', () => ({ bot: { paused: true } }), { before: async () => runs.cancel() })
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, () => {})
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 })
+  assert.deepEqual(calls, [])
+})
+
+test('an apply with the agent default writes the patch without reading a catalog', async () => {
+  const { item, calls } = row('b1', () => ({ bot: {} }))
+  const { run } = started()
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 1, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(appliedKeys, ['mac/b1'])
+  assert.deepEqual(calls.map((c) => c.method), ['updateBot'])
+  assert.deepEqual(calls[0]?.body, {
+    id: 'b1',
+    backend: 'claude',
+    loginProfile: null,
+    expectedLoginProfile: null,
+    model: null,
+    modelOptions: {},
+    command: null,
+  })
+  assert.deepEqual(reported, { 'mac/b1': { ok: true, text: 'Applied' } })
+})
+
+test('an apply reads a fresh catalog once, then saves each row the catalog verified', async () => {
+  const one = row('b1', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
+  const two = row('b2', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
+  // One computer, one login: the second row reuses the first read.
+  const items = [one.item, two.item]
+  const { run } = started()
+  const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
+  const { tally } = await applyBatch(plan, run, allShown(items), words, () => {})
+
+  assert.equal(tally.applied, 2)
+  assert.equal(one.calls.filter((c) => c.method === 'agentModels').length, 1)
+  assert.deepEqual(one.calls[0], { method: 'agentModels', body: { backend: 'claude', refresh: true } })
+  assert.deepEqual(two.calls.map((c) => c.method), ['updateBot'])
+})
+
+test('every refused row counts in its own kind, and nothing is written for it', async () => {
+  // One computer each: a catalog is read once per computer and login, so rows sharing one would share a verdict.
+  const missing = row('b1', () => ({ models: [{ id: 'sonnet', name: 'sonnet' }] }), { computer: 'c1' })
+  const unreadable = row('b2', () => {
+    throw new Error('Your computer is offline.')
+  }, { computer: 'c2' })
+  const settings = row('b3', () => ({
+    currentModelId: 'opus',
+    models: [{ id: 'opus', name: 'opus', options: [{ id: 'effort', name: 'Effort', values: [{ id: 'low', name: 'low' }] }] }],
+  }), { computer: 'c3' })
+  // These two list the chosen values, so the settings check lets them reach the guard and the save.
+  const bothEfforts = { models: [{ id: 'opus', name: 'opus', options: [{ id: 'effort', name: 'Effort', values: [{ id: 'low', name: 'low' }, { id: 'high', name: 'high' }] }] }] }
+  const guarded = row('b4', () => bothEfforts, { hello: { modelManagerApplyGuard: false }, computer: 'c4' })
+  const saving = row('b5', (method) => {
+    if (method === 'agentModels') return bothEfforts
+    throw new Error('refused')
+  }, { computer: 'c5' })
+  const items = [missing.item, unreadable.item, settings.item, guarded.item, saving.item]
+  const { run } = started()
+  const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: { effort: 'high' } }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, {
+    requested: 5,
+    applied: 0,
+    failed: 5,
+    modelMissing: 1,
+    catalogUnreadable: 1,
+    settingsRejected: 1,
+    hostGuard: 1,
+    saveError: 1,
+  })
+  assert.deepEqual(appliedKeys, [])
+  // A refused row is never written; the guard and the failed save are the only ones that reached updateBot.
+  assert.deepEqual(guarded.calls.map((c) => c.method), ['agentModels'], 'an older host is refused before a save')
+  assert.deepEqual(saving.calls.map((c) => c.method), ['agentModels', 'updateBot'], 'the failed save is the one write')
+  assert.match(reported['c1/b1']?.text ?? '', /Not available on c1/)
+})
+
+test('a bot the filter hides is never read or written by an apply', async () => {
+  const shown = row('b1', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
+  const hidden = row('b2', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
+  const items = [shown.item, hidden.item]
+  const { run } = started()
+  const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
+  const { tally } = await applyBatch(plan, run, () => new Set(['mac/b1']), words, () => {})
+
+  assert.equal(tally.applied, 1)
+  assert.deepEqual(hidden.calls, [])
+})
+
+test('an apply that went stale while the link woke never writes, and its rows are the remainder', async () => {
+  const { runs, run } = started()
+  const { item, calls } = row('b1', () => ({ bot: {} }), { before: async () => runs.cancel() })
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, () => {})
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(appliedKeys, [])
+  assert.deepEqual(calls, [])
+})
+
+test('the apply event names the five kinds in the catalog snake_case, and they sum to failed', () => {
+  const tally = runTally(5)
+  countApplied(tally)
+  for (const failure of ['modelMissing', 'catalogUnreadable', 'settingsRejected', 'hostGuard', 'saveError'] as const)
+    countFailure(tally, failure)
+  const body = tallyBody(tally)
+
+  assert.deepEqual(Object.keys(body).sort(), [
+    'applied',
+    'catalog_unreadable',
+    'failed',
+    'host_guard',
+    'model_missing',
+    'requested',
+    'save_error',
+    'settings_rejected',
+  ])
+  assert.equal(body.model_missing + body.catalog_unreadable + body.settings_rejected + body.host_guard + body.save_error, body.failed)
+})

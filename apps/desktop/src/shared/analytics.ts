@@ -106,8 +106,28 @@ export type AnalyticsEvent =
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   | { event: 'desktop_notifications_set'; on: boolean }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
-  | { event: 'model_manager_applied'; requested: number; applied: number; failed: number }
-  | { event: 'bot_manager_paused'; requested: number; applied: number; failed: number; paused: boolean }
+  | {
+      event: 'model_manager_applied'
+      requested: number
+      applied: number
+      failed: number
+      /** One count per failure kind; the five always sum to `failed`. */
+      model_missing: number
+      catalog_unreadable: number
+      settings_rejected: number
+      host_guard: number
+      save_error: number
+    }
+  | {
+      event: 'bot_manager_paused'
+      requested: number
+      applied: number
+      failed: number
+      /** The two failure kinds; they always sum to `failed`. */
+      unconfirmed: number
+      error: number
+      paused: boolean
+    }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

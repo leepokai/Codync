@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { AgentModels } from '@shared/agent-models'
 import { isGroup } from '@shared/models'
 import { AgentIcon, agentTint } from '../../components/AgentIcon'
 import { AvatarWithStatus } from '../../components/Avatar'
@@ -17,10 +16,10 @@ import { matchItems } from '../palette-items'
 import { botItems } from '../search-items'
 import { ModelPicker } from './ModelPicker'
 import { useAgentModels } from './agent-models'
-import { pauseEcho } from '@shared/old-host'
 import { errorText } from './drafts'
 import { loginSeats } from './seats'
-import { agentNameOf, allKeys, applyPatch, applyTargets, catalogRequest, clampSheetSize, computerBackends, countApplied, countedPause, countFailure, defaultSheetSize, loginNameOf, loginProfileFor, modelPathWords, needsCatalog, pausePatch, providerOptions, remainingTargets, resizeFrom, rowModelPath, runTally, SHEET_MIN, stepSize, planRows, toggleKey, type ApplyPlan, type CatalogCheck } from './model-manager-logic'
+import { agentNameOf, allKeys, applyTargets, clampSheetSize, computerBackends, defaultSheetSize, loginNameOf, modelPathWords, pauseTally, providerOptions, resizeFrom, rowModelPath, runTally, SHEET_MIN, stepSize, tallyBody, toggleKey, type ApplyPlan, type ApplyTally } from './model-manager-logic'
+import { applyBatch, createBatchRuns, pauseBatch } from './model-manager-run'
 import '../search-palette.css'
 import './model-manager.css'
 
@@ -171,10 +170,9 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
   const [checked, setChecked] = useState<Set<string>>(() => new Set())
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [applying, setApplying] = useState(false)
-  const busy = useRef(false)
-  const alive = useRef(true)
-  const run = useRef(0)
-  useEffect(() => () => { alive.current = false }, [])
+  // One batch at a time, and no write from a run a changed pick or a closed sheet has left behind.
+  const [runs] = useState(createBatchRuns)
+  useEffect(() => () => runs.close(), [runs])
   const models = useAgentModels(pick.backend)
   // A custom command needs the editor's command field, which a batch apply can't supply, so it is not
   // offered. The rail is the one every picker shows (loginSeats), but one seat per agent — its default
@@ -189,7 +187,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
       // The editor's own rule (@shared/fallbacks' withBackend, which shapes a whole BotDraft): a seat on
       // the same agent keeps the model, another agent starts fresh — keep the two in step.
       if (b.id === pick.backend) return
-      run.current++
+      runs.cancel()
       setOutcomes({})
       setPick({ backend: b.id, model: null, modelOptions: {} })
     },
@@ -243,42 +241,31 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
 
   // Pause or resume every checked bot the filter still shows. The patch is `{ id, paused }` only.
   // Trust the echo: a host that ignores the field still returns success, and that is not Paused.
+  // The batch runs through the row's own computer; `unconfirmed` and `error` tell the two
+  // failures apart in the event.
   const setPausedAll = async (paused: boolean) => {
     const chosen = targets.chosen
-    if (!chosen.length || busy.current) return
-    const myRun = run.current
-    busy.current = true
+    const batch = runs.begin()
+    if (!chosen.length || !batch) return
     setApplying(true)
     setOutcomes({})
-    let applied = 0
-    let failed = 0
+    let tally = pauseTally(chosen.length)
     try {
-      for (const item of chosen) {
-        if (!alive.current || run.current !== myRun) return
-        const key = refKey(item.ref)
-        if (remainingTargets([item], shownNow.current).length === 0) continue
-        try {
-          const client = await item.store.ready()
-          // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
-          if (!alive.current || run.current !== myRun) continue
-          if (remainingTargets([item], shownNow.current).length === 0) continue
-          const res = await client.call('updateBot', pausePatch(item.ref.botId, paused))
-          // The host has already answered. Count that echo even if the sheet closed while it was in flight.
-          const result = countedPause(pauseEcho(paused, res).applied, alive.current && run.current === myRun)
-          if (result.tally === 'applied') applied++
-          else failed++
-          if (result.show) {
-            const text = result.tally === 'applied' ? tr(paused ? 'Paused' : 'Resumed') : tr('Not applied on this computer')
-            setOutcomes((o) => ({ ...o, [key]: { ok: result.tally === 'applied', text } }))
-          }
-        } catch (e) {
-          failed++
-          if (alive.current && run.current === myRun) setOutcomes((o) => ({ ...o, [key]: { ok: false, text: errorText(e) } }))
-        }
-      }
+      tally = await pauseBatch(
+        chosen,
+        paused,
+        batch,
+        () => shownNow.current,
+        {
+          pauseText: (on) => tr(on ? 'Paused' : 'Resumed'),
+          notApplied: tr('Not applied on this computer'),
+          error: errorText,
+        },
+        (key, outcome) => setOutcomes((o) => ({ ...o, [key]: outcome })),
+      )
     } finally {
-      analytics.track({ event: 'bot_manager_paused', requested: chosen.length, applied, failed, paused })
-      busy.current = false
+      analytics.track({ event: 'bot_manager_paused', ...tally, paused })
+      batch.done()
       setApplying(false)
     }
   }
@@ -287,103 +274,41 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
     // Only the checked bots the filter still shows (pinned by applyTargets' tests): hidden
     // checked bots are left exactly as they are, so nothing the user cannot see is written.
     const chosen = targets.chosen
-    if (!chosen.length || busy.current) return
-    const myRun = run.current
-    const backend = pick.backend
-    const model = pick.model?.trim() || null
-    const options = { ...pick.modelOptions }
-    busy.current = true
+    const batch = runs.begin()
+    if (!chosen.length || !batch) return
+    const plan: ApplyPlan = { items: chosen, backend: pick.backend, model: pick.model?.trim() || null, options: { ...pick.modelOptions } }
     setApplying(true)
     setOutcomes({})
     // Counted as the run goes, so the event can say what went wrong by kind, with no text and no ids: the five
     // kinds always sum to `failed`.
-    const tally = runTally(chosen.length)
-    // What this run changed: an applied bot leaves the selection afterwards, so a later Apply can
-    // never sweep it up again by surprise.
-    const appliedKeys = new Set<string>()
-    const catalogs: Record<string, CatalogCheck> = {}
-    // A computer is read once per login: two of its bots on different profiles can see different
-    // models, so the catalog check must use the same profile the save will keep.
-    const catalogKey = (item: RosterItem) => `${item.ref.computerId}\u0000${loginProfileFor(item.bot, backend) ?? ''}`
+    let outcome: { tally: ApplyTally; appliedKeys: string[] } = { tally: runTally(chosen.length), appliedKeys: [] }
     try {
-      if (needsCatalog(backend, model, options)) {
-        for (const item of chosen) {
-          if (!alive.current || run.current !== myRun) return
-          if (remainingTargets([item], shownNow.current).length === 0) continue
-          const key = catalogKey(item)
-          if (key in catalogs) continue
-          const loginProfile = loginProfileFor(item.bot, backend)
-          catalogs[key] = await item.store
-            .ready()
-            .then(async (client): Promise<CatalogCheck> => {
-              // The wait for a reconnect may outlast the run: re-check before anything is read.
-              if (!alive.current || run.current !== myRun) return { kind: 'error' }
-              // A new read, not the list the computer kept: a kept list may be minutes old and would
-              // judge this save against models the agent no longer offers (or miss ones it added).
-              const catalog = await client.call<AgentModels>('agentModels', catalogRequest(backend, loginProfile), 300_000)
-              return { kind: 'ok', catalog }
-            })
-            .catch((): CatalogCheck => ({ kind: 'error' }))
-        }
-      }
-      const plan: ApplyPlan = { items: chosen, backend, model, options }
-      const rows = planRows(plan, (item) => catalogs[catalogKey(item)] ?? { kind: 'none' })
-      for (const row of rows) {
-        if (!alive.current || run.current !== myRun) return
-        const key = refKey(row.item.ref)
-        if (remainingTargets([row.item], shownNow.current).length === 0) continue
-        if (!row.ok) {
-          countFailure(tally, row.refusal)
-          setOutcomes((o) => ({ ...o, [key]: { ok: false, text: row.reason } }))
-          continue
-        }
-        // An older host cannot make the login expectation atomic with its save, so fail this row
-        // rather than silently restoring the login the catalog check used.
-        if (row.item.store.hello?.modelManagerApplyGuard !== true) {
-          countFailure(tally, 'hostGuard')
-          const text = tr('Update Codync on {computer} to apply models safely').replace('{computer}', () => row.item.computer.name)
-          setOutcomes((o) => ({ ...o, [key]: { ok: false, text } }))
-          continue
-        }
-        try {
-          // The patch pins the login whose catalog was checked. The host requires that login to
-          // still be current under the save lock, so a change from another window or device is
-          // never overwritten. Other fields merge over the bot's current state as before.
-          const patch = applyPatch(row.item, plan)
-          await row.item.store
-            .ready()
-            .then((client) => {
-              // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
-              if (!alive.current || run.current !== myRun) return 'skipped'
-              if (remainingTargets([row.item], shownNow.current).length === 0) return 'skipped'
-              return client.call('updateBot', patch).then((): 'sent' | 'skipped' => 'sent')
-            })
-            .then((sent) => {
-              if (sent !== 'sent') return
-              countApplied(tally)
-              appliedKeys.add(key)
-              if (alive.current && run.current === myRun) setOutcomes((o) => ({ ...o, [key]: { ok: true, text: tr('Applied') } }))
-            })
-        } catch (e) {
-          countFailure(tally, 'saveError')
-          if (alive.current && run.current === myRun) setOutcomes((o) => ({ ...o, [key]: { ok: false, text: errorText(e) } }))
-        }
-      }
+      outcome = await applyBatch(
+        plan,
+        batch,
+        () => shownNow.current,
+        {
+          applied: tr('Applied'),
+          guard: (computer) => tr('Update Codync on {computer} to apply models safely').replace('{computer}', () => computer),
+          error: errorText,
+        },
+        (key, rowOutcome) => setOutcomes((o) => ({ ...o, [key]: rowOutcome })),
+      )
     } finally {
-      busy.current = false
+      batch.done()
       setApplying(false)
       // An applied bot leaves the selection; failed or never-reached bots stay checked, so a
       // retry keeps exactly what still needs work and nothing lands twice by accident. Before the
       // analytics event: even a throwing tracker cannot leave the old selection live.
-      if (alive.current && appliedKeys.size > 0)
+      if (batch.open() && outcome.appliedKeys.length > 0)
         setChecked((set) => {
           const next = new Set(set)
-          for (const key of appliedKeys) next.delete(key)
+          for (const key of outcome.appliedKeys) next.delete(key)
           return next
         })
       // One event per apply, whatever ended it: closed mid-run, pick changed mid-run, or completed.
       // Rows the run never reached are the remainder (requested - applied - failed).
-      analytics.track({ event: 'model_manager_applied', ...tally })
+      analytics.track({ event: 'model_manager_applied', ...tallyBody(outcome.tally) })
     }
   }
 
@@ -395,7 +320,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
         models={models}
         seats={seats}
         model={{ id: pick.model, options: pick.modelOptions }}
-        set={(m) => { run.current++; setOutcomes({}); setPick((p) => ({ ...p, model: m.id, modelOptions: m.options })) }}
+        set={(m) => { runs.cancel(); setOutcomes({}); setPick((p) => ({ ...p, model: m.id, modelOptions: m.options })) }}
       />
       <div className="palette-field">
         <Icon name="magnifyingglass" size={15} color="var(--secondary)" />

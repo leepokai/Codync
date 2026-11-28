@@ -120,21 +120,21 @@ export const allKeys = (items: RosterItem[]) => items.map((i) => refKey(i.ref))
 /** Why an apply failed, in the five kinds the event counts: a refused row's kind, the host's guard, or the save. */
 export type ApplyFailure = PlanRefusal | 'hostGuard' | 'saveError'
 
+/** A run's counts: what it asked for, what landed, what failed, and one count per failure kind. */
+export type Tally<K extends string> = { requested: number; applied: number; failed: number } & Record<K, number>
+
 /**
- * An apply run's counts, in the shape the event sends. The five failure kinds always sum to `failed`: every refusal
- * is counted once in `failed` and once in its own kind, so the event can say what went wrong without any text, model
- * id or bot id.
+ * An apply run's counts. The five failure kinds always sum to `failed`: every refusal is counted once in `failed` and
+ * once in its own kind, so the event can say what went wrong without any text, model id or bot id. `tallyBody` names
+ * the counts the way the event sends them.
  */
-export type ApplyTally = {
-  requested: number
-  applied: number
-  failed: number
-  modelMissing: number
-  catalogUnreadable: number
-  settingsRejected: number
-  hostGuard: number
-  saveError: number
-}
+export type ApplyTally = Tally<ApplyFailure>
+
+/** Why one bulk pause or resume did not land: the computer did not confirm the flag, or the call itself failed. */
+export type PauseFailure = 'unconfirmed' | 'error'
+
+/** A bulk pause run's counts. Its two failure kinds always sum to `failed`. */
+export type PauseTally = Tally<PauseFailure>
 
 export const runTally = (requested: number): ApplyTally => ({
   requested,
@@ -147,16 +147,40 @@ export const runTally = (requested: number): ApplyTally => ({
   saveError: 0,
 })
 
+export const pauseTally = (requested: number): PauseTally => ({
+  requested,
+  applied: 0,
+  failed: 0,
+  unconfirmed: 0,
+  error: 0,
+})
+
 /** One save that landed. */
-export const countApplied = (tally: ApplyTally) => {
+export const countApplied = <K extends string>(tally: Tally<K>) => {
   tally.applied += 1
 }
 
 /** One save that did not: counted in `failed` and in the kind that stopped it. */
-export const countFailure = (tally: ApplyTally, failure: ApplyFailure) => {
+export const countFailure = <K extends string>(tally: Tally<K>, failure: K) => {
+  const counts = tally as Record<K, number>
   tally.failed += 1
-  tally[failure] += 1
+  counts[failure] += 1
 }
+
+/**
+ * An apply tally as `model_manager_applied` sends it. The catalog names the counts in snake_case, so each kind has a
+ * wire name of its own; the five still always sum to `failed`.
+ */
+export const tallyBody = (tally: ApplyTally) => ({
+  requested: tally.requested,
+  applied: tally.applied,
+  failed: tally.failed,
+  model_missing: tally.modelMissing,
+  catalog_unreadable: tally.catalogUnreadable,
+  settings_rejected: tally.settingsRejected,
+  host_guard: tally.hostGuard,
+  save_error: tally.saveError,
+})
 
 /**
  * How many checked bots the current filter hides. They stay checked, and Apply leaves them

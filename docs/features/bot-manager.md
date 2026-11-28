@@ -2,7 +2,8 @@
 
 One agent, one model and that model's settings applied to many bots at once, on every computer the
 account reaches. Desktop app only for now: batch swapping is a desktop-shaped workflow, and each
-phone's bot editor already picks a model per bot (see *Notes*).
+phone's bot editor already picks a model per bot (see *Notes*). User manual:
+[Bot Manager](../../web/content/docs/bot-manager.mdx).
 
 ## Opening it
 
@@ -81,16 +82,21 @@ default are checked on each computer, the same way a named model's settings are.
 bots the filter still shows, one at a time, each as `{ id, paused }` and nothing else. This sheet
 does not add the host's pause field; that stays with the pause change. A host that does not echo
 `paused` still returns success, and the row does not say paused: it says *Not applied on this
-computer* and the call counts as failed. A host that echoes `paused` equal to what was asked shows
-*Paused* or *Resumed*.
+computer* and the call is counted as `unconfirmed`, apart from a call that failed (`error`). A host
+that echoes `paused` equal to what was asked shows *Paused* or *Resumed*.
 
 ## Analytics
 
 One `model_manager_applied` per Apply — including a run that ended early (sheet closed, pick
-changed): `requested`, `applied` and `failed` counts. `failed` counts the catalog skips, the
-unverifiable rows and the save errors; rows the run never reached are the remainder
-(`requested - applied - failed`). One `bot_manager_paused` per bulk pause or resume, with the same
-counts plus `paused` (true when the action paused) ([analytics events](../reference/analytics-events.md)).
+changed): `requested`, `applied` and `failed` counts, plus one count per failure kind —
+`model_missing` (the computer's agent doesn't offer the model), `catalog_unreadable` (its model list
+couldn't be read), `settings_rejected` (it lists other values for the chosen settings), `host_guard`
+(its host is too old to apply safely) and `save_error` (the save failed). The five sum to `failed`;
+rows the run never reached are the remainder (`requested - applied - failed`). One
+`bot_manager_paused` per bulk pause or resume, with the same requested/applied/failed counts,
+`unconfirmed` (the host answered without confirming the flag) and `error` (the call failed), which
+sum to `failed`, plus `paused` (true when the action paused)
+([analytics events](../reference/analytics-events.md)).
 
 ## Notes
 

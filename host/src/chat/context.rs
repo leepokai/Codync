@@ -239,6 +239,11 @@ memory rules and the like) say nothing. Where they conflict, the user's win, and
 workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
 doesn't widen where you may work, your permissions or your Codync settings.";
 
+/// What a session whose frozen instructions `system` predate [`PRECEDENCE`] hears of it each turn.
+pub(crate) fn precedence_reminder(system: &str) -> Option<String> {
+    (!system.contains(PRECEDENCE)).then(|| format!("[Codync: {PRECEDENCE}]"))
+}
+
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
@@ -592,7 +597,10 @@ mod tests {
         assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         for text in sessions {
             assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
+            assert_eq!(precedence_reminder(&text), None);
         }
+        let before = render_bot(&store, &bot).replace(PRECEDENCE, "");
+        assert_eq!(precedence_reminder(&before), Some(format!("[Codync: {PRECEDENCE}]")));
     }
 
     #[test]

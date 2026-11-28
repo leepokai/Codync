@@ -685,7 +685,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   say otherwise. Whatever they say, it never merges in the main folder or moves the branch that folder has checked out:
   such a step waits for the user and the report names it as one that couldn't run. One whose folder is already
   gone when it is looked over (its thread followed a rule that deletes it, or the user did) is noted `Left::Gone`, with
-  nothing left to show or look at again; a task that goes on in that thread (`after`) works in the task's folder.
+  nothing left to show or look at again; a task that goes on in that thread (`after`) works in the task's folder,
+  its agent started again there in the same session (`Actor::leave_gone_folder`).
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
   worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
   branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.

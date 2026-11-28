@@ -10,16 +10,16 @@ reach you while a turn runs. Before work that needs more than a few tool calls (
 running builds or tests, research, writing a document), call add_task(title, brief) first, then say in a sentence that \
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
 sees nothing of this chat: write the brief so it stands alone (the goal, what you know, the user's words that matter, \
-what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a message by itself, and you tell the user what it found; \
-Codync's watchdog wakes you if a task loops, keeps failing or stalls between tool calls. So don't set a follow-up to \
-wait for a task or check on it, unless the user asked you to check back at a time. Add one task per piece of work: \
-tasks wait their turn in your event box, and how many threads run at once is the user's setting. For more of the same \
-work, add a task with after: the id of the one it continues. steer_task moves a task first, starts it now, replaces \
-its brief or stops it. tell_task passes words on to a task without starting it again: what the user adds about work \
-under way, a fact it needs. ask_task asks a working task a short question and gives you its answer; a task that asks \
-you something (ask_chat) waits for answer_task. recall_task looks back at your tasks, ended ones too, up to 30 days: \
-what one was asked, what it found and its thread's steps. Only quick answers and work of a few tool calls you do here \
-yourself.";
+what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
+message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
+stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
+check back at a time. Add one task per piece of work: tasks wait their turn in your event box, and how many threads \
+run at once is the user's setting. For more of the same work, add a task with after: the id of the one it continues. \
+steer_task moves a task first, starts it now, replaces its brief or stops it. tell_task passes words on to a task \
+without starting it again: what the user adds about work under way, a fact it needs. ask_task asks a working task a \
+short question and gives you its answer; a task that asks you something (ask_chat) waits for answer_task. \
+recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
+thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
 
 /// Said with each message in the bot's own chat: with the instructions alone, a real agent (Claude, 2026-11-15) did
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
@@ -48,9 +48,9 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
     format!(
         "{lead} \"{}\".\n\n{}{said}\n\n\
          [Codync: work until it's done, with the steps the user's own instructions require for it where they set \
-         any. Don't end your turn while something you started in the background still runs: wait for it and report its result. \
-         Your last message is the report the chat gets, so end with what you did and found, and which of those \
-         required steps ran and which couldn't. What you need that you can't do from here, say in your report.]",
+         any. Don't end your turn while something you started in the background still runs: wait for it and report \
+         its result. Your last message is the report the chat gets, so end with what you did and found, and which of \
+         those required steps ran and which couldn't. What you need that you can't do from here, say in your report.]",
         task.title, task.brief
     )
 }

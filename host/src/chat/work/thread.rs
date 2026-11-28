@@ -139,12 +139,21 @@ fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig)
     // the look until no message can come if that ever shows.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
-    } else if !Path::new(&thread.cwd).is_dir() {
-        // Its worktree went (it had nothing in it, or its folder is gone): the folder a thread without one works in.
-        thread.cwd = task.folder(owner);
-        let _g = hub.emit_lock.locked();
-        hub.store.save_bot(thread)?;
+    } else {
+        back_to_folder(hub, owner, task, thread)?;
     }
+    Ok(())
+}
+
+/// Moves `thread`, on `owner`'s `task`, to the task's folder when the one it works in is gone (its worktree had
+/// nothing in it and went, or its thread removed it): the folder a thread without one works in.
+pub(super) fn back_to_folder(hub: &Hub, owner: &BotConfig, task: &Task, thread: &mut BotConfig) -> Result<()> {
+    if Path::new(&thread.cwd).is_dir() {
+        return Ok(());
+    }
+    thread.cwd = task.folder(owner);
+    let _g = hub.emit_lock.locked();
+    hub.store.save_bot(thread)?;
     Ok(())
 }
 

@@ -1451,6 +1451,32 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     assert!(folder(&third).join("made.txt").exists() && branches().contains("codync/third"));
     assert!(!dir.join("made.txt").exists(), "not in the bot's folder");
 
+    // A thread that removed its worktree, as a project's rules may ask once its work is merged (Windows can't remove
+    // a folder its process is in): the report says the folder is gone, and nothing points at it any more.
+    if !cfg!(windows) {
+        host.reply(&bot, "ADD Fourth|HOLD:fourth REMOVE").await;
+        let fourth = in_worktree(&host, &bot, "Fourth").await;
+        std::fs::write(folder(&fourth).join("release-fourth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fourth").await;
+        assert!(report.contains("on branch codync/fourth, whose folder is gone now"), "{report}");
+        assert!(task(&host, &bot, "Fourth", "done").await["worktree"].is_null());
+
+        // A task that follows one whose thread did so goes on in that session, its agent started again in the
+        // folder a thread without a worktree works in.
+        host.reply(&bot, "ADD Fifth|HOLD:fifth REMOVE").await;
+        let fifth = in_worktree(&host, &bot, "Fifth").await;
+        host.reply(&bot, "ADD Sixth|TOUCH|after=Fifth").await;
+        std::fs::write(folder(&fifth).join("release-fifth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Sixth").await;
+        assert!(report.contains("Report Sixth: next"), "{report}");
+        let sixth = task(&host, &bot, "Sixth", "done").await;
+        assert_eq!(sixth["thread"], fifth["thread"]);
+        assert!(sixth["worktree"].is_null() && task(&host, &bot, "Fifth", "done").await["worktree"].is_null());
+        assert!(dir.join("made.txt").exists() && task_prompts_in(&dir, "Sixth").len() == 1);
+        assert_eq!(sixth["folder"], json!(dir), "its thread works there now");
+        std::fs::remove_file(dir.join("made.txt")).unwrap();
+    }
+
     // With the switch off, a thread beside another works in the bot's folder as before.
     host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;
     host.reply(&bot, "ADD Plain|HOLD:plain").await;

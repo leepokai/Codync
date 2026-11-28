@@ -308,7 +308,10 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.began = began;
             task.thread = Some(thread.clone());
             task.worktree = inherited.or(task.worktree.take());
-            back_to_folder(hub, cfg, task, &thread)?;
+            // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
+            if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
+                super::thread::back_to_folder(hub, cfg, task, &mut row)?;
+            }
             plan.join.push((thread, task.clone()));
         } else {
             let thread = thread_bot(cfg, task);
@@ -341,19 +344,6 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
     }
     Ok(plan)
-}
-
-/// Moves `thread`, which `task` joins, back to the task's folder when the folder it works in is gone (a worktree it
-/// removed): a restarted actor starts there.
-fn back_to_folder(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str) -> Result<()> {
-    let Some(mut row) = hub.store.bot(thread)?.map(|row| row.config) else { return Ok(()) };
-    if std::path::Path::new(&row.cwd).is_dir() {
-        return Ok(());
-    }
-    row.cwd = task.folder(cfg);
-    let _g = hub.emit_lock.locked();
-    hub.store.save_bot(&row)?;
-    Ok(())
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's

@@ -43,6 +43,8 @@ impl Actor {
         let remind_artifacts = !snapshot.system.contains("publish_artifact");
         let remind_follow_ups = !snapshot.system.contains(crate::routines::BRIEF);
         let briefed_on_threads = snapshot.system.contains("add_task");
+        // In every chat it works in (its own, a group's, a thread's): the user's own settings come first.
+        let precedence = context::precedence_reminder(&snapshot.system);
         let mut prompt = text.to_owned();
         // The user's handoff first, then what the fallback chain carries in.
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
@@ -76,6 +78,9 @@ impl Actor {
         if as_bot && let Some((update, identity)) = context::profile_update(&self.hub.store, &snapshot, &self.cfg) {
             prompt = format!("{prompt}\n\n{update}");
             self.announce = Some((snapshot, identity));
+        }
+        if let Some(precedence) = precedence {
+            prompt = format!("{prompt}\n\n{precedence}");
         }
         // A thread's instructions are its own (`context::render`): the reminders below are for a bot's own sessions
         // opened before what they remind of.
@@ -188,6 +193,7 @@ impl Actor {
             r.message = message;
         });
 
+        self.leave_gone_folder().await;
         // A new thread that works beside another in one repository does so in a worktree of its own.
         let text = &self.enter_worktree(text).await;
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
@@ -323,6 +329,19 @@ impl Actor {
         let picked_up = self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg)).flatten();
         work::heard(&self.hub, &self.cfg, written);
         picked_up
+    }
+
+    /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now
+    /// (`work::thread::back_to_folder`): its agent starts again there, in the same session.
+    async fn leave_gone_folder(&mut self) {
+        if !self.cfg.is_thread() || tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir()) {
+            return;
+        }
+        let row = self.hub.store.bot(&self.cfg.id).ok().flatten();
+        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        self.base.cwd.clone_from(&cwd);
+        self.cfg.cwd = cwd;
+        self.kill_agent().await;
     }
 
     /// A thread's first turn: when its task gets a git worktree (`work::worktree`), the thread works there from here,

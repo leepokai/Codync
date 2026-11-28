@@ -198,25 +198,47 @@ async fn a_manager_pauses_and_resumes_a_bot() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A pause save takes the next pause number under its own lock (`Hub::pause_generation`), and a save hands back the
-/// target as it was inside that lock: a bot's actor keeps the newer of two pause commands that arrive out of order,
-/// and a manager's audit records what the save replaced, not a copy read before its approval card waited.
+/// Every save takes the next save number under its own lock (`Hub::pause_generation`), and a save hands back the
+/// target as it was inside that lock and as it wrote it: a bot's actor keeps the newer of two saves that arrive out
+/// of order, and a manager's audit records what the save replaced, not a copy read before its approval card waited.
 #[tokio::test]
-async fn a_pause_save_takes_its_number_and_hands_back_what_it_replaced() {
+async fn a_save_takes_its_number_and_hands_back_what_it_replaced() {
     let dir = std::env::temp_dir().join(format!("codync-manage-order-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let hub = hub(&dir);
     let start = hub.pause_generation();
     call(&hub, "lead", "update_bot", &json!({"botId": "dev", "name": "Dev II"})).await.unwrap();
-    assert_eq!(hub.pause_generation(), start, "a save that isn't about pausing takes no number");
+    assert_eq!(hub.pause_generation(), start + 1, "a save that isn't about pausing takes its number too");
     call(&hub, "lead", "update_bot", &json!({"botId": "dev", "paused": true})).await.unwrap();
-    assert_eq!(hub.pause_generation(), start + 1, "a pause takes the next number");
+    assert_eq!(hub.pause_generation(), start + 2, "a pause takes the next number");
     call(&hub, "lead", "update_bot", &json!({"botId": "dev", "paused": true})).await.unwrap();
-    assert_eq!(hub.pause_generation(), start + 1, "saving the flag it already has is no change");
-    let (value, replaced) = hub.update_bot_returning(&json!({"id": "dev", "paused": false})).unwrap();
+    assert_eq!(hub.pause_generation(), start + 3, "saving the flag it already has is a save too");
+    let (value, replaced, written) = hub.update_bot_returning(&json!({"id": "dev", "paused": false})).unwrap();
     assert!(replaced.paused, "the save hands back the bot it replaced");
     assert_eq!(value["paused"], json!(false));
-    assert_eq!(hub.pause_generation(), start + 2, "a resume takes the next number too");
+    assert!(!written.paused, "and the bot it wrote");
+    assert_eq!(hub.pause_generation(), start + 4, "a resume takes the next number too");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every save takes its own number, even one that doesn't touch the pause flag, and hands back the pair it wrote:
+/// an older save whose command lands late must not revert a newer name or instructions in the actor (#608 review,
+/// from #587).
+#[tokio::test]
+async fn every_save_takes_its_own_number_and_hands_back_the_pair_it_wrote() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-saves-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let started = hub.pause_generation();
+    let (_, first_before, first_written) = hub.update_bot_returning(&json!({"id": "dev", "name": "First"})).unwrap();
+    let (_, second_before, second_written) =
+        hub.update_bot_returning(&json!({"id": "dev", "description": "Second."})).unwrap();
+    assert_eq!(first_before.name, "dev", "the first save replaced the saved name");
+    assert_eq!(first_written.name, "First", "and hands back what it wrote");
+    // The second save's before is the first save's write, so its audit is its own pair and not a later re-read.
+    assert_eq!(second_before.name, "First");
+    assert_eq!(second_written.description.as_str(), "Second.");
+    assert!(hub.pause_generation() > started + 1, "a save that changes no pause flag still takes its own number");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

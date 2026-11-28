@@ -1,0 +1,32 @@
+The Bot Manager changes many bots' agent and model at once, from the desktop app. Each bot's own settings already pick a model on your phone and in the terminal, so use this when you want the same change across a lot of bots, or across several computers, in one go.
+
+## Open it
+
+Click the sliders button at the top of the bot list, left of the computer filter. In a narrow sidebar the same button sits under the rail actions. The Bot Manager opens over the chat window, and the list inside it is every bot on every computer your account reaches — the sidebar's computer filter doesn't narrow it. Groups aren't listed: they carry members, not a model of their own.
+
+## Choose an agent, model and settings
+
+The top of the sheet is the same picker a bot's settings use ([agents](/docs/agents#models-and-options)). Pick the agent, then the model; the model search also finds models by name, so typing `free` lists the free ones. The model's own settings, such as reasoning effort, are under it. Leaving the model at **Default** gives every checked bot its agent's default, which every computer allows. The picker's login rail shows each agent's default login, because that login chooses the model; each bot is still checked and saved on the login it already uses.
+
+## Choose the bots
+
+Check the bots to change. The search field filters by name, description and last message, and **Search models too** (on by default) also matches the agent, login profile and model a bot runs, so you can find every bot on a model. When the list spans more than one agent, the provider menu beside the search narrows it to one of them, and it lists only agents your bots actually run. **Select all** and **Unselect all** act on what the list is showing.
+
+A bot you checked and then hid with a filter stays checked and is not changed: the sheet says how many checked bots the filter hides, and Apply and Pause leave them alone.
+
+## Apply
+
+**Apply** gives each checked bot the chosen agent, model and settings, one bot at a time, in list order. Before it saves anything, Codync reads each computer's model list for the login that bot uses:
+
+- A bot whose agent doesn't offer the chosen model is skipped, and its row says **Not available on {computer}**.
+- A bot whose computer lists other values for the chosen settings is skipped, and its row says **Those settings aren't available on {computer}**.
+- A bot whose model list can't be read is not saved either: its row says **Couldn't check {computer}'s models**. Nothing unverified is written.
+- A computer running an older Codync that can't apply models safely is asked to update, and its bot is skipped.
+
+Each row then says ✓ **Applied**, the reason it was skipped, or the error the save returned, until you close the sheet. Bots that were applied leave the selection; the rest stay checked, so a retry picks up exactly what still needs work and nothing is saved twice. Closing the sheet or changing the pick stops the run at once — bots already saved keep their new model, and the ones not reached are left as they were.
+
+Applying a model restarts that bot's agent session. The chat history stays, and the agent starts fresh with the new model ([what changes with a model](/docs/bots#agent-and-model)).
+
+## Pause and resume in bulk
+
+**Pause checked** and **Resume checked** act on the same checked bots, one at a time, each with only its pause flag. A computer that can't confirm the change says **Not applied on this computer** on that row, and the bot is not counted as paused.

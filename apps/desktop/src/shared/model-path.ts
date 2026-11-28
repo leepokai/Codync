@@ -5,11 +5,13 @@
  * when there is nothing to name — a custom command has no model of its own, and a bot with no model
  * set has no path either.
  *
- * The manager's row builds the same shape from its own `rowModelPath` on its branch. This is the
- * roster's builder for that string; the manager's row cases are pinned in the test so the roster
- * prints what the manager documents. The parameters stay loose on purpose: a row can arrive from a
- * host snapshot that hasn't been narrowed yet, where a backend can still be a custom command's
- * object rather than an id, and a model can still arrive as a number.
+ * The manager's row (#575) builds the same shape from its own `rowModelPath` in
+ * `renderer/views/bots/model-manager-logic.ts`. This is the roster's builder for that string;
+ * the manager's row cases are pinned in the test so the roster prints what the manager documents.
+ * The two are deliberately independent copies: neither branch imports the other, so either merge
+ * order is correct and neither PR depends on the other. The parameters stay loose on purpose: a
+ * row can arrive from a host snapshot that hasn't been narrowed yet, where a backend can still be
+ * a custom command's object rather than an id, and a model can still arrive as a number.
  */
 export function modelPath(
   bot: { backend?: unknown; model?: unknown },
@@ -28,8 +30,9 @@ export function modelPath(
  * computer's own login has no id, so it adds nothing; a profile the computer hasn't named yet has no
  * name to show either — an unnamed profile's id is a uuid, which would read as noise.
  *
- * This is the same lookup the Model Manager's row does, kept here so the roster names a login the
- * way the manager does.
+ * This is the same lookup the Model Manager's row does in #575, kept here so the roster names a
+ * login the way the manager does. The two are deliberately independent copies: neither branch
+ * imports the other, so either merge order is correct and neither PR depends on the other.
  */
 export function loginNameOf(
   backends: ReadonlyArray<{ id: string; loginProfiles?: { id: string; name: string | null }[] | null }>,

@@ -377,6 +377,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
                 continue
             } ?: continue
+            // A row this window cannot hold is not decoded: reading and decoding its whole body on every snapshot
+            // only to throw it away is the cost this change exists to remove. The stub stays and counts what it kept.
+            val next = spent - row.cost + payload.length
+            if (next > budget) continue
             val decoded = try {
                 WireJson.decodeFromString<Entry>(payload)
             } catch (error: Exception) {
@@ -392,8 +396,6 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             val named = decoded.threadNamed()
             if (named.routingThreadId() != row.routingThread) continue
             if (named.status != "pending") continue
-            val next = spent - row.cost + payload.length
-            if (next > budget) continue
             spent = next
             kept[index] = KeptRow(named.withCheckedThread(row.routingThread), payload.length, row.routingThread)
         }

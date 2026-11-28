@@ -289,6 +289,45 @@ async fn create_and_update_bot_support_avatar_image_validation_persistence_and_c
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A setting changed after this call applied its patch must survive the rollback of another field.
+#[tokio::test]
+async fn rollback_keeps_settings_written_after_the_failed_patch() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let cloud_url = mock_icon_cloud().await;
+    hub.store.kv_set("test_cloud_url", &cloud_url).unwrap();
+
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(4, 4).write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
+    let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png_bytes.into_inner()));
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "avatarImage": data_url.clone()})).await.unwrap();
+    hub.store.kv_set("test_cloud_url", "").unwrap();
+
+    // The failing call applies `description`, then a later writer changes `color` before icons::set returns.
+    hub.store
+        .save_bot(&{
+            let mut cfg = hub.store.bot("dev").unwrap().unwrap().config;
+            cfg.avatar_color = "red".to_owned();
+            cfg
+        })
+        .unwrap();
+    let err = call(
+        &hub,
+        "lead",
+        "update_bot",
+        &json!({"botId": "dev", "instructions": "Partially saved", "avatarImage": data_url}),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("settings were rolled back"), "{err:#}");
+    let after = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(after.description, "", "this call's field was rolled back");
+    assert_eq!(after.avatar_color, "red", "a later writer's field survives");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// An image that can't be saved must roll back settings saved earlier in the same `update_bot` call.
 #[tokio::test]
 async fn update_bot_rolls_back_settings_when_the_avatar_cannot_be_saved() {
@@ -325,19 +364,27 @@ async fn update_bot_rolls_back_settings_when_the_avatar_cannot_be_saved() {
     assert_eq!(after.description, before.description, "settings rolled back on icon save failure");
     assert_eq!(notices(&hub, "lead"), notices_before, "a failed call sends no change notice");
     let mut saw_new = false;
-    let mut saw_restored = false;
+    let mut last_cmd = None;
     while let Ok(cmd) = commands.try_recv() {
         if let Cmd::Reconfigure(cfg) = cmd {
-            if cfg.description == "Partially saved" { saw_new = true } else { saw_restored = true }
+            saw_new |= cfg.description == "Partially saved";
+            last_cmd = Some(cfg.description);
         }
     }
-    assert!(saw_new && saw_restored, "the actor must end on the restored config, not the failed patch");
+    assert!(saw_new, "the actor first received the failed patch");
+    assert_eq!(last_cmd.as_deref(), Some(before.description.as_str()), "the actor's last config is restored");
+    let mut saw_new = false;
+    let mut saw_restored = false;
+    let mut last_event = None;
     while let Ok(event) = events.try_recv() {
         if event["type"] == "bot" {
-            if event["bot"]["instructions"] == "Partially saved" { saw_new = true } else { saw_restored = true }
+            saw_new |= event["bot"]["description"] == "Partially saved";
+            saw_restored |= event["bot"]["description"] == before.description;
+            last_event = Some(event["bot"]["description"].as_str().unwrap_or_default().to_owned());
         }
     }
-    assert!(saw_new && saw_restored, "clients must end with the restored config event");
+    assert!(saw_new && saw_restored, "clients saw both the new and the restored config event");
+    assert_eq!(last_event.as_deref(), Some(before.description.as_str()), "the clients' last event is restored");
     assert_eq!(
         crate::icons::snapshot(&hub.store).unwrap().icons.get(icon_key).map(|i| i.data_url.clone()),
         Some(saved_url),

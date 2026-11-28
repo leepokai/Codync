@@ -6,6 +6,7 @@ use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 impl Hub {
@@ -56,34 +57,56 @@ impl Hub {
         Ok(self.bot_value(&cfg.id).unwrap_or(Value::Null))
     }
 
-    /// Reverses an `update_bot` that was followed by a failed avatar write: restore the saved config, reconfigure the
-    /// actor and rebuild every side effect `update_bot` produced from that config.
-    pub(crate) fn restore_bot(&self, id: &str, before: &BotConfig) -> Result<()> {
-        let after = {
+    /// Reverses only the fields this call changed, and only where the stored value still equals what this call
+    /// applied. A later writer keeps its value. Returns the restored config when anything was rolled back.
+    pub(crate) fn restore_bot_fields(
+        &self,
+        id: &str,
+        before: &BotConfig,
+        applied: &BotConfig,
+        changed: &BTreeSet<String>,
+    ) -> Result<Option<BotConfig>> {
+        let (previous, restored) = {
             let _g = self.emit_lock.locked();
-            let after = self.store.bot(id)?.filter(|b| !b.deleted).map(|b| b.config);
-            self.store.save_bot(before)?;
-            after
-        };
-        if let Some(after) = after {
-            projects::changed(self, &after.projects, &before.projects);
-            crate::network::publish(self);
-            if !before.is_group() {
-                if crate::chat::memory::shared(&after) != crate::chat::memory::shared(before) {
-                    crate::chat::memory::changed(self, Some(id));
+            let row = self.store.bot(id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            let before_value = serde_json::to_value(before)?;
+            let applied_value = serde_json::to_value(applied)?;
+            let mut current = serde_json::to_value(&row.config)?;
+            let mut any = false;
+            for key in changed.iter().filter(|k| !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead")) {
+                if current[key] != applied_value[key] {
+                    continue; // a later writer changed it: keep its value
                 }
-                if after.fallbacks != before.fallbacks
-                    || after.thread_agent != before.thread_agent
-                    || after.thread_fallbacks != before.thread_fallbacks
-                {
-                    crate::chat::work::fallbacks_changed(self, before);
+                if current[key] == before_value[key] {
+                    continue; // already the old value
                 }
-                self.send_cmd(id, Cmd::Reconfigure(Box::new(before.clone())))?;
+                current[key] = before_value[key].clone();
+                any = true;
             }
+            if !any {
+                return Ok(None);
+            }
+            let restored: BotConfig = serde_json::from_value(current)?;
+            self.store.save_bot(&restored)?;
+            (row.config, restored)
+        };
+        projects::changed(self, &previous.projects, &restored.projects);
+        crate::network::publish(self);
+        if !restored.is_group() {
+            if crate::chat::memory::shared(&previous) != crate::chat::memory::shared(&restored) {
+                crate::chat::memory::changed(self, Some(id));
+            }
+            if previous.fallbacks != restored.fallbacks
+                || previous.thread_agent != restored.thread_agent
+                || previous.thread_fallbacks != restored.thread_fallbacks
+            {
+                crate::chat::work::fallbacks_changed(self, &restored);
+            }
+            self.send_cmd(id, Cmd::Reconfigure(Box::new(restored.clone())))?;
         }
         self.emit_bot(id);
         crate::usage::bots_changed(self);
-        Ok(())
+        Ok(Some(restored))
     }
 
     pub fn update_bot(&self, patch: &Value) -> Result<Value> {

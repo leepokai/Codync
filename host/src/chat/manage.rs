@@ -273,8 +273,8 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
     let detail = describe(&hub.store, &fields, &lines);
     approve(hub, source, format!("Change bot {}", target.name), detail, deadline).await?;
-    let mut changed: Vec<String> =
-        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
+    let mut changed: BTreeSet<String> =
+        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(key, _)| (*key).to_owned()).collect();
     fields.remove("avatarImage");
     // Validate and save the whole config first: an invalid patch (e.g. hiding the lead bot) must not change the
     // icon. If the icon cannot be saved afterwards, restore the config and every hub-side effect `update_bot`
@@ -286,17 +286,21 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         let hub = hub.clone();
         tokio::task::spawn_blocking(move || hub.update_bot(&patch)).await??;
     }
+    let applied = if snapshot.is_some() { hub.store.bot(&id)?.map(|row| row.config) } else { None };
     if let Some(change) = avatar {
         let payload = match change {
             AvatarChange::Set { data } => json!({"target": format!("bot:{id}"), "data": data}),
             AvatarChange::Remove => json!({"target": format!("bot:{id}"), "remove": true}),
         };
         if let Err(err) = crate::icons::set(hub, &payload).await {
-            if let Some(before) = snapshot {
+            if let (Some(before), Some(applied)) = (snapshot, applied) {
                 let rollback_id = id.clone();
+                let changed = changed.clone();
                 let hub = hub.clone();
-                if let Err(rollback) =
-                    tokio::task::spawn_blocking(move || hub.restore_bot(&rollback_id, &before)).await?
+                if let Err(rollback) = tokio::task::spawn_blocking(move || {
+                    hub.restore_bot_fields(&rollback_id, &before, &applied, &changed)
+                })
+                .await?
                 {
                     tracing::warn!(bot = %id, error = %rollback, "failed to roll back bot settings after avatarImage save failure");
                 }
@@ -306,10 +310,16 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     }
     let saved = save_routines(hub, &id, &routines);
     if saved.iter().any(|r| r["error"].is_null()) {
-        changed.push("routines".into());
+        changed.insert("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &source.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        let labels = FIELDS
+            .iter()
+            .filter(|(key, _)| changed.contains(*key))
+            .map(|(_, label)| label.to_lowercase())
+            .chain(changed.contains("routines").then(|| "routines".to_owned()))
+            .collect::<Vec<_>>();
+        notice(hub, &source.id, &format!("Updated {}: {}", target.name, labels.join(", ")));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }

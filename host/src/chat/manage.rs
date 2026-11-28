@@ -175,21 +175,39 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             Ok(json!({"bots": bots}))
         }
         "list_models" => {
-            // The agent to list: named directly, or else a managed bot's own agent (`botId`), on its login profile.
-            let (agent, profile, bot_model) = if let Some(agent) = text(args, "agent")? {
-                (agent, None, None)
+            // The agent to list: named directly, or else a managed bot's own agent (`botId`), on its login profile
+            // and with its custom command when it has one.
+            let (agent, profile, command, bot_model) = if let Some(agent) = text(args, "agent")? {
+                (agent, None, None, None)
             } else {
                 let bot = text(args, "botId")?.context("pass agent, or botId for a managed bot's agent")?;
                 let cfg = agent_bot(hub, &bot)?;
-                (cfg.backend, cfg.login_profile, Some(cfg.model))
+                (cfg.backend, cfg.login_profile, cfg.command, Some(cfg.model))
             };
             let query = text(args, "query")?.map(|q| q.to_ascii_lowercase());
             // A first-ever load can build the agent's model registry, which is slow: cap it at the window
             // the clients give a tool call, so a wedged agent launch can't outlive them silently.
             let deadline = Instant::now() + APPROVAL_TIMEOUT;
-            let catalog =
-                tokio::time::timeout_at(deadline, crate::agent::auth::shared_models(hub, &agent, profile.as_deref(), crate::agent::auth::ModelListWanted::Fresh))
+            // A custom command answers its own model list (`launch_commands`); the backend's kept list would be
+            // another agent's, so the command is asked directly and its answer isn't kept.
+            let wanted = crate::agent::auth::ModelListWanted::Fresh;
+            let loaded = match command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                Some(command) => {
+                    tokio::time::timeout_at(
+                        deadline,
+                        crate::agent::auth::models_with_command(&hub.store, &agent, profile.as_deref(), command),
+                    )
                     .await
+                }
+                None => {
+                    tokio::time::timeout_at(
+                        deadline,
+                        crate::agent::auth::shared_models(hub, &agent, profile.as_deref(), wanted),
+                    )
+                    .await
+                }
+            };
+            let catalog = loaded
                 .map_err(|_| anyhow!("loading {agent}'s models took too long; try again in a bit"))?
                 .map_err(|e| {
                     anyhow!("couldn't list {agent}'s models: {e:#} — install and sign in to {agent} on this computer, or list an agent that is set up here")
@@ -310,6 +328,21 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
+    // A saved setting belongs to the model it was saved with: a change that moves the model and leaves
+    // modelOptions out runs with the saved ones, so they are checked against the new model too.
+    let saved_options = Value::Object(
+        target.model_options.iter().map(|(id, value)| (id.clone(), Value::String(value.clone()))).collect(),
+    );
+    let custom_command = target.command.as_deref().map(str::trim).is_some_and(|c| !c.is_empty());
+    let options = match fields.get("modelOptions").and_then(Value::as_object) {
+        Some(options) => Some(options),
+        // A custom command's list is its own to answer (`checks::change`): its saved settings aren't checked
+        // against a list that doesn't exist, and its model is taken as it comes.
+        None if fields.contains_key("model") && !custom_command && !target.model_options.is_empty() => {
+            saved_options.as_object()
+        }
+        None => None,
+    };
     let fallbacks: Vec<Fallback> =
         serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
@@ -321,7 +354,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         checks::Models {
             set: fields.get("model").and_then(Value::as_str),
             effective: model,
-            options: fields.get("modelOptions").and_then(Value::as_object),
+            options,
             fallbacks: &fallbacks,
         },
         deadline,
@@ -364,7 +397,8 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         tokio::task::spawn_blocking(move || hub.update_bot(&patch)).await??;
     }
     let saved = save_routines(hub, &id, &routines);
-    if saved.iter().any(|r| r["error"].is_null()) {
+    let routines_saved = saved.iter().filter(|r| r["error"].is_null()).count();
+    if routines_saved > 0 {
         changed.push("routines".into());
     }
     if !changed.is_empty() {
@@ -373,7 +407,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         // analytics event records actor, target and which fields, never the values. A validateOnly check
         // or a refusal never reaches this point.
         if let Ok(after) = agent_bot(hub, &id) {
-            audit_change(hub, source, &target, &after, &audited_fields);
+            audit_change(hub, source, &target, &after, &audited_fields, routines_saved);
         }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
@@ -383,7 +417,14 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
 /// was approved automatically or by the user. The old and new values stay on the target bot's timeline. The
 /// `bot_config_changed` event carries the field names and the pause booleans, never a bot name or a model
 /// string: a custom command accepts any model id, and a catalog that did not load does too.
-fn audit_change(hub: &Hub, source: &BotConfig, before: &BotConfig, after: &BotConfig, fields: &Map<String, Value>) {
+fn audit_change(
+    hub: &Hub,
+    source: &BotConfig,
+    before: &BotConfig,
+    after: &BotConfig,
+    fields: &Map<String, Value>,
+    routines_saved: usize,
+) {
     let mode = if hub.ceilings.approves_by_itself(source) { "auto" } else { "approved" };
     let on = |m: &Option<String>| m.as_deref().unwrap_or("the agent's default").to_owned();
     let chain = |list: &[Fallback]| {
@@ -398,7 +439,9 @@ fn audit_change(hub: &Hub, source: &BotConfig, before: &BotConfig, after: &BotCo
     let mut moves: Vec<String> = Vec::new();
     let mut props = Map::new();
     props.insert("actorBotId".into(), source.id.clone().into());
-    props.insert("actorKind".into(), "lead".into());
+    // The role comes from the actor's own config, never from the call site: only the computer's lead
+    // (`BotConfig::lead`, see `chat::lead`) is a lead; every other manager is a manager.
+    props.insert("actorKind".into(), if source.lead { "lead" } else { "manager" }.into());
     props.insert("targetBotId".into(), after.id.clone().into());
     // The name stays in the local notice: analytics carries feature use, never content.
     props.insert("approvalMode".into(), mode.into());
@@ -425,6 +468,12 @@ fn audit_change(hub: &Hub, source: &BotConfig, before: &BotConfig, after: &BotCo
             }
             _ => moves.push((*key).to_owned()),
         }
+    }
+    // A routines-only change has no config field in `fields`, and is a change all the same: the target's
+    // timeline gets its notice and the event below, or a manager that changed nothing but routines is unaudited.
+    if routines_saved > 0 {
+        names.push("routines");
+        moves.push(format!("routines: {routines_saved} saved"));
     }
     props.insert("fields".into(), names.into());
     if moves.is_empty() {

@@ -240,6 +240,9 @@ fn default_max_threads() -> u8 {
 /// A thread bot's id starts with this; a bot's and a group's are plain UUIDs.
 pub const THREAD_PREFIX: &str = "thread-";
 
+/// A group reply thread's id starts with this (a thread bot's prefix too): `chat::group::thread`.
+pub const ROOM_PREFIX: &str = "thread-room-";
+
 /// A thread bot started before this release keeps the id it had: its transcript, session and cards are keyed by it.
 const OLD_THREAD_PREFIX: &str = "task-";
 
@@ -260,6 +263,11 @@ impl BotConfig {
 
     pub fn is_thread(&self) -> bool {
         self.thread_of.is_some()
+    }
+
+    /// A group reply thread (`chat::group::thread`): its bot answering one group, outside the box.
+    pub fn is_room(&self) -> bool {
+        self.is_thread() && self.id.starts_with(ROOM_PREFIX)
     }
 
     /// The bot it is to the user: a thread's bot, else itself.

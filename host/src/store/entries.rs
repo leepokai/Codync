@@ -358,16 +358,26 @@ impl Store {
     }
 
     /// Messages in `bot_id`'s chat after `after_seq`, oldest first: the
-    /// user's, final replies and voice calls' transcripts. Dreaming reads these.
-    pub fn conversation_since(&self, bot_id: &str, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
+    /// user's, final replies and voice calls' transcripts; and in the `groups` it is in, the user's messages and its
+    /// own replies (every chat shares one `seq`). Dreaming reads these.
+    pub fn conversation_since(
+        &self,
+        bot_id: &str,
+        groups: &[String],
+        after_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
-                OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL))
+            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+               ((bot_id = ?1 AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
+                  OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)))
+                OR (bot_id IN (SELECT value FROM json_each(?4)) AND (kind = 'user'
+                  OR (kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?1))))
              ORDER BY seq LIMIT ?3"
         ))?;
-        Ok(st.query_map(params![bot_id, after_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        let groups = serde_json::to_string(groups)?;
+        Ok(st.query_map(params![bot_id, after_seq, limit, groups], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The newest entry of a bot's chat.
@@ -546,6 +556,23 @@ mod tests {
         assert_eq!(texts(&[], None), ["note 4", "note 3"]);
     }
 
+    /// Dreaming reads the groups a bot is in as the user's words and its own replies, not its teammates'.
+    #[test]
+    fn dreaming_reads_the_users_words_and_its_own_replies_in_its_groups() {
+        let s = temp_store();
+        let (main, room, other) = (Lane::main("b1"), Lane::main("g"), Lane::main("g2"));
+        let said = |lane: &Lane, kind, data: Value| s.insert_entry(lane, kind, 1, &data).unwrap().id;
+        let own = said(&main, EntryKind::User, json!({"text": "hi"}));
+        let asked = said(&room, EntryKind::User, json!({"text": "plan the launch"}));
+        let answered = said(&room, EntryKind::Agent, json!({"text": "on it", "final": true, "author": "b1"}));
+        said(&room, EntryKind::Agent, json!({"text": "me too", "final": true, "author": "b2"}));
+        said(&room, EntryKind::Agent, json!({"text": "thinking", "author": "b1"}));
+        said(&other, EntryKind::User, json!({"text": "not its room"}));
+        let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids(s.conversation_since("b1", &["g".to_owned()], 0, 10).unwrap()), [own.clone(), asked, answered]);
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), [own]);
+    }
+
     #[test]
     fn a_message_taken_back_reaches_no_reader() {
         let s = temp_store();
@@ -557,7 +584,7 @@ mod tests {
         let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
         let kept = [kept.id];
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "recaps, calls and rooms");
-        assert_eq!(ids(s.conversation_since("b1", 0, 10).unwrap()), kept, "dreaming");
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
         assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.file_messages("b1", 10).unwrap()), kept, "the Library");
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "a side question's snapshot");

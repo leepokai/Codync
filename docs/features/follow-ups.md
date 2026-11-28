@@ -30,8 +30,8 @@ On the built-in `routines` MCP server every agent has:
   ([below](#in-details)).
 - `list_routines` also answers `followUps`, the ones still waiting.
 
-`follow_up` works only from a turn in the bot's own chat. In a group room, or while the bot answers another bot's
-`message_bot` request, it is refused (`own_chat`: the running turn's lane is another chat, or the team's turn is
+`follow_up` works only from a turn in the bot's own chat. A group room's turn runs in the bot's reply thread there,
+which has no `routines` server; while the bot answers another bot's `message_bot` request in its chat, it is refused (`own_chat`: the running turn's lane is another chat, or the team's turn is
 a request): the line and the later turn go to the bot's own chat, where the room or the asking bot would never
 see them. The refusal tells the bot to say in its reply that it can't check back from there. A turn a network rule holds to a
 [ceiling](codync-network.md#ceilings-auto-and-ask) can't call it either (the API refuses it with every tool that

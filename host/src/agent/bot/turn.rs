@@ -136,7 +136,8 @@ impl Actor {
         self.turn = Some(turn);
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.
         let from_user = !hidden && self.source() == TurnSource::User;
-        self.turn_text = from_user.then(|| text.to_owned());
+        // A group reply thread's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
+        self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
         // A room turn answers the user's message in the room; another turn, the messages it was given.
         let answered = self.active_group.as_ref().map_or(self.turn_entries.as_slice(), |g| g.answers.as_slice());
@@ -563,7 +564,11 @@ impl Actor {
         }
         if let (Some(user), Some(agent), "end_turn") = (self.turn_text.take(), &final_text, stop_reason.as_str()) {
             let turn = crate::chat::naming::Turn { user, agent: agent.clone() };
-            let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            if self.cfg.is_room() {
+                let _ = self.hub.send_cmd(self.cfg.owner(), super::Cmd::Dream(turn));
+            } else {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
@@ -655,6 +660,18 @@ impl Actor {
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
         analytics::turn_finished(&self.hub, &self.cfg, TurnEnd { outcome, stop_reason, failure, source, work, ms });
+    }
+
+    /// In a group reply thread's room turn, what the user wrote in the room that the turn answers.
+    fn room_words(&self) -> Option<String> {
+        let turn = self.active_group.as_ref().filter(|_| self.cfg.is_room())?;
+        let words: Vec<String> = turn
+            .answers
+            .iter()
+            .filter_map(|id| self.hub.store.entry(id))
+            .filter_map(|e| e.data["text"].as_str().map(str::to_owned))
+            .collect();
+        (!words.is_empty()).then(|| words.join("\n\n"))
     }
 
     /// The turn is a routine's run: in the chat, or a thread's whose task is one.

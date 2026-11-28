@@ -413,7 +413,14 @@ impl Hub {
         if before.status != after.status && after.status == BotStatus::NeedsInput {
             self.screen.release(id);
         }
-        if before.status != after.status && crate::store::is_thread_id(id) {
+        if before.status != after.status && id.starts_with(crate::store::ROOM_PREFIX) {
+            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+            for lane in [&before.lane, &after.lane].into_iter().flatten() {
+                if let Ok(Some(group)) = self.store.bot(&lane.chat) {
+                    push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
+                }
+            }
+        } else if before.status != after.status && crate::store::is_thread_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);

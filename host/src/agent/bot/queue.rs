@@ -99,6 +99,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::Dream(turn) => {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
             Cmd::CallEnded { call } => {
                 if self.turn_call.as_ref() == Some(&call) {
                     self.turn_call = None;
@@ -192,14 +195,12 @@ impl Actor {
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything". A room's late turn stays: the room was
-        // told this member answers there once free, and only the group's Stop drops it.
+        // Queued messages are dropped too: Stop means "stop everything".
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                Queued::Group(turn) if turn.late => self.queue.push_back(Queued::Group(turn)),
                 // A task's report is news the user still wants.
                 Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
@@ -448,12 +449,11 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this; a late turn
-                    // answers anyway (see `GroupTurn::late`).
-                    if turn.reply.is_closed() || !(turn.late || self.hub.groups.current(&turn.lane, turn.epoch)) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, &self.cfg.id) {
+                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }

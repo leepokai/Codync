@@ -3,20 +3,20 @@
 //! A group is a roster row (`BotKind::Group`) with a member list and its own
 //! transcript, but no agent. When the user writes, the group runs a *room turn*:
 //! up to [`MAX_ROUNDS`] rounds in which the members answer one at a time, each in
-//! its **own** session (a member's history is unified across its chats), told
+//! its reply thread for the group ([`thread`]), away from its own chat, told
 //! what was said since it last spoke. In the first round everyone answers unless
 //! the user @-mentions someone; later rounds only ask the members another member
 //! @-mentioned and who haven't spoken or been asked since. A member with nothing
 //! to add says `(pass)`, and a round where nobody speaks ends the turn. A newer
 //! message in the same lane (or Stop) moves the lane's epoch, which ends a running
-//! room turn before its next speaker. A member's answer the room turn didn't wait
-//! for (busy elsewhere, or overdue) gets a late room turn for who it @-mentions
-//! ([`rooms`]).
+//! room turn before its next speaker. A member's answer the room turn stopped
+//! waiting for (overdue) gets a late room turn for who it @-mentions ([`rooms`]).
 
 mod rooms;
+pub mod thread;
 
 use crate::agent::bot::{Cmd, NoticeStyle};
-use crate::hub::{BotStatus, Hub};
+use crate::hub::Hub;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
@@ -38,18 +38,16 @@ const HISTORY_LINES: i64 = 24;
 const LINE_CHARS: usize = 2000;
 const PASS: &str = "(pass)";
 
-/// One member's turn in a room, queued on its actor like any other turn.
+/// One member's turn in a room, queued on its reply thread's actor ([`thread`]).
 pub struct GroupTurn {
     pub lane: Lane,
     pub prompt: String,
     /// The newest message `prompt` shows (its `seq`): a reaction goes on what the member saw.
     pub shown: i64,
-    /// The room turn that asked; a member skips it once a newer one started (see [`Rooms::current`]), unless `late`.
+    /// The room turn that asked; a member skips it once a newer one started (see [`Rooms::current`]).
     pub epoch: u64,
-    /// Queued while the member was busy elsewhere: it answers once free whatever the room did since. Only the
-    /// group's Stop, the room asking the member again, or the member leaving the group drops it (Stop in the
-    /// member's own chat doesn't).
-    pub late: bool,
+    /// The reply thread's session is new: the prompt shows the room's recent lines, not only those since it spoke.
+    pub fresh: bool,
     /// The reply the room sees, or `None` for a pass.
     pub reply: oneshot::Sender<Result<Option<String>>>,
     /// The user's message the room turn answers: one a voice call carried makes the reply the call's (`chat::calls`).
@@ -99,7 +97,7 @@ pub fn stop(hub: &Hub, group: &str) {
     }
     let Ok(Some(row)) = hub.store.bot(group) else { return };
     for member in &row.config.members {
-        let _ = hub.send_cmd(member, Cmd::CancelGroup { chat: group.to_owned() });
+        let _ = hub.send_cmd(&thread::id(group, member), Cmd::CancelGroup { chat: group.to_owned() });
     }
 }
 
@@ -122,8 +120,6 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
     let mut replies = 0;
     let mut last_reply: Option<(String, String, String)> = None;
-    // Members busy elsewhere: their turn waits in their queue, and they answer on their own once free.
-    let mut later: Vec<String> = vec![];
     'rounds: for round in 0..MAX_ROUNDS {
         let group = group(hub, group_id)?;
         let members = members(hub, &group);
@@ -138,33 +134,36 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             if replies >= MAX_REPLIES {
                 break 'rounds;
             }
-            if later.contains(&member.id) {
-                continue;
-            }
-            let (prompt, shown) = ask(hub, &group, &members, member, lane)?;
+            // Its reply thread answers, so the member's own chat never holds the room up, nor the room the chat.
+            let (thread, fresh) = match thread::ready(hub, group_id, member) {
+                Ok(ready) => ready,
+                Err(error) => {
+                    crate::analytics::errors::host_error!(
+                        hub,
+                        "couldn't ready a group reply thread",
+                        group = group_id,
+                        member = member.id,
+                        error = format!("{error:#}")
+                    );
+                    let text = format!("{} couldn't answer here: {error:#}", member.name);
+                    let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
+                    hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(group_id), &data);
+                    continue;
+                }
+            };
+            let (prompt, shown) = ask(hub, &group, &members, member, lane, fresh)?;
             asked.insert(member.id.clone(), shown);
             let (reply, answer) = oneshot::channel();
-            let busy = busy_elsewhere(hub, &member.id, lane);
             let group_turn = GroupTurn {
                 lane: lane.clone(),
                 prompt,
                 shown,
                 epoch: turn.epoch,
-                late: busy,
+                fresh,
                 reply,
                 answers: answers(&since_user),
             };
-            if hub.send_cmd(&member.id, Cmd::Group(group_turn)).is_err() {
-                continue;
-            }
-            // The room doesn't wait on a turn elsewhere (it can run for hours): it says so, and the member
-            // answers here when it's done.
-            if busy {
-                let text = format!("{} is busy in another chat and will answer here when it's done.", member.name);
-                let data = serde_json::json!({"text": text, "style": NoticeStyle::Info});
-                hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(group_id), &data);
-                later.push(member.id.clone());
-                tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, Push::Done));
+            if hub.send_cmd(&thread, Cmd::Group(group_turn)).is_err() {
                 continue;
             }
             // A failed or cancelled member turn counts as a pass; its error shows in the room.
@@ -178,7 +177,7 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 Ok(_) => {}
                 // Overdue: the room stops waiting, but the member's answer still lands in the lane.
                 Err(_) => {
-                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, Push::Quiet));
+                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
                 }
             }
         }
@@ -192,30 +191,15 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
     Ok(())
 }
 
-/// Whether a late answer gets its own "done" push.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Push {
-    /// A busy member's: it alerts like a room turn's last reply.
-    Done,
-    /// An overdue member's.
-    Quiet,
-}
-
-/// A member's answer the room turn didn't wait for: who it @-mentions gets a late room turn ([`Rooms::late`]).
-/// Dropping the member's turn (see [`GroupTurn::late`]) ends this wait.
+/// An overdue member's answer, which the room turn stopped waiting for: who it @-mentions gets a late room turn
+/// ([`Rooms::late`]). The group's Stop, which drops the member's turn, ends this wait.
 async fn answered_late(
     hub: Arc<Hub>,
     lane: Lane,
     member: BotConfig,
     answer: oneshot::Receiver<Result<Option<String>>>,
-    push: Push,
 ) {
     let Ok(Ok(Some(text))) = answer.await else { return };
-    if push == Push::Done
-        && let Err(error) = alert(&hub, &lane.chat, &member.id, &member.name, &text)
-    {
-        tracing::warn!(group = lane.chat, error = format!("{error:#}"), "late room reply not pushed");
-    }
     let Ok(group) = group(&hub, &lane.chat) else { return };
     let named = named_by(&members(&hub, &group), &member.id, &text).next().is_some();
     // ponytail: the answer is placed by its `seq`, taken when it began streaming; a teammate that spoke while it
@@ -233,19 +217,13 @@ fn alert(hub: &Hub, group_id: &str, from: &str, name: &str, text: &str) -> Resul
     Ok(())
 }
 
-/// `member` runs a turn outside this room, so a room turn would queue behind it.
-fn busy_elsewhere(hub: &Hub, member: &str, lane: &Lane) -> bool {
-    let r = hub.runtime(member);
-    matches!(r.status, BotStatus::Working | BotStatus::NeedsInput) && r.lane.as_ref() != Some(lane)
-}
-
 /// A member's room turn starts: it shows the room as it is now, not as it was when the turn was queued (it may
-/// have waited behind another turn of the member's).
+/// have waited behind the member's overdue turn there).
 pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    (turn.prompt, turn.shown) = ask(hub, &group, &members, me, &turn.lane)?;
+    (turn.prompt, turn.shown) = ask(hub, &group, &members, me, &turn.lane, turn.fresh)?;
     turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     Ok(())
 }
@@ -254,10 +232,18 @@ fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
     Ok(hub.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("group deleted"))?.config)
 }
 
-/// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`).
-fn ask(hub: &Hub, group: &BotConfig, members: &[BotConfig], me: &BotConfig, lane: &Lane) -> Result<(String, i64)> {
+/// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`). `fresh`: its reply thread's
+/// session is new.
+fn ask(
+    hub: &Hub,
+    group: &BotConfig,
+    members: &[BotConfig],
+    me: &BotConfig,
+    lane: &Lane,
+    fresh: bool,
+) -> Result<(String, i64)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane)?, shown))
+    Ok((member_prompt(hub, group, members, me, lane, fresh)?, shown))
 }
 
 fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
@@ -373,7 +359,14 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
-fn member_prompt(hub: &Hub, group: &BotConfig, members: &[BotConfig], me: &BotConfig, lane: &Lane) -> Result<String> {
+fn member_prompt(
+    hub: &Hub,
+    group: &BotConfig,
+    members: &[BotConfig],
+    me: &BotConfig,
+    lane: &Lane,
+    fresh: bool,
+) -> Result<String> {
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let peer_names = if peers.is_empty() {
         "just the user".to_owned()
@@ -393,7 +386,8 @@ fn member_prompt(hub: &Hub, group: &BotConfig, members: &[BotConfig], me: &BotCo
         }
     }
     out.push(format!(
-        "You have your full toolkit here. Do the work first, then answer: your final reply of this turn is \
+        "You answer this room from a session of your own for it, with your instructions, memory and tools, \
+         apart from your own chat with the user. Do the work first, then answer: your final reply of this turn is \
          the one message the room sees. Keep it short and conversational. After this round, only the \
          participants someone @-mentions answer again: @-mention another participant when you need their \
          answer or action, and only then. If you have nothing new worth adding, reply exactly \"{PASS}\". Never \
@@ -403,7 +397,13 @@ fn member_prompt(hub: &Hub, group: &BotConfig, members: &[BotConfig], me: &BotCo
     ));
     out.push(String::new());
 
-    let seen = hub.store.last_spoke(lane, &me.id);
+    let spoke = hub.store.last_spoke(lane, &me.id);
+    if let Some(snapshot) = thread::snapshot(hub, me, spoke) {
+        out.push(snapshot);
+        out.push(String::new());
+    }
+    // A new session knows nothing of the room yet: it reads the recent lines, said by it or not.
+    let seen = if fresh { 0 } else { spoke };
     let mut lines: Vec<String> = vec![];
     let header = format!("[Group chat: \"{}\" - with {peer_names}]", group.name);
     for e in hub.store.messages_after(lane, seen, HISTORY_LINES)? {

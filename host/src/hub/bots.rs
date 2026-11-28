@@ -95,6 +95,10 @@ impl Hub {
         };
         projects::changed(self, &before.projects, &cfg.projects);
         crate::network::publish(self);
+        // A bot taken out of a group loses its reply thread there.
+        for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
+            crate::chat::group::thread::forget(self, &id, gone);
+        }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
                 crate::chat::memory::changed(self, Some(&id));
@@ -118,9 +122,15 @@ impl Hub {
     }
 
     pub fn delete_bot(&self, id: &str) -> Result<()> {
-        // Its threads go first: they are the bot's own work. Its box goes below.
+        // Its threads go first: they are the bot's own work. Its box goes below. A group's members lose their reply
+        // threads there; a member's go as it leaves its groups (`leave_groups`).
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
+        }
+        if let Some(group) = self.store.bot(id)?.filter(|row| row.config.is_group()) {
+            for member in &group.config.members {
+                crate::chat::group::thread::forget(self, id, member);
+            }
         }
         self.routines.disable_bot(&self.store, id)?;
         crate::workflows::clear_bot(self, id);

@@ -214,14 +214,14 @@ fn look_when_seats_free(hub: &Arc<Hub>) {
     });
 }
 
-/// `bot`'s thread bots.
+/// `bot`'s thread bots, without its group reply threads (`chat::group::thread`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     let rows = store.thread_bots().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
     let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.thread_of.as_deref() == Some(bot)).collect();
+        rows.into_iter().map(|r| r.config).filter(|c| !c.is_room() && c.thread_of.as_deref() == Some(bot)).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -332,11 +332,16 @@ pub fn owner(store: &Store, id: &str) -> String {
     thread_of.unwrap_or_else(|| id.to_owned())
 }
 
-/// The actor that waits on an approval card's answer: the thread that raised it, else the bot that wrote it (in a
-/// group, the member that asked), else the chat's own.
-pub fn card_actor(card: &Entry) -> &str {
-    let thread = card.data["thread"]["id"].as_str();
-    thread.or_else(|| card.data["author"].as_str()).unwrap_or(&card.bot_id)
+/// The actor that waits on an approval card's answer: the thread that raised it, else in a group the member's reply
+/// thread there (`chat::group::thread`), else the chat's own.
+pub fn card_actor(card: &Entry) -> String {
+    if let Some(thread) = card.data["thread"]["id"].as_str() {
+        return thread.to_owned();
+    }
+    match card.data["author"].as_str() {
+        Some(member) if member != card.bot_id => crate::chat::group::thread::id(&card.bot_id, member),
+        _ => card.bot_id.clone(),
+    }
 }
 
 /// The task thread `cfg` works on.
@@ -388,7 +393,8 @@ impl TaskMark {
 /// From thread `cfg`: what marks an entry in its bot's chat as its task's, named by what the user knows it by. None
 /// for a bot's own.
 pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
-    let bot = cfg.thread_of.clone()?;
+    // A group reply thread's cards go in the room it answers, as the room's other entries do.
+    let bot = cfg.thread_of.clone().filter(|_| !cfg.is_room())?;
     let (task, title) = card_task(store, cfg).unzip();
     Some(TaskMark { bot, thread: cfg.id.clone(), title: title.unwrap_or_default(), task })
 }
@@ -425,7 +431,8 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// still runs ([`hold`]). Whether it goes on with what the turn left running, either way: then its agent and session
 /// stay as they are. Nor while work its agent reports still runs ([`Outcome::Waiting`]).
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
-    let Some(bot) = cfg.thread_of.as_deref() else { return false };
+    // A group reply thread has no task: its room turn's end is the room's (`chat::group`).
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| !cfg.is_room()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
     let left = matches!(outcome, Outcome::LeftRunning { .. } | Outcome::Waiting { .. });

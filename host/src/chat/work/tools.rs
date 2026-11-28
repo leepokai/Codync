@@ -55,9 +55,10 @@ pub fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Refuses a thread a call to a [`chat_only`] tool.
+/// Refuses a thread a call to a [`chat_only`] tool; a group reply thread reacts in its room.
 pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
-    if chat_only(name) { refuse_in_thread(hub, bot, name) } else { Ok(()) }
+    let reacts = name == crate::chat::reactions::TOOL && bot.starts_with(crate::store::ROOM_PREFIX);
+    if chat_only(name) && !reacts { refuse_in_thread(hub, bot, name) } else { Ok(()) }
 }
 
 pub fn tools() -> Vec<Value> {

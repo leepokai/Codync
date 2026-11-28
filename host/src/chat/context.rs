@@ -205,7 +205,7 @@ pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()>
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a
 /// thread on a task the bot handed out, which is told the task alone.
 pub fn as_bot(cfg: &BotConfig, source: &Source) -> bool {
-    !cfg.is_thread() || !source.is_bot()
+    !cfg.is_thread() || cfg.is_room() || !source.is_bot()
 }
 
 /// What a thread on a handed-out task is told of itself.
@@ -228,6 +228,14 @@ you can go on, call request_decision; to hand over a file or a page, send_file o
 const ROUTINE: &str = "Away from your chat: you are running one of your routines. Its message says which and what to \
 do; your final reply is the run's result, posted in your chat, so write it for the user.";
 
+/// What a group reply thread is told of where it is (`chat::group::thread`).
+const ROOM: &str = "Away from your chat: you answer one group chat, the user and other bots in one room, from this \
+session of your own for it. It doesn't see your own chat with the user: each turn tells you what was said there lately \
+and the work you have under way, which stays private. Each turn starts with [Group chat: ...] and the room's new \
+messages; your final reply is the one message the room sees, so write it for the room, and reply exactly \"(pass)\" \
+when you have nothing to add. send_message isn't available here, nor messaging bots, follow-ups or adding tasks: \
+@-mention a participant to bring them in, and say when something must wait for your own chat.";
+
 /// What a thread on another bot's request is told of where it is.
 const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
 final reply goes back to that bot as your answer, so write it for that bot.";
@@ -248,7 +256,9 @@ const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and t
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
-    if cfg.is_thread() {
+    if cfg.is_room() {
+        render_room(store, cfg)
+    } else if cfg.is_thread() {
         render_thread(store, cfg, &crate::chat::work::source_of(store, cfg))
     } else {
         render_bot(store, cfg)
@@ -323,7 +333,7 @@ fn render_bot(store: &Store, cfg: &BotConfig) -> String {
     lines.push(format!("Messages: {}", crate::chat::outbox::instructions(false)));
     lines.push(String::new());
     lines.push(
-        "Other conversations: your history is shared across them. A group chat turn starts with [Group chat: ...]; a request from another bot or a routine run says so in its first line; in your own chat, each user message starts with [Codync: message <id>], the id send_message and send_file take as reply_to. In group chats, routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (to the room, the run's result or the bot that asked), so write it for its reader; group chats and requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, starting with [Codync: <bot> replied to your message_bot request ...] (or couldn't finish it): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat."
+        "Other conversations: you answer each group chat from a separate session for that group, so this chat's history doesn't hold what was said there; a request from another bot or a routine run says so in its first line; in your own chat, each user message starts with [Codync: message <id>], the id send_message and send_file take as reply_to. In routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (the run's result or the bot that asked), so write it for its reader; requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, starting with [Codync: <bot> replied to your message_bot request ...] (or couldn't finish it): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat."
             .to_owned(),
     );
     lines.push(String::new());
@@ -336,6 +346,20 @@ fn render_bot(store: &Store, cfg: &BotConfig) -> String {
     lines.push(crate::routines::BRIEF.to_owned());
     lines.push(String::new());
     lines.push(crate::chat::work::BRIEF.to_owned());
+    closing(store, cfg, lines, true)
+}
+
+/// A group reply thread's instructions: who the bot is, its memory and its folders, and the room it answers; none of
+/// the chat's own paragraphs (messages, other conversations, the event box, follow-ups).
+fn render_room(store: &Store, cfg: &BotConfig) -> String {
+    let mut lines = identity(cfg);
+    lines.push(ROOM.to_owned());
+    lines.push(String::new());
+    lines.push(environment(cfg, false));
+    lines.push(String::new());
+    lines.push(workspace(cfg));
+    lines.push(String::new());
+    lines.push(crate::dev_servers::BRIEF.to_owned());
     closing(store, cfg, lines, true)
 }
 
@@ -446,7 +470,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
         format!("Current description: {}", or_none(&identity.description, "(no description)")),
         skills.to_owned(),
         // A thread has none: the bot's projects are the bot's to send work to.
-        if cfg.is_thread() { String::new() } else { projects_line(&identity.projects) },
+        if cfg.is_thread() && !cfg.is_room() { String::new() } else { projects_line(&identity.projects) },
         role.to_owned(),
         "Use this identity until a future conversation summary folds it into the Agent profile section.".to_owned(),
         "</agent_profile_update>".to_owned(),

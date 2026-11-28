@@ -112,7 +112,6 @@ private struct ChooserRow: View {
                 }
             }
         }
-        .toggleStyle(.codync)
     }
 }
 

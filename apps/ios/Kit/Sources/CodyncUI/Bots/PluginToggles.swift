@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A card of on/off switches for the connectors or skills installed on the computer.
+/// A section of on/off switches for the connectors or skills installed on the computer.
 struct PluginToggles: View {
     let title: String
     let empty: String
@@ -11,7 +11,7 @@ struct PluginToggles: View {
     var info: ((_ id: String) -> Void)?
 
     var body: some View {
-        CardSection(title) {
+        ListSection(title) {
             if items.isEmpty {
                 Text(L10n.tr(empty)).foregroundStyle(Palette.secondary)
             }

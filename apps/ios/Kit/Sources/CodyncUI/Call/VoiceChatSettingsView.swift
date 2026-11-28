@@ -183,7 +183,7 @@ private struct ProviderVoiceSettings: View {
             .opacity(hasKey ? 1 : 0.55)
             if !dictationOnly && provider == .gemini && !speechMode && supportsSearch {
                 ValueRow("Google Search", detail: "Let Gemini search the web during calls. Requires Google Search quota; charges may apply.") {
-                    Toggle(L10n.tr("Google Search"), isOn: $googleSearch).labelsHidden().toggleStyle(.codync)
+                    Toggle(L10n.tr("Google Search"), isOn: $googleSearch).labelsHidden()
                 }
             }
         }

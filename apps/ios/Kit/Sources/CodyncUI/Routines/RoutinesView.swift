@@ -114,7 +114,7 @@ struct RoutinesView: View {
             }
             .buttonStyle(.plain)
             Toggle(isOn: Binding(get: { routine.enabled }, set: { action("setRoutineEnabled", routine, enabled: $0) })) { EmptyView() }
-                .toggleStyle(.codync)
+                .labelsHidden()
                 .fixedSize()
                 .accessibilityLabel(routine.name)
                 .disabled(busy || model.isOffline)

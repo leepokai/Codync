@@ -32,7 +32,7 @@ public struct BotEditorView: View {
             }
             BotSettingsForm(draft: $draft, error: error)
         }
-        .background(Palette.background)
+        .background(Color(.systemGroupedBackground))
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
         .onChange(of: draft.id.flatMap { model.bots[$0] }.map(BotDraft.init)) { base, fresh in
             if let base, let fresh { draft = draft.rebased(from: base, onto: fresh) }
@@ -55,14 +55,14 @@ public struct BotEditorView: View {
     }
 }
 
-/// Bot settings, in sections in the Settings style (`CardSection`): what it is told and what runs it first.
-/// `scrolls` is off where a surrounding view scrolls (the details sheet).
-struct BotSettingsForm: View {
+/// Bot settings, in sections of the system's grouped `List` (`ListSection`): what it is told and what runs it first.
+/// `header` leads the list without a background (the details sheet's bot and tabs).
+struct BotSettingsForm<Header: View>: View {
     @Binding var draft: BotDraft
     let error: String?
-    var scrolls = true
     /// On the details sheet, whose Computer page has the computer's switch.
     var inDetails = false
+    @ViewBuilder var header: Header
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickingFolder = false
@@ -75,16 +75,25 @@ struct BotSettingsForm: View {
     private var bot: Bot? { draft.id.flatMap { model.bots[$0] } }
 
     var body: some View {
-        Group {
-            if scrolls {
-                ScrollView { sections.padding(20) }
-                    .scrollDismissesKeyboard(.interactively)
-            } else {
-                sections
+        List {
+            if Header.self != EmptyView.self {
+                Section { header }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+            }
+            sections
+            if let error {
+                Section { Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
+                    .listRowBackground(Color.clear)
             }
         }
+        .listStyle(.insetGrouped)
+        // The details sheet's bot and tabs stay where its other pages have them.
+        .contentMargins(.top, Header.self == EmptyView.self ? nil : 0, for: .scrollContent)
+        .environment(\.cardStyle, .grouped)
+        .scrollDismissesKeyboard(.interactively)
         .font(.body)
-        .background(Palette.background)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
         .codyncSheet(isPresented: $pickingFolder) {
@@ -185,123 +194,119 @@ struct BotSettingsForm: View {
         }
     }
 
-    private var sections: some View {
-        VStack(alignment: .leading, spacing: 30) {
-            CardSection("Instructions", fold: "bot.instructions") { instructions }
-            CardSection("Agent", fold: "bot.agent") {
-                fallbackBanner
-                modelPicker
-                fallbackList
-                advisor
-                compactionPicker
-            }
-            .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
+    @ViewBuilder private var sections: some View {
+        ListSection("Instructions", fold: "bot.instructions") { instructions }
+        ListSection("Agent", fold: "bot.agent") {
+            fallbackBanner
+            modelPicker
+            fallbackList
+            advisor
+            compactionPicker
+        }
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
 
-            CardSection("Profile", fold: "bot.profile") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Button {
-                        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingAvatar.toggle() }
-                    } label: {
-                        ValueRow("Avatar") {
-                            CharacterAvatar(shape: draft.avatarShape, color: draft.avatarColor, size: 28, customIcon: draft.id.flatMap { model.icons["bot:\($0)"] })
-                                .padding(5)
-                                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                        .contentShape(Rectangle())
+        ListSection("Profile", fold: "bot.profile") {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingAvatar.toggle() }
+                } label: {
+                    ValueRow("Avatar") {
+                        CharacterAvatar(shape: draft.avatarShape, color: draft.avatarColor, size: 28, customIcon: draft.id.flatMap { model.icons["bot:\($0)"] })
+                            .padding(5)
+                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit Bot avatar")
-                    if pickingAvatar {
-                        VStack(spacing: 16) {
-                            AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
-                            if let id = draft.id { CustomIconEditor(target: "bot:\(id)") }
-                        }
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit Bot avatar")
+                if pickingAvatar {
+                    VStack(spacing: 16) {
+                        AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
+                        if let id = draft.id { CustomIconEditor(target: "bot:\(id)") }
                     }
-                }
-                Field("Name") {
-                    TextField("Name", text: $draft.name).fieldBox()
-                }
-                if let bot, let creator = bot.createdBy {
-                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? "A bot") · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
-
-            CardSection("Workspace", fold: "bot.workspace") {
-                ValueRow("Computer") {
-                    Text(model.hostName).lineLimit(1)
-                }
-                if model.hello?.projects == true {
-                    BotProjects(draft: $draft, bot: bot)
-                } else {
-                    folderPicker
-                }
-                ApprovalPicker(draft: $draft, reload: modelReload)
-                // Only from a host with a box (its bots say).
-                if let threads = draft.maxThreads {
-                    ValueRow("Threads at once") {
-                        HStack(spacing: 10) {
-                            Text(verbatim: "\(threads)").monospacedDigit().foregroundStyle(Palette.text)
-                            Stepper(L10n.tr("Threads at once"), value: Binding(get: { threads }, set: { draft.maxThreads = $0 }),
-                                    in: Bot.maxThreadsRange)
-                                .labelsHidden()
-                        }
-                    }
-                }
-                // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
-                // from a host that has the setting.
-                if model.hello?.projects != true, bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
-                    SwitchRow("Worktree per thread", detail: "Threads that work at once in this repository each get their own branch.",
-                              isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
-                }
+            Field("Name") {
+                TextField("Name", text: $draft.name).fieldBox()
             }
-
-            CardSection("Activity", fold: "bot.activity") {
-                SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
-                          isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
-                if model.screen != nil, !inDetails {
-                    SwitchRow("Use the computer", detail: model.screen?.controlReady != true
-                        ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-                        : model.screen?.enabled == true
-                        ? "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-                        : model.screen?.computerUse == true
-                        ? "Let this bot see the screen and use the mouse and keyboard."
-                        : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first.",
-                              isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
-                }
-                // Only from a host that has it (its bots say).
-                if model.bots.values.contains(where: { $0.manageTeam != nil }) {
-                    SwitchRow("Manage the team", detail: "Let this bot create bots and change any bot's setup, its own included. The bots it creates can too.",
-                              isOn: Binding(get: { draft.manageTeam ?? false }, set: { draft.manageTeam = $0 }))
-                }
-                // Each only where it applies: the computer is in a network, cloud assistants are on.
-                if draft.offeredToNetwork != nil, model.network?.joined == true {
-                    SwitchRow("Offered to the network", detail: "Bots on your other computers can see and message this bot.",
-                              isOn: Binding(get: { draft.offeredToNetwork ?? true }, set: { draft.offeredToNetwork = $0 }))
-                }
-                if draft.reachableByAssistants != nil, model.network?.assistants == true {
-                    SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
-                              isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
-                }
-            }
-
-            PluginToggles(
-                title: "Connectors",
-                empty: "No connectors yet. Add GitHub, Linear, Notion and more from Extensions.",
-                items: model.installedConnectors.map { ($0.id, $0.name, $0.command ?? $0.url ?? "") },
-                selection: Binding(get: { draft.connectors ?? [] }, set: { draft.connectors = $0 })
-            )
-            PluginToggles(
-                title: "Skills",
-                empty: "No skills yet. Get some from Extensions, or write your own.",
-                items: model.installedSkills.map { ($0.id, $0.name, "") },
-                selection: Binding(get: { draft.skills ?? [] }, set: { draft.skills = $0 }),
-                info: { id in viewingSkill = model.installedSkills.first { $0.id == id }.map(SkillRef.init) }
-            )
-            if let error {
-                Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
+            if let bot, let creator = bot.createdBy {
+                ValueRow("Created by", value: "\(model.bots[creator]?.name ?? "A bot") · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
             }
         }
+
+        ListSection("Workspace", fold: "bot.workspace") {
+            ValueRow("Computer") {
+                Text(model.hostName).lineLimit(1)
+            }
+            if model.hello?.projects == true {
+                BotProjects(draft: $draft, bot: bot)
+            } else {
+                folderPicker
+            }
+            ApprovalPicker(draft: $draft, reload: modelReload)
+            // Only from a host with a box (its bots say).
+            if let threads = draft.maxThreads {
+                Stepper(value: Binding(get: { threads }, set: { draft.maxThreads = $0 }), in: Bot.maxThreadsRange) {
+                    ValueRow("Threads at once") { Text(verbatim: "\(threads)").monospacedDigit() }
+                }
+            }
+            // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
+            // from a host that has the setting.
+            if model.hello?.projects != true, bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
+                SwitchRow("Worktree per thread", detail: "Threads that work at once in this repository each get their own branch.",
+                          isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
+            }
+        }
+
+        ListSection("Activity", fold: "bot.activity") {
+            SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
+                      isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
+            if model.screen != nil, !inDetails {
+                SwitchRow("Use the computer", detail: model.screen?.controlReady != true
+                    ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
+                    : model.screen?.enabled == true
+                    ? "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
+                    : model.screen?.computerUse == true
+                    ? "Let this bot see the screen and use the mouse and keyboard."
+                    : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first.",
+                          isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
+            }
+            // Only from a host that has it (its bots say).
+            if model.bots.values.contains(where: { $0.manageTeam != nil }) {
+                SwitchRow("Manage the team", detail: "Let this bot create bots and change any bot's setup, its own included. The bots it creates can too.",
+                          isOn: Binding(get: { draft.manageTeam ?? false }, set: { draft.manageTeam = $0 }))
+            }
+            // Each only where it applies: the computer is in a network, cloud assistants are on.
+            if draft.offeredToNetwork != nil, model.network?.joined == true {
+                SwitchRow("Offered to the network", detail: "Bots on your other computers can see and message this bot.",
+                          isOn: Binding(get: { draft.offeredToNetwork ?? true }, set: { draft.offeredToNetwork = $0 }))
+            }
+            if draft.reachableByAssistants != nil, model.network?.assistants == true {
+                SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
+                          isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
+            }
+        }
+
+        PluginToggles(
+            title: "Connectors",
+            empty: "No connectors yet. Add GitHub, Linear, Notion and more from Extensions.",
+            items: model.installedConnectors.map { ($0.id, $0.name, $0.command ?? $0.url ?? "") },
+            selection: Binding(get: { draft.connectors ?? [] }, set: { draft.connectors = $0 })
+        )
+        PluginToggles(
+            title: "Skills",
+            empty: "No skills yet. Get some from Extensions, or write your own.",
+            items: model.installedSkills.map { ($0.id, $0.name, "") },
+            selection: Binding(get: { draft.skills ?? [] }, set: { draft.skills = $0 }),
+            info: { id in viewingSkill = model.installedSkills.first { $0.id == id }.map(SkillRef.init) }
+        )
+    }
+}
+
+extension BotSettingsForm where Header == EmptyView {
+    init(draft: Binding<BotDraft>, error: String?) {
+        self.init(draft: draft, error: error) { EmptyView() }
     }
 }
 
@@ -357,7 +362,6 @@ struct SwitchRow: View {
                 }
             }
         }
-        .toggleStyle(.codync)
     }
 }
 
@@ -373,6 +377,15 @@ private struct FieldBox: ViewModifier {
     @Environment(\.cardStyle) private var cardStyle
 
     func body(content: Content) -> some View {
+        if cardStyle == .grouped {
+            // A system grouped list's row: the field as it is.
+            content.textFieldStyle(.plain)
+        } else {
+            box(content)
+        }
+    }
+
+    private func box(_ content: Content) -> some View {
         content
             .textFieldStyle(.plain)
             .padding(.horizontal, 14)

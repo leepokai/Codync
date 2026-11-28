@@ -2,57 +2,14 @@ import CodyncKit
 import SwiftUI
 import UIKit
 
-// Codync's own controls. Never use the stock ones (Picker, .switch toggles,
-// Form/List styling, confirmationDialog/alert, ProgressView, DisclosureGroup,
-// .bordered buttons, swipeActions): build from these instead (CardForm, CardSection, Hairline and Spinner
-// are in CodyncKit, for the share extension).
+// Codync's own controls. Never use the stock ones (Form/List styling, confirmationDialog/alert, ProgressView,
+// DisclosureGroup, .bordered buttons, swipeActions): build from these instead (CardForm, CardSection, Hairline and Spinner
+// are in CodyncKit, for the share extension). Switches are the system `Toggle` and page tabs the system segmented
+// `Picker` (`TabChoice`), for Liquid Glass.
 // Menus are the one exception: `DropdownMenu`/`ChoicePicker` open the system `Menu` and
 // `.contextActions` the system `contextMenu`. A hand-built overlay anchored by global
 // frame lands in the wrong place (sheets, scroll views, the composer).
 // Anything with a background fill gets no border line.
-
-// MARK: - Switch
-
-/// On/off switch: label on the left, a flat capsule track on the right.
-public struct CodyncSwitch: ToggleStyle {
-    public init() {}
-
-    public func makeBody(configuration: Configuration) -> some View {
-        SwitchBody(configuration: configuration)
-    }
-
-    private struct SwitchBody: View {
-        let configuration: Configuration
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            Button {
-                withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { configuration.isOn.toggle() }
-            } label: {
-                HStack(spacing: 12) {
-                    configuration.label
-                    Spacer(minLength: 0)
-                    Capsule()
-                        .fill(configuration.isOn ? Palette.accentFill : Palette.bubbleUser)
-                        .frame(width: 34, height: 20)
-                        .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                            // Black and white: the knob takes the opposite ink of an on track.
-                            Circle().fill(configuration.isOn ? Palette.onAccent : .white).padding(2)
-                        }
-                }
-                .contentShape(Rectangle())
-                .opacity(isEnabled ? 1 : 0.4)
-            }
-            .buttonStyle(.plain)
-            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
-        }
-    }
-}
-
-public extension ToggleStyle where Self == CodyncSwitch {
-    static var codync: CodyncSwitch { CodyncSwitch() }
-}
 
 // MARK: - Buttons
 
@@ -114,6 +71,7 @@ public struct ChoicePicker<ID: Hashable>: View {
     var wide: Bool
     /// A picture before each label, in the menu and on the pill (an agent's logo).
     var image: ((ID) -> Image?)?
+    @Environment(\.cardStyle) private var cardStyle
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)], fill: Color = .clear, fitsAvailableWidth: Bool = false,
                 wide: Bool = false, image: ((ID) -> Image?)? = nil) {
@@ -141,7 +99,10 @@ public struct ChoicePicker<ID: Hashable>: View {
             }
             .font(.body)
             .foregroundStyle(Palette.text)
-            if wide {
+            if cardStyle == .grouped {
+                // A system grouped list's row value, as a menu `Picker` shows it.
+                row
+            } else if wide {
                 row.padding(.horizontal, 16)
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -204,11 +165,10 @@ public extension EnvironmentValues {
     @Entry var noteLines: Int? = nil
 }
 
-/// Grok Bot's page tabs: plain labels, the chosen one on a light capsule.
+/// A page's tabs (the details sheet, Memory, Extensions): the system segmented control.
 public struct TabChoice<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String)]
-    @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)]) {
@@ -217,37 +177,14 @@ public struct TabChoice<ID: Hashable>: View {
     }
 
     public var body: some View {
-        // Labels too long for the width shrink a little, then scroll, rather than cut one short.
-        ViewThatFits(in: .horizontal) {
-            tabs(small: false)
-            tabs(small: true)
-            ScrollView(.horizontal) { tabs(small: false) }
-                .scrollIndicators(.hidden)
+        Picker(selection: Binding(get: { selection }, set: { value in
+            withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { selection = value }
+        })) {
+            ForEach(options, id: \.id) { Text(L10n.tr($0.label)).tag($0.id) }
+        } label: {
+            EmptyView()
         }
-    }
-
-    private func tabs(small: Bool) -> some View {
-        HStack(spacing: 2) {
-            ForEach(options, id: \.id) { option in
-                let on = option.id == selection
-                Button {
-                    withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { selection = option.id }
-                } label: {
-                    Text(L10n.tr(option.label))
-                        .font(small ? .footnote : .subheadline)
-                        .foregroundStyle(on ? Palette.text : Palette.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, small ? 10 : 12)
-                        .padding(.vertical, 6)
-                        .background {
-                            if on { Capsule().fill(Palette.bubbleAgent).matchedGeometryEffect(id: "pill", in: pill) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
+        .pickerStyle(.segmented)
     }
 }
 
@@ -419,9 +356,9 @@ struct ChipLabel<Content: View>: View {
 extension View {
     /// The value pill: a filled rounded box, no border.
     /// A value in an outlined pill, like ChatGPT's settings dropdowns (outline or fill, never both).
+    /// In a system grouped list's row (bot settings), the value as it is, like a menu `Picker`'s.
     func outlinedPill() -> some View {
-        pill(fill: .clear)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
+        modifier(OutlinedPill())
     }
 
     func pill(fill: Color = Palette.background) -> some View {
@@ -443,3 +380,15 @@ extension View {
     }
 }
 
+private struct OutlinedPill: ViewModifier {
+    @Environment(\.cardStyle) private var cardStyle
+
+    func body(content: Content) -> some View {
+        if cardStyle == .grouped {
+            content
+        } else {
+            content.pill(fill: .clear)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
+        }
+    }
+}

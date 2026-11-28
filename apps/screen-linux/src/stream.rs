@@ -7,6 +7,7 @@ use crate::video::{h264_format, h264_payload};
 use crate::{Helper, input};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine as _;
+use futures_util::StreamExt;
 use gst::prelude::*;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,8 @@ pub struct Session {
     pub(super) incoming: Option<Mutex<crate::candidates::Candidates>>,
     /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
     pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    /// Consumes the pipeline bus so its queue never overflows. None in a bare session.
+    bus_task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Session {
@@ -45,6 +48,7 @@ impl Session {
             webrtc,
             incoming,
             task: None,
+            bus_task: None,
         }
     }
 
@@ -73,6 +77,7 @@ impl Session {
         let queue = make("queue")?;
         queue.set_property_from_str("leaky", "downstream");
         queue.set_property("max-size-buffers", 2u32);
+        queue.set_property("max-size-time", gst::ClockTime::from_mseconds(200));
         let bitrate = config["maxBitrateBps"]
             .as_u64()
             .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
@@ -163,6 +168,8 @@ impl Session {
             crate::candidates::observe(&webrtc, &id, helper);
         }
         crate::connection::observe(&webrtc, id, helper);
+        let bus = pipeline.bus().context("pipeline has no bus")?;
+        let bus_task = spawn_bus(bus);
         pipeline
             .set_state(gst::State::Ready)
             .context("preparing the video pipeline")?;
@@ -171,12 +178,46 @@ impl Session {
             webrtc,
             incoming: trickle.then(Mutex::default),
             task: Some(task),
+            bus_task: Some(bus_task),
         })
     }
 
     pub fn close(self) {
         drop(self);
     }
+}
+
+/// Drains every bus message into a log, so the default 1024-message queue never overflows.
+/// The stream owns a sync handler; aborting its task on `Session::drop` drops the stream and unsets it.
+fn spawn_bus(bus: gst::Bus) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut messages = bus.stream();
+        while let Some(message) = messages.next().await {
+            match message.view() {
+                gst::MessageView::Error(err) => tracing::error!(
+                    error = %err.error(),
+                    debug = ?err.debug(),
+                    source = ?message.src(),
+                    "screen pipeline error"
+                ),
+                gst::MessageView::Warning(warn) => tracing::warn!(
+                    warning = %warn.error(),
+                    debug = ?warn.debug(),
+                    source = ?message.src(),
+                    "screen pipeline warning"
+                ),
+                gst::MessageView::Eos(_) => tracing::debug!("screen pipeline ended"),
+                gst::MessageView::StateChanged(changed) => tracing::debug!(
+                    source = ?message.src(),
+                    old = ?changed.old(),
+                    current = ?changed.current(),
+                    pending = ?changed.pending(),
+                    "screen pipeline state"
+                ),
+                _ => {} // QoS, Tag and every other message are consumed here too.
+            }
+        }
+    })
 }
 
 /// Applies the viewer's messages in order. Its data channels' handlers hold its sender and it
@@ -224,6 +265,9 @@ impl Drop for Session {
         // Negotiation failure must stop capture too, before the session enters the helper's map.
         let _ = self.pipeline.set_state(gst::State::Null);
         if let Some(task) = &self.task {
+            task.abort();
+        }
+        if let Some(task) = &self.bus_task {
             task.abort();
         }
     }
@@ -457,7 +501,9 @@ fn encoder(bitrate_kbps: u32) -> Result<gst::Element> {
     match *name {
         "x264enc" => {
             e.set_property_from_str("tune", "zerolatency");
-            e.set_property_from_str("speed-preset", "veryfast");
+            // On low-core ARM machines 1080p at 30fps cannot keep up with `veryfast`; the
+            // leaky queue drops stale frames instead, so keep the encoder itself cheap and 1080p.
+            e.set_property_from_str("speed-preset", "ultrafast");
             e.set_property("bitrate", bitrate_kbps);
             e.set_property("key-int-max", 120u32);
         }
@@ -504,6 +550,34 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::candidates::Candidate;
+
+    #[tokio::test]
+    async fn a_bus_watch_drains_messages_and_stops_with_its_session() {
+        gst::init().unwrap();
+        let bus = gst::Bus::new();
+        let mut session = Session::bare(
+            gst::Pipeline::new(),
+            gst::ElementFactory::make("webrtcbin").build().unwrap(),
+            None,
+        );
+        session.bus_task = Some(spawn_bus(bus.clone()));
+        for _ in 0..2048 {
+            bus.post(gst::message::Application::new(gst::Structure::new_empty(
+                "drain",
+            )))
+            .unwrap();
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while bus.pop().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the bus queue was drained");
+        drop(session);
+        tokio::task::yield_now().await;
+        assert!(bus.pop().is_none(), "no watch survives the session");
+    }
 
     #[tokio::test]
     async fn a_dropped_session_stops_its_message_task() {

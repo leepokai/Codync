@@ -108,6 +108,12 @@ fn fan_out(
     let mut outputs = outputs.lock().unwrap_or_else(PoisonError::into_inner);
     outputs.retain(|o| o.upgrade().is_some());
     for out in outputs.iter().filter_map(WeakRef::upgrade) {
+        // A pipeline that has not reached PLAYING yet must not receive live buffers: doing so
+        // makes appsrc warn about `do-timestamp=TRUE before PLAYING` and piles up frames that
+        // negotiate too late. Drop them; the source sends a fresh frame 30 times a second.
+        if out.current_state() != gst::State::Playing {
+            continue;
+        }
         if out.caps().is_none_or(|c| c.as_ref() != caps) {
             out.set_caps(Some(&caps.to_owned()));
         }
@@ -154,6 +160,15 @@ mod tests {
             .expect("the output got the frame");
         assert_eq!(sample.caps(), Some(&*caps));
         assert_eq!(sample.buffer().map(gst::BufferRef::size), Some(16));
+
+        pipeline.set_state(gst::State::Paused).unwrap();
+        let frame = gst::Buffer::from_slice(vec![1u8; 16]);
+        fan_out(&capture.outputs, &frame, &caps);
+        assert!(
+            sink.try_pull_sample(gst::ClockTime::from_mseconds(200))
+                .is_none(),
+            "a pipeline that is not PLAYING gets no frames"
+        );
 
         pipeline.set_state(gst::State::Null).unwrap();
         drop((pipeline, src, sink));

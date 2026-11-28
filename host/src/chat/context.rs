@@ -589,9 +589,9 @@ mod tests {
         ];
         let sessions = std::iter::once(render_bot(&store, &bot))
             .chain(sources.iter().map(|source| render_thread(&store, &thread, source)));
+        assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         for text in sessions {
             assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
-            assert!(text.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         }
     }
 

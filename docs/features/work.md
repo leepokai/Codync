@@ -225,7 +225,7 @@ chat's own queue: nothing here is a second copy of it.
   opens its session as an actor does after a restart: `session/load` or `session/resume` where the agent can, so
   the session holds the work; else a new session that is told the task first (`prompts::picked_up`: title, brief,
   the user's words and notes, what it reported). A worktree that was kept is its folder again; one that was
-  removed leaves the thread in its folder (`Task::folder`). When that turn ends the task ends again and reports again. A
+  removed or is gone leaves the thread in its folder (`Task::folder`). When that turn ends the task ends again and reports again. A
   restart or the hourly look that cuts a reopened task's turn off, where the session can't be picked up, ends it
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
@@ -275,7 +275,8 @@ task came from (`chat::context::render_thread`, by the task's `Source`):
 | A routine's run | Yes | Running a routine; its reply is the run's result | `routines`, `team` |
 | Another bot's request | Yes | Answering that bot | `routines`, `team` (its `message_bot` refused, as in the chat) |
 
-Every thread is also told it runs inside Codync, its folder (the bot's, a project, or a worktree Codync made), how
+Every thread is also told it runs inside Codync, that Codync's instructions are defaults the user's own settings
+and instructions outrank where they conflict (`context::PRECEDENCE`, as the bot's sessions are), its folder (the bot's, a project, or a worktree Codync made), how
 dev servers work, the bot's skills and the compaction keep-list. None hears the chat's own paragraphs (Messages,
 Other conversations, `routines::BRIEF` outside a run or request, `work::BRIEF`). A thread's `chat` server lists only
 what a thread may call: `ask_chat`, `request_decision`, `send_file`, artifacts and dev servers; not `send_message` (its last
@@ -299,8 +300,9 @@ until that turn has ended: a host restart before then sends it again (the cut-of
 the turn ends without the bot's answer (stopped, failed, or it never started), the chat shows the report as a notice
 (`"<title>" finished in the background: …`), so what the thread found isn't lost with the turn. A task the user
 stopped reports nothing. Reports are `from: host`: memory and dreaming don't take them as the user's words. A
-report of a task that worked in a [worktree](#worktrees) says where its changes are (the branch and the folder),
-or that the worktree had none and was removed, and ends with what the user wrote to its
+report of a task that worked in a [worktree](#worktrees) says where its changes are (the branch and the folder,
+unless its report says it merged them as the project's own rules ask), that the worktree had none and was removed,
+or that its folder is gone (`Left::Gone`: its commits stay on the branch), and ends with what the user wrote to its
 [thread](#talking-to-a-thread) meanwhile.
 
 A task that doesn't finish reports why, the same way: its thread's agent couldn't start (`it could not start: …`),
@@ -683,7 +685,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   say otherwise. Whatever they say, it never merges in the main folder or moves the branch that folder has checked out:
   such a step waits for the user and the report names it as one that couldn't run. One whose folder is already
   gone when it is looked over (its thread followed a rule that deletes it, or the user did) is noted `Left::Gone`, with
-  nothing left to show or look at again.
+  nothing left to show or look at again; a task that goes on in that thread (`after`) works in the task's folder.
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
   worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
   branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.

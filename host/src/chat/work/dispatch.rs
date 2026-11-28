@@ -292,9 +292,15 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             }
         }
         // It goes on where the thread it joins works: a worktree that thread is in is this task's from here.
-        let inherited = before
-            .filter(|_| matches!(standing, Standing::Join(_)))
-            .and_then(|before| tasks[before].worktree.take_if(|w| w.left == worktree::Left::InUse));
+        // One its thread removed (as the project's rules asked) is gone: the task goes on in its folder.
+        let inherited = before.filter(|_| matches!(standing, Standing::Join(_))).and_then(|before| {
+            let worktree = tasks[before].worktree.as_mut().filter(|w| w.left == worktree::Left::InUse)?;
+            if worktree::usable(worktree) {
+                return tasks[before].worktree.take();
+            }
+            worktree.left = worktree::Left::Gone;
+            None
+        });
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());
@@ -302,6 +308,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.began = began;
             task.thread = Some(thread.clone());
             task.worktree = inherited.or(task.worktree.take());
+            back_to_folder(hub, cfg, task, &thread)?;
             plan.join.push((thread, task.clone()));
         } else {
             let thread = thread_bot(cfg, task);
@@ -334,6 +341,19 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
     }
     Ok(plan)
+}
+
+/// Moves `thread`, which `task` joins, back to the task's folder when the folder it works in is gone (a worktree it
+/// removed): a restarted actor starts there.
+fn back_to_folder(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str) -> Result<()> {
+    let Some(mut row) = hub.store.bot(thread)?.map(|row| row.config) else { return Ok(()) };
+    if std::path::Path::new(&row.cwd).is_dir() {
+        return Ok(());
+    }
+    row.cwd = task.folder(cfg);
+    let _g = hub.emit_lock.locked();
+    hub.store.save_bot(&row)?;
+    Ok(())
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's

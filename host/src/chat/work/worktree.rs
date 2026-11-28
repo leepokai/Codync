@@ -67,9 +67,9 @@ pub enum Left {
 }
 
 impl Left {
-    /// Whether there is no worktree left to go to.
-    pub(super) fn gone(self) -> bool {
-        matches!(self, Self::Removed | Self::Gone)
+    /// Whether there is a worktree left to go to.
+    pub(super) fn there(self) -> bool {
+        !matches!(self, Self::Removed | Self::Gone)
     }
 }
 
@@ -91,7 +91,7 @@ pub struct Worktree {
 impl Worktree {
     /// `work[].worktree`, while there is one to go to.
     pub fn wire(&self) -> Option<serde_json::Value> {
-        (!self.left.gone()).then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
+        self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
     }
 
     /// What its task's report says of it, for the bot to tell the user.
@@ -226,7 +226,7 @@ fn ours(worktree: &Worktree) -> bool {
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
 /// is done).
 pub fn usable(worktree: &Worktree) -> bool {
-    !worktree.left.gone() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
 }
 
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
@@ -299,10 +299,11 @@ async fn remove_if_done(worktree: &Worktree) -> Result<Left> {
     ensure!(ours(worktree), "not a worktree Codync made");
     let dir = Path::new(&worktree.path);
     // Removed by its thread or the user: nothing is left here to keep. Git prunes its record of it by itself.
-    if !dir.try_exists().context("can't tell whether its folder is there")? {
-        return Ok(Left::Gone);
+    match tokio::fs::metadata(dir).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Left::Gone),
+        Err(e) => return Err(e).context("can't tell whether its folder is there"),
+        Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
-    ensure!(dir.is_dir(), "it isn't a folder");
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
     // Untracked files count whatever the user's `status.showUntrackedFiles` says, which git's own check on
     // removal follows: this one is what keeps a thread's new files. The shared folders Codync linked in git passes over.

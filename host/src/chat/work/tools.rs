@@ -444,6 +444,15 @@ mod tests {
     }
 
     #[test]
+    fn a_brief_carries_the_steps_the_users_own_instructions_require() {
+        let steps = "with the steps the user's own instructions require for it";
+        let add_task = tools().into_iter().find(|tool| tool["name"] == "add_task").expect("add_task");
+        let brief = add_task["inputSchema"]["properties"]["brief"]["description"].as_str().expect("a description");
+        assert!(brief.contains(steps), "{brief}");
+        assert!(crate::chat::work::prompts::BRIEF.contains(steps));
+    }
+
+    #[test]
     fn a_title_or_a_brief_too_long_is_refused() {
         let (title, brief) = ("t".repeat(MAX_TITLE), "b".repeat(MAX_BRIEF));
         assert!(checked(Some(&title), Some(&brief)).is_ok(), "at the limits");

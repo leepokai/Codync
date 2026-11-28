@@ -1431,7 +1431,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     let done = task(&host, &bot, "Second thread", "done").await;
     // On Windows a folder a process is still in can't be removed: the worktree stays and the report says where.
     if cfg!(windows) {
-        assert!(report.contains("branch codync/second-thread") && report.contains("nothing was merged"), "{report}");
+        assert!(
+            report.contains("branch codync/second-thread") && report.contains("unless its report says it merged them"),
+            "{report}"
+        );
     } else {
         let removed = "had no changes and no commits your folder doesn't have, and was removed with its branch";
         assert!(report.contains(removed), "{report}");
@@ -1443,7 +1446,7 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     std::fs::write(folder(&third).join("release-third"), "").unwrap();
     let report = relayed_for(&host, &bot, "Third").await;
     let place = format!("branch codync/third, in {}", folder(&third).display());
-    assert!(report.contains(&place) && report.contains("nothing was merged"), "{report}");
+    assert!(report.contains(&place) && report.contains("unless its report says it merged them"), "{report}");
     assert_eq!(task(&host, &bot, "Third", "done").await["worktree"], third["worktree"]);
     assert!(folder(&third).join("made.txt").exists() && branches().contains("codync/third"));
     assert!(!dir.join("made.txt").exists(), "not in the bot's folder");

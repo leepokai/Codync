@@ -506,10 +506,10 @@ pub(super) fn seen_by_bot(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     shown(hub, cfg).into_iter().filter(|s| !s.task.source.is_user()).collect()
 }
 
-/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that had nothing in it and went.
+/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that went (removed, or its folder gone).
 fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
-    let gone = |worktree: &Worktree| worktree.left.gone() && cwd == Some(&worktree.cwd);
-    cwd.filter(|_| !task.worktree.as_ref().is_some_and(gone))
+    let went = |worktree: &Worktree| !worktree.left.there() && cwd == Some(&worktree.cwd);
+    cwd.filter(|_| !task.worktree.as_ref().is_some_and(went))
 }
 
 /// The bot's `work` on the wire.

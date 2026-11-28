@@ -140,7 +140,7 @@ fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig)
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else if !Path::new(&thread.cwd).is_dir() {
-        // Its worktree had nothing in it and went: the folder a thread without one works in.
+        // Its worktree went (it had nothing in it, or its folder is gone): the folder a thread without one works in.
         thread.cwd = task.folder(owner);
         let _g = hub.emit_lock.locked();
         hub.store.save_bot(thread)?;

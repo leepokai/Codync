@@ -251,6 +251,10 @@ export const computerBackends = (
  * The name of the login profile a bot runs on, when it picks one and the computer has named it. The
  * computer's own login has no id, so it adds nothing; a profile the computer hasn't named yet has
  * no name to show, so it adds nothing either.
+ *
+ * This is the same lookup as #609's shared/model-path.ts (`apps/desktop/src/shared/model-path.ts`),
+ * kept here as an independent copy: neither branch imports the other, so either merge order is
+ * correct and neither PR depends on the other.
  */
 export const loginNameOf = (
   backends: ReadonlyArray<{ id: string; loginProfiles?: { id: string; name: string | null }[] | null }>,

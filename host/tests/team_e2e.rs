@@ -64,8 +64,10 @@ impl Host {
         result["bot"]["id"].as_str().unwrap().to_owned()
     }
 
+    // A chain runs in the bots' boxes, and each hop there starts a fresh agent process: a whole chain needs a minute
+    // on a loaded Windows runner, not the 20 s the chat queue took.
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        match tokio::time::timeout(Duration::from_secs(20), async {
+        match tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
                 if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
@@ -82,7 +84,7 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        match tokio::time::timeout(Duration::from_secs(20), async {
+        match tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 let mut notices =

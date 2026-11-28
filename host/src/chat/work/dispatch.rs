@@ -393,8 +393,11 @@ fn begin(
                 None if thread.is_thread() => {
                     hub.spawn_bot_with(thread.clone(), crate::agent::bot::startup_flag(hub, thread));
                 }
-                // Not a thread: no plan starts one (`thread_bot`). Its runs would have to be read under the pause
-                // transition, which the holder of this box must not take after it.
+                // Not a thread, so unreachable from here: `thread_bot` gives every thread this plan starts
+                // `thread_of`, and a join hands over only a thread that already runs. Left as the one
+                // box->transition arm: a bot's own runs would have to be read under the pause transition, which the
+                // holder of this box must not take after it (`post_to` reads a thread's flag instead, for the same
+                // reason).
                 None => hub.spawn_bot(thread.clone()),
             }
             sources::watch(hub, bot, &thread.id, task);

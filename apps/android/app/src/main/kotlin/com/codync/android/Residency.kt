@@ -241,10 +241,11 @@ private fun boundedEntry(
  * answerable: Allow and Deny wait until the full row is read. `final` and `bookkeeping` say what kind of row
  * it is: [Entry.isChat] shows a reply only when it is final, and [Entry.isWorkingStep] counts a tool only when it
  * is not the bot's bookkeeping. They are read from the whole row, not only from the head or the tail, so a large
- * member written after them cannot drop them ([STUB_FLAG_KEYS]).
+ * member written after them cannot drop them ([STUB_FLAG_KEYS]). `author` is the bot a group reply came from:
+ * dropped, a large reply would name no one (or the wrong bot) in a group's chat.
  */
 private val STUB_KEPT_KEYS = setOf(
-    "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "final", "bookkeeping",
+    "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping",
 )
 
 /**

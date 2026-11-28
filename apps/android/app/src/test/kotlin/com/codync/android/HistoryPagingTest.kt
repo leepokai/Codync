@@ -107,6 +107,20 @@ class HistoryPagingTest {
         assertTrue("a thread lists its rows by isChat, so a stub reply has to stay one", kept.isChat)
     }
 
+    @Test fun `a stubbed group reply keeps the bot that wrote it`() {
+        val filler = "G".repeat(PER_MESSAGE_CHARS)
+        val reply = row(3, "agent").copy(data = buildJsonObject {
+            put("author", "bot-b")
+            put("text", filler)
+            put("final", true)
+        })
+        val payload = WireJson.encodeToString(reply)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        assertTrue(kept.isStoredStub)
+        assertEquals("a group reply names its author, not a deleted bot", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
+    }
+
     @Test fun `a stubbed reply keeps its kind when a large member follows its final flag`() {
         val filler = "R".repeat(PER_MESSAGE_CHARS)
         // The host writes `final` after the body, then the quoted reply, which is large too: neither the head nor the

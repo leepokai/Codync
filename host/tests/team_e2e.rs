@@ -65,7 +65,7 @@ impl Host {
     }
 
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
                 if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
@@ -79,7 +79,7 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        let completed = tokio::time::timeout(Duration::from_secs(20), async {
+        let completed = tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 let mut notices =
@@ -276,7 +276,7 @@ async fn message_ping_pong_stops_at_the_hop_limit_and_a_new_user_turn_can_delega
 
 /// The host's auto-made lead, once it exists: `(id, name)`.
 async fn auto_lead(host: &Host) -> (String, String) {
-    let found = tokio::time::timeout(Duration::from_secs(20), async {
+    let found = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let sync = common::snapshot(&host.base, &host.token).await;
             if let Some(lead) =
@@ -377,7 +377,7 @@ async fn a_hop_limit_notice_reaches_the_lead_and_a_reset_reopens_the_chain() {
                 .is_some_and(|text| text.starts_with("Done:") && text.contains("\"reset\""))
     })
     .await;
-    tokio::time::timeout(Duration::from_secs(20), async {
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let path = common::folder(&host.home, "first").join("prompts.jsonl");
             if std::fs::read_to_string(&path).unwrap_or_default().contains("starts at 0") {

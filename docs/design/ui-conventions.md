@@ -71,7 +71,7 @@ Other custom iPhone screens use CodyncUI's `Chrome.swift` and `Controls.swift`, 
 | Icon action | `IconButton` |
 | iPhone app tabs | System `TabView` (Liquid Glass tab bar, hidden inside a chat or a workflow's detail or run): Bots (the desktop rail's bot mark, a template asset `bot`), Threads (`checklist`, with the count of working tasks), Workflows (the desktop's Lucide `workflow` mark, a template asset `workflow`; Android's `workflow` drawable), Settings. State opens from Settings. |
 | Menu / confirmation | `DropdownMenu` / `.contextActions` (system menus), `.codyncDialog` |
-| Toggle | The system `Toggle` (its switch, in the app's tint) |
+| Toggle | The system `Toggle` through `.toggleStyle(.row)` (the system's green switch; its label toggles it too) |
 | Page tabs | `TabChoice`: the system segmented `Picker` |
 | Form-like content | `CardForm`, `CardSection` (a small bold heading over a filled, rounded group; rows split by inset hairlines; a row is `ValueRow` with an optional one-line `detail`, and its picker is an outlined `ChoicePicker`) |
 

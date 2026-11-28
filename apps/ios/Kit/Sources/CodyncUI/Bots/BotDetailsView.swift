@@ -69,18 +69,16 @@ struct BotDetailsView: View {
     }
 
     /// Settings is the system's grouped list, the bot and the tabs at its top; the other pages scroll on the page.
-    @ViewBuilder private var pages: some View {
+    private var pages: some View {
         Group {
             if tab == .settings, let draft = Binding($draft) {
                 BotSettingsForm(draft: draft, error: saveError, inDetails: true) { top.padding(.bottom, 4) }
-                    .environment(\.noteLines, 2)
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
                         top
                         page.padding(.top, 20)
                             .environment(\.cardStyle, .outlined)
-                            .environment(\.noteLines, 2)
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 24)
@@ -89,6 +87,7 @@ struct BotDetailsView: View {
                 .background(Palette.background)
             }
         }
+        .environment(\.noteLines, 2)
         .tracked(.screenViewed(.botDetails))
         .task(id: botId) { draft = bot.map(BotDraft.init) }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
@@ -160,7 +159,7 @@ struct BotDetailsView: View {
         case .memory:
             MemoryCard(botId: botId)
         case .settings:
-            EmptyView()
+            EmptyView() // Only while the draft loads: `pages` shows the settings list.
         }
     }
 

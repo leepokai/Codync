@@ -41,6 +41,7 @@ struct ActivityGalleryView: View {
                     })) {
                         Text(L10n.tr(island ? "Show in Dynamic Island" : "Show Live Activities"))
                     }
+                        .toggleStyle(.row)
                         .font(.subheadline.weight(.medium))
                     Text(L10n.tr("Live Activities on the Lock Screen and in the Dynamic Island turn on and off together."))
                         .font(.footnote).foregroundStyle(Palette.secondary)

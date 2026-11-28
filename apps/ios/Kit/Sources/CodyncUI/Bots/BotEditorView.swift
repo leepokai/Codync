@@ -362,6 +362,7 @@ struct SwitchRow: View {
                 }
             }
         }
+        .toggleStyle(.row)
     }
 }
 

@@ -11,6 +11,29 @@ import UIKit
 // frame lands in the wrong place (sheets, scroll views, the composer).
 // Anything with a background fill gets no border line.
 
+// MARK: - Switch
+
+/// The system switch, its label toggling it too, so the whole row takes the tap. Every switch uses it, a label-less one
+/// with `.labelsHidden()`.
+public struct RowSwitch: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        Toggle(isOn: configuration.$isOn) {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { configuration.isOn.toggle() }
+        }
+        // The system's green: the app's ink (white in dark) would leave an on switch white on white.
+        .tint(.green)
+    }
+}
+
+public extension ToggleStyle where Self == RowSwitch {
+    static var row: RowSwitch { RowSwitch() }
+}
+
 // MARK: - Buttons
 
 /// The filled call-to-action: accent capsule with press feedback.
@@ -177,6 +200,26 @@ public struct TabChoice<ID: Hashable>: View {
     }
 
     public var body: some View {
+        // The control's own ideal width pads each segment well past what it needs, so the fit is judged on the labels:
+        // every segment as wide as the widest label (the control's 13 pt font). Labels too long for that (German, Russian,
+        // Portuguese) scroll at their own width, rather than cut short.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(options, id: \.id) { _ in
+                    ZStack { ForEach(options, id: \.id) { Text(L10n.tr($0.label)) } }
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 4)
+                }
+            }
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay { picker }
+            ScrollView(.horizontal) { picker.fixedSize() }
+                .scrollIndicators(.hidden)
+        }
+    }
+
+    private var picker: some View {
         Picker(selection: Binding(get: { selection }, set: { value in
             withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { selection = value }
         })) {

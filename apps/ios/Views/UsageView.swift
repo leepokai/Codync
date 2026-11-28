@@ -112,6 +112,7 @@ private struct ChooserRow: View {
                 }
             }
         }
+        .toggleStyle(.row)
     }
 }
 

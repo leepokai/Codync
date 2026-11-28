@@ -69,6 +69,12 @@ struct Composer: View {
         return threadTask?.talkFiles == true
     }
 
+    /// Where the field's own Paste puts images: the attachments, where the box takes files.
+    private var pasteTarget: (([NSItemProvider]) -> Void)? {
+        guard canAttach else { return nil }
+        return { attachPasted($0, from: .field) }
+    }
+
     private var placeholder: String {
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
@@ -262,6 +268,8 @@ struct Composer: View {
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                .pastesImages(pasteTarget)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -374,8 +382,16 @@ struct Composer: View {
 
     /// Images (or files) on the clipboard become attachments.
     private func pasteFiles() {
-        let providers = UIPasteboard.general.itemProviders
-        Task { append(await PickedFile.load(providers)) }
+        attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+    }
+
+    /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
+    private func attachPasted(_ providers: [NSItemProvider], from: AnalyticsEvent.PasteFrom) {
+        Task {
+            let pasted = await PickedFile.load(providers)
+            Analytics.shared.capture(.composerFilesPasted(from, files: pasted.count, failure: pasted.isEmpty ? .unreadable : nil))
+            append(pasted)
+        }
     }
 
         /// Photos go out as JPEG: HEIC isn't something every agent can read.

@@ -75,6 +75,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case quoteOpened(found: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
     case shareSent(ShareSent)
+    /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
+    /// could be read; never names or content.
+    case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
@@ -103,6 +106,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
+    public enum PasteFrom: String, Sendable { case field, menu }
+    public enum PasteFailure: String, Sendable { case unreadable }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.
@@ -284,6 +289,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .shareSent: "share_sent"
+        case .composerFilesPasted: "composer_files_pasted"
         }
     }
 
@@ -342,6 +348,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
+        case let .composerFilesPasted(from, files, failure):
+            var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
+                                                "outcome": .string(failure == nil ? "attached" : "failed")]
+            p["error"] = failure.map { .string($0.rawValue) }
+            return p
         case let .shareSent(share):
             var p: [String: Analytics.Value] = ["outcome": .string(share.outcome.rawValue), "files": .int(share.files),
                                                 "text": .bool(share.text), "recent": .bool(share.recent)]

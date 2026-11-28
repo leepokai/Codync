@@ -37,10 +37,25 @@ impl Actor {
                 // turn for a bot whose row is gone, and `user_message_started` puts back the hop-limit entry the delete
                 // just dropped: one entry per create/delete cycle in a long-lived host. The row is the authority, as
                 // in `chat::team::on_hop_limit`, and the chat went with the bot.
-                if self.hub.store.bot(&self.cfg.id).ok().flatten().is_none_or(|row| row.deleted) {
-                    tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a message for a deleted bot");
-                    // The actor goes on: its `Shutdown` is waiting behind this message.
-                    return true;
+                //
+                // As in the batch start (queue.rs:574), only a row that is known to be gone drops the message. A read
+                // that failed is not a delete: the message was accepted for a live bot, and dropping it because the
+                // store errored once would lose it, so it runs instead.
+                match self.hub.store.bot(&self.cfg.id) {
+                    Ok(Some(row)) if !row.deleted => {}
+                    Ok(_) => {
+                        tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a message for a deleted bot");
+                        // The actor goes on: its `Shutdown` is waiting behind this message.
+                        return true;
+                    }
+                    // The debug event is this host's only counter: it has no metrics subsystem, so these fields are
+                    // what one would need (`error` included).
+                    Err(error) => tracing::debug!(
+                        bot = %self.cfg.id,
+                        entry_id,
+                        error = format!("{error:#}"),
+                        "couldn't read the bot row; the message runs"
+                    ),
                 }
                 // What the user writes to a thread waits behind the turn its card holds: only a press
                 // answers a thread's card, and a message neither answers nor ends it.

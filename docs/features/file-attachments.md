@@ -9,8 +9,9 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
   pastes its text as text. iPhone: SwiftUI's `TextField` has no image paste before iOS 27, and its `UITextView`
   offers Paste for an image only while it edits rich text, so `ComposerPaste.swift` turns that on while the
-  clipboard holds an image and a paste delegate takes the image items out (text stays plain); Android: the
-  field's `contentReceiver`. A task's thread box takes files the same way ([talking to a thread](work.md#talking-to-a-thread)), where
+  clipboard holds an image and a paste delegate takes the image items out, all of one paste together (text stays
+  plain; an item that also carries plain text, like spreadsheet cells, pastes its text); Android: the field's
+  `contentReceiver`. A task's thread box takes files the same way ([talking to a thread](work.md#talking-to-a-thread)), where
   its host says so (`work[].talkFiles`).
   Other apps' share sheets send files to a bot too, on iPhone and Android ([share to a bot](share-to-bot.md)).
   HEIC/TIFF/BMP become JPEG (`OutgoingFile.prepared`, CodyncKit). Picked files show as chips above

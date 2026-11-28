@@ -22,6 +22,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.horizontalScroll
@@ -244,19 +245,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     if (busy) content else {
         val uris = mutableListOf<android.net.Uri>()
         val remaining = content.consume { item -> item.uri?.takeIf { it.scheme == "content" }?.let { uris.add(it); true } ?: false }
-        if (uris.isNotEmpty()) store.attachPasted(draftKey, uris, PasteFrom.Field)
+        // Drops and keyboard inserts attach too; only the field's own Paste counts as one.
+        if (uris.isNotEmpty()) store.importDraftFiles(draftKey, uris, PasteFrom.Field.takeIf { content.source == TransferableContent.Source.Clipboard })
         remaining
     }
 } }
-
-/** Files a paste carries (the field's own Paste, or + → Paste) go to draft [draftKey]; none means the clip held none it could read. */
-private fun AppStore.attachPasted(draftKey: String, uris: List<android.net.Uri>, from: PasteFrom) {
-    if (uris.isEmpty()) return Analytics.capture(AnalyticsEvent.ComposerFilesPasted(from, 0, PasteFailure.Unreadable))
-    importFiles(uris) {
-        Analytics.capture(AnalyticsEvent.ComposerFilesPasted(from, it.size))
-        addDraftFiles(draftKey, it)
-    }
-}
 
 /** A box's +, a light circle as the mic's capsule: photos, files, or the files the clipboard holds, added to draft [draftKey]. */
 @Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean) {
@@ -264,10 +257,10 @@ private fun AppStore.attachPasted(draftKey: String, uris: List<android.net.Uri>,
     val clips = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val scope = rememberCoroutineScope()
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+        store.importDraftFiles(draftKey, uris)
     }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+        store.importDraftFiles(draftKey, uris)
     }
     DropdownMenu({ buildList {
         add(MenuItem("Photos", icon = "photo.on.rectangle") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
@@ -276,7 +269,7 @@ private fun AppStore.attachPasted(draftKey: String, uris: List<android.net.Uri>,
         if (clipOffersFiles(clips.primaryClipDescription?.mimeTypes().orEmpty())) add(MenuItem("Paste", icon = "doc.on.clipboard") { scope.launch {
             val data = clipboard.getClipEntry()?.clipData
             val uris = if (data == null) emptyList() else (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri?.takeIf { uri -> uri.scheme == "content" } }
-            store.attachPasted(draftKey, uris, PasteFrom.Menu)
+            store.importDraftFiles(draftKey, uris, PasteFrom.Menu)
         } })
     } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
         Symbol("plus", size = 20.dp, tint = Palette.text)

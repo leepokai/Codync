@@ -328,7 +328,9 @@ struct Composer: View {
                 var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
                              MenuItem("Files", icon: "folder") { pickingFiles = true }]
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
-                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") { pasteFiles() })
+                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
+                        attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+                    })
                 }
                 return items
             } label: { addLabel }
@@ -378,11 +380,6 @@ struct Composer: View {
             }
             files.append(file)
         }
-    }
-
-    /// Images (or files) on the clipboard become attachments.
-    private func pasteFiles() {
-        attachPasted(UIPasteboard.general.itemProviders, from: .menu)
     }
 
     /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.

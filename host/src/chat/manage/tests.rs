@@ -152,6 +152,11 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     hub.update_bot(&json!({"id": "dev", "modelOptions": {"effort": "low"}})).unwrap();
     call(&hub, "lead", "update_bot", &json!({"botId": "dev", "modelOptions": {}})).await.unwrap();
     assert!(hub.store.bot("dev").unwrap().unwrap().config.model_options.is_empty(), "back to the model's defaults");
+    // `modelOptions: null` is the same clear, instead of being dropped and read as "the saved ones" — which a model
+    // move would then recheck against the new model.
+    hub.update_bot(&json!({"id": "dev", "modelOptions": {"effort": "low"}})).unwrap();
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "modelOptions": null})).await.unwrap();
+    assert!(hub.store.bot("dev").unwrap().unwrap().config.model_options.is_empty(), "null clears them");
     let number = json!({"botId": "dev", "modelOptions": {"effort": 1}});
     let refused = call(&hub, "lead", "update_bot", &number).await.unwrap_err().to_string();
     assert!(refused.contains("modelOptions must map"), "{refused}");
@@ -164,6 +169,9 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     assert_eq!(model_after(&options_only, Some("sonnet")), Some("sonnet"), "against the bot's own");
     let default = setup_patch(&json!({"model": "", "modelOptions": {"effort": "high"}}), &[]).unwrap();
     assert_eq!(model_after(&default, Some("sonnet")), None, "against the agent's default");
+    // An explicit null is the same clear `{}` is, not the saved settings a model move is rechecked against.
+    let cleared = setup_patch(&json!({"modelOptions": null}), &[]).unwrap();
+    assert_eq!(cleared.get("modelOptions"), Some(&json!({})), "null clears them");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -187,6 +195,28 @@ async fn a_manager_pauses_and_resumes_a_bot() {
     let resumed = call(&hub, "lead", "update_bot", &json!({"botId": "dev", "paused": false})).await.unwrap();
     assert_eq!(resumed["bot"]["paused"], json!(false));
     assert!(!hub.store.bot("dev").unwrap().unwrap().config.paused);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A pause save takes the next pause number under its own lock (`Hub::pause_generation`), and a save hands back the
+/// target as it was inside that lock: a bot's actor keeps the newer of two pause commands that arrive out of order,
+/// and a manager's audit records what the save replaced, not a copy read before its approval card waited.
+#[tokio::test]
+async fn a_pause_save_takes_its_number_and_hands_back_what_it_replaced() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-order-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let start = hub.pause_generation();
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "name": "Dev II"})).await.unwrap();
+    assert_eq!(hub.pause_generation(), start, "a save that isn't about pausing takes no number");
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "paused": true})).await.unwrap();
+    assert_eq!(hub.pause_generation(), start + 1, "a pause takes the next number");
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "paused": true})).await.unwrap();
+    assert_eq!(hub.pause_generation(), start + 1, "saving the flag it already has is no change");
+    let (value, replaced) = hub.update_bot_returning(&json!({"id": "dev", "paused": false})).unwrap();
+    assert!(replaced.paused, "the save hands back the bot it replaced");
+    assert_eq!(value["paused"], json!(false));
+    assert_eq!(hub.pause_generation(), start + 2, "a resume takes the next number too");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

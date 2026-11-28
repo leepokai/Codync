@@ -327,18 +327,25 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     if fields.is_empty() && routines.is_empty() {
         bail!("nothing to change");
     }
+    // The bot this change leaves behind, merged as the save merges it (`Hub::merged_bot`): the checks below read
+    // it, not the copy read before the card waited, so a field the payload itself sets (a command, the model's
+    // settings) picks its own branch.
+    let mut patch = Value::Object(fields.clone());
+    patch["id"] = id.clone().into();
+    let merged = hub.merged_bot(&patch)?;
     let model = model_after(&fields, target.model.as_deref());
     // A saved setting belongs to the model it was saved with: a change that moves the model and leaves
-    // modelOptions out runs with the saved ones, so they are checked against the new model too.
+    // modelOptions out runs with the saved ones, so they are checked against the new model too. One that sends
+    // them (`modelOptions: {}`, or null: both a clear) picks its own branch.
     let saved_options = Value::Object(
-        target.model_options.iter().map(|(id, value)| (id.clone(), Value::String(value.clone()))).collect(),
+        merged.model_options.iter().map(|(id, value)| (id.clone(), Value::String(value.clone()))).collect(),
     );
-    let custom_command = target.command.as_deref().map(str::trim).is_some_and(|c| !c.is_empty());
+    let custom_command = merged.command.as_deref().map(str::trim).is_some_and(|c| !c.is_empty());
     let options = match fields.get("modelOptions").and_then(Value::as_object) {
         Some(options) => Some(options),
         // A custom command's list is its own to answer (`checks::change`): its saved settings aren't checked
         // against a list that doesn't exist, and its model is taken as it comes.
-        None if fields.contains_key("model") && !custom_command && !target.model_options.is_empty() => {
+        None if fields.contains_key("model") && !custom_command && !merged.model_options.is_empty() => {
             saved_options.as_object()
         }
         None => None,
@@ -348,9 +355,9 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
     let checked = checks::change(
         hub,
-        &target.backend,
-        target.command.as_deref(),
-        target.login_profile.as_deref(),
+        &merged.backend,
+        merged.command.as_deref(),
+        merged.login_profile.as_deref(),
         checks::Models {
             set: fields.get("model").and_then(Value::as_str),
             effective: model,
@@ -367,9 +374,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         let previewed = if fields.is_empty() {
             Ok(())
         } else {
-            let mut preview = Value::Object(fields.clone());
-            preview["id"] = id.clone().into();
-            // These checks stat the workspace folder. Off the async worker, as `update_bot` is below.
+            let preview = patch.clone();
             let hub = hub.clone();
             tokio::task::spawn_blocking(move || hub.preview_update(&preview).map(|_| ())).await?
         };
@@ -379,7 +384,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
             None => json!({
                 "valid": true,
                 "resolvedModel": model,
-                "resolvedBackend": target.backend,
+                "resolvedBackend": merged.backend,
                 "applied": false,
             }),
         });
@@ -387,14 +392,16 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     checked?;
     let detail = describe(&hub.store, &fields, &lines);
     approve(hub, source, format!("Change bot {}", target.name), detail, deadline).await?;
+    // The card can wait minutes, and another change may land while it does: the save hands back the target as it
+    // was inside its own lock, so the audit records what this save replaced.
+    let mut before = target.clone();
     let audited_fields = fields.clone();
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
     if !fields.is_empty() {
-        let mut patch = Value::Object(fields);
-        patch["id"] = id.clone().into();
         let hub = hub.clone();
-        tokio::task::spawn_blocking(move || hub.update_bot(&patch)).await??;
+        let (_, replaced) = tokio::task::spawn_blocking(move || hub.update_bot_returning(&patch)).await??;
+        before = replaced;
     }
     let saved = save_routines(hub, &id, &routines);
     let routines_saved = saved.iter().filter(|r| r["error"].is_null()).count();
@@ -402,12 +409,12 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         changed.push("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &source.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        notice(hub, &source.id, &format!("Updated {}: {}", before.name, changed.join(", ")));
         // The audit trail: the target's own timeline gets who changed what and how it was approved. The
         // analytics event records actor, target and which fields, never the values. A validateOnly check
         // or a refusal never reaches this point.
         if let Ok(after) = agent_bot(hub, &id) {
-            audit_change(hub, source, &target, &after, &audited_fields, routines_saved);
+            audit_change(hub, source, &before, &after, &audited_fields, routines_saved);
         }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
@@ -554,10 +561,18 @@ fn setup_patch(args: &Value, fallbacks: &[Fallback]) -> Result<Map<String, Value
     if let Some(model) = text(args, "model")? {
         patch.insert("model".into(), if model.is_empty() { Value::Null } else { model.into() });
     }
-    if !args["modelOptions"].is_null() {
-        let options = args["modelOptions"].as_object().filter(|o| o.values().all(Value::is_string));
-        let options = options.context("modelOptions must map each setting's id to its value")?;
-        patch.insert("modelOptions".into(), options.clone().into());
+    match args.get("modelOptions") {
+        // An explicit null clears them, as a patch's null clears a field (`hub::patch`): the same as `{}`, and
+        // not the copy a model move is checked against.
+        Some(Value::Null) => {
+            patch.insert("modelOptions".into(), Value::Object(Map::new()));
+        }
+        Some(options) => {
+            let options = options.as_object().filter(|o| o.values().all(Value::is_string));
+            let options = options.context("modelOptions must map each setting's id to its value")?;
+            patch.insert("modelOptions".into(), options.clone().into());
+        }
+        None => {}
     }
     if !args["fallbacks"].is_null() {
         patch.insert(

@@ -221,3 +221,32 @@ async fn a_bot_that_cannot_run_without_tools_is_told_so() {
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_snapshot_pages_past_a_tool_heavy_turn() {
+    let dir = temp();
+    let cfg = bot(&dir.join("a"), "a");
+    let hub = hub(&dir, &cfg);
+    entry(&hub, "a", EntryKind::User, "run the whole suite");
+    for _ in 0..500 {
+        entry(&hub, "a", EntryKind::Tool, "a test ran");
+    }
+    assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "User: run the whole suite", "steps never crowd it out");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn only_the_users_own_slash_side_is_a_command() {
+    let dir = temp();
+    let cfg = bot(&dir.join("a"), "a");
+    let hub = hub(&dir, &cfg);
+    let relayed =
+        crate::chat::messages::save(&hub, &cfg, json!({"text": "/side note for later", "from": "host"})).unwrap();
+    assert!(relayed.data["side"].is_null(), "what the host passes on reaches the bot as written");
+    assert_eq!(relayed.data["status"], "queued");
+    let typed = crate::chat::messages::save(&hub, &cfg, json!({"text": "/side what's left?"})).unwrap();
+    assert_eq!(typed.data["side"], true);
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}

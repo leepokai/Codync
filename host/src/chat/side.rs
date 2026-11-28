@@ -19,6 +19,8 @@ use std::sync::Arc;
 const SNAPSHOT_LINES: usize = 24;
 /// Chars one snapshot line is clipped to: a pasted log shouldn't crowd out the question.
 const LINE_CHARS: usize = 2000;
+/// Entries read per step back through the chat while gathering the snapshot.
+const PAGE: i64 = 200;
 
 /// The question in a `/side` message, or `None` when the text isn't one. `Some("")` is `/side` alone.
 /// (`/sidebar` and `/sideswipe` are other commands, and `@bot /side …` is an ordinary message.)
@@ -34,11 +36,18 @@ pub fn parse(text: &str) -> Option<&str> {
 /// part of the conversation it answers from.
 pub fn snapshot(store: &Store, bot_id: &str, limit: usize) -> Result<String> {
     let name = store.bot(bot_id)?.map_or_else(|| "Bot".to_owned(), |r| r.config.name);
-    // Steps and earlier side lines don't count against the window: take a wider slice, then the last `limit`
-    // conversation lines from it.
-    let window = i64::try_from(limit.saturating_mul(4)).unwrap_or(i64::MAX);
-    let entries = store.history(bot_id, i64::MAX, window)?;
-    let mut lines: Vec<String> = entries.iter().filter_map(|e| line(e, &name)).collect();
+    // Steps and earlier side lines don't count against the window: a tool-heavy turn can bury the conversation, so
+    // page back until there are `limit` conversation lines or the chat runs out.
+    let mut lines: Vec<String> = Vec::new();
+    let mut before = i64::MAX;
+    while lines.len() < limit {
+        let page = store.history(bot_id, before, PAGE)?;
+        let Some(first) = page.first() else { break };
+        before = first.seq;
+        let mut older: Vec<String> = page.iter().filter_map(|e| line(e, &name)).collect();
+        older.append(&mut lines);
+        lines = older;
+    }
     let skip = lines.len().saturating_sub(limit);
     lines.drain(..skip);
     Ok(lines.join("\n"))

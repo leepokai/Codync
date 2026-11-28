@@ -8,8 +8,8 @@ use codync_agent::events::Command;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// Names Codync's own `/` list takes first: Fast mode, and the terminal's dev servers.
-const BUILT_IN: [&str; 2] = ["fast", "servers"];
+/// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
+const BUILT_IN: [&str; 3] = ["fast", "side", "servers"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

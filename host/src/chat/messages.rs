@@ -18,8 +18,9 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
-    // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one.
-    if data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
+    // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
+    // user's own typing: what the host, a call or a card passes on (`from`) is never a command.
+    if data["from"].is_null() && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
         data["side"] = true.into();
     }
     // A group has no agent of its own to queue behind: its message is simply sent.
@@ -39,7 +40,8 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
 pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     let lane = Lane::main(&cfg.id);
     // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
-    if let Some(question) = e.data["text"].as_str().and_then(crate::chat::side::parse) {
+    if e.data["side"] == true {
+        let question = e.data["text"].as_str().and_then(crate::chat::side::parse).unwrap_or_default();
         if cfg.is_group() {
             crate::chat::side::not_in_a_group(hub, cfg);
         } else if question.is_empty() {

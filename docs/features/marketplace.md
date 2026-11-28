@@ -81,6 +81,7 @@ Typing `/` at the start of a message to a bot (desktop, iPhone, Android, termina
 | Command | Title | Does |
 | --- | --- | --- |
 | `/fast` | Fast mode | Switches [Fast mode](#fast-mode) with `updateBot`; listed only while the bot offers it. Its detail says what picking it does, or why the agent refused it (warning color). |
+| `/side` | Side question | In a bot's own chat only (never a group): fills in `/side ` for a question. The host answers a user-typed `/side <question>` off to the side ([`chat::side`](../../host/src/chat/side.rs)): a throwaway Claude Code agent with no tools reads the chat's last 24 messages and its answer lands as a notice; the question and answer carry `side: true`, so no session, memory, call or room reads them. A bot on another harness is told it needs Claude Code. |
 | `/servers` | Dev servers | Terminal only, listed while the bot has [dev servers](dev-servers.md): opens the sheet, which it has in place of the other clients' inspector section. |
 | `/<skill id>` | the skill's name | Fills in `/<skill id> ` for the rest of the message. |
 | `/<agent command>` | the command's name, with the agent's logo | Fills in `/<name> ` for the rest of the message. The detail is the agent's description, or its input hint. While any is listed, the desktop, iPhone and Android lists head Codync's own commands (Fast mode, skills) **Codync** and the agent's with the agent's name; the terminal names the agent on each of its rows. |

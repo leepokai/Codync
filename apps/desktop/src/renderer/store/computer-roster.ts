@@ -1,8 +1,7 @@
 import { computerSections, movePreservingFrozenLead, orderedComputers } from '../lib/computer-roster'
-import { renamedSectionOrder } from '../lib/roster-section-order'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useModel } from '../lib/observable'
-import { foldsAfterRename, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionRename, shownRows, shownSection } from '../lib/roster-sections'
+import { foldsAfterRename, rosterLines, rosterRows, sameRosterGroup, sectionOrderAfterMove, sectionOrderAfterRename, sectionRename, shownRows, shownSection } from '../lib/roster-sections'
 import type { BotStore } from './bot-store'
 import type { AppModel, BotRef } from './app-model'
 import { rosterRank } from '@shared/work'
@@ -32,7 +31,11 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
     sectionOrders,
     freezeLead,
     orderSections(computerId: string, names: string[]) {
-      setSectionOrders({ ...prefs.rosterSectionOrder.get(), [computerId]: names })
+      const store = app.store(computerId)
+      const orders = prefs.rosterSectionOrder.get()
+      // Every section, not only the ones on screen: a frozen lead's or a pinned bot's section keeps its slot.
+      const order = store ? sectionOrderAfterMove(store.roster, orders[computerId] ?? [], names) : names
+      setSectionOrders({ ...orders, [computerId]: order })
     },
     items: sections.flatMap((section) => section.items),
     /** Every bot in the order the roster puts them on screen, whether or not its section or computer is folded. */
@@ -50,12 +53,13 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
     renameSection(store: BotStore, from: string, to: string | null) {
       const orders = prefs.rosterSectionOrder.get()
       const oldOrder = orders[store.computer.id] ?? []
-      const displayed = rosterGroups(store.roster.map((bot) => ({ bot })), [], oldOrder, freezeLead).map((group) => group.name)
-      const newOrder = renamedSectionOrder(displayed, from, sectionRename(from, to).to)
+      const renamed = sectionRename(from, to).to
+      // Every section, not only the ones on screen: a frozen lead's keeps its place through the rename.
+      const newOrder = sectionOrderAfterRename(store.roster, oldOrder, from, renamed)
       setSectionOrders({ ...orders, [store.computer.id]: newOrder })
       // Read now: a name dialog saves after the render that built its menu.
       const before = prefs.collapsedRosterSections.get()
-      const after = foldsAfterRename(before, from, sectionRename(from, to).to)
+      const after = foldsAfterRename(before, from, renamed)
       setFolded(after)
       // Refused: the folds go back with the bots (one render, no open-then-fold), unless they were toggled while the host answered.
       void store.sections.rename(from, to, () => {

@@ -1,5 +1,5 @@
 import { isBelow } from '../../shared/compat.ts'
-import { orderedSections } from './roster-section-order.ts'
+import { movedSections, orderedSections, renamedSectionOrder } from './roster-section-order.ts'
 import { rosterBand } from './computer-roster.ts'
 
 /** The first host with roster sections. */
@@ -94,6 +94,26 @@ export function sectionName(typed: string | null): string | null {
 /** `renameSection`'s payload: `to` as `sectionName` reads it, and null (sent, not left out) to remove the section. */
 export function sectionRename(from: string, to: string | null): { from: string; to: string | null } {
   return { from, to: sectionName(to) }
+}
+
+/** Every section a roster has, hidden ones included: a frozen lead's and a pinned bot's section are still
+ * sections the user put bots in, and a saved order that drops one shows it last once the freeze is lifted. */
+function allSectionNames(bots: Iterable<{ section?: string }>): string[] {
+  const list = [...bots]
+  const names = sectionNames(list)
+  return list.some((bot) => !bot.section) ? [...names, ''] : names
+}
+
+/** This device's saved section order after renaming section `from` to `to` (null: removes it): every section
+ * of the roster keeps its place, including the ones the screen hides. */
+export function sectionOrderAfterRename(bots: Iterable<{ section?: string }>, saved: readonly string[], from: string, to: string | null): string[] {
+  return renamedSectionOrder(orderedSections(allSectionNames(bots), saved), from, to)
+}
+
+/** This device's saved section order after the sections on screen (`shown`) move among them: the sections the
+ * screen hides keep their slots. */
+export function sectionOrderAfterMove(bots: Iterable<{ section?: string }>, saved: readonly string[], shown: readonly string[]): string[] {
+  return movedSections(orderedSections(allSectionNames(bots), saved), shown)
 }
 
 /**

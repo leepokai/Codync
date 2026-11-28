@@ -73,15 +73,13 @@ internal val Entry.takesOwnWords: Boolean
     get() = !isFromThread && (data["ownWords"] as? JsonPrimitive)?.booleanOrNull != false
 
 /**
- * A stub never draws Allow or Deny. [MirrorDatabase.answerable] replaces the stub with the full row
- * once that row has been read and fits; only that row carries `command`, `detail` and `diffs`.
- * A pending status and options kept in the head are not the request, and a row that could not be
- * read stays the warning card. Nothing here copies a field off a tail.
+ * A stub never draws Allow or Deny: [MirrorDatabase.answerable] replaces the stub with the full row
+ * once that row has been read and fits, and only that row carries `command`, `detail` and `diffs`.
+ * A status and options kept beside a stub are not the request, so no stub is answerable, whether
+ * its row could not be read or is over the window budget.
  */
-internal fun canAnswerStub(entry: Entry): Boolean {
-    if (!entry.isStoredStub || entry.approvalReadFailed) return false
-    return false
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun canAnswerStub(entry: Entry): Boolean = false
 
 /** Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
  *  numbered rows, in one tone. */

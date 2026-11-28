@@ -228,10 +228,15 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option
     // inside a resume's window would read the resume's own `blocked` bit as a starting thread's pause flag
     // (`startup_flag`), register that thread's actor after the resume's thread scan, and cut its first task off
     // (`CUT_OFF`) though nothing was interrupted. `blocked` clears once, in a resume, so a pass that reads it clear
-    // starts from the flag as it stands; only a pause beginning after that can close it again.
+    // starts from the flag as it stands; only a pause beginning after that can close it again. This guard is a
+    // snapshot, not atomic admission: a later pause can make a newly planned thread capture paused and report
+    // `CUT_OFF` before its first turn, even if resume precedes actor startup.
+    // ponytail: the accepted residual (no work lost: one retry, no prompt), documented by
+    // `a_pause_that_lands_between_the_guard_and_the_start_produces_cut_off`.
     if hub.paused(bot) || hub.pause.blocked(bot) {
         return;
     }
+    pause_window_gate::hold(bot);
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
         Err(error) => {
@@ -470,6 +475,50 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
     }
 }
 
+/// A test's hold on one bot's box pass, just past its pause guard: the window in which a pause can land after the
+/// guard was read, before the flag a new thread captures. Nothing is held outside a test. `CODYNC_RACE_GATE_DIR` is no
+/// use here: it names one directory read once for a whole host process, and the child host the e2e tests drive is a
+/// different process than this one.
+#[cfg(test)]
+mod pause_window_gate {
+    use std::sync::mpsc::{Receiver, Sender};
+    use std::sync::{Mutex, PoisonError};
+
+    /// The bot whose next pass is held, and the two ends of the handshake with the test.
+    type Held = (String, Sender<()>, Receiver<()>);
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+    /// Holds `bot`'s next pass at the window. A send on the returned `entered`'s end says the pass is there; a send on
+    /// the returned `release` lets it go.
+    pub(super) fn arm(bot: &str) -> (Receiver<()>, Sender<()>) {
+        let (entered, at_gate) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Some((bot.to_owned(), entered, held));
+        (at_gate, release)
+    }
+
+    /// Waits at the window for `bot`, if a test armed it: `run` read the pause guard and has not planned yet.
+    pub(super) fn hold(bot: &str) {
+        let armed = {
+            let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+            match held.as_ref() {
+                Some((armed, ..)) if armed == bot => held.take(),
+                _ => None,
+            }
+        };
+        if let Some((_, entered, release)) = armed {
+            let _ = entered.send(());
+            let _ = release.recv();
+        }
+    }
+}
+
+/// Nothing in production: only [`pause_window_gate`]'s test holds a pass.
+#[cfg(not(test))]
+mod pause_window_gate {
+    pub(super) fn hold(_bot: &str) {}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,6 +737,84 @@ mod tests {
         run(&hub, "b1", None, None);
         let thread = tasks::load(&hub.store, "b1").remove(0).thread.expect("a thread of its own");
         assert!(hub.has_actor(&thread), "the pass after the resume did not start it");
+    }
+
+    /// The guard a box pass reads is a snapshot, not atomic admission. A pause that lands between it and the flag a
+    /// new thread captures makes that thread start as paused, and its actor reports the spurious Restart (`CUT_OFF`) of
+    /// a host that never restarted, before its first turn. Accepted and documented (Astra, 2026-11-28): no work is
+    /// lost. Its task goes back to the front of the box for one retry in a new session, its message is refused as
+    /// paused, and nothing reaches the agent. A second read of the flag at thread start would reopen the
+    /// interrupted-work path; saving the flag under this box would deadlock against `update_bot`, which takes the
+    /// pause transition before it takes the box.
+    ///
+    /// Reverting the guard makes this fail: the cut-off task's retry starts while admission is still closed (a second
+    /// thread), takes the pause again, and fails as `CUT_OFF` instead of waiting for the resume.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pause_that_lands_between_the_guard_and_the_start_produces_cut_off() {
+        use std::time::{Duration, Instant};
+
+        const BOT: &str = "pause-window";
+        let hub = hub();
+        let config = || BotConfig { max_threads: 2, ..bot(BOT, "Mika", "/tmp") };
+        hub.store.save_bot(&config()).expect("saved");
+        let waiting =
+            json!({"id": "w1", "title": "Work", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0});
+        hub.store.kv_set(&format!("{}{BOT}", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
+
+        // The pass reads the pause guard clear and is held just after it, before it plans.
+        let (entered, release) = pause_window_gate::arm(BOT);
+        let passing = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || run(&hub, BOT, None, None))
+        };
+        entered.recv_timeout(Duration::from_secs(5)).expect("the pass reached the pause window");
+        // The pause lands in that window: the flag is saved and admission closes, after the guard was read clear.
+        hub.store.save_bot(&BotConfig { paused: true, ..config() }).expect("saved");
+        hub.pause.block(BOT);
+        release.send(()).expect("the pass goes on");
+        passing.await.expect("the pass ended");
+        // The resume saves its flag false. Admission stays closed until its cleanup has run (`unblock`), as in
+        // `a_box_pass_inside_a_resume_starts_no_thread`.
+        hub.store.save_bot(&config()).expect("saved");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut task = tasks::load(&hub.store, BOT).remove(0);
+        while !task.restarted && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            task = tasks::load(&hub.store, BOT).remove(0);
+        }
+        assert!(task.restarted, "the thread started paused and never took the cut-off: {task:?}");
+        // The retry a reverted guard would start runs in the actor's same poll, so by now it has happened.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let task = tasks::load(&hub.store, BOT).remove(0);
+        assert_eq!(task.status, Status::Waiting, "the cut-off task did not wait for its one retry: {task:?}");
+        assert!(task.cut_in, "the retry does not start in a new session: {task:?}");
+        assert!(task.thread.is_none(), "the retry already has a thread: {task:?}");
+        assert!(task.result.is_none() && task.report.is_none(), "a turn ran before the cut-off: {task:?}");
+        let threads = crate::chat::work::of(&hub.store, BOT);
+        assert_eq!(threads.len(), 1, "a pass started a retry while admission was closed: {} threads", threads.len());
+        // No turn preceded the cut-off: the task's message was refused as paused, and no prompt reached the agent.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let history = loop {
+            let history = hub.store.history(&threads[0].id, i64::MAX, 50).expect("its chat");
+            let refused = history.iter().any(|entry| {
+                entry.kind == crate::store::EntryKind::User.as_str() && entry.data["status"] == "cancelled"
+            });
+            if refused || Instant::now() >= deadline {
+                break history;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(
+            history.iter().any(|entry| {
+                entry.kind == crate::store::EntryKind::User.as_str() && entry.data["status"] == "cancelled"
+            }),
+            "the cut-off task's message was not refused as paused: {history:?}"
+        );
+        assert!(
+            history.iter().all(|entry| entry.kind != crate::store::EntryKind::Agent.as_str()),
+            "a prompt reached the agent before the cut-off: {history:?}"
+        );
     }
 
     #[test]

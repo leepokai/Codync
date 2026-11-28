@@ -19,8 +19,10 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
-    // user's own typing: what the host, a call or a card passes on (`from`) is never a command.
-    if data["from"].is_null() && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
+    // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
+    // messages (its brief, words that reopen it) are never a command.
+    let typed = data["from"].is_null() && !cfg.is_thread();
+    if typed && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
         data["side"] = true.into();
     }
     // A group has no agent of its own to queue behind: its message is simply sent.

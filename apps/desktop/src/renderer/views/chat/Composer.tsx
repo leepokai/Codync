@@ -129,7 +129,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
 
   const slash = slashQuery(draft)
   // Fast mode is the bot's own, set from its chat.
-  const commands = slash === null ? [] : slashCommands(bot, slash, plugins.installedSkills, members).filter((c) => !thread || c.action.kind !== 'fast')
+  const commands = slash === null ? [] : slashCommands(bot, slash, plugins.installedSkills, members).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
 
   const run = (command: SlashCommand) => {
     if (!bot) return

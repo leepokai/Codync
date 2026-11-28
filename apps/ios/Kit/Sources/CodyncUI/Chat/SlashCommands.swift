@@ -63,25 +63,21 @@ enum SlashCommands {
         return builtIn(bot, members: members).first { $0.name == name }
     }
 
-    /// Fast mode, while the bot (or a member of the group) shows it.
+    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question.
     private static func builtIn(_ bot: Bot, members: [Bot]) -> [SlashCommand] {
-        let fast: (detail: String, state: Bot.FastModeState)
         if bot.isGroup {
             let group = GroupFastMode(members)
-            guard !group.members.isEmpty else { return [] }
-            fast = (group.detail, group.state)
-        } else {
-            guard bot.fastModeShown else { return [] }
-            fast = (bot.fastModeDetail, bot.fastModeState)
+            return group.members.isEmpty ? [] : [fast(group.detail, group.state)]
         }
-        let fastCommand = SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: fast.detail,
-                                       warning: fast.state == .refused, action: .fast)
-        guard !bot.isGroup else { return [fastCommand] }
+        let own = bot.fastModeShown ? [fast(bot.fastModeDetail, bot.fastModeState)] : []
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        let side = SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                                detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
-                                warning: false, action: .side)
-        return [fastCommand, side]
+        return own + [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
+                                   detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
+                                   warning: false, action: .side)]
+    }
+
+    private static func fast(_ detail: String, _ state: Bot.FastModeState) -> SlashCommand {
+        SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: detail, warning: state == .refused, action: .fast)
     }
 }
 

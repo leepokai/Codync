@@ -74,7 +74,7 @@ async fn a_snapshot_shows_recent_messages_and_skips_side_lines_and_steps() {
     assert_eq!(last, "Tester: the build is green\nUser: and then?", "the limit takes the newest lines");
     assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), all, "reading the snapshot changes nothing");
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[tokio::test]
@@ -90,7 +90,7 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     assert!(p.contains("Never claim to have done anything"));
     assert!(p.ends_with("Question: what's done?"));
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// `/side` never reaches the bot's actor: the bot stays idle, its own prompt log stays untouched, and the
@@ -130,7 +130,7 @@ async fn a_side_question_runs_off_to_the_side_of_the_bot() {
     let entries = hub.store.history("a", i64::MAX, 100).unwrap();
     assert_eq!(entries.iter().filter(|e| e.kind == "agent").count(), 0, "no agent turn in the main transcript");
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[tokio::test]
@@ -158,7 +158,7 @@ async fn an_empty_side_question_and_a_group_get_a_notice_not_an_agent_turn() {
     assert_eq!(hub.runtime("a").status, BotStatus::Idle);
     assert!(!cwd.join("prompts.jsonl").exists());
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// The side agent is offered no tool at all: it tries one anyway, and the answer says the session had none.
@@ -190,7 +190,7 @@ async fn a_side_question_offers_its_agent_no_tool() {
     let entries = hub.store.history("a", i64::MAX, 100).unwrap();
     assert_eq!(entries.iter().filter(|e| e.kind == "agent").count(), 0, "and nothing was said by the agent");
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// A harness whose sessions can't be opened without tools never runs one for `/side`: the bot says why.
@@ -219,7 +219,7 @@ async fn a_bot_that_cannot_run_without_tools_is_told_so() {
     assert_eq!(answer, NEEDS_CLAUDE);
     assert!(!cwd.join("prompts.jsonl").exists(), "no session ran, so there was no tool to use");
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[tokio::test]
@@ -233,7 +233,7 @@ async fn a_snapshot_pages_past_a_tool_heavy_turn() {
     }
     assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "User: run the whole suite", "steps never crowd it out");
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[tokio::test]
@@ -248,5 +248,5 @@ async fn only_the_users_own_slash_side_is_a_command() {
     let typed = crate::chat::messages::save(&hub, &cfg, json!({"text": "/side what's left?"})).unwrap();
     assert_eq!(typed.data["side"], true);
     hub.shutdown().await;
-    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }

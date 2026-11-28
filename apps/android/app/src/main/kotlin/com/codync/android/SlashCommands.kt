@@ -55,23 +55,20 @@ internal object SlashCommands {
     fun builtIn(bot: Bot, draft: String, members: List<Bot> = emptyList()): SlashCommand? =
         query(draft.trim())?.let { name -> builtIn(bot, members).firstOrNull { it.name == name } }
 
-    /** Fast mode, while the bot (or a member of the group) shows it. */
+    /** Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question. */
     private fun builtIn(bot: Bot, members: List<Bot>): List<SlashCommand> {
-        val (detail, state) = if (bot.kind == "group") {
+        if (bot.kind == "group") {
             val group = GroupFastMode(members)
-            if (group.members.isEmpty()) return emptyList()
-            group.detail to group.state
-        } else {
-            if (!bot.fastModeShown) return emptyList()
-            bot.fastModeDetail to bot.fastModeState
+            return if (group.members.isEmpty()) emptyList() else listOf(fast(group.detail, group.state))
         }
-        val fastCommand = SlashCommand("fast", "bolt", "Fast mode", detail, state == FastModeState.Refused)
-        if (bot.kind == "group") return listOf(fastCommand)
+        val fast = if (bot.fastModeShown) listOf(fast(bot.fastModeDetail, bot.fastModeState)) else emptyList()
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        val side = SlashCommand("side", "questionmark.circle", "Side question",
+        return fast + SlashCommand("side", "questionmark.circle", "Side question",
             "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)", false, side = true)
-        return listOf(fastCommand, side)
     }
+
+    private fun fast(detail: String, state: FastModeState) =
+        SlashCommand("fast", "bolt", "Fast mode", detail, state == FastModeState.Refused)
 }
 
 /**

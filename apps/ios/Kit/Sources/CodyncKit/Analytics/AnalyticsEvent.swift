@@ -107,7 +107,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
     public enum PasteFrom: String, Sendable { case field, menu }
-    public enum PasteFailure: String, Sendable { case unreadable }
+    public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.

@@ -371,23 +371,28 @@ struct Composer: View {
         })
     }
 
-    private func append(_ new: [OutgoingFile]) {
-        guard canAttach else { return }
+    /// Adds what fits; returns how many were added.
+    @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
+        guard canAttach else { return 0 }
+        var added = 0
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
             files.append(file)
+            added += 1
         }
+        return added
     }
 
     /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
     private func attachPasted(_ providers: [NSItemProvider], from: AnalyticsEvent.PasteFrom) {
         Task {
             let pasted = await PickedFile.load(providers)
-            Analytics.shared.capture(.composerFilesPasted(from, files: pasted.count, failure: pasted.isEmpty ? .unreadable : nil))
-            append(pasted)
+            let added = append(pasted)
+            let failure: AnalyticsEvent.PasteFailure? = pasted.isEmpty ? .unreadable : added == 0 ? .tooLarge : nil
+            Analytics.shared.capture(.composerFilesPasted(from, files: added, failure: failure))
         }
     }
 

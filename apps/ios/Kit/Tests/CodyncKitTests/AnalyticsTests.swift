@@ -82,6 +82,8 @@ import Testing
     #expect(try json(.composerFilesPasted(.field, files: 1)) == #"{"files":1,"from":"field","outcome":"attached"}"#)
     #expect(try json(.composerFilesPasted(.menu, files: 0, failure: .unreadable))
         == #"{"error":"unreadable","files":0,"from":"menu","outcome":"failed"}"#)
+    #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
+        == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
     #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
     #expect(try json(.imagePreviewOpened) == "{}")
     #expect(AnalyticsEvent.imagePreviewOpened.name == "image_preview_opened")

@@ -156,7 +156,7 @@ async fn a_turn_ends_when_its_agent_exits_leaving_a_process_holding_its_output()
 }
 
 #[tokio::test]
-async fn a_member_busy_elsewhere_answers_only_the_latest_room_turn() {
+async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() {
     if common::python_missing() {
         return;
     }
@@ -168,30 +168,25 @@ async fn a_member_busy_elsewhere_answers_only_the_latest_room_turn() {
             .as_str()
             .unwrap()
             .to_owned();
-    // Busy in its own chat until `release` exists.
-    host.call("send", json!({"botId": member, "text": "BLOCK"})).await;
+    // Busy in its own chat until `release` exists. The room's prompt quotes the chat clipped, past the word.
+    let busy = format!("{} BLOCK", "long work ".repeat(40));
+    host.call("send", json!({"botId": member, "text": busy})).await;
     let started = Instant::now();
     while !std::fs::read_to_string(folder.join("prompts.jsonl")).is_ok_and(|p| p.contains("BLOCK")) {
         assert!(started.elapsed() < Duration::from_mins(1), "the member never started");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     host.call("send", json!({"botId": group, "text": "first"})).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    host.call("send", json!({"botId": group, "text": "second"})).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    std::fs::write(folder.join("release"), "").unwrap();
-
     let reply =
         host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "reply: group");
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    // The room turn "second" replaced was skipped: no room prompt saw "first" without "second".
+    // Its own chat's turn still runs: the room didn't wait for it.
+    let own = host.entries(&member).await;
+    assert!(!own.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true), "{own:?}");
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
-    let rooms: Vec<&str> = prompts.lines().filter(|p| p.contains("[Group chat")).collect();
-    assert!(rooms.iter().any(|p| p.contains("User: second")), "{rooms:?}");
-    assert!(!rooms.iter().any(|p| p.contains("User: first") && !p.contains("User: second")), "{rooms:?}");
-    let finals = host.entries(&group).await.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
-    assert_eq!(finals.count(), 1);
+    let room = prompts.lines().find(|p| p.contains("[Group chat")).unwrap();
+    assert!(room.contains("Your own chat with the user lately") && room.contains("User: first"), "{room}");
+    std::fs::write(folder.join("release"), "").unwrap();
 }
 
 #[tokio::test]

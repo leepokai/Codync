@@ -12,6 +12,7 @@ import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, par
 import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
+import { attemptStatus } from './ssh-attempt'
 
 // SSH computers: profiles, host key checks and one
 // OpenSSH tunnel per connected profile. Arguments are always an argv array, never a shell string.
@@ -215,12 +216,7 @@ class SSHComputers {
     const id = profile.id
     const stop = (status: SSHStatus): Outcome => ({ kind: 'stop', status })
     const idle = stop({ kind: 'idle' })
-    // A disconnected or replaced attempt still runs to its next check: it never shows a step again, or a
-    // disconnected computer would stay on that step.
-    const show = (status: SSHStatus) => {
-      if (!token.cancelled) return show(status)
-      this.reportStale()
-    }
+    const show = attemptStatus(token, (status: SSHStatus) => this.setStatus(id, status), this.reportStale)
     const problem = missingTools() ?? validate(profile)
     if (problem) return stop({ kind: 'failed', message: sshMessage(problem) })
     show({ kind: 'connecting', step: 'Reading SSH settings…' })

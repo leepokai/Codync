@@ -292,5 +292,24 @@ async fn update_bot_checks_the_model_on_the_login_profile_the_bot_runs_on() {
     assert_eq!(bot["model"], json!("ultra-neon"), "the refusal wrote nothing");
     assert_eq!(bot["loginProfile"], json!(profile), "the profile the bot runs on is unchanged");
 
+    // A model move keeps the settings it already has (`hub::patch`), and the launch applies them: they are checked
+    // against the model the bot is moved to, so a setting that model doesn't list refuses the move instead of
+    // leaving a session that fails to start. A client's own save sets them with no catalog check, as an app does.
+    host.call("updateBot", json!({"id": target, "modelOptions": {"effort": "high"}})).await;
+    let args = json!({"botId": target, "model": "ultra-carbon"});
+    host.call("send", json!({"botId": lead, "text": format!("MANAGE update_bot {args}")})).await;
+    let refused = wait(&host, &lead, |e| {
+        e["kind"] == "agent"
+            && e["data"]["final"] == true
+            && e["data"]["text"].as_str().is_some_and(|t| t.contains("has no setting effort"))
+    })
+    .await;
+    let text = refused["data"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Refused: ") && text.contains("ultra-carbon"), "{text}");
+    let sync = host.snapshot().await;
+    let bot = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == target).unwrap();
+    assert_eq!(bot["model"], json!("ultra-neon"), "the refused move wrote nothing");
+    assert_eq!(bot["modelOptions"], json!({"effort": "high"}), "and kept the settings it checked");
+
     let _ = std::fs::remove_dir_all(&shim_root);
 }

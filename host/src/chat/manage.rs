@@ -328,6 +328,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
+    let options = options_to_check(&fields, &target);
     let fallbacks: Vec<Fallback> =
         serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
@@ -339,7 +340,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         checks::Models {
             set: fields.get("model").and_then(Value::as_str),
             effective: model,
-            options: fields.get("modelOptions").and_then(Value::as_object),
+            options: options.as_ref(),
             fallbacks: &fallbacks,
         },
         deadline,
@@ -580,6 +581,18 @@ fn setup_patch(args: &Value, fallbacks: &[Fallback]) -> Result<Map<String, Value
 /// or else its own.
 fn model_after<'a>(fields: &'a Map<String, Value>, stored: Option<&'a str>) -> Option<&'a str> {
     fields.get("model").map_or(stored, Value::as_str)
+}
+
+/// The settings a change checks: the ones it sends, or else the saved ones a model move keeps (`hub::patch` leaves
+/// them in place), because those are the ones the launch applies. A custom command's list is its own to answer
+/// (`checks::change`): its saved settings aren't checked against a list that doesn't exist.
+fn options_to_check(fields: &Map<String, Value>, target: &BotConfig) -> Option<Map<String, Value>> {
+    if let Some(options) = fields.get("modelOptions").and_then(Value::as_object) {
+        return Some(options.clone());
+    }
+    let custom_command = target.command.as_deref().map(str::trim).is_some_and(|c| !c.is_empty());
+    (fields.contains_key("model") && !custom_command && !target.model_options.is_empty())
+        .then(|| target.model_options.iter().map(|(id, value)| (id.clone(), Value::String(value.clone()))).collect())
 }
 
 /// `routines` for `bot` (empty for a new one), checked the way `save_routine` checks them, with a line for each on the

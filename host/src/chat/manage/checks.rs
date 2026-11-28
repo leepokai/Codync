@@ -16,8 +16,8 @@ use std::sync::Arc;
 use tokio::time::Instant;
 
 /// The model-level part of a change: the model it sets (`set`, none: not touched), the model the bot is on after it
-/// (`effective`, none: the agent's default), the settings it sets for that model, and the fallbacks it replaces the
-/// chain with (empty: not touched).
+/// (`effective`, none: the agent's default), the settings it runs with for that model (the ones it sends, or the saved
+/// ones a model change keeps), and the fallbacks it replaces the chain with (empty: not touched).
 pub(super) struct Models<'a> {
     pub set: Option<&'a str>,
     pub effective: Option<&'a str>,

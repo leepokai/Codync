@@ -167,6 +167,34 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A model move keeps the bot's saved settings (`hub::patch`), and the launch applies them: they are the ones the
+/// check must see, or a setting the new model doesn't list leaves a session that fails to start.
+#[test]
+fn a_model_move_checks_the_saved_settings_the_launch_applies() {
+    let bot = |command: Option<&str>, options: Value| -> BotConfig {
+        serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "command": command,
+            "model": "opus", "modelOptions": options}))
+        .unwrap()
+    };
+    let fields = |patch: Value| patch.as_object().unwrap().clone();
+    let effort = |fields: &Map<String, Value>, bot: &BotConfig| {
+        options_to_check(fields, bot).and_then(|o| o.get("effort").cloned())
+    };
+    let saved = bot(None, json!({"effort": "high"}));
+    assert_eq!(
+        effort(&fields(json!({"model": "sonnet"})), &saved),
+        Some(json!("high")),
+        "the saved settings, which the launch applies to the new model"
+    );
+    assert_eq!(effort(&fields(json!({"name": "b"})), &saved), None, "no model move: nothing new to check");
+    let sent = fields(json!({"model": "sonnet", "modelOptions": {"effort": "low"}}));
+    assert_eq!(effort(&sent, &saved), Some(json!("low")), "what it sends is what is checked");
+    let cleared = fields(json!({"model": "sonnet", "modelOptions": {}}));
+    assert!(options_to_check(&cleared, &saved).is_some_and(|o| o.is_empty()), "a clear is checked as nothing");
+    let own = bot(Some("python3 standin"), json!({"effort": "high"}));
+    assert_eq!(effort(&fields(json!({"model": "sonnet"})), &own), None, "a custom command's list is its own");
+}
+
 /// A manager pauses and resumes a bot; `list_team` says where each bot stands.
 #[tokio::test]
 async fn a_manager_pauses_and_resumes_a_bot() {

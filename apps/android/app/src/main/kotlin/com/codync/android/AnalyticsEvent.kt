@@ -169,6 +169,15 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("outcome" to outcome.json) + listOfNotNull(error?.let { "error" to it.json }) +
             mapOf("files" to JsonPrimitive(files), "text" to JsonPrimitive(text), "recent" to JsonPrimitive(recent))
     }
+    /**
+     * Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none could
+     * be read ([failure]). Never names or content (iOS `composerFilesPasted`).
+     */
+    data class ComposerFilesPasted(val from: PasteFrom, val files: Int, val failure: PasteFailure? = null) :
+        AnalyticsEvent("composer_files_pasted") {
+        override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
+            "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
+    }
     /** Find in a conversation opened (iOS `conversationFindOpened`). */
     data object ConversationFindOpened : AnalyticsEvent("conversation_find_opened")
     /** A search in the find bar settled: whether it found anything, never the text (iOS `conversationFindSearched`). */
@@ -352,6 +361,9 @@ internal enum class LayoutOption(override val wire: String) : CatalogValue {
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
+
+internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
+internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
 
 internal enum class ShareOutcome(override val wire: String) : CatalogValue { Sent("sent"), Queued("queued"), Failed("failed") }
 

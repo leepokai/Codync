@@ -38,24 +38,22 @@ struct AgentLogins: View {
             // on the home itself, so every login brings the same.
             AgentBrings(backendId: backend.id, title: "Brought in by default")
         }
-        .codyncSheet(item: $step) { step in
-            switch step {
+        .codyncSheet(item: $step) { shown in
+            switch shown {
             case .signIn(let id):
-                SetupTerminalView(backend: backend, step: .login, loginProfile: id) { close(step) }
+                SetupTerminalView(backend: backend, step: .login, loginProfile: id) { step = nil }
             case .keys(let id):
                 if let profile = backend.loginProfiles?.first(where: { $0.id == id }) {
-                    LoginProfileKeysForm(backend: backend, profile: profile) { close(step) }
+                    LoginProfileKeysForm(backend: backend, profile: profile) { step = nil }
                 }
             }
         }
-    }
-
-    /// Back from a sign-in terminal: ask the agent whether it went through, and as whom.
-    private func close(_ closed: LoginProfileStep) {
-        step = nil
-        guard case .signIn(let id) = closed else { return }
-        Task {
-            do { try await model.checkLoginProfile(backend.id, loginProfile: id); error = nil } catch { self.error = error.localizedDescription }
+        // A sign-in terminal closed, by Back or a swipe: ask the agent whether it went through, and as whom.
+        .onChange(of: step) { old, new in
+            guard new == nil, case .signIn(let id)? = old else { return }
+            Task {
+                do { try await model.checkLoginProfile(backend.id, loginProfile: id); error = nil } catch { self.error = error.localizedDescription }
+            }
         }
     }
 

@@ -56,6 +56,36 @@ impl Hub {
         Ok(self.bot_value(&cfg.id).unwrap_or(Value::Null))
     }
 
+    /// Reverses an `update_bot` that was followed by a failed avatar write: restore the saved config, reconfigure the
+    /// actor and rebuild every side effect `update_bot` produced from that config.
+    pub(crate) fn restore_bot(&self, id: &str, before: &BotConfig) -> Result<()> {
+        let after = {
+            let _g = self.emit_lock.locked();
+            let after = self.store.bot(id)?.filter(|b| !b.deleted).map(|b| b.config);
+            self.store.save_bot(before)?;
+            after
+        };
+        if let Some(after) = after {
+            projects::changed(self, &after.projects, &before.projects);
+            crate::network::publish(self);
+            if !before.is_group() {
+                if crate::chat::memory::shared(&after) != crate::chat::memory::shared(before) {
+                    crate::chat::memory::changed(self, Some(id));
+                }
+                if after.fallbacks != before.fallbacks
+                    || after.thread_agent != before.thread_agent
+                    || after.thread_fallbacks != before.thread_fallbacks
+                {
+                    crate::chat::work::fallbacks_changed(self, before);
+                }
+                self.send_cmd(id, Cmd::Reconfigure(Box::new(before.clone())))?;
+            }
+        }
+        self.emit_bot(id);
+        crate::usage::bots_changed(self);
+        Ok(())
+    }
+
     pub fn update_bot(&self, patch: &Value) -> Result<Value> {
         let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
         // Read, merge and save under one lock: a section rename in between would otherwise be written back.

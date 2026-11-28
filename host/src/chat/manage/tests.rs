@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::bot::Cmd;
 use crate::remote::identity::Identity;
 use crate::store::{Permission, Store};
 
@@ -284,6 +285,64 @@ async fn create_and_update_bot_support_avatar_image_validation_persistence_and_c
     let live_after: Vec<String> =
         hub.store.bots().unwrap().into_iter().filter(|b| !b.deleted).map(|b| b.config.id).collect();
     assert_eq!(live_after, live_before, "bot was rolled back on icon save failure");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An image that can't be saved must roll back settings saved earlier in the same `update_bot` call.
+#[tokio::test]
+async fn update_bot_rolls_back_settings_when_the_avatar_cannot_be_saved() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let cloud_url = mock_icon_cloud().await;
+    hub.store.kv_set("test_cloud_url", &cloud_url).unwrap();
+
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(4, 4).write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
+    let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png_bytes.into_inner()));
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "avatarImage": data_url.clone()})).await.unwrap();
+    let icon_key = "bot:dev";
+    assert!(crate::icons::snapshot(&hub.store).unwrap().icons.contains_key(icon_key), "first icon saved");
+    let saved_url = crate::icons::snapshot(&hub.store).unwrap().icons.get(icon_key).unwrap().data_url.clone();
+
+    let before = hub.store.bot("dev").unwrap().unwrap().config;
+    let notices_before = notices(&hub, "lead");
+    let mut events = hub.events.subscribe();
+    let mut commands = hub.attach_bot_for_test("dev");
+    // Cloud storage refuses the second write: the setting was saved first, then rolled back with every hub effect.
+    hub.store.kv_set("test_cloud_url", "").unwrap();
+    let err = call(
+        &hub,
+        "lead",
+        "update_bot",
+        &json!({"botId": "dev", "instructions": "Partially saved", "avatarImage": data_url}),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("settings were rolled back"), "{err:#}");
+    let after = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(after.description, before.description, "settings rolled back on icon save failure");
+    assert_eq!(notices(&hub, "lead"), notices_before, "a failed call sends no change notice");
+    let mut saw_new = false;
+    let mut saw_restored = false;
+    while let Ok(cmd) = commands.try_recv() {
+        if let Cmd::Reconfigure(cfg) = cmd {
+            if cfg.description == "Partially saved" { saw_new = true } else { saw_restored = true }
+        }
+    }
+    assert!(saw_new && saw_restored, "the actor must end on the restored config, not the failed patch");
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" {
+            if event["bot"]["instructions"] == "Partially saved" { saw_new = true } else { saw_restored = true }
+        }
+    }
+    assert!(saw_new && saw_restored, "clients must end with the restored config event");
+    assert_eq!(
+        crate::icons::snapshot(&hub.store).unwrap().icons.get(icon_key).map(|i| i.data_url.clone()),
+        Some(saved_url),
+        "the previous icon is intact"
+    );
 
     std::fs::remove_dir_all(&dir).unwrap();
 }

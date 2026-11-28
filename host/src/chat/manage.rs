@@ -276,8 +276,10 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
     fields.remove("avatarImage");
-    // Validate and save the whole config first: an invalid patch (e.g. hiding the lead bot) must not leave a
-    // half-applied avatar behind. The icon can only change once `update_bot` has accepted the settings.
+    // Validate and save the whole config first: an invalid patch (e.g. hiding the lead bot) must not change the
+    // icon. If the icon cannot be saved afterwards, restore the config and every hub-side effect `update_bot`
+    // produced: a failed call must not leave a new icon, new settings, a reconfigured actor or a new-config event.
+    let snapshot = (!fields.is_empty()).then(|| hub.store.bot(&id)).transpose()?.and_then(|row| row.map(|r| r.config));
     if !fields.is_empty() {
         let mut patch = Value::Object(fields);
         patch["id"] = id.clone().into();
@@ -289,7 +291,18 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
             AvatarChange::Set { data } => json!({"target": format!("bot:{id}"), "data": data}),
             AvatarChange::Remove => json!({"target": format!("bot:{id}"), "remove": true}),
         };
-        crate::icons::set(hub, &payload).await?;
+        if let Err(err) = crate::icons::set(hub, &payload).await {
+            if let Some(before) = snapshot {
+                let rollback_id = id.clone();
+                let hub = hub.clone();
+                if let Err(rollback) =
+                    tokio::task::spawn_blocking(move || hub.restore_bot(&rollback_id, &before)).await?
+                {
+                    tracing::warn!(bot = %id, error = %rollback, "failed to roll back bot settings after avatarImage save failure");
+                }
+            }
+            return Err(err.context("couldn't save avatarImage; settings were rolled back"));
+        }
     }
     let saved = save_routines(hub, &id, &routines);
     if saved.iter().any(|r| r["error"].is_null()) {

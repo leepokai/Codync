@@ -449,6 +449,20 @@ fn audit_change(
                 let line = format!("fallbacks: [{}] -> [{}]", chain(&before.fallbacks), chain(&after.fallbacks));
                 moves.push(line);
             }
+            "modelOptions" => {
+                // The settings belong to the model id beside them, so they stay on the timeline too (the event
+                // carries the field name only). An empty set is the model's defaults.
+                let settings = |options: &std::collections::BTreeMap<String, String>| {
+                    if options.is_empty() {
+                        "default".to_owned()
+                    } else {
+                        options.iter().map(|(id, value)| format!("{id}={value}")).collect::<Vec<_>>().join(", ")
+                    }
+                };
+                let line =
+                    format!("modelOptions: {} -> {}", settings(&before.model_options), settings(&after.model_options));
+                moves.push(line);
+            }
             _ => moves.push((*key).to_owned()),
         }
     }

@@ -319,15 +319,18 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
         "backend": "custom",
         "command": "my-secret-command",
         "model": "secret-fold-model-9f3a",
+        "modelOptions": {"effort": "private-effort-keep-4d1e"},
         "permission": "auto",
         "fallbacks": [{"backend": "claude", "model": "private-fallback-model-7c2e"}]
     }))
     .unwrap();
     let mut after = before.clone();
     after.model = Some("another-secret-model-bb01".into());
+    after.model_options = [("effort".to_owned(), "private-effort-move-5f2a".to_owned())].into();
     after.fallbacks[0].model = Some("another-private-fallback-aa02".into());
     let mut fields = Map::new();
     fields.insert("model".into(), after.model.clone().into());
+    fields.insert("modelOptions".into(), json!(after.model_options));
     fields.insert("fallbacks".into(), json!(after.fallbacks));
     audit_change(&hub, &source, &before, &after, &fields, 0);
 
@@ -337,6 +340,10 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
     assert!(timeline.contains("another-secret-model-bb01"), "the timeline keeps the new model: {timeline}");
     assert!(timeline.contains("private-fallback-model-7c2e"), "the timeline keeps the old fallback: {timeline}");
     assert!(timeline.contains("another-private-fallback-aa02"), "the timeline keeps the new fallback: {timeline}");
+    assert!(
+        timeline.contains("modelOptions: effort=private-effort-keep-4d1e -> effort=private-effort-move-5f2a"),
+        "the timeline keeps the model settings' old and new values: {timeline}"
+    );
     assert!(timeline.contains("NightingalePrivate"), "the timeline names who changed it: {timeline}");
 
     let sent = crate::analytics::queued_for_test(&hub);
@@ -349,13 +356,20 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
         "another-secret-model-bb01",
         "private-fallback-model-7c2e",
         "another-private-fallback-aa02",
+        "private-effort-keep-4d1e",
+        "private-effort-move-5f2a",
         "my-secret-command",
     ];
     for bit in private_bits {
         assert!(!raw.contains(bit), "analytics carried {bit}: {raw}");
     }
     let fields = event["properties"]["fields"].as_array().expect("fields");
-    assert!(fields.iter().any(|f| f == "model") && fields.iter().any(|f| f == "fallbacks"), "{raw}");
+    assert!(
+        fields.iter().any(|f| f == "model")
+            && fields.iter().any(|f| f == "modelOptions")
+            && fields.iter().any(|f| f == "fallbacks"),
+        "{raw}"
+    );
 
     // A routines-only change is a change too: the event names `routines` and nothing of the routines themselves.
     audit_change(&hub, &source, &before, &before, &Map::new(), 2);
@@ -366,6 +380,24 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
         "{event}"
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every setting `update_bot` can change reaches the audit: [`FIELDS`] is the field set both the approval card and
+/// the audit loop read, so a setting missing from it would save and then go unrecorded.
+#[test]
+fn the_audit_field_set_covers_every_setting_update_bot_takes() {
+    let tools = tools();
+    let update = tools.as_array().unwrap().iter().find(|t| t["name"] == "update_bot").expect("update_bot");
+    let inputs: Vec<&str> =
+        update["inputSchema"]["properties"].as_object().expect("properties").keys().map(String::as_str).collect();
+    // Not config fields: the target, the dry-run switches, and routines (the audit gives them their own line).
+    let not_config = ["botId", "validateOnly", "dryRun", "routines"];
+    let fields: Vec<&str> = FIELDS.iter().map(|(key, _)| *key).collect();
+    for input in inputs.into_iter().filter(|key| !not_config.contains(key)) {
+        // `instructions` is the wire name; the saved config calls it `description`.
+        let wire = if input == "instructions" { "description" } else { input };
+        assert!(fields.contains(&wire), "update_bot's {input} is not in the audit's field set: {fields:?}");
+    }
 }
 
 /// A routines-only change is a change like any other: the target's own timeline records who made it and what

@@ -519,8 +519,10 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     if let Some(failure) = task.failure {
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
-    if task.worktree.as_ref().is_some_and(|w| w.left == worktree::Left::Kept) {
-        properties["kept"] = true.into();
+    match task.worktree.as_ref().map(|w| w.left) {
+        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
+        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -789,6 +791,22 @@ mod tests {
         assert_eq!((told["error"].as_str(), told.get("agent")), (Some("start"), None), "no thread, no agent");
         let unstarted = Task { started_at: None, ..never };
         assert_eq!(finished_properties(&unstarted, None).get("waitedMs"), None, "it never started");
+    }
+
+    #[test]
+    fn work_finished_says_whether_its_worktree_was_kept_or_gone() {
+        let with = |left: &str| -> Task {
+            let worktree = json!({"branch": "codync/t", "path": "/w", "cwd": "/w", "base": "abc", "left": left});
+            let mut task = json!(working("a", "t1"));
+            task["worktree"] = worktree;
+            serde_json::from_value(task).expect("a task")
+        };
+        let kept = finished_properties(&with("kept"), None);
+        assert_eq!((kept.get("kept"), kept.get("worktreeGone")), (Some(&json!(true)), None));
+        let gone = finished_properties(&with("gone"), None);
+        assert_eq!((gone.get("kept"), gone.get("worktreeGone")), (None, Some(&json!(true))));
+        let removed = finished_properties(&with("removed"), None);
+        assert_eq!((removed.get("kept"), removed.get("worktreeGone")), (None, None));
     }
 
     #[test]

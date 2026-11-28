@@ -78,9 +78,10 @@ When a thread ends, Codync looks at its copy:
 
 - **Nothing changed:** no changed or new files and no commits. The copy is removed, with its branch.
 - **Something changed:** the copy and its branch stay, and the bot tells you the branch and where the copy is.
+- **The thread merged it:** where your project's own instructions (its `CLAUDE.md` or `AGENTS.md`, say) or you ask for it, the thread merges its branch itself and its report says what it merged. It never merges in your own folder or moves the branch your folder has checked out: when that is the branch to merge into, the merge waits for you.
 - **You merged it since:** each time Codync starts on the computer (after an update, say), it looks at the copies it kept. One with no uncommitted changes whose commits are in your folder's branch is removed, with its branch.
 
-Codync never merges, rebases or deletes a branch that has work on it. Bringing the work in is yours to do, or the bot's when you ask it.
+Codync never merges, rebases or deletes a branch that has work on it. Bringing the work in is yours to do, or the bot's when you or your project's instructions ask it.
 
 ### Bring the work in yourself
 

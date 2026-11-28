@@ -662,7 +662,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   whatever the user's `status.showUntrackedFiles` says), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced), and the report says so. Anything else is kept, with its branch, and the task's report to the chat names
+  forced), and the report says so. Anything else that is still there is kept, with its branch, and the task's report to the chat names
   the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
   over once its thread's turn has ended; it reports nothing.
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
@@ -673,9 +673,17 @@ another stays in that one's folder, and the bot's own folder never gets one.
 - **In the hourly look** at a box ([restart and cleanup](#restart-and-cleanup)) every kept worktree is looked over
   again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
-  task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept or removed
+  task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
   and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, which
   the look then leaves as it is.
+- A thread in a worktree is told to commit and, by default, not merge, unless the project's own rules or the user
+  say otherwise (a repository whose rules merge each change into a branch, say), and to say in its report what it merged; its task's prompt
+  counts the steps the user's own instructions require as part of the work, and the report says which ran and which
+  couldn't. By default it also leaves the worktree and its branch for Codync to remove once merged, unless those rules
+  say otherwise. Whatever they say, it never merges in the main folder or moves the branch that folder has checked out:
+  such a step waits for the user and the report names it as one that couldn't run. One whose folder is already
+  gone when it is looked over (its thread followed a rule that deletes it, or the user did) is noted `Left::Gone`, with
+  nothing left to show or look at again.
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
   worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
   branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.

@@ -14,12 +14,29 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The job stopped because its bot was paused: it spent nothing, and its caller's own pause check could not see a
+/// pause that landed since (before the agent started, or while it and its session were being set up).
+#[derive(Debug)]
+pub struct Paused;
+
+impl std::fmt::Display for Paused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the bot is paused")
+    }
+}
+
+impl std::error::Error for Paused {}
+
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
 /// Claude gets a real system prompt, no tools, no settings and no saved session; an agent with ACP
 /// `systemPrompt` gets the instructions there, other harnesses inline. None of them may remember the job: an agent
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).
 pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<String> {
+    // Paused: the job would spend, so it starts nothing at all (not even the agent).
+    if hub.paused(&cfg.id) {
+        return Err(Paused.into());
+    }
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -71,7 +88,15 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
         if conn.adapter() != Adapter::Claude {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
-        let prompt = async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
+        // Unlocking the vault, starting the agent and opening its session take time, and a pause can land
+        // while they do: this prompt would spend for a paused bot, so the check sits in the block that writes it,
+        // with no await between the two.
+        let prompt = async {
+            if hub.paused(&cfg.id) {
+                return Err(Paused.into());
+            }
+            acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await
+        };
         tokio::pin!(prompt);
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);
@@ -126,5 +151,37 @@ fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
             true
         }
         Some(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Paused;
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, Store};
+    use serde_json::json;
+
+    /// A paused bot's background job spends nothing: the check is before the agent starts, so the backend named here
+    /// (which cannot launch) is never reached. If it were, the call would fail with that launch error instead.
+    #[tokio::test]
+    async fn a_paused_bot_starts_no_background_job() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-paused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "oneshot-paused".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": "b",
+            "backend": "not-an-agent",
+            "cwd": dir,
+            "paused": true,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let error = super::one_shot(&hub, &cfg, "system", "user").await.unwrap_err();
+        assert!(error.downcast_ref::<Paused>().is_some(), "the job reports a pause, not a launch failure: {error:#}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

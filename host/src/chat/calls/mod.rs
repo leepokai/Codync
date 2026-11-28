@@ -364,7 +364,15 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
         return Ok(());
     }
     let raw =
-        crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &format!("The call, oldest first:\n\n{body}")).await?;
+        match crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &format!("The call, oldest first:\n\n{body}"))
+            .await
+        {
+            Ok(raw) => raw,
+            // A pause landed while the titler's agent or its session was set up: nothing was spent, and the call
+            // keeps its line unnamed rather than spending for a paused bot.
+            Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => return Ok(()),
+            Err(error) => return Err(error),
+        };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };
     e.data["text"] = name.into();

@@ -83,6 +83,12 @@ impl Store {
             .optional()?)
     }
 
+    /// Writes `bot`'s archived task `task` anew, only while it is still archived: whether it was.
+    pub fn update_archived_task(&self, bot: &str, task: &str, data: &str) -> Result<bool> {
+        let c = self.db.locked();
+        Ok(c.execute("UPDATE thread_archive SET data = ?3 WHERE bot = ?1 AND task = ?2", [bot, task, data])? > 0)
+    }
+
     /// Takes `bot`'s task `task` out of the archive.
     pub fn unarchive_task(&self, bot: &str, task: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM thread_archive WHERE bot = ?1 AND task = ?2", [bot, task])?;

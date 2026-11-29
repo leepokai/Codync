@@ -19,6 +19,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 - 安裝代理時可以關掉畫面，會在電腦上繼續安裝；安裝畫面更清楚，失敗可以重試。
+- Thread 綁定的 GitHub PR 會顯示在上方，點一下就打開。
 
 ### en-US
 - A thread's background work shows in a capsule above the message box.
@@ -30,3 +31,4 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Extensions has Login profiles; agent sign-in has Copy link and Paste.
 - `/side` asks a busy Claude Code bot about its progress.
 - Agent installs go on with their screen closed.
+- A thread's GitHub pull request shows at the top; tap to open it.

@@ -802,7 +802,10 @@ only recalled, never listed.
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
   agent [reports work running in the background](#background-work-its-agent-reports), and absent otherwise; the
-  clients show its name and activity, not its kind. The bot's own `status` stays the chat's.
+  clients show its name and activity, not its kind. `pr` is `{number, url, state: open | draft | merged | closed,
+  checks?: passing | failing | pending, review?: approved | changesRequested | reviewRequired}` while its thread is
+  tied to a [pull request](#pull-requests), and absent otherwise (and on an older host). The bot's own `status` stays
+  the chat's.
 - Cards and messages a thread posts in the chat carry `data.thread = {id, title}` (the thread's id, the title of the
   task it works on) and `data.task` (the task's id, or null): permission cards,
   choice cards (`data.decision`), agent sign-in cards (`data.connectionRequest`, `kind: agent`), failure notices that
@@ -840,10 +843,48 @@ only recalled, never listed.
   user's own message to the thread (no `from`; `data.status` `queued`, `sent`, `cancelled` or `failed`, as in a chat).
 - `send {botId, taskId, text, clientNonce?}` → `{entry, reopened, queued}`, `steer {botId, taskId, entryId}`,
   `unqueue {botId, taskId, entryId}`: [talking to a thread](#talking-to-a-thread).
+- `refreshThreadPr {botId, threadId}` → `{pr}`: an app shows the thread, so its [pull request](#pull-requests) is
+  looked up again (at most once a minute; within that, the answer is what was saved) and the answer is the thread's
+  pull request as saved then (null: none). It also comes in the bot's `work[].pr`; an older thread, past `work`, shows
+  the answer. An older host refuses the method, which the apps ignore.
 - `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `dropWork {botId, taskId}`,
   `stopWork {botId, taskId?}`, `retryWork {botId, taskId}`.
 
 A thread's id is opaque: a client never tests its prefix.
+
+## Pull requests
+
+A thread's task knows the GitHub pull request its thread is tied to (`work::pull`, the task's `pull`, `work[].pr`):
+
+- **Which one.** The candidates, best first: the newest pull request for its [worktree](#worktrees)'s branch while
+  the worktree is there (an open or draft one first, else the most recently updated), so a thread with its own branch
+  shows the pull request whose head that is; then the pull request links
+  (`https://github.com/<owner>/<repo>/pull/<n>`) in the task's report, in its order; then those its thread announced,
+  newest first: its messages and the output of a `gh pr create` it ran (its last 300 entries; not the user's
+  messages, nor what its other tools read, ran or edited); four links at most; then the one it was tied to before.
+  The first candidate `gh` finds wins; one it can't find (a link that doesn't resolve, a branch without one) is
+  passed over for the next. A thread in the bot's folder on a shared branch is never looked up by that branch, so it
+  never shows a release pull request that isn't its own.
+- **How.** The host runs the user's own `gh` (`gh pr view <url>` or `gh pr list --head <branch> --state all`, with
+  `--json`, in the worktree for a branch; no prompt, pager or update notice; stopped after 20 s), so its login is
+  theirs and no token is stored. Without `gh` or signed out it stops at once; when no candidate is found and one of
+  them failed (a repository that isn't on GitHub, any other failure), the task keeps what it had (none at first);
+  `thread_pr_checked` says why.
+- **When.** As each of the thread's turns ends (`work::finished`, every time: that turn may have just opened it), and while an app shows the
+  thread (`refreshThreadPr` as it opens and every two minutes, the terminal UI's thread page too; at most once a minute
+  per thread on the host). Only the newest look of a thread saves what it found, so a slow one never replaces a newer
+  answer. A change is saved on the task, so it outlives a restart, and sent with the bot; an older thread's task (past
+  the bot's `work`, in its box or the archive) is looked up and saved too: its open thread shows `refreshThreadPr`'s
+  answer, and `olderThreads` lists the new state.
+- **What it holds.** Its number and link, its state (`open`, `draft`, `merged`, `closed`), its checks all told (one
+  failing fails them, else one still running keeps them pending, else passing; none without checks) and GitHub's
+  review decision.
+- **In the apps.** The desktop shows a chip after the thread's status in the window's bar (its state's symbol, `#n`,
+  its state word, a check mark, failing in `danger`); the iPhone and Android a glass chip before Details (symbol,
+  `#n`, check mark; the state and review in its accessibility label); the terminal adds `#n state ✓` to the thread's
+  heading, and `p` opens it. A click or tap opens the link in the browser (`link_opened`, `link: pull_request`), and
+  the thread's row menu on Threads has **Open pull request**. States read **In review**, **Draft**, **Merged** and
+  **Closed**, in the ink, not GitHub's colors ([visual language](../design/visual-language.md#color)).
 
 ## Stored data from before the rename
 

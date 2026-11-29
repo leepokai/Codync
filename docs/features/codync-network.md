@@ -349,6 +349,9 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   rows), iPhone and Android `NetworkSheet` (read-only).
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
   (`cloud_auto`, …), never whom they name.
+- Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration
+  matrix), `host/tests/network_e2e.rs` (each network's rows, a bot's cloud switch, an agent held to Auto working as
+  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted).
 
 ### Ceilings: `auto` and `ask`
 

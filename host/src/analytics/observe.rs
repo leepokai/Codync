@@ -486,7 +486,7 @@ fn changed_fields(stored: &BotConfig, patch: &Value) -> Vec<String> {
     // A model or backend change clears the saved settings (`hub::patch`) though the patch names none: the event
     // says the settings moved, since that is a change the user will notice.
     let moves = after.get("model") != before.get("model") || after.get("backend") != before.get("backend");
-    let sent = patch.get("modelOptions").is_some_and(|v| v.is_object());
+    let sent = patch.get("modelOptions").is_some_and(Value::is_object);
     let saved = before.get("modelOptions").and_then(Value::as_object).is_some_and(|o| !o.is_empty());
     if moves && !sent && saved {
         fields.push("modelOptions".to_owned());

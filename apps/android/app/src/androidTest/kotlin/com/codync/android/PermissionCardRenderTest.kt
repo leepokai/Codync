@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.codync.android.core.Entry
@@ -35,6 +36,17 @@ class PermissionCardRenderTest {
         compose.onNodeWithText("Deny").assertIsDisplayed()
         compose.onNodeWithText("Large message kept in storage (40000 characters).").assertDoesNotExist()
         assertEquals("allow", chosen)
+    }
+
+    @Test fun aStubOpensTheStartOfItsStoredMessageWhenTapped() {
+        var opened: String? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalShowStoredMessage provides { entry -> opened = entry.id }) {
+                Hosted { PermissionCard(stub(), "Fixture computer", answering = false) { fail("a stub must not answer") } }
+            }
+        }
+        compose.onNodeWithText("Large message kept in storage (40000 characters).").performTouchInput { click() }
+        assertEquals("the stored row the sheet reads", "stub", opened)
     }
 
     private fun stub() = Entry("stub", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {

@@ -196,7 +196,9 @@ class AppStore internal constructor(
         val wanted = residency()
         val snapshot = withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
         // Updated in place, never emptied, so a page loading meanwhile doesn't read a chat as having no oldest row.
-        val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
+        // A stub the window kept past its budget edge is not where the chat's rows stop: counting it would hide the
+        // rows between it and the newest ones from paging back.
+        val oldest = snapshot.entries.filterNot { it.isBeyondWindow }.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
         floors.keys.retainAll(oldest.keys)
         floors.putAll(oldest)
         published = wanted

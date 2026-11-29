@@ -78,6 +78,8 @@ internal class StoredRow(
     /** The stored route could not be trusted (over the id bound, or holding an embedded NUL): no route and no actions. */
     val routingAmbiguous: Boolean = false,
     val controlFlags: Map<String, Boolean> = emptyMap(),
+    /** The bot that wrote the row, read from wherever the row holds it ([stubAuthor]); null when it holds none. */
+    val author: String? = null,
 )
 
 /** A row the window kept, and the characters it counted toward the budget. [routingThread] is the route the structural
@@ -98,30 +100,40 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
     windowRows(newestFirst.map { payload ->
         val chars = payload.length.toLong()
         if (chars > PER_MESSAGE_CHARS) {
-            StoredRow(payload.take(PAYLOAD_HEAD_CHARS), chars, payload.takeLast(PAYLOAD_TAIL_CHARS), controlFlags = controlFlagsOf(payload))
+            StoredRow(payload.take(PAYLOAD_HEAD_CHARS), chars, payload.takeLast(PAYLOAD_TAIL_CHARS),
+                controlFlags = controlFlagsOf(payload), author = authorOf(payload))
         } else StoredRow(payload, chars)
     }, target, budget).map { it.entry }
 
 /**
  * [newestWindow] for rows whose full length is already known. A payload longer than [PER_MESSAGE_CHARS] is not
  * decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
- * A normal row that does not fit stops the walk. [seq] missing from an oversized head drops that row.
+ * A normal row that does not fit stops the rows the chat shows, but one pending approval older than them still
+ * joins from [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows
+ * that fill the budget, or the chat's [target] rows, are newer. Nothing else past that edge is kept, and the rows
+ * come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
+ * oversized head drops that row.
  */
-internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long): List<KeptRow> {
+internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long,
+                        approvalReserve: Long = APPROVAL_RESERVE_CHARS): List<KeptRow> {
     val decoded = mutableListOf<KeptRow>()
     var shown = 0
     var bytes = 0L
+    // Characters of [approvalReserve] still unspent on the one approval the walk may admit past the budget's edge.
+    var reserve = approvalReserve
+    var pastEdge = false
     val rows = newestFirst.iterator()
-    while (shown < target && bytes < budget && rows.hasNext()) {
+    while (rows.hasNext()) {
+        if (!pastEdge && shown >= target) pastEdge = true
         val row = rows.next()
         val oversized = row.chars > PER_MESSAGE_CHARS
-        if (!oversized && !row.routingAmbiguous && row.chars <= budget - bytes) {
+        if (!pastEdge && !oversized && !row.routingAmbiguous && row.chars <= budget - bytes) {
             // A malformed stored row must not abort the whole snapshot: keep what its head identifies as a stub.
             val read = try {
                 WireJson.decodeFromString<Entry>(row.text).threadNamed()
             } catch (_: Exception) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
-                    offerAnswers = false, controlFlags = row.controlFlags)
+                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author)
                     ?.threadNamed() ?: continue
             }
             // The decoder accepts duplicate object keys and other routing evidence beside the stored route. An approval
@@ -129,7 +141,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             // under a thread the row does not name; every other row follows the route stored with it.
             val entry = if (read.isApproval && read.routingThreadId() != row.routingThread) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
-                    offerAnswers = false, controlFlags = row.controlFlags)
+                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author)
                     ?.threadNamed() ?: continue
             } else read.withCheckedThread(row.routingThread)
             decoded += KeptRow(entry, row.chars.toInt(), entry.routingThreadId())
@@ -137,8 +149,30 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             if (entry.isChat) shown++
             continue
         }
-        // A row already in the window means a normal row that does not fit is the budget's edge.
-        if (decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) break
+        // A row already in the window means a normal row that does not fit is the budget's edge. A chat that already
+        // shows its window's rows is at the same edge.
+        if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
+        if (pastEdge) {
+            // Past the edge only the newest pending approval joins, from the reserve. The walk keeps no other row
+            // there, so the chat still stops at the budget it counted.
+            if (reserve <= 0) break
+            if (!row.namesPermission()) continue
+            val entry = boundedEntry(
+                row.text.take(PAYLOAD_HEAD_CHARS),
+                row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
+                row.chars,
+                row.routingThread,
+                offerAnswers = !row.routingAmbiguous,
+                controlFlags = row.controlFlags,
+                author = row.author,
+            )?.threadNamed() ?: continue
+            if (!entry.isApprovalStub || entry.status != "pending") continue
+            val cost = retainedStubChars(entry)
+            if (cost > reserve) continue
+            decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
+            // One is the reserve's worth: the newest card the computer waits on is the one on screen.
+            break
+        }
         val entry = boundedEntry(
             row.text.take(PAYLOAD_HEAD_CHARS),
             row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
@@ -146,9 +180,13 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             row.routingThread,
             offerAnswers = !row.routingAmbiguous,
             controlFlags = row.controlFlags,
+            author = row.author,
         )?.threadNamed() ?: continue
         val cost = retainedStubChars(entry)
-        if (decoded.isNotEmpty() && bytes + cost > budget) break
+        if (decoded.isNotEmpty() && bytes + cost > budget) {
+            pastEdge = true
+            continue
+        }
         decoded += KeptRow(entry, cost, entry.routingThreadId(), row.routingAmbiguous)
         bytes += cost
         if (entry.isChat) shown++
@@ -156,6 +194,29 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     }
     return decoded.reversed()
 }
+
+/**
+ * Characters of an open chat's budget kept for one pending approval older than the rows that fill it. The card is a
+ * sentence plus its fields, far under this, and the reserve is only spent when such a card is actually found.
+ */
+internal const val APPROVAL_RESERVE_CHARS = PER_MESSAGE_CHARS.toLong()
+
+/** Whether [this] row's own fields name a permission: the only row the reserve past [windowRows]' edge admits. */
+private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"
+
+/** The marker a stub kept past the window's budget edge carries, so it is not counted as the chat's oldest row. */
+private const val BEYOND_WINDOW = "beyondWindow"
+
+/** True for a stub the window admitted past its budget edge: a pending approval a reserved slice kept. */
+internal val Entry.isBeyondWindow: Boolean
+    get() = data[BEYOND_WINDOW]?.jsonPrimitive?.booleanOrNull == true
+
+/** [this] stub marked as kept past the window's budget edge. The marker is never written back to SQLite. */
+private fun Entry.beyondWindow(): Entry =
+    if (isBeyondWindow) this else copy(data = JsonObject(data + (BEYOND_WINDOW to JsonPrimitive(true))))
+
+/** [this] row carrying [stub]'s beyond-window marker, when the stub the window built had one. */
+internal fun Entry.keepingBeyondWindow(stub: Entry): Entry = if (stub.isBeyondWindow) beyondWindow() else this
 
 /**
  * [this] with `data.thread` carrying [thread] as its id, or without a `thread` when the check found none. The strict
@@ -218,6 +279,8 @@ private fun boundedEntry(
     /** False when the route is unproven: the stub must not carry answers. */
     offerAnswers: Boolean = true,
     controlFlags: Map<String, Boolean> = emptyMap(),
+    /** The bot that wrote the row, read from wherever the row holds it; overrides a copy from the head or tail. */
+    author: String? = null,
 ): Entry? {
     val fields = headFields(head)
     val seq = fields["seq"]?.toLongOrNull() ?: return null
@@ -229,7 +292,7 @@ private fun boundedEntry(
         rev = fields["rev"]?.toLongOrNull() ?: 0L,
         kind = fields["kind"].orEmpty(),
         turn = fields["turn"]?.toLongOrNull() ?: 0L,
-        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags),
+        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags, author),
         createdAt = times["createdAt"] ?: 0L,
         updatedAt = times["updatedAt"] ?: 0L,
     )
@@ -281,6 +344,34 @@ internal fun controlFlagsOf(payload: String): Map<String, Boolean> = STUB_FLAG_K
     if (at < 0) null else stubFlag(payload.substring(at, minOf(payload.length, at + FLAG_FRAGMENT_CHARS)))
 }.toMap()
 
+/** Characters of a payload an author's name and value use, read from where the row holds it. */
+internal const val AUTHOR_FRAGMENT_CHARS = 128
+
+/**
+ * The value of a row's `author` when [text] starts at its name (`"author":"bot-b"`), else null. A fragment that starts
+ * anywhere else, or a value that is not a whole string, is not the field.
+ */
+internal fun stubAuthor(text: String): String? {
+    if (!text.startsWith("\"author\"")) return null
+    var i = 8
+    while (i < text.length && text[i].isWhitespace()) i++
+    if (i >= text.length || text[i] != ':') return null
+    i++
+    while (i < text.length && text[i].isWhitespace()) i++
+    if (i >= text.length || text[i] != '"') return null
+    return readJsonString(text, i)?.text
+}
+
+/**
+ * The author a whole [payload] holds, wherever it holds it: the host writes who wrote a reply after its body, and a
+ * quoted reply's own `author` follows it, so a bounded head or tail can miss it. A name only appears outside a string
+ * in a JSON payload (a body that mentions one has its quotes escaped), so the first mention is the field's.
+ */
+internal fun authorOf(payload: String): String? {
+    val at = payload.indexOf("\"author\"")
+    return if (at < 0) null else stubAuthor(payload.substring(at, minOf(payload.length, at + AUTHOR_FRAGMENT_CHARS)))
+}
+
 /** Characters of a payload a control field's name and value use, read from where the row holds it. */
 internal const val FLAG_FRAGMENT_CHARS = 32
 
@@ -321,7 +412,7 @@ private fun retainedThreadIdChars(data: JsonObject): Int {
  * [controlFlags] are the boolean fields read from the whole row, which stay whatever the row writes after them.
  */
 private fun stubData(head: String, tail: String, fullLength: Long, thread: String?, offerAnswers: Boolean,
-    controlFlags: Map<String, Boolean>): JsonObject {
+    controlFlags: Map<String, Boolean>, author: String? = null): JsonObject {
     val fromHead = if (offerAnswers) STUB_KEPT_KEYS else STUB_KEPT_KEYS - ANSWER_KEYS
     // Answers sit with the card's fields. A value that only finishes in the tail is not copied: an unproven route's
     // options often land there, and offering them would answer under a thread nothing checked.
@@ -330,6 +421,9 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     for ((key, value) in completeDataFields(head)) if (key in fromHead) kept[key] = value
     for ((key, value) in trailingDataFields(tail)) if (key in fromTail && key !in kept) kept[key] = value
     for ((key, flag) in controlFlags) if (key in STUB_KEPT_KEYS) kept[key] = JsonPrimitive(flag)
+    // Who wrote the row is read from wherever it sits (see [stubAuthor]): the host writes it after the body, and a
+    // quoted reply's own `author` follows it, so neither the head nor the tail can be trusted to hold it.
+    author?.let { kept["author"] = JsonPrimitive(it) }
     return buildJsonObject {
         for ((key, value) in kept) put(key, value)
         put("text", storedStubText(fullLength))
@@ -546,6 +640,10 @@ internal fun Entry.storedStubSentence(): String? {
 /** True only for a row this process built instead of decoding. Never written back to SQLite. */
 internal val Entry.isStoredStub: Boolean
     get() = data["storedOnly"]?.jsonPrimitive?.booleanOrNull == true
+
+/** The length of the stored row a stub stands in for (`storedChars`); null for a row that is not a stub. */
+internal val Entry.storedChars: Long?
+    get() = (data["storedChars"] as? JsonPrimitive)?.longOrNull
 
 /**
  * An approval the chat kept as a stub. Status and options are copied onto it when they fit in the head. A pending card

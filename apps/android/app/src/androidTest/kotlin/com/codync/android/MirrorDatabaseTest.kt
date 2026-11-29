@@ -702,6 +702,25 @@ class MirrorDatabaseTest {
         assertTrue(kept.sumOf { WireJson.encodeToString(it).length.toLong() } <= 160_000L)
     }
 
+    @Test fun aQuotedGroupReplyStubKeepsItsAuthorFromWhereverTheRowHoldsIt() {
+        // The host writes the body, then who wrote it, then the quoted reply (replies.rs:46-50): the author sits past
+        // the 2,048-character head and past the 128-character tail, so the projection is what keeps it.
+        val reply = Entry("reply", 3, "group", rev = 1, kind = "agent", data = buildJsonObject {
+            put("text", "R".repeat(PER_MESSAGE_CHARS))
+            put("author", "bot-b")
+            putJsonObject("replyTo") {
+                put("id", "e-1")
+                put("author", "bot-a")
+                put("text", "Q".repeat(600))
+            }
+            put("final", true)
+        })
+        mirror.receive(listOf(reply))
+        val kept = mirror.snapshot(Residency(setOf("group"), window = 10)).entries.single()
+        assertTrue(kept.isStoredStub)
+        assertEquals("a quoted group reply still names the bot that wrote it", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
+    }
+
     @Test fun anOversizedApprovalComesBackWholeSoItsAnswersStayOnThePhone() {
         val filler = "D".repeat(PER_MESSAGE_CHARS + 1)
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {

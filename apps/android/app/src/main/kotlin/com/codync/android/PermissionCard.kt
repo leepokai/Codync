@@ -73,19 +73,18 @@ internal val Entry.takesOwnWords: Boolean
     get() = !isFromThread && (data["ownWords"] as? JsonPrimitive)?.booleanOrNull != false
 
 /**
- * A stub never draws Allow or Deny: [MirrorDatabase.answerable] replaces the stub with the full row
- * once that row has been read and fits, and only that row carries `command`, `detail` and `diffs`.
- * A status and options kept beside a stub are not the request, so no stub is answerable, whether
- * its row could not be read or is over the window budget.
+ * Whether [this] draws the stored-approval placeholder: every stub does. [MirrorDatabase.answerable] replaces a
+ * pending card's stub with the full row only when that row fits the window, and only the full row carries
+ * `command`, `detail`, `diffs` and the answerable options. A status and options kept beside a stub are not the
+ * request, so no stub is answerable, whether its row could not be read or is over the window budget.
  */
-@Suppress("UNUSED_PARAMETER")
-internal fun canAnswerStub(entry: Entry): Boolean = false
+internal val Entry.drawsStoredApproval: Boolean get() = isStoredStub
 
 /** Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
  *  numbered rows, in one tone. */
 @Composable internal fun PermissionCard(entry: Entry, hostName: String, answering: Boolean, respond: (String?) -> Unit) {
     // Allow and Deny wait until the full row replaces this stub. Until then, the placeholder.
-    if (entry.isStoredStub && !canAnswerStub(entry)) return StoredApproval(entry, hostName)
+    if (entry.drawsStoredApproval) return StoredApproval(entry, hostName)
     val d = entry.data
     val pending = d.text("status") == "pending"
     var expanded by remember { mutableStateOf(false) }
@@ -157,12 +156,16 @@ internal fun canAnswerStub(entry: Entry): Boolean = false
 }
 
 /**
- * An approval the window could not keep whole: its row is gone from this phone, so its answers aren't here. It says
- * that instead of claiming the request expired, which the card would otherwise read from the missing status.
+ * An approval the window kept as a stub: its stored row is on this phone but was not kept whole — it is longer than
+ * the window's budget, or its body came after the fields the head holds — so its answers are not here. It says that
+ * instead of claiming the request expired, which the card would otherwise read from the missing status. A tap opens
+ * the start of the stored message, as for any long message.
  */
 @Composable private fun StoredApproval(entry: Entry, hostName: String) {
+    val showStored = LocalShowStoredMessage.current
+    val tap = if (showStored == null) Modifier else Modifier.clickable(role = Role.Button) { showStored(entry) }
     Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent)
-        .padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        .then(tap).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr(approvalHeadline(entry.data.text("toolKind"))), style = Type.headline, color = Palette.text)
         Text(tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", ""), style = Type.caption, color = Palette.tertiary)
         if (entry.approvalReadFailed) {

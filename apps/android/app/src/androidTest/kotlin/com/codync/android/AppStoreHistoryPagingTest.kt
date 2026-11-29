@@ -21,6 +21,7 @@ import kotlinx.serialization.json.putJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -181,5 +182,34 @@ class AppStoreHistoryPagingTest {
         opened.actions[historyKey("bot")]?.join()
         assertTrue("the replacement visit pages to its approval", opened.state.value.entries.any { it.id == "ask" })
         assertEquals("the found card still waits for the chat to take its request", replacement, opened.state.value.cardRequest)
+    }
+
+    @Test fun aPendingApprovalBehindMoreThanTheWindowBudgetStaysInTheSnapshot() = runBlocking(Dispatchers.Main) {
+        val application = context.applicationContext as Application
+        val computerId = "store-budget-test-0001"
+        val opened = AppStore(application, LocalStore(application), Computer(computerId, "Paging test", "android"),
+            "local", 0, SupervisorJob(), {}, {})
+        store = opened
+        val mirror = MirrorDatabase(context, directory, computerId)
+        val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
+            putJsonObject("thread") { put("id", "thread-1") }
+            put("title", "Edit docs/design/bot-memory.md")
+            put("status", "pending")
+        })
+        // 300 rows of ~1,900 characters: past the 480,000-character ceiling, with the approval older than all of them.
+        val filler = "x".repeat(1_900)
+        mirror.receive(listOf(approval) + (2L..301L).map { seq ->
+            Entry("m-$seq", seq, "bot", rev = seq, kind = "user", data = buildJsonObject { put("text", filler) })
+        })
+        opened.database = mirror
+        opened.mutableState.update { it.copy(loading = false, selectedBot = "bot") }
+        opened.refresh()
+
+        val card = opened.state.value.entries.singleOrNull { it.id == "ask" }
+        assertNotNull("a pending card behind the budget is still in the snapshot", card)
+        assertEquals("pending", card!!.status)
+        assertFalse("a card that fits the reserve is read whole, so it can be answered", card.isStoredStub)
+        assertTrue("the card is marked as kept past the budget's edge", card.isBeyondWindow)
+        assertTrue("the chat's paging floor stays with the rows it shows", (opened.floors["bot"] ?: 0L) > 1L)
     }
 }

@@ -19,6 +19,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -476,11 +478,9 @@ class HistoryPagingTest {
         assertEquals(null, kept.data["detail"])
         assertEquals(null, kept.data["command"])
         assertEquals("Wants to run a command", approvalHeadline(kept.data.text("toolKind")))
-        assertFalse(canAnswerStub(kept))
-        val unnamed = kept.copy(data = JsonObject(kept.data.filterKeys { it != "options" }))
-        assertFalse(canAnswerStub(unnamed))
+        assertTrue("a stubbed pending card draws the placeholder, never the answers", kept.drawsStoredApproval)
         assertTrue(kept.withApprovalReadFailure().approvalReadFailed)
-        assertFalse(canAnswerStub(kept.withApprovalReadFailure()))
+        assertTrue("a card that could not be read stays a stub", kept.withApprovalReadFailure().drawsStoredApproval)
 
         val plain = row(4, "permission").copy(data = buildJsonObject {
             put("status", "pending")
@@ -520,7 +520,14 @@ class HistoryPagingTest {
                 "allow".length + "Allow".length + "allow_once".length,
             named.single().cost,
         )
-        assertEquals(named.sumOf { it.cost }, named.sumOf { retainedStubChars(it.entry) })
+        // What the walk counted is what its budget enforces: one character less and the older row stays out, the
+        // whole of it and the row joins. (Comparing the cost against its own definition would prove nothing.)
+        val stubRow = StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(), payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val olderRow = StoredRow(older, older.length.toLong())
+        assertEquals(listOf(2L),
+            windowRows(sequenceOf(stubRow, olderRow), 10, named.single().cost.toLong()).map { it.entry.seq })
+        assertEquals(listOf(1L, 2L),
+            windowRows(sequenceOf(stubRow, olderRow), 10, named.single().cost.toLong() + older.length).map { it.entry.seq })
     }
 
     @Test fun `a stub's counted cost is the sentence plus every key it kept`() {
@@ -574,6 +581,89 @@ class HistoryPagingTest {
             val table = Json.parseToJsonElement(java.io.File(dir, "$tag.json").readText()).jsonObject
             for (key in keys) assertTrue("$tag is missing $key", table.containsKey(key))
         }
+    }
+
+    @Test fun `a pending approval older than the rows that fill the budget is still kept`() {
+        // The open chat's ceiling is 480,000 characters, and 300 rows of ~1,900 fill it well before the oldest row.
+        val conversation = (2L..301L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        }
+        val approval = WireJson.encodeToString(row(1, "permission").copy(createdAt = 1, data = buildJsonObject {
+            put("status", "pending")
+            put("toolKind", "execute")
+            put("title", "npm test")
+            put("options", buildJsonArray {
+                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
+            })
+        }))
+        // Newest first, as SQLite hands the rows over: the approval is past the rows that fill the budget.
+        val stored = (listOf(approval) + conversation).reversed()
+        // The open chat's first window: 80 chat rows, 160,000 characters.
+        val kept = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW, 160_000)
+        val card = kept.singleOrNull { it.kind == "permission" }
+        assertNotNull("a pending card older than the budget's rows is still in the window", card)
+        assertEquals("pending", card!!.status)
+        assertEquals("the card is older than every row that fills the budget", 1L, card.seq)
+        assertEquals("the card is still the oldest row the chat shows", 1L, kept.first().seq)
+        assertTrue("the card is marked as kept past the budget's edge", card.isBeyondWindow)
+        assertTrue("the chat still stops at the budget's edge", kept.size < conversation.size + 1)
+        assertEquals("only the card is past the edge", 1, kept.count { it.isBeyondWindow })
+    }
+
+    @Test fun `a quoted group reply keeps its author past its body`() {
+        // The host writes the body, then who wrote it, then the quoted reply (replies.rs:46-50): neither the head nor
+        // the tail of the row holds the author.
+        val reply = row(3, "agent").copy(data = buildJsonObject {
+            put("text", "R".repeat(PER_MESSAGE_CHARS))
+            put("author", "bot-b")
+            putJsonObject("replyTo") {
+                put("id", "e-1")
+                put("author", "bot-a")
+                put("text", "Q".repeat(600))
+            }
+            put("final", true)
+        })
+        val payload = WireJson.encodeToString(reply)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertFalse("the head does not hold the author", "\"author\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertFalse("the tail does not hold the author", "\"author\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        assertTrue(kept.isStoredStub)
+        assertEquals("a group reply still names the bot that wrote it", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `an approval over the window budget is not read`() {
+        // The window is nearly full when the card comes up: its stored length alone refuses it, so its body is never
+        // materialized. A read here would decode the whole row on every snapshot only to throw it away.
+        val filler = row(10, "user")
+        val stub = Entry("ask", 1, "a", rev = 1, kind = "permission", data = buildJsonObject {
+            put("storedOnly", true)
+            put("text", STORED_STUB_ID)
+            put("storedChars", 300_000)
+            put("status", "pending")
+        })
+        var reads = 0
+        val kept = answerableRows(listOf(KeptRow(filler, 400_000), KeptRow(stub, 60)), 480_000) { _, _ ->
+            reads++
+            "x".repeat(300_000)
+        }
+        assertEquals("the over-budget row's body is never materialized", 0, reads)
+        assertSame("the card stays the stub the window built", stub, kept.last().entry)
+    }
+
+    @Test fun `a card kept past the budget edge keeps its marker when its row is read whole`() {
+        val stub = Entry("ask", 1, "a", rev = 1, kind = "permission", data = buildJsonObject {
+            put("storedOnly", true)
+            put("text", STORED_STUB_ID)
+            put("storedChars", 200)
+            put("status", "pending")
+            put("beyondWindow", true)
+        })
+        val payload = WireJson.encodeToString(Entry("ask", 1, "a", rev = 1, kind = "permission",
+            data = buildJsonObject { put("status", "pending"); put("title", "npm test") }))
+        val kept = answerableRows(listOf(KeptRow(stub, 60)), 480_000) { _, _ -> payload }
+        assertFalse("the whole row replaces the stub", kept.single().entry.isStoredStub)
+        assertTrue("the marker survives the whole-row read", kept.single().entry.isBeyondWindow)
     }
 
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)

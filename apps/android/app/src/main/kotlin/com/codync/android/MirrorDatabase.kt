@@ -342,7 +342,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table; the budget grows with the window, up to a fixed ceiling. */
     private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> {
         val budget = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
-        return answerable(db, newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { windowRows(it, target, budget) }, budget).map { it.entry }
+        // The reserve is part of the budget here: a small pending card older than the rows that fill it is read whole,
+        // not only shown as a stub, so the answer is still on the phone for the card the computer waits on.
+        return answerable(db, newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { windowRows(it, target, budget) },
+            budget + APPROVAL_RESERVE_CHARS).map { it.entry }
     }
 
     /** A chat that isn't open keeps its newest [limit] rows, fewer when they are large. */
@@ -350,62 +353,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         answerable(db, newestPayloads(db, bot, limit.toLong()) { windowRows(it, limit, PREVIEW_BYTES) }, PREVIEW_BYTES)
 
     /**
-     * [rows] with each approval the computer still waits on read whole, when that row fits in [budget] together with
-     * every retained row. An answered or expired card stays the stub [windowRows] already counted. One row at a time,
-     * newest first, so the card on screen gets the room. An approval whose row is gone stays a stub; one whose stored
-     * row cannot be read says so on its card instead of failing silently.
+     * [rows] with each approval the computer still waits on read whole, by its stored payload, when that row fits in
+     * [budget] together with every retained row ([answerableRows]).
      */
-    private fun answerable(db: SQLiteDatabase, rows: List<KeptRow>, budget: Long): List<KeptRow> {
-        val kept = rows.toMutableList()
-        var spent = kept.sumOf { it.cost.toLong() }
-        for (index in kept.indices.reversed()) {
-            val row = kept[index]
-            if (!row.entry.isApprovalStub) continue
-            // Routing metadata the schema could not trust (too long, or a NUL that hides its real length) keeps the stub:
-            // the row is not brought back as an answerable card under a route nothing proved.
-            if (row.routingAmbiguous) continue
-            // A status the stub already has is enough. Only a card that can still be answered is worth its whole row.
-            // No status means the head never finished one, so the row is read and kept only when it is still pending.
-            if (row.entry.status != null && row.entry.status != "pending") continue
-            // Reading the whole value can fail before decoding (a cursor window too small for the row): that row must not
-            // abort the snapshot and hide every other chat either.
-            val payload = try {
-                storedPayload(row.entry.botId, row.entry.id)
-            } catch (error: Exception) {
-                android.util.Log.e("Codync", "Couldn't load stored approval ${row.entry.id} in ${row.entry.botId}", error)
-                reportReadFailure(row.entry.id, ApprovalReadFailure.Load)
-                kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
-                continue
-            } ?: continue
-            // A row this window cannot hold is not decoded: reading and decoding its whole body on every snapshot
-            // only to throw it away is the cost this change exists to remove. The stub stays and counts what it kept.
-            val next = spent - row.cost + payload.length
-            if (next > budget) continue
-            val decoded = try {
-                WireJson.decodeFromString<Entry>(payload)
-            } catch (error: Exception) {
-                android.util.Log.e("Codync", "Couldn't read stored approval ${row.entry.id} in ${row.entry.botId}", error)
-                reportReadFailure(row.entry.id, ApprovalReadFailure.Decode)
-                kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
-                continue
-            }
-            ReadFailureReports.clear(row.entry.id)
-            // WireJson takes the last of two duplicate keys, so it can name a thread the strict walk rejected. A row whose
-            // decoded route disagrees stays the read-only stub the window built: no answers under an unproven thread, and
-            // it appears in the owner chat only. The checked route is what a decoded row keeps everywhere else.
-            val named = decoded.threadNamed()
-            if (named.routingThreadId() != row.routingThread) continue
-            if (named.status != "pending") continue
-            spent = next
-            kept[index] = KeptRow(named.withCheckedThread(row.routingThread), payload.length, row.routingThread)
-        }
-        return kept
-    }
-
-    /** One approval-read event per row per failure. [answerable] forgets the row when the payload decodes. */
-    private fun reportReadFailure(rowId: String, reason: ApprovalReadFailure) {
-        if (ReadFailureReports.once(rowId, reason.wire)) Analytics.capture(AnalyticsEvent.ApprovalReadFailed(reason))
-    }
+    private fun answerable(db: SQLiteDatabase, rows: List<KeptRow>, budget: Long): List<KeptRow> =
+        answerableRows(rows, budget) { bot, id -> storedPayload(bot, id) }
 
     /**
      * [bot]'s newest [limit] stored payloads, newest first, read while the cursor is open.
@@ -432,6 +384,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 STUB_FLAG_KEYS.joinToString(", ") { key ->
                     "substr(payload, max(instr(payload, '\"$key\"'), 1), $FLAG_FRAGMENT_CHARS)"
                 } +
+                // Who wrote the row sits after its body in the host's order, and a quoted reply's own `author` follows
+                // it: read from where the row holds it, bounded, as the flags are, so a quoted group reply still names
+                // the bot that wrote it.
+                ", substr(payload, max(instr(payload, '\"author\"'), 1), $AUTHOR_FRAGMENT_CHARS) " +
                 " FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit",
             arrayOf(bot),
         ).use { cursor ->
@@ -445,8 +401,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 val flags = STUB_FLAG_KEYS.indices.mapNotNull { index ->
                     cursor.getString(FLAG_COLUMN + index)?.let(::stubFlag)
                 }.toMap()
+                val author = cursor.getString(FLAG_COLUMN + STUB_FLAG_KEYS.size)?.let(::stubAuthor)
                 // Every row is written with its route beside it, so a missing one is the row's answer, not a gap to fill.
-                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags)
+                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author)
             })
         }
 
@@ -462,4 +419,70 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         db.beginTransaction()
         try { return block(db).also { db.setTransactionSuccessful() } } finally { db.endTransaction() }
     }
+}
+
+/**
+ * [rows] with each approval the computer still waits on read whole through [read], when that row fits in [budget]
+ * together with every retained row. An answered or expired card stays the stub [windowRows] already counted. One row
+ * at a time, newest first, so the card on screen gets the room. An approval whose row is gone stays a stub; one whose
+ * stored row cannot be read says so on its card instead of failing silently.
+ *
+ * Separate from [MirrorDatabase] so the walk can be checked without SQLite: [read] is the only way a row's body is
+ * touched, and a row the budget refuses must never reach it.
+ */
+internal fun answerableRows(rows: List<KeptRow>, budget: Long, read: (botId: String, id: String) -> String?): List<KeptRow> {
+    val kept = rows.toMutableList()
+    var spent = kept.sumOf { it.cost.toLong() }
+    for (index in kept.indices.reversed()) {
+        val row = kept[index]
+        if (!row.entry.isApprovalStub) continue
+        // Routing metadata the schema could not trust (too long, or a NUL that hides its real length) keeps the stub:
+        // the row is not brought back as an answerable card under a route nothing proved.
+        if (row.routingAmbiguous) continue
+        // A status the stub already has is enough. Only a card that can still be answered is worth its whole row.
+        // No status means the head never finished one, so the row is read and kept only when it is still pending.
+        if (row.entry.status != null && row.entry.status != "pending") continue
+        // The stub already holds the length of the row it stands in for: a card this window cannot hold is refused
+        // before its body is materialized, not after, so the whole row is not read on every snapshot to be thrown away.
+        row.entry.storedChars?.let { stored -> if (spent - row.cost + stored > budget) continue }
+        // Reading the whole value can fail before decoding (a cursor window too small for the row): that row must not
+        // abort the snapshot and hide every other chat either.
+        val payload = try {
+            read(row.entry.botId, row.entry.id)
+        } catch (error: Exception) {
+            android.util.Log.e("Codync", "Couldn't load stored approval ${row.entry.id} in ${row.entry.botId}", error)
+            reportReadFailure(row.entry.id, ApprovalReadFailure.Load)
+            kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
+            continue
+        } ?: continue
+        // The stored length and the value read should agree; the check above is the one that keeps the row unread.
+        val next = spent - row.cost + payload.length
+        if (next > budget) continue
+        val decoded = try {
+            WireJson.decodeFromString<Entry>(payload)
+        } catch (error: Exception) {
+            android.util.Log.e("Codync", "Couldn't read stored approval ${row.entry.id} in ${row.entry.botId}", error)
+            reportReadFailure(row.entry.id, ApprovalReadFailure.Decode)
+            kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
+            continue
+        }
+        ReadFailureReports.clear(row.entry.id)
+        // WireJson takes the last of two duplicate keys, so it can name a thread the strict walk rejected. A row whose
+        // decoded route disagrees stays the read-only stub the window built: no answers under an unproven thread, and
+        // it appears in the owner chat only. The checked route is what a decoded row keeps everywhere else.
+        val named = decoded.threadNamed()
+        if (named.routingThreadId() != row.routingThread) continue
+        if (named.status != "pending") continue
+        spent = next
+        // A card the window admitted past its budget edge keeps that marker when its whole row replaces the stub, so
+        // paging still starts where the rows the chat shows stop.
+        kept[index] = KeptRow(named.withCheckedThread(row.routingThread).keepingBeyondWindow(row.entry),
+            payload.length, row.routingThread)
+    }
+    return kept
+}
+
+/** One approval-read event per row per failure. [answerableRows] forgets the row when the payload decodes. */
+private fun reportReadFailure(rowId: String, reason: ApprovalReadFailure) {
+    if (ReadFailureReports.once(rowId, reason.wire)) Analytics.capture(AnalyticsEvent.ApprovalReadFailed(reason))
 }

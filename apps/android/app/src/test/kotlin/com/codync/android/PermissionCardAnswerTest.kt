@@ -12,44 +12,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The answer rows are Compose, and this module's Compose harness is androidTest, which needs a device.
- * This lane does not install or run on one. [canAnswerStub] is the seam [PermissionCard] uses to draw
- * those rows instead of the stored-approval placeholder. A stub never takes that path.
+ * The placeholder and the answer rows are Compose, and this module's Compose harness is androidTest, which needs a
+ * device ([PermissionCardRenderTest] draws both). [drawsStoredApproval] is the seam [PermissionCard] uses to pick the
+ * placeholder, so these cases pin which rows take it: every stub does, whatever status and options its head kept, and
+ * only a row that is not a stub draws the answers.
  */
 class PermissionCardAnswerTest {
-    @Test fun `a pending stub that carries options stays the placeholder`() {
-        assertFalse(canAnswerStub(stub(status = "pending", options = choices("allow", "deny"))))
+    @Test fun `a stub draws the placeholder whatever status and options it kept`() {
+        assertTrue(stub(status = "pending", options = choices("allow", "deny")).drawsStoredApproval)
+        assertTrue(stub(status = "answered", options = choices("allow")).drawsStoredApproval)
+        assertTrue(stub(status = null, options = null).drawsStoredApproval)
     }
 
-    @Test fun `a pending stub with no answerable option stays the placeholder`() {
-        assertFalse(canAnswerStub(stub(status = "pending", options = null)))
-        assertFalse(canAnswerStub(stub(status = "pending", options = buildJsonArray { })))
-        assertFalse(canAnswerStub(stub(status = "pending", options = buildJsonArray {
-            add(buildJsonObject { put("name", "Allow") })
-        })))
-        assertFalse(canAnswerStub(stub(status = "pending", options = buildJsonArray {
-            add(buildJsonObject { put("optionId", ""); put("name", "Allow") })
-        })))
-        val textOptions = buildJsonObject {
-            put("storedOnly", true)
-            put("status", "pending")
-            put("options", "allow")
-        }
-        assertFalse(canAnswerStub(Entry("e-text", 1, "bot", 1, "permission", data = textOptions)))
+    @Test fun `a whole pending row draws its answers instead of the placeholder`() {
+        assertFalse("a row the window could read whole is the card, not a stub",
+            entry(storedOnly = false, status = "pending", options = choices("allow")).drawsStoredApproval)
+        assertFalse("an answered row is still the card", entry(storedOnly = false, status = "answered", options = null).drawsStoredApproval)
     }
 
-    @Test fun `an answered stub and a card that was read whole are not answered through the stub seam`() {
-        assertFalse(canAnswerStub(stub(status = "answered", options = choices("allow"))))
-        assertFalse(canAnswerStub(stub(status = null, options = choices("allow"))))
-        assertFalse(canAnswerStub(entry(storedOnly = false, status = "pending", options = choices("allow"))))
+    @Test fun `a row that is not an approval never draws a stored approval`() {
+        val user = Entry("u-1", 1, "bot", 1, "user", data = buildJsonObject { put("text", "hello") })
+        assertFalse(user.drawsStoredApproval)
     }
 
-    @Test fun `a stub whose row could not be read stays the warning even when options were kept`() {
+    @Test fun `a stub whose row could not be read stays the warning`() {
         val failed = stub(status = "pending", options = choices("allow")).let {
             it.copy(data = JsonObject(it.data + ("approvalReadFailed" to JsonPrimitive(true))))
         }
         assertTrue(failed.approvalReadFailed)
-        assertFalse(canAnswerStub(failed))
+        assertTrue("a failed read is still a stub, so it is not answerable", failed.drawsStoredApproval)
     }
 
     private fun choices(vararg ids: String): JsonArray = buildJsonArray {

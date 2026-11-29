@@ -5,6 +5,12 @@ import kotlinx.serialization.Serializable
 /** A model setting (effort, fast…) and the values the agent accepts. */
 @Serializable data class ModelOption(val id: String, val name: String, val values: List<ModelOptionValue> = emptyList(), val default: String? = null, val kind: String? = null) {
     val isReasoning: Boolean get() = kind == "reasoning" || id in listOf("effort", "reasoning_effort", "reasoning-effort", "thought_level")
+    /** The level [selection] names, when this option lists it: a saved value it no longer lists counts as Default. */
+    fun level(selection: String?): Int? = values.indexOfFirst { it.id == selection }.takeIf { it >= 0 }
+    /** The agent's own level, when it names one of these. */
+    val defaultLevel: Int? get() = level(default)
+    /** Where a slider's knob rests: the chosen level, else the agent's own, else the middle one. */
+    fun restingLevel(selection: String?): Int = level(selection) ?: defaultLevel ?: ((values.size - 1).coerceAtLeast(0) / 2)
 }
 @Serializable data class ModelOptionValue(val id: String, val name: String)
 @Serializable data class AgentModel(val id: String, val name: String, val description: String? = null, val options: List<ModelOption>? = null, val optionsError: String? = null)

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
@@ -204,25 +202,11 @@ private const val NEWEST = 6
             }
         }
         if (setFast != null) {
-            SettingLine("Speed") {
-                Row(Modifier.clip(Capsule()).background(if (fast) Palette.text else Palette.background)
-                    .clickable(role = Role.Button) { setFast(!fast) }.semantics { this.selected = fast }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    val ink = if (fast) Palette.background else Palette.secondary
-                    Symbol("bolt", size = 12.dp, tint = ink)
-                    Text(tr("Fast"), style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = ink)
-                }
+            CodyncSwitch(fast, setFast, Modifier.fillMaxWidth().heightIn(min = 32.dp)) {
+                Symbol("bolt", size = 14.dp, tint = Palette.secondary)
+                Text(tr("Fast mode"), style = Type.subheadline, color = Palette.secondary)
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-    }
-}
-
-/** A setting in the card: its [label], then its [value] at the end. */
-@Composable private fun SettingLine(label: String, value: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(tr(label), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
-        value()
     }
 }

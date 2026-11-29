@@ -257,3 +257,9 @@ needing a design decision first:
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
 - Locations accepted only with this computer's own relay URLs; custom connectors https only.
 - The daemon's control socket created inside a private folder; recovery codes read from stdin, not argv.
+
+## 12. Cloud assistants with their own address and mailbox (proposed)
+
+Each connector client (ChatGPT, Claude, Grok) gets an address (`chatgpt@cloud`) and a mailbox on every computer it
+talks to, bots' replies come as letters, and one rules table per computer replaces the Cloud assistants switch, the
+per-bot cloud flag and the MCP access levels: [plan](cloud-assistant-addresses.md).

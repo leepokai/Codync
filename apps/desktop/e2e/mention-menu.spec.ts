@@ -47,6 +47,9 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
     await field.fill('@')
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0)).toContainText('Reviews the code')
+    // Measured once the list has slid into place: during its entrance each row read moves it a fraction of a point.
+    await expect(page.locator('.composer-menu')).toHaveClass(/\bshown\b/)
+    await page.locator('.composer-menu').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     const [top, bottom] = [await rows.nth(0).boundingBox(), await rows.nth(1).boundingBox()]
     expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height)
     expect(bottom!.x).toBe(top!.x)

@@ -104,6 +104,13 @@ impl Store {
         Ok(rev)
     }
 
+    /// Removes the row of bot `id`, deleted already, for good: a bot that comes back under the same id (a group reply
+    /// thread, `chat::group::thread`) is saved anew.
+    pub fn purge_bot(&self, id: &str) -> Result<()> {
+        self.db.locked().execute("DELETE FROM bots WHERE id = ?1 AND deleted = 1", [id])?;
+        Ok(())
+    }
+
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
         let c = self.db.locked();
         let rev = next_rev(&c)?;

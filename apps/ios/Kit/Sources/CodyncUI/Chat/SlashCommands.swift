@@ -3,7 +3,7 @@ import CodyncKit
 /// A command in the composer's `/` list.
 struct SlashCommand: Identifiable, Equatable {
     /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row).
-    enum Action: Hashable { case fast, skill(String), agent(name: String, agent: String) }
+    enum Action: Hashable { case fast, side, skill(String), agent(name: String, agent: String) }
 
     /// What follows the `/`.
     let name: String
@@ -28,14 +28,15 @@ enum SlashCommands {
     }
 
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
-    /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots.
-    static func list(for bot: Bot?, members: [Bot] = [], query: String, skills: [InstalledSkill]) -> [SlashCommand] {
+    /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
+    /// `hostVersion` is the computer's host's.
+    static func list(for bot: Bot?, members: [Bot] = [], query: String, skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
             SlashCommand(name: $0.id, icon: "book.pages", title: $0.name, detail: $0.description, warning: false, action: .skill($0.id))
         }
-        let codync = (builtIn(bot, members: members) + own).filter {
+        let codync = (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query)
         }
         let agent = bot.isGroup ? [] : bot.agentCommands.map {
@@ -58,24 +59,30 @@ enum SlashCommands {
     }
 
     /// A draft that is just a built-in command (`/fast`): sending it runs the command.
-    static func builtIn(for bot: Bot?, members: [Bot] = [], draft: String) -> SlashCommand? {
+    static func builtIn(for bot: Bot?, members: [Bot] = [], draft: String, hostVersion: String? = nil) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return builtIn(bot, members: members).first { $0.name == name }
+        return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
     }
 
-    /// Fast mode, while the bot (or a member of the group) shows it.
-    private static func builtIn(_ bot: Bot, members: [Bot]) -> [SlashCommand] {
-        let fast: (detail: String, state: Bot.FastModeState)
+    /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
+    static let sideHost = "2.55.0"
+
+    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question.
+    private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {
         if bot.isGroup {
             let group = GroupFastMode(members)
-            guard !group.members.isEmpty else { return [] }
-            fast = (group.detail, group.state)
-        } else {
-            guard bot.fastModeShown else { return [] }
-            fast = (bot.fastModeDetail, bot.fastModeState)
+            return group.members.isEmpty ? [] : [fast(group.detail, group.state)]
         }
-        return [SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: fast.detail,
-                             warning: fast.state == .refused, action: .fast)]
+        let own = bot.fastModeShown ? [fast(bot.fastModeDetail, bot.fastModeState)] : []
+        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
+        guard hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true else { return own }
+        return own + [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
+                                   detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
+                                   warning: false, action: .side)]
+    }
+
+    private static func fast(_ detail: String, _ state: Bot.FastModeState) -> SlashCommand {
+        SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: detail, warning: state == .refused, action: .fast)
     }
 }
 

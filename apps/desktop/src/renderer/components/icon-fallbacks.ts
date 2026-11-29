@@ -183,6 +183,7 @@ const map: Record<string, IconNode> = {
   'point.3.connected.trianglepath.dotted': L.Waypoints,
   power: L.Power,
   qrcode: L.QrCode,
+  'questionmark.circle': L.CircleQuestionMark,
   'record.circle': L.CircleDot,
   'rectangle.and.hand.point.up.left': L.MousePointer2,
   'rectangle.portrait.and.arrow.right': L.LogOut,

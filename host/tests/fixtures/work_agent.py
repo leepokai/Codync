@@ -7,7 +7,8 @@ works until a `release-<name>` file is in its folder, `PERMISSION` asks for an a
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
+one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host to wait for what it left running, it waits for `detached-done`
 and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` (to a host that asked for
@@ -42,12 +43,17 @@ A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
+
+`modes`: its sessions list Claude's modes (`default`, `auto`, `bypassPermissions`), opening in `auto`; each switch is
+logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermissions` a `PERMISSION` brief asks
+nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
 import json
 import os
 import pathlib
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -65,6 +71,14 @@ CAN_STEER = "steer" in sys.argv
 # Like Claude's adapter, it reports its background work to a host that asks (`asyncTasks`).
 HAS_TASKS = "tasks" in sys.argv
 AGENT = next((arg.removeprefix("as=") for arg in sys.argv if arg.startswith("as=")), None)
+HAS_MODES = "modes" in sys.argv
+MODES = {"currentModeId": "auto", "availableModes": [
+    {"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"},
+    {"id": "bypassPermissions", "name": "Bypass Permissions"},
+]}
+# Each session's mode (`modes`), and the prompts running now.
+modes = {}
+running = 0
 # What the user's messages steered into the running turn said.
 joined = []
 SIGNED_OUT = {"code": -32000, "message": "Authentication required"}
@@ -261,6 +275,9 @@ def work(text, session):
         later = re.search(r"PERMISSION:(\w+)", brief)
         if later:
             hold("HOLD:" + later.group(1))
+    if "PERMISSION" in brief and modes.get(session) == "bypassPermissions":
+        notes.append("bypassed")
+    elif "PERMISSION" in brief:
         send({"id": "permission", "method": "session/request_permission", "params": {
             "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
@@ -275,6 +292,9 @@ def work(text, session):
     if "FORGET" in brief:
         arguments = {"file": "MEMORY.md", "old": "- Has two cats\n", "new": ""}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Forgot: ")[:60])
+    if "REMOVE" in brief:
+        # Its process stays in the folder that went, as an agent's does after its shell removes the worktree.
+        shutil.rmtree(os.getcwd())
     if joined:
         notes.append("joined " + " + ".join(joined))
     if AGENT:
@@ -444,6 +464,14 @@ def answer(text, session):
 
 
 def prompt(request):
+    global running
+    try:
+        respond(request)
+    finally:
+        running -= 1
+
+
+def respond(request):
     session = request["params"]["sessionId"]
     text = request["params"]["prompt"][0]["text"]
     log("prompts.jsonl", {"session": session, "text": text, "pid": os.getpid()})
@@ -491,12 +519,21 @@ for line in sys.stdin:
             log("forks.jsonl", {"from": params["sessionId"], "to": session})
         if method != "session/load":
             log("servers.jsonl", {"session": session, "servers": [s["name"] for s in servers]})
-        send({"id": message["id"], "result": {} if method == "session/load" else {"sessionId": session}})
+        opened = {} if method == "session/load" else {"sessionId": session}
+        if HAS_MODES:
+            modes.setdefault(session, MODES["currentModeId"])
+            opened["modes"] = {**MODES, "currentModeId": modes[session]}
+        send({"id": message["id"], "result": opened})
+    elif method == "session/set_mode" and HAS_MODES:
+        modes[params["sessionId"]] = params["modeId"]
+        log("modes.jsonl", {"session": params["sessionId"], "mode": params["modeId"], "inTurn": running > 0})
+        send({"id": message["id"], "result": {}})
     elif method == "session/close":
         log("closed.jsonl", {"session": params.get("sessionId"), "prompts": prompted})
         send({"id": message["id"], "result": {}})
     elif method == "session/prompt":
         prompted += 1
+        running += 1
         cancel.clear()
         permission.clear()
         joined.clear()

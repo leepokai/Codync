@@ -103,8 +103,9 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   letter in the asker's mailbox: `from` the bot's address, `replyTo` the request's id, `status` `completed`,
   `failed` or `cancelled`. `message_bot` says "the reply comes to your inbox". The in-memory `Replies` keeps only
   what's running (queued, sent), for the 16-running limit and status.
-- `read_replies` stays as an alias: it returns the running requests plus the reply letters, acknowledging those it
-  returned, so it never shows one twice next to `check_inbox`. Its description says it's deprecated. The Worker and
+- `read_replies` stays as an alias: it returns the running requests plus the reply letters, acknowledged like
+  `check_inbox`'s (by a later call that passes its `cursor`, or any later call when it passes none), so a lost
+  response loses nothing and an acknowledged reply never shows twice. Its description says it's deprecated. The Worker and
   `agentCall` count it (`assistant_tool`, below); it is removed from both tool lists after one release in which it
   is under 5% of `check_inbox` calls for four weeks. Tools aren't app-facing, so no `minApp` change.
 
@@ -155,8 +156,8 @@ cloud flag and #649's three levels. The network rules are its rows for other com
 
   The old kv keys stay until the cleanup phase. `access_migrated` reports the counts.
 - **Older apps**: the host keeps sending `assistants` (any `cloud:` row above `deny`), `reachableByAssistants` per
-  bot and each network's `rules`; an older desktop's `setAssistants on|off` sets `cloud:* → *` to `ask` (or keeps a
-  higher level) or `deny`; an older phone's bot switch writes the bot's row. An older app shows `read` as Deny, never
+  bot and each network's `rules`; an older desktop's `setAssistants on` sets `cloud:* → *` to `ask` (or keeps a higher
+  level), and `off` sets every `cloud:` row to `deny`, a client's own included (tested with an older desktop); an older phone's bot switch writes the bot's row. An older app shows `read` as Deny, never
   wider (the rule that already holds for new levels). No `minApp` raise until the cleanup phase.
 
 ## 4. One principal model

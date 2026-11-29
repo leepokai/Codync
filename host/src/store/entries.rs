@@ -195,6 +195,18 @@ impl Store {
         logged("max turn", n).unwrap_or(0)
     }
 
+    /// The turn the chat is on: [`Self::max_turn`] without the queued messages, which already hold the turns after
+    /// it. What every client takes as the running turn, so an aside (`chat::side`) stamped with it moves nothing.
+    pub fn live_turn(&self, bot_id: &str) -> i64 {
+        let c = self.db.locked();
+        let n = c.query_row(
+            "SELECT COALESCE(MAX(turn), 0) FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued'",
+            [bot_id],
+            |r| r.get(0),
+        );
+        logged("live turn", n).unwrap_or(0)
+    }
+
     /// Whether the agent used a tool in `turn` of `bot_id`'s chat that may have changed something:
     /// reading, searching, fetching and thinking don't count (ACP tool kinds).
     pub fn acted_in_turn(&self, bot_id: &str, turn: i64) -> Result<bool> {
@@ -235,6 +247,20 @@ impl Store {
         ))?;
         let mut rows: Vec<Entry> =
             st.query_map(params![bot_id, before_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// The chat's last `limit` messages with text, the user's and the bot's (narration too), oldest first: what a
+    /// `/side` question is answered from (`chat::side`), without steps or earlier asides.
+    pub fn recent_talk(&self, bot_id: &str, limit: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent') AND {NOT_REMOVED}
+               AND {NOT_SIDE} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
+             ORDER BY seq DESC LIMIT ?2"
+        ))?;
+        let mut rows: Vec<Entry> = st.query_map(params![bot_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
     }
@@ -531,6 +557,7 @@ mod tests {
         assert_eq!(ids(s.conversation_since("b1", 0, 10).unwrap()), kept, "dreaming");
         assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.file_messages("b1", 10).unwrap()), kept, "the Library");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "a side question's snapshot");
         assert_eq!(ids(s.history("b1", i64::MAX, 10).unwrap()), kept, "paging, handoffs and calls");
         assert_eq!(s.last_message("b1").unwrap().text, "ship it", "the roster");
     }
@@ -546,6 +573,7 @@ mod tests {
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "sessions, calls and rooms");
         assert_eq!(ids(s.conversation_since("b1", 0, 10).unwrap()), kept, "dreaming");
         assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "the next side question's snapshot");
     }
 
     #[test]

@@ -436,6 +436,8 @@
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "Более быстрые ответы при большем расходе на моделях, которые это поддерживают (Claude Code, Codex)",
   "Turn on for faster replies and more usage": "Включить для более быстрых ответов и большего расхода",
   "Turn off and return to standard speed": "Выключить и вернуться к обычной скорости",
+  "Side question": "Вопрос в сторону",
+  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Задайте один вопрос о чате на данный момент, без инструментов и нового хода (боты Claude Code)",
   "Turn on for every bot here: faster replies and more usage": "Включить для всех ботов здесь: быстрее отвечают и больше расход",
   "Turn off for every bot here and return to standard speed": "Выключить для всех ботов здесь и вернуть обычную скорость",
   "Let the bot change its fallbacks": "Разрешить боту менять запасных агентов",

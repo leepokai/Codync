@@ -18,6 +18,8 @@ class SlashCommandsTest {
         val skills = listOf(InstalledSkill("review", "Review", "Reads diffs", "src", "/p"), InstalledSkill("other", "Other", "", "src", "/q"))
         assertEquals(listOf("side", "review"), SlashCommands.list(bot, "", skills).map { it.name }.filter { it != "fast" })
         assertTrue("a bare /side fills in the question", SlashCommands.builtIn(bot, "/side")!!.fills)
+        assertNull("an older host would run it as a turn", SlashCommands.builtIn(bot, "/side", hostVersion = "2.54.0"))
+        assertTrue(SlashCommands.list(bot, "side", skills, hostVersion = "2.54.0").none { it.name == "side" })
         assertNull("a new session is in the bot's menu", SlashCommands.builtIn(bot, " /new "))
         assertTrue(SlashCommands.list(Bot("g", "Team", kind = "group"), "", skills).isEmpty())
     }

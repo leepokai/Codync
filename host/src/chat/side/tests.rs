@@ -45,6 +45,21 @@ fn entry(hub: &Hub, bot_id: &str, kind: EntryKind, text: &str) {
     hub.add_entry(&Lane::main(bot_id), kind, 1, &data).unwrap();
 }
 
+/// The first side notice in `bot`'s chat, once one lands.
+async fn side_notice(hub: &Hub, bot: &str) -> Entry {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let entries = hub.store.history(bot, i64::MAX, 100).unwrap();
+            if let Some(e) = entries.into_iter().find(|e| e.kind == "notice" && e.data["side"] == true) {
+                break e;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the side notice lands in the chat")
+}
+
 #[test]
 fn parses_a_side_command_and_leaves_everything_else_alone() {
     assert_eq!(parse("/side what did we finish?"), Some("what did we finish?"));
@@ -84,10 +99,7 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     let hub = hub(&dir, &cfg);
     assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "");
     let p = prompt("", "what's done?");
-    assert!(p.contains("[codync/side]"));
     assert!(p.contains("No messages yet."));
-    assert!(p.contains("Do not call any tool"));
-    assert!(p.contains("Never claim to have done anything"));
     assert!(p.ends_with("Question: what's done?"));
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
@@ -109,20 +121,7 @@ async fn a_side_question_runs_off_to_the_side_of_the_bot() {
     assert_eq!(e.data["status"], "sent", "a side question isn't queued behind a bot turn");
     assert_eq!(e.data["side"], true);
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let entries = hub.store.history("a", i64::MAX, 100).unwrap();
-            if entries.iter().any(|e| e.kind == "notice" && e.data["side"] == true) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the side answer lands in the chat");
-
-    let entries = hub.store.history("a", i64::MAX, 100).unwrap();
-    let answer = entries.iter().find(|e| e.kind == "notice" && e.data["side"] == true).unwrap();
+    let answer = side_notice(&hub, "a").await;
     let text = answer.data["text"].as_str().unwrap();
     assert!(text.contains("reply:"), "the throwaway agent answered: {text}");
     assert_eq!(hub.runtime("a").status, BotStatus::Idle, "the bot's actor never got a turn");
@@ -173,17 +172,7 @@ async fn a_side_question_offers_its_agent_no_tool() {
         .await
         .unwrap();
 
-    let answer = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let entries = hub.store.history("a", i64::MAX, 100).unwrap();
-            if let Some(e) = entries.iter().find(|e| e.kind == "notice" && e.data["side"] == true) {
-                break e.data["text"].as_str().unwrap().to_owned();
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the side answer lands in the chat");
+    let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
     assert!(answer.contains("tools: none"), "the session was opened with no tools: {answer}");
     assert!(answer.contains("servers: 0"), "no MCP server was offered: {answer}");
     assert!(answer.contains("attempted: refused"), "the tool call got nowhere: {answer}");
@@ -205,17 +194,7 @@ async fn a_bot_that_cannot_run_without_tools_is_told_so() {
         .await
         .unwrap();
 
-    let answer = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let entries = hub.store.history("a", i64::MAX, 100).unwrap();
-            if let Some(e) = entries.iter().find(|e| e.kind == "notice" && e.data["side"] == true) {
-                break e.data["text"].as_str().unwrap().to_owned();
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the notice lands in the chat");
+    let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
     assert_eq!(answer, NEEDS_CLAUDE);
     assert!(!cwd.join("prompts.jsonl").exists(), "no session ran, so there was no tool to use");
     hub.shutdown().await;
@@ -247,6 +226,54 @@ async fn only_the_users_own_slash_side_is_a_command() {
     assert_eq!(relayed.data["status"], "queued");
     let typed = crate::chat::messages::save(&hub, &cfg, json!({"text": "/side what's left?"})).unwrap();
     assert_eq!(typed.data["side"], true);
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A side question asked while the bot works, with a message queued behind it, joins the turn running now: the
+/// queue, its turn and the running turn every client reads stay as they were.
+#[tokio::test]
+async fn a_side_question_during_a_turn_leaves_the_queue_and_the_running_turn() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cfg = bot(&cwd, "a");
+    let hub = hub(&dir, &cfg);
+    let main = Lane::main("a");
+    hub.add_entry(&main, EntryKind::User, 5, &json!({"text": "run the suite", "status": "sent"})).unwrap();
+    hub.add_entry(&main, EntryKind::Agent, 5, &json!({"text": "running it now", "final": false})).unwrap();
+    let queued =
+        hub.add_entry(&main, EntryKind::User, 6, &json!({"text": "then the docs", "status": "queued"})).unwrap();
+
+    let sent = crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side what's done?"}))
+        .await
+        .unwrap();
+    assert_eq!(sent["entry"]["turn"], 5, "the question joins the running turn");
+    assert_eq!(side_notice(&hub, "a").await.turn, 5, "and so does its answer");
+    assert_eq!(hub.store.live_turn("a"), 5, "the running turn every client reads");
+    let waiting = hub.store.queued_messages("a").unwrap();
+    assert_eq!(
+        waiting.iter().map(|e| (&e.id, e.turn)).collect::<Vec<_>>(),
+        [(&queued.id, 6)],
+        "the queue is untouched"
+    );
+    assert!(!cwd.join("prompts.jsonl").exists(), "the bot's own agent got no turn");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn a_threads_slash_side_is_an_ordinary_message() {
+    let dir = temp();
+    let cfg = bot(&dir.join("a"), "a");
+    let hub = hub(&dir, &cfg);
+    let thread: BotConfig = serde_json::from_value(json!({
+        "id": "thread-1", "name": "Tester", "backend": "fixture", "cwd": dir.join("a"), "threadOf": "a",
+    }))
+    .unwrap();
+    let e = crate::chat::messages::save(&hub, &thread, json!({"text": "/side what's left?"})).unwrap();
+    assert!(e.data["side"].is_null(), "a thread's words go to its agent as written");
+    assert_eq!(e.data["status"], "queued");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }

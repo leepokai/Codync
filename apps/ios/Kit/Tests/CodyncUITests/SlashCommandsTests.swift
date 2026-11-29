@@ -85,6 +85,9 @@ private let installed = [("pdf", "PDF"), ("code-review", "Code Review"), ("xlsx"
     #expect(SlashCommands.builtIn(for: offered, draft: "/fast please") == nil)
     #expect(SlashCommands.builtIn(for: try bot(#"{"id":"b","fastModeSupport":"unsupported"}"#), draft: "/fast") == nil, "without Fast mode it reaches the agent")
     #expect(SlashCommands.builtIn(for: offered, draft: "/side")?.action == .side, "a bare /side fills in the question")
+    #expect(SlashCommands.builtIn(for: offered, draft: "/side", hostVersion: "2.54.0") == nil, "an older host would run it as a turn")
+    #expect(SlashCommands.list(for: offered, query: "side", skills: [], hostVersion: "2.54.0").isEmpty)
+    #expect(SlashCommands.builtIn(for: offered, draft: "/side", hostVersion: "2.55.0")?.action == .side)
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
     #expect(SlashCommands.list(for: group, members: [offered], query: "side", skills: []).isEmpty, "not in a group")
 }

@@ -19,6 +19,7 @@ mod lifecycle;
 mod observe;
 pub mod reported;
 mod session;
+mod side;
 mod turns;
 
 pub use event::Event;
@@ -28,6 +29,7 @@ pub use lifecycle::{
 };
 pub use observe::{answered, failed, observe_call};
 pub use reported::track;
+pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
     Carried, Retired, Steer, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired,
     agent_switched_by_user, context_compacted, handoff_carried, message_steered, turn_finished,
@@ -387,28 +389,4 @@ mod tests {
         assert_eq!(hub.store.kv_get(KV_IDENTIFIED).as_deref(), Some("user_1"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-/// How a `/side` question ended (`chat::side`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SideOutcome {
-    /// The throwaway agent answered.
-    Answered,
-    /// The bot's harness can't open a session without tools.
-    Unsupported,
-    /// The agent failed or ran out of time.
-    Failed,
-}
-
-/// A `/side` question started: the agent that will answer it, never the question.
-pub fn side_asked(hub: &Hub, agent: &str) {
-    let p = json!({"agent": agent});
-    capture(hub, Event::SideAsked, p.as_object().cloned().unwrap_or_default());
-}
-
-/// A `/side` question ended. `ms` is how long the throwaway agent took.
-pub fn side_answered(hub: &Hub, agent: &str, outcome: SideOutcome, ms: u64) {
-    let p = json!({"agent": agent, "outcome": outcome, "ms": ms});
-    capture(hub, Event::SideAnswered, p.as_object().cloned().unwrap_or_default());
 }

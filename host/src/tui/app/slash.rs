@@ -8,6 +8,9 @@ use serde_json::json;
 
 use super::{After, App, Bot, Editor};
 
+/// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
+const SIDE_SINCE: &str = "2.55.0";
+
 /// What picking a command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlashAction {
@@ -33,7 +36,7 @@ impl SlashCommand {
     /// The row's text after `/name`.
     pub fn about(&self) -> String {
         match self.action {
-            SlashAction::Skill | SlashAction::Agent | SlashAction::Side if self.detail.is_empty() => self.title.clone(),
+            SlashAction::Skill | SlashAction::Agent if self.detail.is_empty() => self.title.clone(),
             SlashAction::Skill => self.detail.replace('\n', " "),
             SlashAction::Agent => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
             SlashAction::Fast | SlashAction::DevServers | SlashAction::Side => {
@@ -75,12 +78,16 @@ impl App {
             detail: bot.dev_servers.iter().map(|server| server.name.as_str()).collect::<Vec<_>>().join(", "),
             action: SlashAction::DevServers,
         });
-        let side = self.bot().filter(|bot| !bot.group).map(|_| SlashCommand {
-            name: "side".into(),
-            title: "Side question".into(),
-            detail: "One read-only question about the chat so far (Claude Code bots)".into(),
-            action: SlashAction::Side,
-        });
+        let side =
+            self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|_| {
+                SlashCommand {
+                    name: "side".into(),
+                    title: "Side question".into(),
+                    detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)"
+                        .into(),
+                    action: SlashAction::Side,
+                }
+            });
         fast.into_iter().chain(servers).chain(side).collect()
     }
 
@@ -340,6 +347,8 @@ mod tests {
         assert!(app.slash_commands().iter().any(|c| c.name == "side"), "a side question is listed");
         assert!(app.built_in_command("/side"), "a bare /side fills in the question");
         assert_eq!(app.draft().text, "/side ");
+        app.host_version = "2.54.0".into();
+        assert!(!app.built_in_command("/side"), "an older host would run it as a turn");
         assert!(app.built_in_command("/fast"));
         app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
         assert!(!app.built_in_command("/fast"), "without Fast mode it reaches the agent");

@@ -139,7 +139,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     }
     val typed = text.text.toString()
     val members = bot.memberBots(state.bots)
-    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members) }.orEmpty()
+    val hostVersion = state.hello?.text("version")
+    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members, hostVersion) }.orEmpty()
     // Starting a command: list the computer's skills again, once each time the draft becomes "/".
     val startingCommand = typed == "/"
     LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
@@ -157,7 +158,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         dictation.stop()
         // The box now, not as composed: a send after dictation has the transcript too.
         val message = text.text.toString()
-        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members) else null
+        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion) else null
         if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
     }
     // The composition current when the transcript arrives: a reply cancelled while it transcribes stays cancelled.

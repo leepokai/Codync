@@ -436,6 +436,8 @@
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "Des réponses plus rapides avec une consommation accrue, sur les modèles compatibles (Claude Code, Codex)",
   "Turn on for faster replies and more usage": "Activer pour des réponses plus rapides et une consommation accrue",
   "Turn off and return to standard speed": "Désactiver et revenir à la vitesse normale",
+  "Side question": "Question en aparté",
+  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Posez une question sur la conversation jusqu’ici, sans outils ni nouveau tour (bots Claude Code)",
   "Turn on for every bot here: faster replies and more usage": "Activer pour tous les bots ici : réponses plus rapides et consommation accrue",
   "Turn off for every bot here and return to standard speed": "Désactiver pour tous les bots ici et revenir à la vitesse normale",
   "Let the bot change its fallbacks": "Autoriser le bot à modifier ses agents de secours",

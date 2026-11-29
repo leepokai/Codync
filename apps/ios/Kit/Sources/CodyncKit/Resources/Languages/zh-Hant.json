@@ -436,6 +436,8 @@
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "回覆更快，用量也更高。僅部分模型支援（Claude Code、Codex）。",
   "Turn on for faster replies and more usage": "開啟後回覆更快，用量也更高",
   "Turn off and return to standard speed": "關閉，回到正常速度",
+  "Side question": "側問",
+  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "針對目前的對話問一個問題，不用工具、不開新回合（Claude Code bot）",
   "Turn on for every bot here: faster replies and more usage": "給這裡的每個 Bot 開啟：回覆更快，用量也更高",
   "Turn off for every bot here and return to standard speed": "給這裡的每個 Bot 關閉，回到正常速度",
   "Let the bot change its fallbacks": "讓 Bot 自己改備用列表",

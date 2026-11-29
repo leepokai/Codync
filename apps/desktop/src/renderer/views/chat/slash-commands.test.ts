@@ -89,4 +89,7 @@ test('side question is listed in a bot chat, not in a group, and fills the draft
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'] })
   assert.equal(slashCommands(group, 'side', installed).find((c) => c.name === 'side'), undefined)
   assert.equal(builtInCommand(bot, '/side')?.action.kind, 'side')
+  assert.equal(slashCommands(bot, 'side', installed, [], '2.54.0').length, 0, 'an older host would run it as a turn')
+  assert.equal(builtInCommand(bot, '/side', [], '2.54.0'), null)
+  assert.equal(builtInCommand(bot, '/side', [], '2.55.0')?.action.kind, 'side')
 })

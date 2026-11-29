@@ -436,6 +436,8 @@
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "이를 제공하는 모델에서 더 많은 사용량에 대한 더 빠른 응답(Claude Code, Codex)",
   "Turn on for faster replies and more usage": "더 빠르게 답장하고 더 많이 사용하려면 켜세요.",
   "Turn off and return to standard speed": "전원을 끄고 표준 속도로 돌아갑니다.",
+  "Side question": "사이드 질문",
+  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "지금까지의 대화에 대해 질문 하나를 합니다. 도구나 새 턴 없이(Claude Code 봇)",
   "Turn on for every bot here: faster replies and more usage": "여기에서 모든 봇을 활성화하세요: 더 빠른 응답과 더 많은 사용량",
   "Turn off for every bot here and return to standard speed": "여기의 모든 봇을 끄고 표준 속도로 돌아갑니다.",
   "Let the bot change its fallbacks": "봇이 대체 항목을 변경하도록 허용",

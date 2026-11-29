@@ -158,7 +158,7 @@ private const val NEWEST = 6
         if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }
-    if (addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store) }
+    if (addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }
 }
 
 /** A model: its [name] and what it's for ([about]), checked and filled when it's the one in use ([on]). */

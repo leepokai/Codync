@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,7 +51,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Extensions (iOS `MarketplaceView`): Agents, Connectors and Skills, one at a time, each a lazy list; the connectors
+ * Extensions (iOS `MarketplaceView`): Agents, Login profiles, Connectors and Skills, one at a time, each a lazy list; the connectors
  * load more from the registry as their end comes into view. Installing happens on the computer; each bot turns
  * connectors and skills on in its settings.
  */
@@ -100,7 +101,7 @@ import kotlinx.coroutines.launch
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
-    val pinned = section != ExtensionSection.Agents || needsNode
+    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills || (section == ExtensionSection.Agents && needsNode)
     // Each section opens at its top.
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
@@ -119,6 +120,16 @@ import kotlinx.coroutines.launch
                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (backend in row) AgentCard(backend, Modifier.weight(1f)) { agent = backend }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
+            ExtensionSection.Logins -> item {
+                val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
+                if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
+                    style = Type.body, color = Palette.secondary)
+                else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Text(tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."), style = Type.footnote, color = Palette.secondary)
+                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store) { agent = backend } }
                 }
             }
             ExtensionSection.Connectors -> when {

@@ -18,6 +18,7 @@ struct SetupTerminalView: View {
     @Environment(BotStore.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var session = TermSession()
+    @State private var copied = false
 
     private var title: String {
         let name = backend?.name ?? "the agent"
@@ -43,15 +44,47 @@ struct SetupTerminalView: View {
             TerminalSurface(session: session) { openURL($0) }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
+            if step == .login { signInKeys }
             footer
         }
         .background(Palette.background)
         .task {
-            guard let client = model.client else { return }
-            await session.run(client, backend: backend?.id ?? "", step: step, method: method?.id, loginProfile: loginProfile)
+            await session.run(model, backend: backend?.id ?? "", step: step, method: method?.id, loginProfile: loginProfile)
             await model.refreshBackends()
         }
         .onDisappear { session.close() }
+    }
+
+    /// A sign-in prints a long link and then asks for the code its page shows: one tap copies the one, one pastes the other.
+    private var signInKeys: some View {
+        HStack(spacing: 8) {
+            Button(action: copyLink) {
+                Label(L10n.tr(copied ? "Copied" : "Copy link"), systemImage: copied ? "checkmark" : "link")
+                    .contentTransition(.opacity)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .disabled(session.link == nil)
+            PasteButton(payloadType: String.self) { session.paste($0.joined()) }
+                .buttonBorderShape(.capsule)
+                .labelStyle(.titleAndIcon)
+                .tint(Palette.bubbleAgent)
+                .foregroundStyle(Palette.text)
+                .disabled(session.exitCode != nil)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+    }
+
+    private func copyLink() {
+        guard let link = session.link else { return }
+        Pasteboard.copy(link)
+        Analytics.shared.capture(.setupTerminalUsed(.copyLink))
+        withAnimation(Motion.fade) { copied = true }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation(Motion.fade) { copied = false }
+        }
     }
 
     private var footer: some View {
@@ -80,14 +113,19 @@ struct SetupTerminalView: View {
     }
 }
 
-/// One setup terminal on the host: keystrokes go up in order, output comes down.
+/// One setup terminal on the host: keystrokes go up in order, output comes down. Every call asks `store` for its
+/// client: the app going to the background drops the connection, and the one it makes coming back is a new client.
 @MainActor @Observable
 final class TermSession {
     private(set) var exitCode: Int?
     private(set) var error: String?
+    /// The sign-in link the output printed last, for Copy link.
+    private(set) var link: String?
     @ObservationIgnored weak var view: TerminalView?
-    @ObservationIgnored private var client: HostClient?
+    @ObservationIgnored private weak var store: BotStore?
     @ObservationIgnored private var term: String?
+    /// The latest output, read for `link`.
+    @ObservationIgnored private var recent = ""
     @ObservationIgnored private var size = (cols: 80, rows: 24)
     @ObservationIgnored private var sentSize = (cols: 0, rows: 0)
     @ObservationIgnored private let keys: AsyncStream<Data>.Continuation
@@ -98,44 +136,56 @@ final class TermSession {
         (keyStream, keys) = AsyncStream.makeStream()
     }
 
-    func run(_ client: HostClient, backend: String, step: SetupStep, method: String?, loginProfile: String? = nil) async {
-        self.client = client
+    func run(_ store: BotStore, backend: String, step: SetupStep, method: String?, loginProfile: String? = nil) async {
+        self.store = store
+        guard let client = store.client else { return }
         let term: String
         do {
             term = try await client.agentSetup(backend: backend, step: step, method: method, loginProfile: loginProfile, cols: size.cols, rows: size.rows)
         } catch {
             self.error = error.localizedDescription
+            Analytics.shared.capture(.setupTerminalFailed(.start))
             return
         }
         self.term = term
         sentSize = size
         syncSize()
         let keyStream = keyStream
-        // One sender, so keystrokes can't overtake each other.
-        typing = Task {
+        // One sender, so keystrokes can't overtake each other; keys typed while it reconnects go once it's back.
+        typing = Task { [weak self] in
             for await bytes in keyStream {
+                guard let client = await self?.liveClient() else { return }
                 try? await client.termInput(term, bytes)
             }
         }
         // Reattach after a dropped connection; the host replays the whole scrollback.
-        var attempt = 0
+        var failures = 0
         while exitCode == nil, !Task.isCancelled {
+            guard let client = await liveClient() else { return }
             do {
                 view?.getTerminal().resetToInitialState()
+                recent = ""
+                // A size that didn't reach the computer while it was away goes now.
+                syncSize()
                 for try await event in client.termOutput(term) {
-                    attempt = 0
+                    failures = 0
                     switch event {
-                    case .output(let data): view?.feed(byteArray: ArraySlice(data))
+                    case .output(let data):
+                        view?.feed(byteArray: ArraySlice(data))
+                        read(data)
                     case .exit(let code): exitCode = code
                     }
                 }
             } catch HostError.http(404, let message) {
                 error = message
+                Analytics.shared.capture(.setupTerminalFailed(.gone))
                 return
             } catch {
-                attempt += 1
-                if attempt > 5 {
+                // Only a failure while the computer is reachable counts: one cut by the app leaving waits for its return.
+                if store.connection == .online { failures += 1 }
+                if failures > 5 {
                     self.error = error.localizedDescription
+                    Analytics.shared.capture(.setupTerminalFailed(.reconnect))
                     return
                 }
             }
@@ -143,9 +193,30 @@ final class TermSession {
         }
     }
 
+    /// The store's client once it's online; nil once the store or the task is gone.
+    private func liveClient() async -> HostClient? {
+        while !Task.isCancelled, let store {
+            if store.connection == .online, let client = store.client { return client }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        return nil
+    }
+
+    private func read(_ data: Data) {
+        recent = String((recent + String(decoding: data, as: UTF8.self)).suffix(32_000))
+        if let found = SignInLink.find(in: recent) { link = found }
+    }
+
     func type(_ bytes: ArraySlice<UInt8>) {
         guard exitCode == nil else { return }
         keys.yield(Data(bytes))
+    }
+
+    /// What the user copied (a sign-in code), typed into the terminal.
+    func paste(_ text: String) {
+        guard !text.isEmpty else { return }
+        type(ArraySlice(Array(text.utf8)))
+        Analytics.shared.capture(.setupTerminalUsed(.paste))
     }
 
     func resized(cols: Int, rows: Int) {
@@ -154,17 +225,20 @@ final class TermSession {
     }
 
     private func syncSize() {
-        guard let client, let term, size != sentSize else { return }
-        sentSize = size
+        guard let client = store?.client, let term, size != sentSize else { return }
         let size = size
-        Task { try? await client.termResize(term, cols: size.cols, rows: size.rows) }
+        Task {
+            // Not sent: the next reattach sends it.
+            guard (try? await client.termResize(term, cols: size.cols, rows: size.rows)) != nil else { return }
+            sentSize = size
+        }
     }
 
     /// Leaving the screen ends whatever is still running.
     func close() {
         keys.finish()
         typing?.cancel()
-        guard exitCode == nil, let client, let term else { return }
+        guard exitCode == nil, let client = store?.client, let term else { return }
         Task { try? await client.termClose(term) }
     }
 }

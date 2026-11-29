@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,12 +47,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/**
- * A step inside the agent's sheet: a terminal for install / Node.js / sign-in (of `loginProfile`, when it's one's), its
- * keys, or an API key login profile's (`keysOf`, as it was when its form opened: a just added one isn't in the
- * agent list this sheet drew yet).
- */
-private data class SetupRoute(val step: String, val method: AgentAuthMethod? = null, val loginProfile: String? = null, val keysOf: LoginProfile? = null)
+/** A step inside the agent's sheet (iOS `SetupRoute`). */
+private sealed interface SetupRoute {
+    data object Install : SetupRoute
+    data object Node : SetupRoute
+    /** A sign-in terminal, of [loginProfile] when it's one's. */
+    data class Login(val method: AgentAuthMethod? = null, val loginProfile: String? = null) : SetupRoute
+    data class Keys(val method: AgentAuthMethod) : SetupRoute
+    /** An API key login profile's keys, as it was when its form opened: a just added one isn't in the agent list this sheet drew yet. */
+    data class ProfileKeys(val profile: LoginProfile) : SetupRoute
+    data object Logins : SetupRoute
+}
 
 /** The computer's agents, live: an install or sign-in updates the host's list. */
 internal fun agentBackends(state: AppState): List<AgentBackend> =
@@ -67,14 +73,16 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
  * sign-in opens (a terminal, or the agent's own browser sign-in) or, for an API key one, its key form, not a check of the
  * computer's own login.
  */
-@Composable internal fun AgentSheet(initial: AgentBackend, state: AppState, store: AppStore, recheck: Boolean = false, openLoginProfile: String? = null) {
+@Composable internal fun AgentSheet(initial: AgentBackend, state: AppState, store: AppStore, recheck: Boolean = false, openLoginProfile: String? = null,
+    opensLogins: Boolean = false) {
     val scope = rememberCoroutineScope()
     val backend = agentBackends(state).firstOrNull { it.id == initial.id } ?: initial
     // One this app hasn't heard of yet (added from another app) opens nothing: its kind isn't known.
     val asked = initial.loginProfiles?.firstOrNull { it.id == openLoginProfile }
     val opensKeys = asked?.kind == LoginProfileKind.ApiKey
     var route by remember {
-        mutableStateOf(asked?.let { if (opensKeys) SetupRoute("profileKeys", keysOf = it) else if (initial.signsInBrowser) null else SetupRoute("login", loginProfile = it.id) })
+        mutableStateOf<SetupRoute?>(asked?.let { if (opensKeys) SetupRoute.ProfileKeys(it) else if (initial.signsInBrowser) null else SetupRoute.Login(loginProfile = it.id) }
+            ?: SetupRoute.Logins.takeIf { opensLogins && initial.loginProfiles != null })
     }
     // The login profile whose browser sign-in this sheet was opened for, until that has started.
     var signInNow by remember { mutableStateOf(asked?.id?.takeIf { initial.signsInBrowser && !opensKeys }) }
@@ -103,16 +111,25 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         }
     }
     // Back from a terminal or key form: see what changed, for the login it was about.
-    val back = { val loginProfile = route?.loginProfile; route = null; if (loginProfile != null) checkLoginProfile(loginProfile) else check() }
+    // The login profiles page checks its own.
+    val back = {
+        val left = route
+        route = null
+        when (left) {
+            is SetupRoute.Login -> if (left.loginProfile != null) checkLoginProfile(left.loginProfile) else check()
+            SetupRoute.Logins, is SetupRoute.ProfileKeys -> {}
+            null, SetupRoute.Install, SetupRoute.Node, is SetupRoute.Keys -> check()
+        }
+    }
     AnimatedContent(route, transitionSpec = {
         val forward = targetState != null
         (slideInHorizontally(Motion.layoutOffset) { if (forward) it else -it } + fadeIn(Motion.fade())) togetherWith
             (slideOutHorizontally(Motion.layoutOffset) { if (forward) -it else it } + fadeOut(Motion.fade()))
     }, label = "Agent setup") { shown ->
-        when {
-            shown == null -> Column(Modifier.fillMaxSize().background(Palette.background)) {
+        when (shown) {
+            null -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 ModalHeader(backend.name)
-                Overview(backend, auth, checking, authenticating, error, state, store, { route = it }, ::check, signInNow, { signInNow = null }) { method ->
+                Overview(backend, auth, checking, authenticating, error, state, store, { route = it }, ::check, asked?.id, signInNow, { signInNow = null }) { method ->
                     authenticating = method.id
                     scope.launch {
                         try { auth = store.agentAuthenticate(backend.id, method.id); error = null }
@@ -123,15 +140,22 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
                 }
             }
             // Its save already brought the new agent list: nothing to check on the way back.
-            shown.keysOf != null -> LoginProfileKeysForm(backend, shown.keysOf, state, store) { route = null }
-            shown.step == "keys" -> AgentKeysForm(backend, requireNotNull(shown.method), auth?.savedEnv.orEmpty(), state, store, back) { auth = it }
-            else -> SetupTerminal(backend.takeUnless { shown.step == "node" }, shown.step, shown.method, state, store, shown.loginProfile, back)
+            is SetupRoute.ProfileKeys -> LoginProfileKeysForm(backend, shown.profile, state, store) { route = null }
+            SetupRoute.Logins -> Column(Modifier.fillMaxSize().background(Palette.background)) {
+                BackHandler(onBack = back)
+                ScreenHeader({ BackButton(back) }, { Text(tr("Login profiles"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                CardForm(Modifier.weight(1f)) { AgentLogins(backend, state, store, back) }
+            }
+            is SetupRoute.Keys -> AgentKeysForm(backend, shown.method, auth?.savedEnv.orEmpty(), state, store, back) { auth = it }
+            SetupRoute.Install -> SetupTerminal(backend, "install", null, state, store, null, back)
+            SetupRoute.Node -> SetupTerminal(null, "node", null, state, store, null, back)
+            is SetupRoute.Login -> SetupTerminal(backend, "login", shown.method, state, store, shown.loginProfile, back)
         }
     }
 }
 
 @Composable private fun Overview(backend: AgentBackend, auth: AgentAuth?, checking: Boolean, authenticating: String?, error: String?, state: AppState,
-    store: AppStore, go: (SetupRoute) -> Unit, check: () -> Unit, signInNow: String?, signInStarted: () -> Unit, authenticate: (AgentAuthMethod) -> Unit) {
+    store: AppStore, go: (SetupRoute) -> Unit, check: () -> Unit, asked: String?, signInNow: String?, signInStarted: () -> Unit, authenticate: (AgentAuthMethod) -> Unit) {
     val host = state.hostName
     val signedIn = auth?.signedIn ?: backend.signedIn
     val curated = backend.curated
@@ -155,13 +179,13 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         if (curated) CardSection {
             row {
                 SetupStepRow(1, "Install", if (backend.installed) "Installed on $host." else if (backend.canInstall) "Runs the official installer on $host." else backend.installHint,
-                    backend.installed, ("Install" to { go(SetupRoute("install")) }).takeIf { !backend.installed && backend.canInstall })
+                    backend.installed, ("Install" to { go(SetupRoute.Install) }).takeIf { !backend.installed && backend.canInstall })
             }
         }
         if (backend.node != null) CardSection {
             row {
                 SetupStepRow(if (curated) 2 else 1, "Node.js", if (backend.needsNode) "${backend.name} runs on Node.js. Codync adds its own copy." else "Added on $host.",
-                    !backend.needsNode, ("Add" to { go(SetupRoute("node")) }).takeIf { backend.needsNode })
+                    !backend.needsNode, ("Add" to { go(SetupRoute.Node) }).takeIf { backend.needsNode })
             }
         }
         val agentMethods = auth?.methods.orEmpty().any { it.kind == "agent" || it.kind == null }
@@ -179,15 +203,15 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             // Some CLIs drop the current sign-in the moment a new one starts: no options once signed in.
             if (signedIn != true && !checking) {
                 if (auth?.login == true) row {
-                    OptionRow("Sign in", "In a terminal on $host. Links open here.", "terminal", enabled = authenticating == null) { go(SetupRoute("login")) }
+                    OptionRow("Sign in", "In a terminal on $host. Links open here.", "terminal", enabled = authenticating == null) { go(SetupRoute.Login()) }
                 }
                 for (method in auth?.methods.orEmpty()) row {
                     when (method.kind) {
                         "terminal" -> OptionRow(method.name, method.description ?: "In a terminal on $host.", "terminal", enabled = authenticating == null) {
-                            go(SetupRoute("login", method))
+                            go(SetupRoute.Login(method))
                         }
                         "envVar" -> OptionRow(method.name, method.description ?: "Saved on $host only.", "key", enabled = authenticating == null) {
-                            go(SetupRoute("keys", method))
+                            go(SetupRoute.Keys(method))
                         }
                         "agent", null -> OptionRow(method.name, if (authenticating == method.id) "Finish signing in in the browser on $host…"
                             else method.description ?: "Opens a browser on $host.", "safari", busy = authenticating == method.id, enabled = authenticating == null) { authenticate(method) }
@@ -196,9 +220,10 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
                 }
             }
         }
-        // Its sign-in is listed as the default one of its login profiles.
-        if (backend.loginProfiles != null) LoginProfiles(backend, host, store, OwnLogin(status, checking, check),
-            { go(SetupRoute("login", loginProfile = it)) }, { go(SetupRoute("profileKeys", keysOf = it)) }, signInNow, signInStarted) {
+        // Opened for a login profile, its sign-in shows among the agent's login profiles; otherwise as its Sign in step,
+        // the login profiles a page of their own.
+        if (asked != null && backend.loginProfiles != null) LoginProfiles(backend, host, store, OwnLogin(status, checking, check),
+            { go(SetupRoute.Login(loginProfile = it)) }, { go(SetupRoute.ProfileKeys(it)) }, signInNow, signInStarted) {
             signInRows()
             browserNote?.let { row { Text(tr(it), style = Type.footnote, color = Palette.secondary) } }
         } else CardSection(footer = browserNote) {
@@ -212,7 +237,13 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             }
             signInRows()
         }
-        AgentBrings(backend.id, store, state.connection is LinkState.Ready)
+        backend.loginProfiles?.takeIf { asked == null }?.let { profiles ->
+            CardSection(footer = "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.") {
+                row { OptionRow("Login profiles", tr("{count} besides the default one").replace("{count}", "${profiles.size}"), "person.2") { go(SetupRoute.Logins) } }
+            }
+        }
+        // An agent with login profiles shows what it brings under its default login, on Login profiles.
+        if (backend.loginProfiles == null) AgentBrings(backend.id, store, state.connection is LinkState.Ready)
         error?.let { CardSection { row { SelectionContainer { ErrorRow(it) } } } }
     }
 }

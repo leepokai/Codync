@@ -85,6 +85,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignedOutPairingsMoved(val computers: Int, val keys: MovedKeys) : AnalyticsEvent("signed_out_pairings_moved") {
         override val properties get() = mapOf("computers" to JsonPrimitive(computers), "keys" to keys.json)
     }
+    /** A tap on an agent setup terminal's sign-in keys (iOS `setupTerminalUsed`): [action] `copy_link` or `paste`. */
+    data class SetupTerminalUsed(val action: String) : AnalyticsEvent("setup_terminal_used") {
+        override val properties get() = mapOf("action" to JsonPrimitive(action))
+    }
+    /** An agent setup terminal gave up (iOS `setupTerminalFailed`). */
+    data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
+    }
     data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
         override val properties get() = mapOf("reason" to reason.json)
     }

@@ -109,7 +109,7 @@ struct BotSettingsForm: View {
                              withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { draft.fastMode = on }
                          }), bot: bot,
                          agents: model.loginSeats(model.hello?.backends ?? [], on: draft.login)
-                             + [LoginSeat(login: AgentLogin(backend: "custom"), name: L10n.tr("Custom command"))],
+                             + [LoginSeat(login: AgentLogin(backend: "custom"), agent: L10n.tr("Custom command"))],
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,

@@ -137,8 +137,8 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   planned). The sending computer is a member, so its word for the client is as good as its word for any of its
   agents.
 - **Defaults** (no row): `cloud:*` `deny` (off by default, as now); `session:*` `ask` on new installs (#649's
-  default for sessions without a token); apps the level given at creation; computers the network's default
-  (`auto`). Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
+  default for sessions without a token); apps the level given at creation, at most `auto`; computers the network's
+  default (`auto`). No default is ever above `auto`: `allow` exists only on a row the user set to it. Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
   invariants stay on the cloud rows: above `deny` only while the computer is in the Codync account
   (`assistantsAvailable`), and a state pull with no owner resets them to `deny`, so the next account is asked again.
 - **No separate cap** (decision 3): `mcpMaxAccess` goes; the table is the one place to look.
@@ -147,15 +147,15 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   network's computers. The bot editor's **Reachable by cloud assistants** switch stays on every client as a view of
   one row (`cloud:* → <bot> deny`): any paired device may add or remove that row only, as it may flip the switch now.
 - **Migration**, once at the first start of the new host (kv `access_migrated`), never widening what a sender could
-  already do on some path, never breaking what it uses:
+  already do on some path, and never producing `allow` (decision 1):
 
   | Today | Becomes |
   |---|---|
   | Cloud assistants off | nothing (`cloud:*` defaults to `deny`) |
-  | Cloud assistants on | `cloud:* → * allow`: today's `message_bot` already runs at `Access::Allow`, which covers what any worker tool at `allow` does (decision 1) |
+  | Cloud assistants on | `cloud:* → * auto` (decision 1: no migration or default ever produces `allow`; today's `message_bot` ran at `Access::Allow`, so its turns now run under the `auto` ceiling) |
   | A bot with Reachable by cloud assistants off | `cloud:* → <bot> deny`, before the `*` row |
-  | Sessions here (message at `allow` today) | `session:* → * allow` on hosts that have any session; new installs get the `ask` default |
-  | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess)`; `mcpCloudAccess` and `mcpLocalAccess` only lower the rows above if the user set them below the default |
+  | Sessions here (message at `allow` today) | `session:* → * auto` on hosts that have any session; new installs get the `ask` default |
+  | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess, auto)`, and `allow` only for an app the user explicitly set to Full; `mcpCloudAccess` and `mcpLocalAccess` only lower the rows above if the user set them below the default |
   | Each network's rules | moved as they are, tagged with the network |
 
   The old kv keys stay until the cleanup phase. `access_migrated` reports the counts.
@@ -255,7 +255,10 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
 
 ## Decisions (owner, 2026-11-29)
 
-1. An existing "Cloud assistants on" migrates to `allow`.
+1. No default and no migration is ever above `auto` (owner, 2026-11-29, replacing the earlier "migrates to `allow`"):
+   `allow` exists only on a row the user set to it. An existing "Cloud assistants on" becomes `cloud:* → * auto`; a
+   new token app's level is capped at `auto` (Full only by explicit choice); #649's `full` becomes `allow` only for an
+   app the user explicitly set to Full.
 2. Cloud addresses are `x@cloud` and never carry a `.network`; a bare `@cloud` always means the cloud assistant. A
    computer may still be named `cloud`, and is then addressed `x@cloud.<network>` (lists show the full form). The
    computer name isn't reserved.

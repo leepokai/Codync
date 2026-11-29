@@ -42,6 +42,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case notificationOpened(NotificationKind)
     case iconBadgeFailed(IconBadgeFailure)
     case settingChanged(Setting, on: Bool)
+    /// How a list is laid out, a choice in its filter menu (the desktop's): grouped, sorted.
+    case listLayoutChanged(ListName, option: ListOption, on: Bool)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -73,6 +75,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case quoteOpened(found: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
     case shareSent(ShareSent)
+    /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
+    /// could be read; never names or content.
+    case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
@@ -85,6 +90,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
+    public enum ListName: String, Sendable { case bots, threads }
+    public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
              whatsNewFilm = "whats_new_film", docs
@@ -99,6 +106,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
+    public enum PasteFrom: String, Sendable { case field, menu }
+    public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.
@@ -127,7 +136,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case bots, state, chat, trace, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen"
         case library, artifact, network, thread, allWork = "all_work"
-        case workflows, workflow, workflowRun, workflowEditor
+        case workflows, workflow, workflowRun, workflowStep
     }
 
     public enum NotificationKind: String, Sendable {
@@ -263,6 +272,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .notificationOpened: "notification_opened"
         case .iconBadgeFailed: "icon_badge_failed"
         case .settingChanged: "setting_changed"
+        case .listLayoutChanged: "list_layout_changed"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -279,6 +289,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .shareSent: "share_sent"
+        case .composerFilesPasted: "composer_files_pasted"
         }
     }
 
@@ -320,6 +331,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .notificationOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .iconBadgeFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
+        case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):
@@ -336,6 +348,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
+        case let .composerFilesPasted(from, files, failure):
+            var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
+                                                "outcome": .string(failure == nil ? "attached" : "failed")]
+            p["error"] = failure.map { .string($0.rawValue) }
+            return p
         case let .shareSent(share):
             var p: [String: Analytics.Value] = ["outcome": .string(share.outcome.rawValue), "files": .int(share.files),
                                                 "text": .bool(share.text), "recent": .bool(share.recent)]

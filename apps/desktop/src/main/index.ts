@@ -19,7 +19,7 @@ import { Updates, yieldsToInstall } from './updates'
 import { handleURL, registerAuthIPC, registerSchemes, urlFromArgv } from './auth'
 import { registerSpeech } from './speech'
 import { VoiceShortcutKeys } from './voice-shortcut'
-import { registerScreenIPC } from './screen'
+import { registerScreenIPC, setScreenAgent } from './screen'
 import { registerCloud } from './cloud'
 import { registerCloudAccess } from './cloud-access'
 import { registerChannels } from './channel'
@@ -31,7 +31,7 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure } from './analytics'
+import { reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
@@ -206,6 +206,8 @@ function registerIPC(tray: Tray) {
     for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch(() => {})
     await account.signOutAll()
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
+    // Codync Screen is a login item of its own, which deleting the data leaves behind.
+    setScreenAgent(false)
     const { rm } = await import('node:fs/promises')
     const { dataDir } = await import('./host-controller')
     await rm(dataDir, { recursive: true, force: true })
@@ -261,7 +263,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows())
+    registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))

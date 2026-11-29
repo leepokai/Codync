@@ -19,21 +19,26 @@ its own context and compacts it itself.
 
 - The bot's instructions are rendered once, in English and kept general: profile (name, description), how to
   message the user, where the user is (Codync's apps, not the engine's own CLI; one conversation that goes on, with New session in the bot's menu to start over),
-  other conversations, workspace, skills, plus the memory section. How to use each tool
+  that Codync's instructions are defaults (`PRECEDENCE`, in every session and thread: they apply where the user's own
+  instruction files, engine settings, skills, hooks and memory rules say nothing; where those conflict with them or
+  a task's brief, the user's win, and the steps they require are part of the work; it covers how the work is done, never where the
+  bot may work, its permissions or its Codync settings; a session whose snapshot predates it hears it with each
+  message instead, in its own chat, groups and threads alike: `context::precedence_reminder`), other conversations, workspace, skills, plus the memory section. How to use each tool
   lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, keyed by **session + compaction
   epoch**, and don't change until one of those changes. This keeps the prompt byte-identical so the prompt
   cache stays warm.
 - How the snapshot reaches the agent (`Instructions` in `agent/bot`):
   - **Claude** (`agentCapabilities._meta.claudeCode` present) receives it as a real system prompt:
-    `_meta.systemPrompt.append` on `session/new`, `session/load` and `session/fork`. It survives compaction.
+    `_meta.systemPrompt.append` on `session/new` and `session/load`. It survives compaction.
   - **An agent advertising ACP `sessionCapabilities.systemPrompt`** receives it as `systemPrompt`
-    (`append`) on `session/new`, `session/load` and `session/fork`, and keeps it across compaction.
+    (`append`) on `session/new` and `session/load`, and keeps it across compaction.
   - **Every other harness** receives it in the first message of each session (`<bot-profile>…</bot-profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
-- A [thread](work.md)'s session is a fork of the bot's main one where the agent can
-  (`session/fork`): it is sent the main session's snapshot as it is, adopts it under its own session id
-  (`context.<bot>` is the bot's, a thread has none of its own) and counts as already prompted, so nothing is sent
-  twice. A thread that starts from a new session gets a fresh snapshot like any session.
+- A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
+  snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
+  alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
+  started, a routine's run and another bot's request are told who the bot is, without the chat's own paragraphs. Its
+  snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
 - **Compaction epoch:** Codync advertises `clientCapabilities.session.compaction`. Each completed
   `compaction_update` (deduplicated by `compactionId`) increments `context.epoch.<bot>`; for an agent that has
   never sent one, so does its `usage_update.used` falling below half of a previous value of at least 20k (a
@@ -53,7 +58,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
 - **Two layers, two kinds of file.** Each layer is a folder: "yours", shared by every bot that uses it, in
   `<data>/shared-memory/`, and one per bot in `<data>/bots/<id>/bot-memory/`. A bot in its own workspace uses
-  "yours" by default and one in a project folder doesn't; the user switches it per bot (`sharedMemory`).
+  "yours" by default and one in a project folder doesn't (a bot moved home from a project at host start keeps it off:
+  the move stamps `sharedMemory: false`); the user switches it per bot (`sharedMemory`).
   - `MEMORY.md`: the short version, one short fact per line (at most 150 tokens a line), the way a project keeps
     its `CLAUDE.md` short and its `docs/` detailed. Caps count tokens (one per CJK character, one per four others):
     400 for "yours", 1,200 per bot. It may be empty. Dreaming keeps it within its cap (below).
@@ -215,7 +221,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
-  the next turn). `session/new`, `session/load`, `session/resume` and `session/fork` get three minutes before the agent is
+  the next turn). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
   stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one
   that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
   that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).

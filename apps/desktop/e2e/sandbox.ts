@@ -1,4 +1,4 @@
-import { chromium, expect, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, type Browser, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -98,6 +98,22 @@ export async function setPref(page: Page, key: string, value: unknown) {
   }, [key, JSON.stringify(value)] as const)
 }
 
+/** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
+export async function withPrefs(page: Page, prefs: Record<string, unknown>) {
+  const keys = Object.keys(prefs)
+  const saved = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)
+  for (const key of keys) await setPref(page, key, prefs[key])
+  return async () => {
+    for (const [i, key] of keys.entries()) {
+      await page.evaluate(([key, value]) => {
+        if (value === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, value)
+        window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
+      }, [key, saved[i] ?? null] as const).catch(() => {})
+    }
+  }
+}
+
 /** A bot on the scripted agent, which waits up to `seconds` for a steered message. */
 export async function steerBot(page: Page, name: string, seconds: number) {
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
@@ -106,10 +122,11 @@ export async function steerBot(page: Page, name: string, seconds: number) {
   return bot
 }
 
-/** A bot on the scripted agent that answers each message with `mode read-only · <the message>`, in `cwd` when given (the agent logs its calls to calls.jsonl there). */
-export async function echoBot(page: Page, name: string, cwd?: string) {
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-    name, backend: 'custom', command: fixtureCommand(echoAgent), cwd, connectors: [], skills: [], notify: false,
+/** A bot on the scripted agent that answers each message with `mode read-only · <the message>`, with `project` as its
+ * default project when given. Its chat runs in the bot's own folder (`cwd`), where the agent logs its calls to calls.jsonl. */
+export async function echoBot(page: Page, name: string, project?: string) {
+  const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(echoAgent), cwd: project, connectors: [], skills: [], notify: false,
   })
   return bot
 }
@@ -122,6 +139,12 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   })
   await api(page, 'updateBot', { id: bot.id, permission: 'ask' })
   return bot
+}
+
+/** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
+export async function holdTask(page: Page, botId: string, title: string) {
+  await api(page, 'send', { botId, text: `ADD ${title}|HOLD:e2e` })
+  await expect.poll(async () => (await api<{ bot: { work: { title: string }[] } }>(page, 'updateBot', { id: botId })).bot.work.some((t) => t.title === title)).toBe(true)
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
@@ -154,7 +177,33 @@ export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers
 /** The page a rail entry other than Bots and Threads shows. */
 export const appPage = (page: Page) => page.locator('.app-page')
 
-/** Opens the agent's sheet from Extensions. */
+/** The side panel shown (a hidden one stays in the page, inert). */
+export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })
+
+/** Shows `view` (its name, in the app's language) in the first pane of the details panel `panel`: its tab when the
+ * pane has one, else picked from the pane's chooser, as a new panel opens on its chooser alone and the layout is shared
+ * by every bot (docs/design/ui-conventions.md). */
+export async function showView(panel: Locator, view: string) {
+  const pane = panel.locator('.panel-pane').first()
+  const tab = pane.getByRole('tab', { name: view, exact: true })
+  const choice = pane.locator('.panel-choice', { hasText: view })
+  await expect(pane.locator('.panel-tabs-row')).toBeAttached()
+  if (!(await tab.count())) {
+    if (!(await choice.isVisible())) await pane.locator('.panel-tabs-row + button').click()
+    await choice.click()
+  }
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+}
+
+/** Opens the details panel beside the chat shown, unless it is open already (the title toggles it), on `view`. */
+export async function openDetails(page: Page, view: string) {
+  const panel = page.locator('.details-panel')
+  if (!(await panel.isVisible())) await page.locator('.title-pill').click()
+  await showView(panel, view)
+  return panel
+}
+
 /** Extensions' Login profiles tab, at the agent's card. */
 export async function openLoginProfiles(page: Page, agent: { id: string }) {
   await openPage(page, 'Extensions')
@@ -179,10 +228,25 @@ export async function addAccount(page: Page, agent: Agent, made: (id: string) =>
   await expect.poll(async () => (id = (await loginProfilesOf(page, agent.id)).find((p) => !before.has(p.id))?.id)).toBeTruthy()
   if (!id) throw new Error('Add account made no login profile.')
   made(id)
-  await page.locator('.market-screen-header').getByRole('button', { name: 'Back' }).click()
+  await signInBack(page).click()
   await expect(card.locator('.login-profile', { hasText: 'New login profile' })).toContainText('Not signed in')
   return id
 }
+
+/**
+ * Removes a login profile a test made, once nothing holds it: a sign-in sheet still open is left first (its Back ends
+ * the sign-in's terminal), and the host refuses while an agent on it or its sign-in still runs ("Try again once it's
+ * done"), so it is asked until it agrees. Left behind, the profile would fail the next run's `addAccount`.
+ */
+export async function dropLoginProfile(page: Page, id: string) {
+  const back = signInBack(page)
+  if (await back.isVisible()) await back.click()
+  await expect(page.locator('.setup-terminal-surface')).toHaveCount(0)
+  await expect(() => api(page, 'removeLoginProfile', { loginProfile: id })).toPass({ timeout: 20_000 })
+}
+
+/** The Back button of an open sign-in sheet. */
+const signInBack = (page: Page) => page.locator('.market-screen-header').getByRole('button', { name: 'Back' })
 
 /** Sends `text` from the open chat's composer (not the box of a thread open in the inspector). */
 export async function typeMessage(page: Page, text: string) {

@@ -24,6 +24,9 @@ Source review, a passing build, local integration tests and production acceptanc
 | Configure dev/main or deploy the services | [Environments and deployment](guides/environments-and-deployment.md) |
 | Run the host on a Linux server or cloud VM | [Linux servers](guides/linux-servers.md) |
 | Reproduce or check something on Windows (UTM VM) | [Windows testing](guides/windows-testing.md) |
+| Test on a real second computer (build and install Codync Dev on the Mac mini) | [Mac mini testing](guides/mac-mini-testing.md) |
+| Test codync-network locally (crate tests and two daemons, Mac and Lima VM) | [codync-network testing](guides/codync-network-testing.md) |
+| Triage issues and PRs against the roadmap | [Roadmap maintenance](guides/roadmap-maintenance.md) |
 | Set up accounts, approvals or desktop SSH | [Accounts and SSH](guides/accounts-and-ssh.md) |
 | Check connectors against live services | [Connector verification](guides/connector-verification.md) |
 | Change what bots on other computers may do here (codync-network rules) | [codync-network](features/codync-network.md#ceilings-auto-and-ask), [network request risks](reference/network-request-risks.md) |
@@ -76,6 +79,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Android parity and acceptance](plans/android-app.md)
 - [Event box](plans/event-box.md) (a bot's long work as tasks in a box, taken by a bounded number of its threads; the host and the apps being built, other sources and the rest in its stages)
 - [codync-network and cloud assistants: what's left](plans/codync-network-next.md) (network screens in every app, access rules, Codync's own relays, and the rest, in build order)
+- [Agent sessions](plans/agent-sessions.md) (per coding agent: where its session id, title and busy state come from, its hooks, plugins and MCP config; research for a Network mailbox per session)
 - [Harness memory](plans/harness-memory.md) (the switch that keeps a harness's own memory on; a choice of it instead of Codync's, planned)
 - [Error tracking detail](plans/error-tracking-detail.md) (symbolicated iPhone crashes and sessions, built; consented problem reports, proposed)
 - [Codync Cloud](plans/codync-cloud.md) (a cloud computer Codync runs on the user's own cloud provider account, Boat or InstaBox, bring your own cloud; phase 1 built), its [provider survey](plans/codync-cloud-providers.md), [Boat trial log](plans/codync-cloud-boat-trial.md) and a not-adopted alternative for [updates](plans/codync-cloud-updates.md)

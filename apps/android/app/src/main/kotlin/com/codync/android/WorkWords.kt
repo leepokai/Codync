@@ -46,6 +46,17 @@ internal fun capsuleLabel(work: List<WorkTask>, tr: (String) -> String): Capsule
     }
 }
 
+/** What the capsule over a thread's composer says after `Background ·`, and since when (the oldest piece began). */
+internal data class BackgroundLabel(val text: String, val since: Long)
+
+/** The capsule while [task]'s thread's agent runs work in the background: what the one piece does, or the names of several; null while nothing runs there. */
+internal fun backgroundLabel(task: WorkTask): BackgroundLabel? {
+    val first = task.background.firstOrNull() ?: return null
+    val text = if (task.background.size == 1) listOfNotNull(first.name.takeIf(String::isNotEmpty), first.activity).joinToString(" · ")
+        else task.background.joinToString(", ") { it.name }
+    return BackgroundLabel(text, first.startedAt)
+}
+
 /** How a roster row's line reads: what needs the user, something going on (the moving mark), or plain words. */
 internal enum class BotLineKind { NeedsYou, Working, Waiting }
 
@@ -69,6 +80,17 @@ internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
         else -> null
     }
 }
+
+/** Where a bot stands when the roster is sorted by status (desktop `rosterRank`): needs you, working, waiting work, the rest. */
+internal fun statusRank(bot: Bot): Int = when {
+    bot.status == "needsInput" || bot.work.any { it.status == WorkStatus.NeedsYou } -> 0
+    bot.status == "working" -> 1
+    bot.work.any { it.status == WorkStatus.Working || it.status == WorkStatus.Waiting } -> 2
+    else -> 3
+}
+
+/** [roster] sorted by [statusRank], keeping its order within each rank. */
+internal fun sortedByStatus(roster: List<Bot>): List<Bot> = roster.sortedBy(::statusRank)
 
 /**
  * A bot's line outside the chat (the ongoing notification), in the roster row's order: `Needs you` when a task waits

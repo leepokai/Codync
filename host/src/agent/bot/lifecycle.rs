@@ -113,8 +113,8 @@ impl Actor {
 
     /// The process is stale (the sign-in it started with was replaced, or a connector it runs was edited and its old
     /// proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a thread
-    /// keeps its fork or brief and what it did; one that can't starts a new session, told the conversation so far as
-    /// after a move to another agent (a thread's, the chat it comes from too). With no process (it quit, or couldn't
+    /// keeps its brief and what it did; one that can't starts a new session, told the conversation so far as after a
+    /// move to another agent (a thread, of its own work alone). With no process (it quit, or couldn't
     /// start), the next turn starts one and reopens the session where it can, as after any exit.
     pub(super) fn restart_stale(&mut self) {
         let Some(conn) = &self.conn else { return };
@@ -137,6 +137,7 @@ impl Actor {
             && self.active_workflow.is_none()
             && self.routine_completion.is_none()
             && self.cancel_deadline.is_none()
+            && !self.runs_in_background()
     }
 
     /// A routine run's session is spent once the run is. When it was the only session open and nothing waits, the
@@ -174,10 +175,19 @@ impl Actor {
     /// Stops the agent with everything it started, to give that back; the next turn starts it again and reopens its
     /// session.
     pub(super) async fn retire(&mut self, reason: Retired) {
-        let Some(conn) = self.conn.take() else { return };
+        if self.conn.is_none() {
+            return;
+        }
         tracing::info!(bot = %self.cfg.id, ?reason, "stopping the agent");
         crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason);
+        self.kill_agent().await;
+    }
+
+    /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
+    pub(super) async fn kill_agent(&mut self) {
+        let Some(conn) = self.conn.take() else { return };
         conn.acp.kill().await;
+        self.background_lost();
     }
 
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see

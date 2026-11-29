@@ -1,13 +1,20 @@
 import CodyncKit
 import SwiftUI
 
-/// One run: each step's status and output, approval in place, retry on a failure.
+/// One run: each step's status and output, and an approval step answered in place. A step run on its own (outside
+/// any run, opened from its push) shows alone, its approval answered the same way.
 struct WorkflowRunView: View {
-    let runId: String
+    enum Target: Hashable {
+        case run(String)
+        case step(String)
+    }
+
+    let target: Target
 
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var run: WorkflowRunDetail?
+    @State private var soloStep: WorkflowStep?
     @State private var expanded: Set<String> = []
     @State private var expandedInput: Set<String> = []
     @State private var error: String?
@@ -18,17 +25,17 @@ struct WorkflowRunView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let run {
                     overview(run)
-                    if run.summary.isOpen {
-                        Button(L10n.tr("Stop")) { Task { await stop(run) } }
-                            .buttonStyle(RunStopStyle())
-                            .disabled(busy || run.status == "stopping" || model.isOffline)
-                    }
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
                     ForEach(orderedSteps(run)) { step in
                         stepCard(step)
                     }
+                } else if let soloStep {
+                    if let error {
+                        Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
+                    }
+                    stepCard(soloStep)
                 } else if let error {
                     Text(L10n.tr(error)).font(.callout).foregroundStyle(Palette.danger)
                 } else {
@@ -39,11 +46,11 @@ struct WorkflowRunView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)
-        .navigationTitle(run.map { WorkflowCopy.runTitle($0.number) } ?? "")
+        .navigationTitle(run.map { WorkflowCopy.runTitle($0.number) } ?? soloStep.map(shownTitle) ?? "")
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.hidden, for: .tabBar)
         .task(id: model.workflowRunReload) { await reload() }
-        .tracked(.screenViewed(.workflowRun))
+        .tracked(.screenViewed(target.screen))
     }
 
     private func subtitle(_ run: WorkflowRunDetail) -> String {
@@ -112,13 +119,8 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if step.status == "failed" {
-                if let message = step.error, !message.isEmpty {
-                    Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
-                }
-                Button(L10n.tr("Retry")) { Task { await retry(step) } }
-                    .buttonStyle(.secondary)
-                    .disabled(busy || model.isOffline)
+            if step.status == "failed", let message = step.error, !message.isEmpty {
+                Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
             }
             if !step.input.isEmpty {
                 disclosure(L10n.tr(inputOpen ? "Hide input" : "Show input"), open: inputOpen) {
@@ -207,6 +209,22 @@ struct WorkflowRunView: View {
 
     private func reload() async {
         guard let client = model.client else { return }
+        switch target {
+        case let .run(runId): await reloadRun(runId, client)
+        case let .step(stepId): await reloadStep(stepId, client)
+        }
+    }
+
+    private func reloadStep(_ stepId: String, _ client: HostClient) async {
+        do {
+            soloStep = try await client.workflowStep(stepId)
+            error = nil
+        } catch {
+            if soloStep == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func reloadRun(_ runId: String, _ client: HostClient) async {
         do {
             let loaded = try await client.workflowRun(runId)
             run = loaded
@@ -222,18 +240,6 @@ struct WorkflowRunView: View {
         }
     }
 
-    private func stop(_ run: WorkflowRunDetail) async {
-        guard let client = model.client else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await client.stopWorkflowRun(run.id)
-            await reload()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
     private func decide(_ step: WorkflowStep, approved: Bool) async {
         guard let client = model.client else { return }
         busy = true
@@ -245,16 +251,13 @@ struct WorkflowRunView: View {
             self.error = error.localizedDescription
         }
     }
+}
 
-    private func retry(_ step: WorkflowStep) async {
-        guard let client = model.client else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            _ = try await client.retryWorkflowStep(step.id)
-            await reload()
-        } catch {
-            self.error = error.localizedDescription
+private extension WorkflowRunView.Target {
+    var screen: AnalyticsEvent.Screen {
+        switch self {
+        case .run: .workflowRun
+        case .step: .workflowStep
         }
     }
 }
@@ -340,26 +343,6 @@ private enum RunTone {
     }
 }
 
-/// Stop, in the danger color. Light mode fills it; dark mode uses the pale danger ink on a wash, which stays readable.
-private struct RunStopStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        let dark = scheme == .dark
-        configuration.label
-            .font(.body.weight(.medium))
-            .foregroundStyle(dark ? Palette.danger : Color.white)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 11)
-            .background(dark ? Palette.danger.opacity(0.18) : Palette.danger, in: Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
-            .animation(Motion.press, value: configuration.isPressed)
-            .contentShape(Capsule())
-    }
-}
-
 /// Recent runs, 20 at a time. The next page asks for 20 more.
 struct WorkflowRunsList: View {
     let workflowId: String
@@ -378,7 +361,7 @@ struct WorkflowRunsList: View {
                     Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger)
                 }
                 ForEach(runs) { run in
-                    Button { opened = WorkflowRunRoute(id: run.id) } label: {
+                    Button { opened = WorkflowRunRoute(.run(run.id)) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(WorkflowCopy.runTitle(run.number)).foregroundStyle(Palette.text)
                             HStack(spacing: 6) {
@@ -416,7 +399,7 @@ struct WorkflowRunsList: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(item: $opened) { route in
-            WorkflowRunView(runId: route.id)
+            WorkflowRunView(target: route.target)
                 .environment(model)
         }
         .task { await reload(before: nil) }

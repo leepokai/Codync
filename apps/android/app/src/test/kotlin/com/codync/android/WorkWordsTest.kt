@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.BackgroundTask
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
@@ -275,5 +276,25 @@ class WorkWordsTest {
         // An older host names no outside: the chat's own status.
         assertEquals("working" to false, watch.after(at(2, "working"), "Thinking…")!!.let { it.status to it.finished })
         assertEquals(true, going.after(at(3, "idle"), "")!!.finished)
+    }
+
+    @Test fun `a status sort puts needs you, working and waiting work first and keeps the order within each`() {
+        val idle = bot().copy(id = "idle")
+        val busy = bot(status = "working").copy(id = "busy")
+        val asks = bot(status = "needsInput").copy(id = "asks")
+        val queued = bot(work = listOf(waiting)).copy(id = "queued")
+        val idle2 = bot().copy(id = "idle2")
+        assertEquals(listOf("asks", "busy", "queued", "idle", "idle2"), sortedByStatus(listOf(idle, busy, idle2, queued, asks)).map { it.id })
+        // A working chat comes before a quiet chat whose background task works (desktop `rosterRank`, iOS `rosterLine`).
+        val background = bot(work = listOf(working)).copy(id = "background")
+        assertEquals(listOf("busy", "background"), sortedByStatus(listOf(background, busy)).map { it.id })
+    }
+
+    @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {
+        val one = BackgroundTask("a", "probe", "Count: two", 7)
+        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)))
+        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))))
+        val two = listOf(one, BackgroundTask("b", "Sleep", startedAt = 9))
+        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)))
     }
 }

@@ -143,6 +143,8 @@ const WORKER_TOOLS = [
         place: { type: "string", enum: ["here", "worktree"] },
         model: { type: "string" },
         approval: { type: "string", enum: ["ask", "auto", "full"] },
+        mode: { type: "string", description: "The agent's own mode id, with approval full only." },
+        modelOptions: { type: "object", additionalProperties: { type: "string" }, description: "The model's own settings: full access only." },
         loginProfile: { type: "string" },
         clientRequestId: { type: "string" },
         accessLimit: LIMIT,

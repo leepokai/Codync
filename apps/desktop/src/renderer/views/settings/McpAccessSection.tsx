@@ -5,7 +5,7 @@ import { Dialog, DialogField } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { activeClients, clientDetail, mcpLevels, mcpRuns, readMcpAccess, type McpAccess, type McpClient, type McpLevel } from '../../lib/mcp-access'
-import { newestRead } from '../../lib/latest-only'
+import { newestRead, serially } from '../../lib/latest-only'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
@@ -39,7 +39,8 @@ export function McpAccessSection({ store }: { store: BotStore }) {
   }, [store, read])
   useEffect(() => void load(), [load, online])
 
-  const run = async (method: string, body: Record<string, unknown>) => {
+  // One change at a time, in the order they were made: two quick picks never reach the host the other way round.
+  const run = useMemo(() => serially(async (method: string, body: Record<string, unknown>) => {
     try {
       const answer = await (await store.ready()).call<{ command?: string }>(method, body)
       if (answer?.command) setCommand(answer.command)
@@ -47,7 +48,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
       store.setError(errorText(e))
     }
     await load()
-  }
+  }), [store, load])
 
   if (!access) return null
   const levelOptions = mcpLevels.map((l) => ({ id: l.id, label: tr(l.label) }))

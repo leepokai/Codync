@@ -120,10 +120,15 @@ impl Calls {
     pub fn take(&self, principal: &str) -> Result<()> {
         let now = Instant::now();
         let mut all = self.0.locked();
+        // Every caller's calls past the minute go, and a caller with none left (a finished session) with them.
+        // ponytail: looks at every caller on each call; fine for the handful of apps and sessions a computer has.
+        all.retain(|_, calls| {
+            while calls.front().is_some_and(|at| now.duration_since(*at) > Duration::from_mins(1)) {
+                calls.pop_front();
+            }
+            !calls.is_empty()
+        });
         let calls = all.entry(principal.to_owned()).or_default();
-        while calls.front().is_some_and(|at| now.duration_since(*at) > Duration::from_mins(1)) {
-            calls.pop_front();
-        }
         if calls.len() >= CALLS_PER_MINUTE {
             return Err(Refusal::err(
                 Code::RateLimited,

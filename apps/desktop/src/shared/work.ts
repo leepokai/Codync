@@ -205,7 +205,8 @@ export interface ThreadRowOf<T> {
  * a phrase the view looks up. */
 export const OWN_FOLDER_GROUP = 'folder:own'
 
-/** The one Threads group, by bot, of every computer's threads without a bot (`plain`), titled "No bot". */
+/** The one Threads group, by bot, of every computer's threads without a bot (`plain`): titled "No bot", a phrase the
+ * view looks up. */
 export const NO_BOT_GROUP = 'bot:plain'
 
 /** One group of the Threads page: a folder a thread works in outside its bot's own, a routine's runs, a bot, or a
@@ -230,7 +231,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   recent: ThreadRowOf<T>[]
   working: number
 } {
-  // Every computer's box of threads without a bot shares one group, "No bot".
+  // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
   const time = sort.active ? lastActive : (t: WorkTask) => t.createdAt
   const newest = (a: ThreadRowOf<T>, b: ThreadRowOf<T>) =>
@@ -244,7 +245,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
     const { of, task } = row
     const path = wherePath(task)
     const group: Omit<ThreadGroup<T>, 'rows'> | null =
-      grouping === 'bot' ? { key: botKey(of), kind: 'bot', title: of.bot.name }
+      grouping === 'bot' ? { key: botKey(of), kind: 'bot', title: of.bot.plain ? 'No bot' : of.bot.name }
       : grouping === 'computer' ? { key: `computer:${computerOf(of)}`, kind: 'computer', title: computerOf(of) }
       : grouping === 'none' ? null
       : task.source?.kind === 'routine' ? { key: `routine:${keyOf(of)}:${task.source.id ?? task.title}`, kind: 'routine', title: task.title }

@@ -240,7 +240,7 @@ test('the Threads page puts what needs the user on top, groups the rest as chose
     { ref: 'mac/box', bot: { name: 'Agents', cwd: '/home', plain: true, work: [at('m1', 'done', 1), at('m2', 'working', 8)] } },
     { ref: 'mini/box', bot: { name: 'Agents', cwd: '/home', plain: true, work: [at('n1', 'done', 3)] } },
   ]
-  assert.deepEqual(threadSections(boxes, 'bot', (of) => of.ref).groups.map((g) => `${g.key}=${ids(g.rows.map((r) => r.task)).join('')}`), ['bot:code=bca', `${NO_BOT_GROUP}=m2n1m1`])
+  assert.deepEqual(threadSections(boxes, 'bot', (of) => of.ref).groups.map((g) => `${g.key}=${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['bot:code=Code=bca', `${NO_BOT_GROUP}=No bot=m2n1m1`])
   // Sorted beside the grouping: working rows first inside each group, the rest newest first.
   const sorted = threadSections(roster, 'bot', (of) => of.ref, undefined, { status: true })
   assert.deepEqual(sorted.groups.map((g) => ids(g.rows.map((r) => r.task)).join('')), ['bca', 'gfe'])

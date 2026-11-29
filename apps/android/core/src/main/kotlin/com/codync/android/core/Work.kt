@@ -257,7 +257,7 @@ data class ThreadRow<T>(val of: T, val task: WorkTask)
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"
 
-/** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot" (desktop `NO_BOT_GROUP`). */
+/** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot", a phrase the view looks up. */
 const val NO_BOT_GROUP = "bot:plain"
 
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
@@ -294,7 +294,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         val path = task.wherePath
         val source = task.source
         val group: ThreadGroup<T>? = when {
-            grouping == ThreadGrouping.Bot -> ThreadGroup(botKey(of), ThreadGroupKind.Bot, bot(of).name, emptyList())
+            grouping == ThreadGrouping.Bot -> ThreadGroup(botKey(of), ThreadGroupKind.Bot, if (bot(of).plain) "No bot" else bot(of).name, emptyList())
             grouping == ThreadGrouping.Computer -> ThreadGroup("computer:${computerOf(of)}", ThreadGroupKind.Computer, computerOf(of), emptyList())
             grouping == ThreadGrouping.None -> null
             source?.kind == SourceKind.Routine -> ThreadGroup("routine:${keyOf(of)}:${source.id ?: task.title}", ThreadGroupKind.Routine, task.title, emptyList())

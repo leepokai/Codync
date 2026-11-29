@@ -282,7 +282,8 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         other.work = [WorkTask(id: "z", title: "z", status: .working, createdAt: 3)]
         let boxes = ThreadSections([(key: "mac/a", bot: a), (key: "mac/box", bot: box), (key: "mini/box", bot: other)],
                                    grouping: .bot, key: \.key, computer: { _ in "Mac" }, bot: \.bot)
-        #expect(boxes.groups.map { "\($0.key):" + $0.rows.map(\.task.id).joined() } == ["bot:mac/a:431", "\(noBotGroup):zyx"])
+        #expect(boxes.groups.map { "\($0.key)=\($0.title):" + $0.rows.map(\.task.id).joined() }
+                == ["bot:mac/a=\(a.name):431", "\(ThreadGrouping.noBotGroup)=No bot:zyx"])
         // An empty folder names no place: the worktree's, if any.
         #expect(WorkTask(id: "x", title: "x", status: .done, folder: "").wherePath == nil)
         #expect(ThreadSections.working(in: roster, bot: \.bot) == 1)

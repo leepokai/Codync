@@ -4,16 +4,17 @@ import Foundation
 /// a thread works for, under its bot, under its computer, or not at all.
 public enum ThreadGrouping: String, CaseIterable, Sendable {
     case folder, bot, computer, none
+
+    /// The key of the one group, by bot, of every computer's threads without a bot ("No bot"); the desktop's
+    /// `NO_BOT_GROUP`.
+    public static let noBotGroup = "bot:plain"
 }
 
 /// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
 /// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
 /// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
-/// bot in one; or one per computer, in the order
-/// the computers come), then the rest. Newest first inside each, or as the sort options say.
-/// The one group, by bot, of every computer's threads without a bot ("No bot"); the desktop's `NO_BOT_GROUP`.
-public let noBotGroup = "bot:plain"
-
+/// bot in one; or one per computer, in the order the computers come), then the rest. Newest first inside each, or as
+/// the sort options say.
 public struct ThreadSections<Row> {
     public struct Item: Identifiable {
         public let of: Row
@@ -99,7 +100,7 @@ public struct ThreadSections<Row> {
 
     /// The key of a bot's group: every computer's box of threads without a bot shares one, "No bot".
     private static func botKey(of row: Row, key: (Row) -> String, bot: (Row) -> Bot) -> String {
-        bot(row).plain ? noBotGroup : "bot:\(key(row))"
+        bot(row).plain ? ThreadGrouping.noBotGroup : "bot:\(key(row))"
     }
 
     private static func rank(_ status: WorkTask.Status) -> Int {
@@ -114,7 +115,8 @@ public struct ThreadSections<Row> {
                               bot: (Row) -> Bot) -> Group? {
         let task = row.task, owner = bot(row.of)
         switch grouping {
-        case .bot: return Group(key: botKey(of: row.of, key: key, bot: bot), kind: .bot, title: owner.name)
+        case .bot: return Group(key: botKey(of: row.of, key: key, bot: bot), kind: .bot,
+                               title: owner.plain ? L10n.tr("No bot") : owner.name)
         case .computer: return Group(key: "computer:\(computer(row.of))", kind: .computer, title: computer(row.of))
         case .none: return nil
         case .folder:

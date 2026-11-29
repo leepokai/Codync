@@ -175,7 +175,7 @@ class WorkTest {
         // By bot, every computer's threads without a bot in one "No bot" group, newest first, where the first box comes.
         val boxes = listOf("mac/box" to box, "mini/box" to box.copy(work = listOf(WorkTask("z", "z", WorkStatus.Working, createdAt = 3))))
         val byBot = threadSections(listOf("mac/a" to home) + boxes, { it.second }, { it.first }, { "Mac" }, ThreadGrouping.Bot).groups
-        assertEquals(listOf("bot:mac/a", NO_BOT_GROUP), byBot.map { it.key })
+        assertEquals(listOf("bot:mac/a" to home.name, NO_BOT_GROUP to "No bot"), byBot.map { it.key to it.title })
         assertEquals(listOf("z", "y", "x"), byBot[1].rows.map { it.task.id })
     }
 

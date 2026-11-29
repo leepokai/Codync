@@ -41,7 +41,7 @@ struct AgentLogins: View {
         .codyncSheet(item: $step) { shown in
             switch shown {
             case .signIn(let id):
-                SetupTerminalView(backend: backend, step: .login, loginProfile: id) { step = nil }
+                SetupTerminalView(backend: backend, loginProfile: id) { step = nil }
             case .keys(let id):
                 if let profile = backend.loginProfiles?.first(where: { $0.id == id }) {
                     LoginProfileKeysForm(backend: backend, profile: profile) { step = nil }

@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay};
-use super::{AgentSetup, Fields, Input, Reply, SetupRow, Submit, ctrl, s};
+use super::{AgentSetup, Fields, Input, Reply, SetupRow, Shell, Submit, ctrl, s};
 
 impl App {
     /// What the user calls agent `id` on this computer ("Claude Code").
@@ -119,10 +119,21 @@ impl App {
                     return None;
                 }
             }
+            // Try again: a new run takes the place of the one that failed.
+            KeyCode::Char('t') if !a.busy => {
+                if let Some((step, _)) = self.failed_setup(&a.backend, rows.get(a.cursor)) {
+                    let (cols, rows_n) = crossterm::terminal::size().unwrap_or((80, 24));
+                    self.start_setup(&a.backend, step, None, &json!({"cols": cols, "rows": rows_n}));
+                }
+            }
             KeyCode::Enter if !a.busy => {
                 let backend = a.backend.clone();
                 let (cols, rows_n) = crossterm::terminal::size().unwrap_or((80, 24));
                 let size = json!({"cols": cols, "rows": rows_n});
+                if let Some((_, term)) = self.failed_setup(&backend, rows.get(a.cursor)) {
+                    self.show_setup_log(&backend, &term);
+                    return Some(Overlay::Agent(a));
+                }
                 match rows.get(a.cursor) {
                     Some(SetupRow::Install) => self.start_setup(&backend, "install", None, &size),
                     Some(SetupRow::Node) => self.start_setup(&backend, "node", None, &size),
@@ -194,8 +205,34 @@ impl App {
         if let Some(m) = method {
             body["method"] = m.into();
         }
-        self.sheet("agentSetup", body, Reply::Setup(None));
+        let install = matches!(step, "install" | "node");
+        self.sheet("agentSetup", body, Reply::Setup { login_profile: None, install });
         self.flash("Opening the terminal…");
+    }
+
+    /// The step of row `row` and the terminal of its run, when that run failed: opening the row shows its log.
+    pub(in crate::tui) fn failed_setup(&self, backend: &str, row: Option<&SetupRow>) -> Option<(&'static str, String)> {
+        let step = match row? {
+            SetupRow::Install => "install",
+            SetupRow::Node => "node",
+            _ => return None,
+        };
+        let setup = self.setup_of(backend, step).filter(|s| s["state"] == "failed")?;
+        Some((step, setup["term"].as_str()?.to_owned()))
+    }
+
+    /// Shows the ended install `id` of agent `backend`: what it printed and how it ended, replayed by the computer.
+    fn show_setup_log(&mut self, backend: &str, id: &str) {
+        let input = self.client.spawn_term(id.to_owned(), self.tx.clone());
+        self.shell = Some(Shell {
+            id: id.to_owned(),
+            input,
+            backend: backend.to_owned(),
+            login_profile: None,
+            install: true,
+            exited: None,
+            out: vec![],
+        });
     }
 
     /// Signs agent `backend`'s login profile `login_profile` in, over the agent's sheet: an API key one in its key
@@ -229,7 +266,7 @@ impl App {
         let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
         let body =
             json!({"backend": backend, "step": "login", "loginProfile": login_profile, "cols": cols, "rows": rows});
-        self.sheet("agentSetup", body, Reply::Setup(Some(login_profile.to_owned())));
+        self.sheet("agentSetup", body, Reply::Setup { login_profile: Some(login_profile.to_owned()), install: false });
         self.flash("Opening the terminal…");
     }
 
@@ -258,7 +295,12 @@ impl App {
             return;
         }
         if ctrl(k) && matches!(k.code, KeyCode::Char(']' | '5')) {
-            self.call("termClose", json!({"term": id}), After::Nothing);
+            // An install runs on without the screen (its row says how it goes); a sign-in ends with it.
+            if sh.install {
+                self.flash("Still installing on this computer. Its row says when it's done.");
+            } else {
+                self.call("termClose", json!({"term": id}), After::Nothing);
+            }
             self.close_shell();
             return;
         }
@@ -306,6 +348,10 @@ impl App {
     fn close_shell(&mut self) {
         let Some(sh) = self.shell.take() else { return };
         self.call("refreshBackends", json!({}), After::Backends);
+        // An install still running has changed nothing yet; its end reads the agents again.
+        if sh.install && sh.exited.is_none() {
+            return;
+        }
         if let Some(Overlay::Agent(a)) = self.overlays.last_mut() {
             a.busy = true;
             match sh.login_profile {

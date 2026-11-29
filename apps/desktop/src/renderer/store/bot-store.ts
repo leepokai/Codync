@@ -699,6 +699,10 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
+  protected override setupFinished() {
+    void this.refreshBackends()
+  }
+
   async refreshBackends() {
     if (!this.client || !this.hello) return
     try {

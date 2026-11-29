@@ -172,7 +172,13 @@ test('the timeline groups tasks into Threads, the Event box and Recent, each in 
   assert.deepEqual(workSections([], null), { threads: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
 })
 
-test('a thread waiting on the user gives its seat up, as the host says', () => {
+test('the seats in use are what the host says', () => {
+  // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+  const now = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: true }), task('q1', 'waiting', { seat: false })]
+  const full = workSections(now, 2)
+  assert.deepEqual([full.threads.length, full.inUse, full.free], [2, 2, 0], '2 / 2, no Free row')
+  assert.equal(canCutIn(now, 2), true)
+  // An older host that lent the asking thread's seat says so, and is believed.
   const work = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: false }), task('q1', 'waiting', { seat: false })]
   const sections = workSections(work, 2)
   assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [2, 1, 1], '1 / 2: the one asking the user holds no seat')

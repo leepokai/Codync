@@ -1,6 +1,7 @@
 package com.codync.android.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -69,7 +70,21 @@ class WorkTest {
         assertEquals(1, bot(""","maxThreads":0""").maxThreads)
         assertEquals(6, bot(""","maxThreads":9""").maxThreads)
         assertEquals(3, bot(""","maxThreads":3.0""").maxThreads)
-        for (malformed in listOf("null", "\"3\"", "true", "[3]", "{}")) assertNull(malformed, bot(""","maxThreads":$malformed""").maxThreads)
+        for (malformed in listOf("\"3\"", "true", "[3]", "{}")) assertNull(malformed, bot(""","maxThreads":$malformed""").maxThreads)
+    }
+
+    @Test fun `null is no ceiling, never a host without the box, and goes back as null`() {
+        val unlimited = bot(""","maxThreads":null""")
+        assertEquals(UNLIMITED_THREADS, unlimited.maxThreads)
+        assertNull("no field: a host before the box", bot().maxThreads)
+        assertEquals(JsonNull, BotDraft.from(unlimited).body()["maxThreads"])
+        assertEquals(UNLIMITED_THREADS, BotDraft.from(unlimited).rebased(BotDraft.from(unlimited), BotDraft.from(unlimited)).maxThreads)
+        assertEquals(listOf(MAX_THREADS + 1, 6), listOf(threadsStep(UNLIMITED_THREADS), threadsStep(6)))
+        assertEquals(listOf(UNLIMITED_THREADS, 6), listOf(threadsOfStep(MAX_THREADS + 1), threadsOfStep(6)))
+        val busy = listOf("a", "b", "c", "d").map { task(it, WorkStatus.Working) } + task("w", WorkStatus.Waiting)
+        val sections = workSections(busy, UNLIMITED_THREADS)
+        assertEquals(listOf<Int?>(null, 0), listOf(sections.atOnce, sections.free))
+        assertFalse("never full", canCutIn(busy, UNLIMITED_THREADS))
     }
 
     @Test fun `the ceiling is saved with the bot's other settings`() {

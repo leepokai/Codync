@@ -93,9 +93,10 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     @Test func aBotSaysHowManyThreadsRunAtOnce() throws {
         #expect(try bot(#","maxThreads":4"#).maxThreads == 4)
         #expect(try bot(#","maxThreads":"many""#).maxThreads == nil)
-        #expect(try bot(#","maxThreads":null"#).maxThreads == nil)
+        // Null is no ceiling (`hello.unlimitedThreads`), never a host without the box (no field).
+        #expect(try bot(#","maxThreads":null"#).maxThreads == .unlimited)
         // Out of range reads as the nearest the setting allows.
-        #expect(try bot(#","maxThreads":0"#).maxThreads == 1)
+        #expect(try bot(#","maxThreads":-2"#).maxThreads == 1)
         #expect(try bot(#","maxThreads":40"#).maxThreads == 6)
     }
 
@@ -112,6 +113,28 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         // A host without the box is never sent one.
         let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(""))))) as? [String: Any]
         #expect(old?["maxThreads"] == nil)
+        // No ceiling goes back as null, never as the number the draft holds for it.
+        let unlimited = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(#","maxThreads":null"#))))) as? [String: Any]
+        #expect(unlimited?.keys.contains("maxThreads") == true && unlimited?["maxThreads"] is NSNull)
+        // A template (and a new bot) goes the same way.
+        let template = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotDraft(try bot(#","maxThreads":null"#)))) as? [String: Any]
+        #expect(template?["maxThreads"] is NSNull)
+        #expect(ThreadLimit.unlimited.step == 7 && ThreadLimit.count(6).step == 6)
+        #expect(ThreadLimit(step: 7) == .unlimited && ThreadLimit(step: 6) == 6)
+    }
+
+    @Test func aBotWithNoCeilingHasNoFreeRowsAndIsNeverFull() {
+        let work = sections(task("a"), task("b"), task("c"), task("d"), task("w", .waiting))
+        #expect(work.free(maxThreads: .unlimited) == 0)
+        #expect(!work.isFull(maxThreads: .unlimited) && !work.canCutIn(maxThreads: .unlimited))
+        #expect(work.threadsCount(maxThreads: .unlimited) == "4 / ∞")
+    }
+
+    @Test func aBotWithNoCeilingKeepsItInTheAppsOwnCopy() throws {
+        let unlimited = try bot(#","maxThreads":null"#)
+        let copy = try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(unlimited))
+        #expect(copy.maxThreads == .unlimited)
+        #expect(try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(try bot(""))).maxThreads == nil)
     }
 
     @Test func aThreadEntryEventCarriesItsThreadAndEntry() throws {
@@ -182,7 +205,7 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     @Test func aRowOffersWhatItsTaskAllows() {
         let work = sections(task("a"), task("b", .needsYou), task("c", .waiting), task("d", .waiting), task("e", .done),
                             task("f", .failed), task("g", .stopped))
-        func actions(_ id: String, max: Int?) -> [WorkAction] {
+        func actions(_ id: String, max: ThreadLimit?) -> [WorkAction] {
             work.actions(for: (work.live + work.waiting + work.recent).first { $0.id == id }!, maxThreads: max)
         }
         #expect(actions("a", max: 3) == [.stop])

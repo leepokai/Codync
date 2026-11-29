@@ -2137,6 +2137,7 @@
   "Cut in": "Без очереди",
   "Drop": "Убрать",
   "Threads at once": "Threads одновременно",
+  "Unlimited": "Без ограничений",
   "Let \"{title}\" cut in": "Пропустить «{title}» без очереди",
   "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.": "Все threads заняты. Выберите задачу, которая уступит место: её thread закроется, и задача начнётся заново позже.",
   "Decrease": "Уменьшить",

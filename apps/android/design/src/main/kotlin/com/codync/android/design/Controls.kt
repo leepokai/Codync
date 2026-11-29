@@ -164,11 +164,15 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A whole number with − and + beside it, kept within [range]: the replacement for `Stepper`. */
-@Composable fun Stepper(value: Int, range: IntRange, change: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+/**
+ * A whole number with − and + beside it, kept within [range]: the replacement for `Stepper`.
+ * @param label what a step shows instead of its number (Unlimited past six threads).
+ */
+@Composable fun Stepper(value: Int, range: IntRange, change: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    label: @Composable (Int) -> String = { "$it" }) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton("Decrease", "minus", enabled = enabled && value > range.first) { change(value - 1) }
-        Text("$value", Modifier.widthIn(min = 24.dp), style = Type.body.monospacedDigit, color = Palette.text, textAlign = TextAlign.Center)
+        Text(label(value), Modifier.widthIn(min = 24.dp), style = Type.body.monospacedDigit, color = Palette.text, textAlign = TextAlign.Center)
         IconButton("Increase", "plus", enabled = enabled && value < range.last) { change(value + 1) }
     }
 }

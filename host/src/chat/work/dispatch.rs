@@ -160,12 +160,12 @@ pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> Threa
     }
 }
 
-/// How many new threads a bot that runs at most `most` threads may still start. `live`: its threads that have a task
-/// or are still stopping; `asking`: those of them that wait on the user (a card, a sign-in). One that waits gives its
-/// seat up, so other work goes on meanwhile; the user's answer then takes it back past the ceiling, so every live
-/// thread counts toward one more than it.
-fn free_seats(most: u8, live: usize, asking: usize) -> usize {
-    let most = usize::from(most);
+/// How many new threads a bot that runs at most `most` threads (`None`: no ceiling) may still start. `live`: its
+/// threads that have a task or are still stopping; `asking`: those of them that wait on the user (a card, a sign-in).
+/// One that waits gives its seat up, so other work goes on meanwhile; the user's answer then takes it back past the
+/// ceiling, so every live thread counts toward one more than it.
+fn free_seats(most: Option<u8>, live: usize, asking: usize) -> usize {
+    let Some(most) = most.map(usize::from) else { return usize::MAX };
     most.saturating_sub(live.saturating_sub(asking)).min((most + 1).saturating_sub(live))
 }
 
@@ -541,12 +541,13 @@ mod tests {
 
     #[test]
     fn a_thread_waiting_on_the_user_gives_its_seat_up_but_one_past_the_ceiling_is_the_most() {
-        assert_eq!(free_seats(3, 3, 0), 0, "every seat taken");
-        assert_eq!(free_seats(3, 3, 1), 1, "one waits on the user: its seat is free");
-        assert_eq!(free_seats(3, 4, 1), 0, "the one that took it: four live threads, one past the ceiling");
-        assert_eq!(free_seats(3, 4, 2), 0, "never two past it, however many wait");
-        assert_eq!(free_seats(1, 1, 1), 1);
-        assert_eq!(free_seats(2, 4, 0), 0, "the ceiling was lowered: nothing new starts");
+        assert_eq!(free_seats(Some(3), 3, 0), 0, "every seat taken");
+        assert_eq!(free_seats(Some(3), 3, 1), 1, "one waits on the user: its seat is free");
+        assert_eq!(free_seats(Some(3), 4, 1), 0, "the one that took it: four live threads, one past the ceiling");
+        assert_eq!(free_seats(Some(3), 4, 2), 0, "never two past it, however many wait");
+        assert_eq!(free_seats(Some(1), 1, 1), 1);
+        assert_eq!(free_seats(Some(2), 4, 0), 0, "the ceiling was lowered: nothing new starts");
+        assert_eq!(free_seats(None, 40, 0), usize::MAX, "no ceiling: always room");
     }
 
     #[test]
@@ -581,6 +582,13 @@ mod tests {
         // A thread waiting on the user lends its seat, but still runs.
         let asking = Capacity { near_limit: true, ..capacity(1, 1) };
         assert_eq!(stand(&tasks, asking, ThreadState::Gone)[0].1, Standing::Wait(Wait::Usage));
+        // No ceiling (`maxThreads` null): every task starts, but near the limit still one at a time.
+        let three = [task("a", Status::Waiting, 1), task("b", Status::Waiting, 2), task("c", Status::Waiting, 3)];
+        let unlimited = capacity(free_seats(None, 0, 0), 0);
+        assert!(stand(&three, unlimited, ThreadState::Gone).iter().all(|(_, s)| *s == Standing::Start));
+        let near = Capacity { near_limit: true, ..unlimited };
+        let standings = stand(&three, near, ThreadState::Gone);
+        assert_eq!(standings.iter().filter(|(_, s)| *s == Standing::Start).count(), 1, "one at a time");
     }
 
     #[test]
@@ -649,7 +657,7 @@ mod tests {
     #[test]
     fn work_tried_again_waits_while_its_worktree_is_looked_over() {
         let hub = hub();
-        hub.store.save_bot(&BotConfig { max_threads: 2, ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        hub.store.save_bot(&BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") }).expect("saved");
         let worktree = json!({"branch": "codync/t", "path": "/w", "cwd": "/w", "base": "abc", "left": "settling"});
         let waiting = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "worktree": worktree});
@@ -661,7 +669,7 @@ mod tests {
     #[test]
     fn a_routines_next_run_gives_its_place_to_the_task_behind_it() {
         let hub = hub();
-        let cfg = BotConfig { max_threads: 2, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") };
         hub.store.save_bot(&cfg).expect("saved");
         let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
         let routine =
@@ -693,7 +701,7 @@ mod tests {
         let hub = hub();
         // Advisor mode: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
         let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
-        let read = BotConfig { max_threads: 2, thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
+        let read = BotConfig { max_threads: Some(2), thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
         // Saved after the dispatcher read the bot: Bypass permissions reaches the threads it starts.
         let now = BotConfig { mode: Some("bypassPermissions".into()), ..read.clone() };
         hub.store.save_bot(&now).expect("saved");
@@ -714,7 +722,7 @@ mod tests {
     #[test]
     fn a_thread_still_stopping_keeps_its_place() {
         let hub = hub();
-        let cfg = BotConfig { max_threads: 1, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -728,7 +736,7 @@ mod tests {
     #[test]
     fn a_thread_waiting_on_the_user_lends_its_seat_and_still_runs() {
         let hub = hub();
-        let cfg = BotConfig { max_threads: 1, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
         hub.store.save_bot(&cfg).expect("saved");
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsInput);
         let asking = [on("thread-1", task("a", Status::Working, 0)), task("b", Status::Waiting, 1)];

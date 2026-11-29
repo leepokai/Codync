@@ -2137,6 +2137,7 @@
   "Cut in": "割り込む",
   "Drop": "破棄",
   "Threads at once": "同時 thread 数",
+  "Unlimited": "無制限",
   "Let \"{title}\" cut in": "「{title}」を割り込ませる",
   "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.": "すべての thread が使用中です。譲る task を選んでください。その thread は閉じ、task はあとでやり直します。",
   "Decrease": "減らす",

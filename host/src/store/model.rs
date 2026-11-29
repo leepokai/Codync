@@ -187,9 +187,11 @@ pub struct BotConfig {
     /// agent process, session and transcript; clients never see it as a bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
-    /// The most threads that work on the bot's box at once (see `chat::work`): 1 to [`MAX_THREADS`].
+    /// The most threads that work on the bot's box at once (see `chat::work`): 1 to [`MAX_THREADS`], or `None`
+    /// (`null` on the wire and in the store) for no ceiling. Saved without the field: [`DEFAULT_THREADS`]. Apps from
+    /// before `hello.unlimitedThreads` read `null` as a host without the setting: they hide it and never send it.
     #[serde(default = "default_max_threads")]
-    pub max_threads: u8,
+    pub max_threads: Option<u8>,
     /// When a thread of the bot's own work or the user's gets a git worktree of its own (see
     /// `chat::work::worktree`). Only matters where the thread's folder is in a repository.
     #[serde(default)]
@@ -233,8 +235,9 @@ pub const MAX_THREADS: u8 = 6;
 /// The threads a bot runs at once unless the user changed it.
 pub const DEFAULT_THREADS: u8 = 3;
 
-fn default_max_threads() -> u8 {
-    DEFAULT_THREADS
+#[expect(clippy::unnecessary_wraps, reason = "serde's default for an Option field")]
+fn default_max_threads() -> Option<u8> {
+    Some(DEFAULT_THREADS)
 }
 
 /// A thread bot's id starts with this; a bot's and a group's are plain UUIDs.
@@ -423,8 +426,24 @@ mod tests {
         let cfg: BotConfig = serde_json::from_value(old).expect("a bot");
         assert_eq!(
             (cfg.thread_of, cfg.max_threads, cfg.worktree_mode),
-            (None, DEFAULT_THREADS, WorktreeMode::SideBySide)
+            (None, Some(DEFAULT_THREADS), WorktreeMode::SideBySide)
         );
+    }
+
+    #[test]
+    fn a_bot_without_a_ceiling_is_saved_as_null_and_one_without_the_field_runs_three() {
+        let bot = |extra: Value| -> BotConfig {
+            let mut v = serde_json::json!({"id": "b", "name": "B", "backend": "claude"});
+            v.as_object_mut().expect("an object").extend(extra.as_object().expect("an object").clone());
+            serde_json::from_value(v).expect("a bot")
+        };
+        assert_eq!(bot(serde_json::json!({})).max_threads, Some(DEFAULT_THREADS), "left out: the default");
+        let unlimited = bot(serde_json::json!({"maxThreads": null}));
+        assert_eq!(unlimited.max_threads, None);
+        let saved = serde_json::to_value(&unlimited).expect("json");
+        assert!(saved["maxThreads"].is_null() && saved.get("maxThreads").is_some(), "kept as null, never left out");
+        assert_eq!(serde_json::from_value::<BotConfig>(saved).expect("a bot").max_threads, None, "round trip");
+        assert_eq!(bot(serde_json::json!({"maxThreads": 5})).max_threads, Some(5));
     }
 
     #[test]

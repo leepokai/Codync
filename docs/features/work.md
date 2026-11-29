@@ -60,8 +60,15 @@ deleted with its transcript; one whose tasks went to the [archive](#older-thread
 
 ## The dispatcher
 
-The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, 3 unless changed, `updateBot`). It is
-the only ceiling: the computer as a whole has none. `work::dispatch(hub, bot)` runs whenever the box or one of its
+The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, or Unlimited; 3 unless changed, `updateBot`). It is
+the only ceiling: the computer as a whole has none. Unlimited is `null` on the wire and in the stored config (a config
+saved without the field reads 3): the bot starts every task it can at once (`dispatch::free_seats` has no seat to
+count), still one thread at a time near the usage limit, and the bot's box lines say so. Apps offer it only where
+`hello.unlimitedThreads` is true; an app from before reads `null` as a host without the setting, so it hides **Threads
+at once**, never sends it and can't rewrite it, and counts the bot's threads as 3 (`2 / 3`, Free rows, Cut in, which
+the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back.
+Apps that know it show `2 / ∞`, no Free rows, and no Cut in (nothing is ever full). `createBot` takes it too, but no app
+sends it there. `work::dispatch(hub, bot)` runs whenever the box or one of its
 threads changes: a task added, moved, dropped, stopped or retried; a thread's turn over; the bot's own turn over; `updateBot`; host start. For each waiting
 task:
 
@@ -452,7 +459,7 @@ Turning it on in the apps starts the threads on the bot's own agent, model and f
   reaches new threads; running ones keep theirs, and their chain follows the one that starts there.
 - **Both chains count**: the host validates the threads' chain as a bot's own (each login once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
-- `bot_updated` carries `advisorMode` and `threadAgent` ([analytics](../reference/analytics-events.md)).
+- `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
 
 ## Asking and sharing from a thread
 
@@ -800,7 +807,7 @@ only recalled, never listed.
   choice cards (`data.decision`), agent sign-in cards (`data.connectionRequest`, `kind: agent`), failure notices that
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
-- Bot: `maxThreads`, set with `updateBot` (1 to 6).
+- Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
 - Bot: `threadAgent` and `threadFallbacks` ([Advisor mode](#advisor-mode)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsInput`, `error`), where `status` is the chat's alone. Absent on an older host: `status` then.

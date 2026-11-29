@@ -2137,6 +2137,7 @@
   "Cut in": "Passar na frente",
   "Drop": "Descartar",
   "Threads at once": "Threads ao mesmo tempo",
+  "Unlimited": "Ilimitado",
   "Let \"{title}\" cut in": "Deixar “{title}” passar na frente",
   "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.": "Todos os threads estão ocupados. Escolha a tarefa que cede a vez: o thread dela é encerrado e a tarefa recomeça mais tarde.",
   "Decrease": "Diminuir",

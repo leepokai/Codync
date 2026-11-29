@@ -7,6 +7,10 @@ import SwiftUI
 /// their own settings.
 struct LoginProfiles<Options: View>: View {
     let backend: Backend
+    /// The card's heading: the agent's name where several agents' cards stand together.
+    var title = "Login profiles"
+    /// The note under the card; none where the page says it once for every agent.
+    var footer: String? = "A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."
     /// The computer's own login, as the agent's setup knows it: its sign-in state and how to ask again.
     let status: String
     let checking: Bool
@@ -40,7 +44,7 @@ struct LoginProfiles<Options: View>: View {
     }
 
     var body: some View {
-        CardSection("Login profiles", footer: "A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.") {
+        CardSection(title, footer: footer) {
             let mine = backend.defaultLoginProfile
             LoginProfileLine(
                 name: mine?.name ?? L10n.tr("Default login profile"),

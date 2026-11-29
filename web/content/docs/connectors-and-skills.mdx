@@ -12,7 +12,7 @@ The header names the computer everything installs on. **Credentials** sits on th
 
 ## Add a connector from the registry
 
-Extensions opens on one section at a time: **Agents**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
 1. Pick a connector. The **Add connector** sheet opens.
 2. If it can run more than one way, choose under **Runs**: hosted by the service, or on your computer as a package.
@@ -91,7 +91,7 @@ The bot picks up the change on its next turn, in the same conversation.
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 
-What that agent already brings is on its own page, not the bot's. Open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
+What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Extensions → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
 
 ## Skills
 

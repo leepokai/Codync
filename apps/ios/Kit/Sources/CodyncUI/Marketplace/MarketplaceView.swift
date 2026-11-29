@@ -1,8 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// Extensions for the bots on one computer (the store in the environment): Agents,
-/// Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
+/// Extensions for the bots on one computer (the store in the environment): Agents, Login
+/// profiles, Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
 /// registry as their end comes into view (`ConnectorCatalog`). Installing happens on that
 /// computer; each bot turns connectors and skills on in its settings.
 public struct MarketplaceView: View {
@@ -220,11 +220,12 @@ public struct MarketplaceView: View {
 }
 
 enum ExtensionSection: String, CaseIterable, Identifiable {
-    case agents, connectors, skills
+    case agents, logins, connectors, skills
     var id: String { rawValue }
     var title: String {
         switch self {
         case .agents: "Agents"
+        case .logins: "Login profiles"
         case .connectors: "Connectors"
         case .skills: "Skills"
         }
@@ -232,6 +233,7 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .agents: "terminal"
+        case .logins: "person.2"
         case .connectors: "point.3.connected.trianglepath.dotted"
         case .skills: "book.pages"
         }
@@ -239,6 +241,7 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
     var source: String {
         switch self {
         case .agents: "Agents come from the ACP registry and install on {name}."
+        case .logins: "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key."
         case .connectors: "Connectors come from the official MCP Registry and install on {name}."
         case .skills: "Skills come from Anthropic and install on {name}."
         }

@@ -144,7 +144,7 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
             }
         }
     }
-    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store) }
+    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }
 }
 
 /** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't), in the app's language. */

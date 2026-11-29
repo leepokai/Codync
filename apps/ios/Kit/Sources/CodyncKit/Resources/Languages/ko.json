@@ -2136,6 +2136,7 @@
   "Cut in": "끼어들기",
   "Drop": "버리기",
   "Threads at once": "동시 thread 수",
+  "Unlimited": "무제한",
   "Let \"{title}\" cut in": "“{title}” 끼어들게 하기",
   "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.": "모든 thread가 사용 중입니다. 양보할 task를 고르세요. 그 thread는 닫히고 task는 나중에 다시 시작합니다.",
   "Decrease": "줄이기",

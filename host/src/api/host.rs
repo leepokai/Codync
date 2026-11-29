@@ -118,6 +118,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "threadFolders": true,
                 // Phones may list the apps given MCP access and revoke one (`mcpClients`, `mcpClientRevoke`).
                 "mcpAccess": true,
+                // A bot's `maxThreads` may be `null`: no limit on its threads at once (`updateBot`).
+                "unlimitedThreads": true,
                 // A thread's work row names its `model` (and `loginProfile`), which `setThreadModel` switches.
                 "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).

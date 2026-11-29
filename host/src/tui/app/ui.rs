@@ -299,7 +299,7 @@ pub struct Form {
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
-    pub max_threads: Option<u8>,
+    pub max_threads: Option<super::Threads>,
     /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,

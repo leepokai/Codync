@@ -283,6 +283,7 @@
     "hello.threadModel": "bool",
     "hello.threadPlace": "bool",
     "hello.threadsWithoutBot": "bool",
+    "hello.unlimitedThreads": "bool",
     "hello.version": "string",
     "hello.workflowThreads": "bool",
     "hello.workflows": "bool",

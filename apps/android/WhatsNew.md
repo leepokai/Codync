@@ -21,14 +21,16 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Thread 的 GitHub PR 顯示在上方，點一下打開。
 - 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
 - Routine 設定改成三組卡片，頻率和星期直接點選。
+- bot 的「同時幾個 thread」多了「不限」。
 
 ### en-US
-- New threads pick a folder and model; threads switch models.
+- Pick a new thread's folder and model, or switch it.
 - Background work shows above the message box.
-- Folder picker: recents in one card, and Cancel.
+- Folder picker: recents in one card, Cancel.
 - Effort shows its level; Fast mode is a switch.
 - Bot-less threads: Own folder, one No bot group.
 - Replies no longer overlap the message box.
 - Login profiles in Extensions; `/side` for busy bots.
 - Installs go on in the background; simpler routine editor.
+- Threads at once can be Unlimited.
 - Threads show their pull request; MCP threads their app.

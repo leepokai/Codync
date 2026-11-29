@@ -25,6 +25,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
 - 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
 - 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
+- bot 設定的「同時幾個 thread」在 6 之後多了「不限」：工作一交給 thread 就馬上開始，接近用量上限時仍會一次只跑一個。
 - Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊：編號、狀態（審查中、草稿、已合併、已關閉）和檢查結果；點一下就在瀏覽器打開。Threads 清單長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
 - 設定或編輯 Routine 的畫面重新整理成三組卡片：名稱與指示、執行時間、執行設定。重複頻率和星期直接點選，下方以一句話顯示何時執行（例如「每個工作日 09:00 · Asia/Taipei」）和下次執行時間；逾時改成從 1 分鐘到 24 小時的選單。bot 詳細資訊裡的 Routine 清單也改成一張卡片。
 - 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
@@ -48,6 +49,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
 - In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
 - With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
+- Threads at once in a bot's settings goes one step past 6 to Unlimited: every task starts as soon as the bot hands it over, still one at a time near the usage limit.
 - A thread's GitHub pull request shows at the top beside Details: its number, state (In review, Draft, Merged, Closed) and checks; tap it to open it in the browser. Touch and hold a thread on Threads for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
 - Setting up or editing a routine is now three groups: name and instruction, when to run, and run settings. Tap how often it repeats and the weekday, and a sentence under them says when it runs ("Every weekday at 09:00 · Asia/Taipei") with the next run; the timeout is a menu from 1 minute to 24 hours. A bot's routines in its details are now one card.
 - A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.

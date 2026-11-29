@@ -180,6 +180,8 @@ data class AppState(
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
     /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
     internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
+    /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
+    internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The computer's name, as its hello gives it. */
     internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */

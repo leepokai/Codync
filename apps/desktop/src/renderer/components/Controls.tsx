@@ -82,13 +82,14 @@ export function Switch({ on, onChange, children, label, disabled, className }: {
   )
 }
 
-/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts. */
-export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts; `format` is
+ * what a step shows instead of its number (Unlimited past six threads). */
+export function Stepper({ label, value, min, max, onChange, format = String }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; format?: (value: number) => string }) {
   const tr = useTr()
   return (
     <HStack as="span" gap={2} role="group" aria-label={tr(label)}>
       <IconButton title="Decrease" icon="minus.circle" size={24} disabled={value <= min} onClick={() => onChange(value - 1)} />
-      <Text tone="text" tabular className="stepper-value" aria-live="polite">{value}</Text>
+      <Text tone="text" tabular className="stepper-value" aria-live="polite">{format(value)}</Text>
       <IconButton title="Increase" icon="plus.circle" size={24} disabled={value >= max} onClick={() => onChange(value + 1)} />
     </HStack>
   )

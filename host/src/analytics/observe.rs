@@ -341,6 +341,11 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                         p.insert("threadAgent".into(), agent.into());
                     }
                 }
+                // The threads at once picked: a count, or `unlimited`.
+                if fields.iter().any(|f| f == "maxThreads") {
+                    let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
+                    p.insert("maxThreads".into(), picked);
+                }
                 p.insert("fields".into(), fields.into());
             }
         }

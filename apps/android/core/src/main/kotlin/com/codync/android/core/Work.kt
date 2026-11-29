@@ -190,6 +190,13 @@ const val MAX_THREADS = 6
 /** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
 const val DEFAULT_MAX_THREADS = 3
 
+/** [Bot.maxThreads] for a bot with no ceiling: `null` on the wire (`hello.unlimitedThreads`), Unlimited in its settings. */
+const val UNLIMITED_THREADS = 0
+
+/** The settings' stepper: 1 to [MAX_THREADS], then Unlimited one step past on a host that has it. */
+fun threadsStep(maxThreads: Int): Int = if (maxThreads == UNLIMITED_THREADS) MAX_THREADS + 1 else maxThreads
+fun threadsOfStep(step: Int): Int = if (step > MAX_THREADS) UNLIMITED_THREADS else step
+
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to
  * wait it can't read is none, a source it doesn't know reads as the bot's own, a model it can't read is none, and a task it still can't read (no id, a status it doesn't know) is left out, never a lost bot.
@@ -251,14 +258,17 @@ internal object OutsideSerializer : KSerializer<Outside?> {
     }
 }
 
-/** A bot's `maxThreads`, within 1 to [MAX_THREADS]; null from a host before the box, or for a value this app can't read. */
+/** A bot's `maxThreads`, within 1 to [MAX_THREADS] or [UNLIMITED_THREADS] for `null`; null from a host before the box (no
+ *  field, the property's default), or for a value this app can't read. */
 internal object MaxThreadsSerializer : KSerializer<Int?> {
     private val number = Int.serializer().nullable
     override val descriptor = number.descriptor
-    override fun serialize(encoder: Encoder, value: Int?) = number.serialize(encoder, value)
+    override fun serialize(encoder: Encoder, value: Int?) = number.serialize(encoder, value.takeIf { it != UNLIMITED_THREADS })
     override fun deserialize(decoder: Decoder): Int? {
         val json = decoder as? JsonDecoder ?: return number.deserialize(decoder)
-        val value = (json.decodeJsonElement() as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
+        val element = json.decodeJsonElement()
+        if (element is JsonNull) return UNLIMITED_THREADS
+        val value = (element as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
         return value.roundToInt().coerceIn(1, MAX_THREADS)
     }
 }
@@ -348,20 +358,21 @@ data class WorkSections(
     val threads: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
-    /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered). */
-    val atOnce: Int,
+    /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered); null with
+     *  no ceiling (`2 / ∞`, no Free rows). */
+    val atOnce: Int?,
     /** What waits for a thread, in the order it will be taken. */
     val box: List<WorkTask>,
     /** Tasks that ended in the last day, newest first. */
     val recent: List<WorkTask>,
 ) {
     /** The threads the bot could still start: the ceiling less the seats taken. */
-    val free: Int get() = maxOf(0, atOnce - inUse)
+    val free: Int get() = atOnce?.let { maxOf(0, it - inUse) } ?: 0
 }
 
 fun workSections(work: List<WorkTask>, maxThreads: Int?): WorkSections {
     val threads = work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }
-    return WorkSections(threads, inUse = work.count { it.takesSeat }, atOnce = maxThreads ?: DEFAULT_MAX_THREADS,
+    return WorkSections(threads, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
         box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended })
 }
 
@@ -378,7 +389,8 @@ fun givesWay(task: WorkTask): Boolean = task.status.live && task.source == null 
  */
 fun canCutIn(work: List<WorkTask>, maxThreads: Int?): Boolean {
     val held = work.firstOrNull { it.status == WorkStatus.Waiting }?.wait?.kind.let { it == WaitKind.After || it == WaitKind.Usage }
-    return !held && work.any(::givesWay) && work.count { it.takesSeat } >= (maxThreads ?: DEFAULT_MAX_THREADS)
+    val full = maxThreads != UNLIMITED_THREADS && work.count { it.takesSeat } >= (maxThreads ?: DEFAULT_MAX_THREADS)
+    return !held && work.any(::givesWay) && full
 }
 
 /** What the user can do to a task from its row (iOS `WorkAction`): a phrase to look up and its symbol. */

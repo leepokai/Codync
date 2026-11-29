@@ -506,10 +506,10 @@ pub(super) fn seen_by_bot(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     shown(hub, cfg).into_iter().filter(|s| !s.task.source.is_user()).collect()
 }
 
-/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that had nothing in it and went.
+/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that went (removed, or its folder gone).
 fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
-    let gone = |worktree: &Worktree| worktree.left == Left::Removed && cwd == Some(&worktree.cwd);
-    cwd.filter(|_| !task.worktree.as_ref().is_some_and(gone))
+    let went = |worktree: &Worktree| !worktree.left.there() && cwd == Some(&worktree.cwd);
+    cwd.filter(|_| !task.worktree.as_ref().is_some_and(went))
 }
 
 /// The bot's `work` on the wire.
@@ -856,6 +856,9 @@ mod tests {
         assert_eq!(folder_of(&task, Some(&worktree)), Some(&worktree), "kept: it is there to go to");
         task.worktree.as_mut().expect("a worktree").left = Left::Removed;
         assert_eq!(folder_of(&task, Some(&worktree)), None, "it went with its branch");
+        task.worktree.as_mut().expect("a worktree").left = Left::Gone;
+        assert_eq!(folder_of(&task, Some(&worktree)), None, "its folder is gone");
+        task.worktree.as_mut().expect("a worktree").left = Left::Removed;
         assert_eq!(folder_of(&task, Some(&workspace)), Some(&workspace), "reopened: its thread is in the bot's folder");
         assert_eq!(folder_of(&task, None), None);
     }

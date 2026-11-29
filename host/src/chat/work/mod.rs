@@ -42,7 +42,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
-pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, written};
+pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
 pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, refuse_in_thread, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -420,8 +420,15 @@ type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
-    let task = end(tasks, thread, outcome)?;
+    let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
+    // Held for the work that follows it, but its thread removed it: its report says so, not that work goes on there.
+    if worktree.is_none()
+        && let Some(held) = tasks.iter_mut().find(|i| i.id == task.id).and_then(|i| i.worktree.as_mut())
+        && worktree::gone_meanwhile(held)
+    {
+        task.worktree = Some(held.clone());
+    }
     Some((task, worktree))
 }
 
@@ -519,8 +526,10 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     if let Some(failure) = task.failure {
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
-    if task.worktree.as_ref().is_some_and(|w| w.left == worktree::Left::Kept) {
-        properties["kept"] = true.into();
+    match task.worktree.as_ref().map(|w| w.left) {
+        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
+        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -789,6 +798,22 @@ mod tests {
         assert_eq!((told["error"].as_str(), told.get("agent")), (Some("start"), None), "no thread, no agent");
         let unstarted = Task { started_at: None, ..never };
         assert_eq!(finished_properties(&unstarted, None).get("waitedMs"), None, "it never started");
+    }
+
+    #[test]
+    fn work_finished_says_whether_its_worktree_was_kept_or_gone() {
+        let with = |left: &str| -> Task {
+            let worktree = json!({"branch": "codync/t", "path": "/w", "cwd": "/w", "base": "abc", "left": left});
+            let mut task = json!(working("a", "t1"));
+            task["worktree"] = worktree;
+            serde_json::from_value(task).expect("a task")
+        };
+        let kept = finished_properties(&with("kept"), None);
+        assert_eq!((kept.get("kept"), kept.get("worktreeGone")), (Some(&json!(true)), None));
+        let gone = finished_properties(&with("gone"), None);
+        assert_eq!((gone.get("kept"), gone.get("worktreeGone")), (None, Some(&json!(true))));
+        let removed = finished_properties(&with("removed"), None);
+        assert_eq!((removed.get("kept"), removed.get("worktreeGone")), (None, None));
     }
 
     #[test]

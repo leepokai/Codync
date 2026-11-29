@@ -142,6 +142,9 @@ pub enum Event {
     WatchdogFlagged,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
+    /// A group chat has paused its automatic replies because a reply budget or an A↔B loop tripped
+    /// (`reason`, never message text or a bot's id or name) ([group chats](../features/groups.md)).
+    GroupReplyFused,
     /// A dev server ended (`by`).
     DevServerStopped,
     /// A person acted on a dev server (`action`).
@@ -336,6 +339,7 @@ impl Event {
             Self::OlderThreadsListed => "older_threads_listed",
             Self::WorkMessaged => "work_messaged",
             Self::WatchdogFlagged => "watchdog_flagged",
+            Self::GroupReplyFused => "group_reply_fused",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",

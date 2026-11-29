@@ -16,13 +16,14 @@
 mod rooms;
 
 use crate::agent::bot::{Cmd, NoticeStyle};
+use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
+pub use rooms::Budget;
 pub use rooms::Rooms;
-use rooms::Turn;
-use rooms::{FuseReason, Gate};
+use rooms::{FuseReason, Gate, Turn};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,14 +117,14 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
             if let Err(error) = run(&hub, &group_id, &lane, &t, &mut asked).await {
                 tracing::warn!(group = group_id, error = format!("{error:#}"), "room turn failed");
             }
-            turn = hub.groups.ended(&lane, t.epoch);
+            turn = hub.groups.ended(&lane, t.epoch, t.budget);
         }
     });
 }
 
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
     let mut last_reply: Option<(String, String, String)> = None;
-    let mut later: Vec<String> = vec![];
+    let mut later: Vec<(String, String)> = vec![];
     'rounds: for round in 0..MAX_ROUNDS {
         let group = group(hub, group_id)?;
         let members = members(hub, &group);
@@ -136,10 +137,13 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             }
             match hub.groups.admit(lane, turn.epoch) {
                 Gate::Stale => return Ok(()),
-                Gate::Fused(_) => break 'rounds,
+                Gate::Fused(reason) => {
+                    fuse(hub, lane, reason);
+                    break 'rounds;
+                }
                 Gate::Allow => {}
             }
-            if later.contains(&member.id) {
+            if later.iter().any(|(id, _)| id == &member.id) {
                 continue;
             }
             let (prompt, shown) = ask(hub, &group, &members, member, lane)?;
@@ -161,11 +165,20 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             // The room doesn't wait on a turn elsewhere (it can run for hours): it says so, and the member
             // answers here when it's done.
             if busy {
-                later.push(member.id.clone());
-                if let Some(text) = hub.groups.notice_busy(lane, &later) {
+                later.push((member.id.clone(), member.name.clone()));
+                let names: Vec<String> = later.iter().map(|(_, name)| name.clone()).collect();
+                if let Some(text) = hub.groups.notice_busy(lane, &names) {
                     notice(hub, lane, &text);
                 }
-                tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, Push::Done));
+                tokio::spawn(answered_late(
+                    hub.clone(),
+                    lane.clone(),
+                    members.clone(),
+                    member.clone(),
+                    answer,
+                    turn.budget,
+                    Push::Done,
+                ));
                 continue;
             }
             // A failed or cancelled member turn counts as a pass; its error shows in the room.
@@ -174,10 +187,9 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 Ok(Ok(Ok(Some(text)))) => {
                     spoke += 1;
                     let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
-                    let route_closed = mentions.len() == 1 && members.len() == 2;
-                    let gate = hub.groups.replied(lane, &member.id, &text, &mentions, route_closed);
-                    if gate == Gate::Fused(FuseReason::PingPong) {
-                        notice(hub, lane, WATCHDOG_NOTICE);
+                    let (gate, notified) = hub.groups.replied(lane, turn.budget, &member.id, &text, &mentions);
+                    if notified {
+                        fuse(hub, lane, gate.reason().unwrap_or(FuseReason::PingPong));
                         break 'rounds;
                     }
                     last_reply = Some((member.id.clone(), member.name.clone(), text));
@@ -185,7 +197,15 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 Ok(_) => {}
                 // Overdue: the room stops waiting, but the member's answer still lands in the lane.
                 Err(_) => {
-                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, Push::Quiet));
+                    tokio::spawn(answered_late(
+                        hub.clone(),
+                        lane.clone(),
+                        members.clone(),
+                        member.clone(),
+                        answer,
+                        turn.budget,
+                        Push::Quiet,
+                    ));
                 }
             }
         }
@@ -213,21 +233,29 @@ enum Push {
 async fn answered_late(
     hub: Arc<Hub>,
     lane: Lane,
+    members: Vec<BotConfig>,
     member: BotConfig,
     answer: oneshot::Receiver<Result<Option<String>>>,
+    budget: Budget,
     push: Push,
 ) {
     let Ok(Ok(Some(text))) = answer.await else { return };
+    // A late answer counts like any other reply: without this, a queue of busy/overdue members could exceed
+    // both limits. A reply from before the user's newest message is ignored by `Rooms::replied`.
+    let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
+    let (gate, notified) = hub.groups.replied(&lane, budget, &member.id, &text, &mentions);
+    if notified {
+        fuse(&hub, &lane, gate.reason().unwrap_or(FuseReason::PingPong));
+        return;
+    }
     if push == Push::Done
         && let Err(error) = alert(&hub, &lane.chat, &member.id, &member.name, &text)
     {
         tracing::warn!(group = lane.chat, error = format!("{error:#}"), "late room reply not pushed");
     }
     let Ok(group) = group(&hub, &lane.chat) else { return };
-    let named = named_by(&members(&hub, &group), &member.id, &text).next().is_some();
-    // ponytail: the answer is placed by its `seq`, taken when it began streaming; a teammate that spoke while it
-    // streamed counts as having seen it. Rare (an overdue answer's last few seconds); place by `rev` if it bites.
-    if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id)) {
+    let named = !mentions.is_empty();
+    if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id), budget) {
         spawn(&hub, group.id, lane, turn);
     }
 }
@@ -235,6 +263,16 @@ async fn answered_late(
 fn notice(hub: &Hub, lane: &Lane, text: &str) {
     let data = serde_json::json!({"text": text, "style": NoticeStyle::Info});
     hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(&lane.chat), &data);
+}
+
+/// The one user-facing notice and content-free event for every reason a room pauses.
+fn fuse(hub: &Hub, lane: &Lane, reason: FuseReason) {
+    notice(hub, lane, WATCHDOG_NOTICE);
+    analytics::capture(
+        hub,
+        Event::GroupReplyFused,
+        serde_json::Map::from_iter([("reason".into(), serde_json::Value::from(reason.as_str()))]),
+    );
 }
 
 /// The "done" push for `name`'s reply in the group.

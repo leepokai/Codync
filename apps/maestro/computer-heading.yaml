@@ -26,18 +26,29 @@ tags:
             text: ".*, Online"
             index: 1
           timeout: 60000
-      # The first computer's heading opens expanded, with its fold chevron and Workflows button.
+      # The first computer's heading opens expanded, with its fold chevron and Workflows button. Its state is read above
+      # the second heading, so a fold elsewhere doesn't count (keep the first computer's own sections unfolded).
       - assertVisible:
           text: "Expanded"
-          index: 0
+          above:
+            text: ".*, Online"
+            index: 1
       - tapOn:
           point: "71%,19%"
       - waitForAnimationToEnd
       # Still on the bot list (Workflows would show "No workflows yet" or its list), with the first computer folded.
-      - assertVisible: "Collapsed"
+      - assertVisible:
+          text: "Collapsed"
+          above:
+            text: ".*, Online"
+            index: 1
       - assertNotVisible: "No workflows yet"
       - takeScreenshot: computer-heading-folded
       - tapOn:
           point: "71%,19%"
       - waitForAnimationToEnd
-      - assertNotVisible: "Collapsed"
+      - assertNotVisible:
+          text: "Collapsed"
+          above:
+            text: ".*, Online"
+            index: 1

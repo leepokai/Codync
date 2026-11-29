@@ -41,6 +41,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case notificationsAnswered(granted: Bool, source: PromptSource)
     case notificationOpened(NotificationKind)
     case iconBadgeFailed(IconBadgeFailure)
+    /// A tap on an agent setup terminal's sign-in keys: Copy link or Paste.
+    case setupTerminalUsed(SetupTerminalAction)
+    /// An agent setup terminal gave up: it didn't start, couldn't reattach, the computer no longer has it, or (Android) its
+    /// typing wasn't confirmed.
+    case setupTerminalFailed(SetupTerminalFailure)
     case settingChanged(Setting, on: Bool)
     /// How a list is laid out, a choice in its filter menu (the desktop's): grouped, sorted.
     case listLayoutChanged(ListName, option: ListOption, on: Bool)
@@ -86,6 +91,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
+    public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
+    public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
@@ -266,6 +273,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .notificationsAnswered: "notifications_answered"
         case .notificationOpened: "notification_opened"
         case .iconBadgeFailed: "icon_badge_failed"
+        case .setupTerminalUsed: "setup_terminal_used"
+        case .setupTerminalFailed: "setup_terminal_failed"
         case .settingChanged: "setting_changed"
         case .listLayoutChanged: "list_layout_changed"
         case .linkOpened: "link_opened"
@@ -324,6 +333,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .notificationsAnswered(granted, source): return ["granted": .bool(granted), "source": .string(source.rawValue)]
         case let .notificationOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .iconBadgeFailed(reason): return ["reason": .string(reason.rawValue)]
+        case let .setupTerminalUsed(action): return ["action": .string(action.rawValue)]
+        case let .setupTerminalFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]

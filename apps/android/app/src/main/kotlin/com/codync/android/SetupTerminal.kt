@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 /**
  * Installing or signing in to an agent, or adding Node.js, live (iOS `SetupTerminalView`): the
@@ -54,6 +56,9 @@ import java.util.UUID
     val status by session.state.collectAsState()
     var renderer by remember { mutableStateOf<TerminalRenderer?>(null) }
     var renderError by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
+    LaunchedEffect(status.failure) { status.failure?.let { Analytics.capture(AnalyticsEvent.SetupTerminalFailed(it)) } }
     val activity = LocalActivity.current
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -83,8 +88,21 @@ import java.util.UUID
                     clipboard.setPrimaryClip(clip)
                 }, created = { renderer = it })
         }
-        // The keys a phone keyboard lacks.
+        // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one
+        // tap copies the one, one pastes the other.
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (step == "login") {
+                Key(if (copied) "Copied" else "Copy link", status.link != null) {
+                    val link = status.link ?: return@Key
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Sign-in link", link))
+                    Analytics.capture(AnalyticsEvent.SetupTerminalUsed("copy_link"))
+                    copied = true
+                }
+                Key("Paste", live) {
+                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    if (text.isNotEmpty()) { session.paste(text); Analytics.capture(AnalyticsEvent.SetupTerminalUsed("paste")) }
+                }
+            }
             for ((label, bytes) in listOf("Ctrl+C" to byteArrayOf(3), "Tab" to byteArrayOf(9), "Esc" to byteArrayOf(27))) {
                 Key(label, live) { session.type(bytes) }
             }
@@ -114,6 +132,6 @@ import java.util.UUID
 }
 
 @Composable private fun Key(label: String, enabled: Boolean, action: () -> Unit) {
-    Text(label, Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action)
+    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action)
         .padding(horizontal = 12.dp, vertical = 6.dp), style = Type.footnote.medium, color = if (enabled) Palette.text else Palette.tertiary)
 }

@@ -105,6 +105,13 @@ test("the Bot Manager lists each bot's model path, and its search reads the mode
     })
   } finally {
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
+    // The same close as appPage's entry, on the way out: the sheet is a modal, and left up its dim
+    // overlay intercepts the next spec's first click until that click times out.
+    for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+      await page.keyboard.press('Escape').catch(() => {})
+      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+      await page.waitForTimeout(400)
+    }
     await browser.close()
   }
 })

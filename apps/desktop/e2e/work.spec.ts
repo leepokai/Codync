@@ -27,7 +27,7 @@ const threadPrompts = (botId: string, title: string) =>
 const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
-interface Task { id: string; title: string; status: string }
+interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
 interface BotState { status: string; maxThreads: number | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
@@ -187,7 +187,18 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
     await expect(thread.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    await expect(thread.locator('.composer-toolbar .thread-option')).toHaveAttribute('title', 'Agent')
+    // The model chip switches this thread's model only: its agent is the rail's one seat, and the bot keeps its own.
+    const chip = thread.locator('.composer-toolbar .thread-option[title="Model"]')
+    await chip.click()
+    const panel = page.locator('.model-picker')
+    await expect(panel.locator('.model-picker-agent:not(.model-picker-add)')).toHaveCount(1)
+    await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
+    await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
+    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model')
+    await expect(chip).toContainText('e2e-thread-model')
+    expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model')
+    await page.keyboard.press('Escape')
     const told = thread.locator('.work-thread-told')
     await expect(told).not.toContainText(HOLD)
     await told.getByRole('button', { name: 'What it was told' }).click()

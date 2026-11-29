@@ -278,6 +278,23 @@ With the rest:
 | Host restart | A waiting message is `failed`, as in a chat; the cut-off turn is picked up without it. The thread takes a new message afterwards |
 | The task's thread is on a task that followed it (`after`) | The message goes to that session and waits behind its turn; the ended task isn't reopened |
 
+### A thread's model
+
+The user switches the model one of their threads runs on, with that model's settings (effort…), from the model chip
+in the thread's message box (`setThreadModel {botId, taskId, model: {id, options}}`, `chat::work::thread_model`), as
+a bot's chat switches the bot's. Only that thread changes: the task's `setup.model` takes it, so a thread still
+waiting starts on it, and a thread already there is saved and reconfigured, which starts its agent again on that model
+after a turn that runs (the conversation goes on, as in a chat). Its agent and login stay the ones it started on. A
+routine's run and another bot's request are refused (`read_only`), as their messages are. A thread that ended over a
+week ago comes back from the archive first, as a message to it does. Each task's row names the model its thread runs
+on, or will (`model`, `loginProfile`), an older thread's row too (`olderThreads`); `hello.threadModel: true` on a host
+that takes the switch. A thread on a fallback agent keeps that step's model (`Cmd::Reconfigure`): its row names no
+`model` until it is back on its own, so the clients show only the agent, and a switch then is refused
+(`on_fallback`). The switch is saved under the box's lock, and a new thread starts from its row as saved under that
+lock (`dispatch::begin`), so a switch made while it starts reaches it. The terminal shows no model chip in a thread, as
+it shows none in a bot's chat: a bot's model is set in its setup form there, and a thread has none.
+Event: `thread_model_switched`.
+
 ## How a thread's session begins
 
 Every thread starts in a session of its own (`session/new`), never a fork of the chat's, and is told nothing of the
@@ -802,14 +819,19 @@ only recalled, never listed.
 
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
   in the last 24 hours (newest first, at most 20). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, source?, worktree?}`; `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::agent_of`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `model`
+  `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
+  start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
   agent [reports work running in the background](#background-work-its-agent-reports), and absent otherwise; the
-  clients show its name and activity, not its kind. The bot's own `status` stays the chat's.
+  clients show its name and activity, not its kind. `pr` is `{number, url, state: open | draft | merged | closed,
+  checks?: passing | failing | pending, review?: approved | changesRequested | reviewRequired}` while its thread is
+  tied to a [pull request](#pull-requests), and absent otherwise (and on an older host). The bot's own `status` stays
+  the chat's.
 - Cards and messages a thread posts in the chat carry `data.thread = {id, title}` (the thread's id, the title of the
   task it works on) and `data.task` (the task's id, or null): permission cards,
   choice cards (`data.decision`), agent sign-in cards (`data.connectionRequest`, `kind: agent`), failure notices that
@@ -841,16 +863,56 @@ only recalled, never listed.
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
   `setup.place` (`here` | `worktree`, `hello.threadPlace: true`) is where it works in a git repository, over the
   bot's [worktree mode](#worktrees); an older host ignores it.
+- `setThreadModel {botId, taskId, model: {id, options}}` → `{}`: [a thread's model](#a-threads-model)
+  (`hello.threadModel: true`).
 - `threadEntries {botId, threadId}` → `{thread: {id, title, status, startedAt, endedAt, start}, entries}` (newest 500):
   `threadId` is a task's `thread`; `title`, `status` and the times are of the task it works on, else the last it
   worked on. A user entry there is what the thread was told (`data.from: "host"`: a task, as its thread read it) or the
   user's own message to the thread (no `from`; `data.status` `queued`, `sent`, `cancelled` or `failed`, as in a chat).
 - `send {botId, taskId, text, clientNonce?}` → `{entry, reopened, queued}`, `steer {botId, taskId, entryId}`,
   `unqueue {botId, taskId, entryId}`: [talking to a thread](#talking-to-a-thread).
+- `refreshThreadPr {botId, threadId}` → `{pr}`: an app shows the thread, so its [pull request](#pull-requests) is
+  looked up again (at most once a minute; within that, the answer is what was saved) and the answer is the thread's
+  pull request as saved then (null: none). It also comes in the bot's `work[].pr`; an older thread, past `work`, shows
+  the answer. An older host refuses the method, which the apps ignore.
 - `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `dropWork {botId, taskId}`,
   `stopWork {botId, taskId?}`, `retryWork {botId, taskId}`.
 
 A thread's id is opaque: a client never tests its prefix.
+
+## Pull requests
+
+A thread's task knows the GitHub pull request its thread is tied to (`work::pull`, the task's `pull`, `work[].pr`):
+
+- **Which one.** The candidates, best first: the newest pull request for its [worktree](#worktrees)'s branch while
+  the worktree is there (an open or draft one first, else the most recently updated), so a thread with its own branch
+  shows the pull request whose head that is; then the pull request links
+  (`https://github.com/<owner>/<repo>/pull/<n>`) in the task's report, in its order; then those its thread announced,
+  newest first: its messages and the output of a `gh pr create` it ran (its last 300 entries; not the user's
+  messages, nor what its other tools read, ran or edited); four links at most; then the one it was tied to before.
+  The first candidate `gh` finds wins; one it can't find (a link that doesn't resolve, a branch without one) is
+  passed over for the next. A thread in the bot's folder on a shared branch is never looked up by that branch, so it
+  never shows a release pull request that isn't its own.
+- **How.** The host runs the user's own `gh` (`gh pr view <url>` or `gh pr list --head <branch> --state all`, with
+  `--json`, in the worktree for a branch; no prompt, pager or update notice; stopped after 20 s), so its login is
+  theirs and no token is stored. Without `gh` or signed out it stops at once; when no candidate is found and one of
+  them failed (a repository that isn't on GitHub, any other failure), the task keeps what it had (none at first);
+  `thread_pr_checked` says why.
+- **When.** As each of the thread's turns ends (`work::finished`, every time: that turn may have just opened it), and while an app shows the
+  thread (`refreshThreadPr` as it opens and every two minutes, the terminal UI's thread page too; at most once a minute
+  per thread on the host). Only the newest look of a thread saves what it found, so a slow one never replaces a newer
+  answer. A change is saved on the task, so it outlives a restart, and sent with the bot; an older thread's task (past
+  the bot's `work`, in its box or the archive) is looked up and saved too: its open thread shows `refreshThreadPr`'s
+  answer, and `olderThreads` lists the new state.
+- **What it holds.** Its number and link, its state (`open`, `draft`, `merged`, `closed`), its checks all told (one
+  failing fails them, else one still running keeps them pending, else passing; none without checks) and GitHub's
+  review decision.
+- **In the apps.** The desktop shows a chip after the thread's status in the window's bar (its state's symbol, `#n`,
+  its state word, a check mark, failing in `danger`); the iPhone and Android a glass chip before Details (symbol,
+  `#n`, check mark; the state and review in its accessibility label); the terminal adds `#n state ✓` to the thread's
+  heading, and `p` opens it. A click or tap opens the link in the browser (`link_opened`, `link: pull_request`), and
+  the thread's row menu on Threads has **Open pull request**. States read **In review**, **Draft**, **Merged** and
+  **Closed**, in the ink, not GitHub's colors ([visual language](../design/visual-language.md#color)).
 
 ## Stored data from before the rename
 

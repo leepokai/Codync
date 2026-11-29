@@ -762,6 +762,8 @@ export interface Hello {
   threadFolders?: boolean
   /** A bot's `maxThreads` may be null: no limit on its threads at once. */
   unlimitedThreads?: boolean
+  /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
+  threadModel?: boolean
 }
 
 export interface PairingInfo {

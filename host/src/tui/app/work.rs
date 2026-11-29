@@ -8,6 +8,7 @@ use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
+use crate::chat::work::pull::Pull;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -65,6 +66,9 @@ pub struct WorkTask {
     pub seat: Option<bool>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
+    /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
+    /// this terminal can't read (a state it doesn't know, a link that isn't https).
+    pub pr: Option<Pull>,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -118,6 +122,7 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             background: background(&v["background"]),
+            pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
         })
     }
 

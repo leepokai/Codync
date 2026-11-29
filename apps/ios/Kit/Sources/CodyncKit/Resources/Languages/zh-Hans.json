@@ -2532,5 +2532,18 @@
   "The installer on {computer} is asking something.": "{computer} 上的安装程序在询问问题。",
   "Answer": "回答",
   "Still installing on this computer. Its row says when it's done.": "仍在这台电脑上安装，完成后它的那一行会显示。",
-  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "在这台电脑上独立运行：按 ^] 回到 Codync，它会继续进行。"
+  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "在这台电脑上独立运行：按 ^] 回到 Codync，它会继续进行。",
+  "Open pull request": "打开 PR",
+  "Pull request #{number}, {status}": "PR #{number}，{status}",
+  "In review": "审核中",
+  "Draft": "草稿",
+  "Merged": "已合并",
+  "Closed": "已关闭",
+  "Checks passing": "检查通过",
+  "Checks failing": "检查失败",
+  "Checks running": "检查进行中",
+  "Approved": "已批准",
+  "Changes requested": "需要修改",
+  "Review required": "需要审核",
+  "p opens the PR": "p 打开 PR"
 }

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { approvals, withApproval } from '@shared/approvals'
 import { withBackend } from '@shared/fallbacks'
 import { draftOf, type Bot } from '@shared/models'
+import type { WorkTask } from '@shared/work'
+import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import type { MenuItem } from '../../components/Menu'
@@ -10,7 +12,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
 import { normalized } from '../bots/drafts'
-import { ModelPicker } from '../bots/ModelPicker'
+import { ModelPicker, type ModelPick } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
 
 export interface Approval { permission: string; mode?: string | null }
@@ -68,4 +70,31 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       seats={seats}
     />
   )
+}
+
+/** What a thread runs on, in its message box: its model and that model's settings, switched for this thread only
+ * (`setThreadModel`; the bot's setup stays). A host before `threadModel` shows only the agent. */
+export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: WorkTask; agent: string }) {
+  const tr = useTr()
+  const store = useStore()
+  if (store.switchesThreadModels && task.model) return <ThreadModelPicker botId={botId} task={task} model={task.model} agent={agent} />
+  return (
+    <span className="thread-option static" title={tr('Agent')}>
+      <AgentIcon registry={store.agentRegistry(agent)} size={14} />
+      <Text size="caption" truncate>{store.backendName(agent)}</Text>
+    </span>
+  )
+}
+
+/** The model panel for one thread: its agent and login stay the ones it runs on, the rail's one seat. */
+function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
+  const tr = useTr()
+  const store = useStore()
+  const login = { backend: agent, loginProfile: task.loginProfile ?? null }
+  const models = useAgentModels(agent, login.loginProfile)
+  // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
+  const seats = agent === 'custom'
+    ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }]
+    : readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: () => {} }).filter((s) => s.on)
+  return <ModelPicker backend={agent} model={model} models={models} set={(m) => store.setThreadModel(botId, task.id, m)} seats={seats} />
 }

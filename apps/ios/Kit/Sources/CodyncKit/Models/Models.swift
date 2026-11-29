@@ -384,6 +384,8 @@ public struct Hello: Codable, Sendable {
     public var threadFolders: Bool?
     /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
     public var unlimitedThreads: Bool?
+    /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
+    public var threadModel: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?

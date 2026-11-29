@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -202,6 +203,22 @@ import com.kyant.shapes.RoundedRectangle
                     Text(tr(label), style = Type.subheadline.medium, color = if (on) Palette.text else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Picks one of a few short values shown all at once, as chips that wrap onto more lines when the width runs out (a
+ * routine's Repeat and weekday): the chosen one on a filled capsule. iOS `ChipChoice`, the desktop's `ChipChoice`.
+ */
+@Composable fun <T> ChipChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((id, label) in options) {
+            val on = id == selection
+            val fill by animateColorAsState(if (on) Palette.bubbleUser else Color.Transparent, Motion.morph(), label = "Chip")
+            Text(tr(label), Modifier.clip(Capsule()).background(fill).selectable(on, role = Role.RadioButton) { select(id) }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+                style = if (on) Type.subheadline.medium else Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
         }
     }
 }

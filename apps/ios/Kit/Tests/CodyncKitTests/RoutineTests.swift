@@ -185,3 +185,11 @@ private struct SaveRecorder: HostTransport {
     #expect("/Users/me/code/app".folderName == "app")
     #expect(#"C:\code\app"#.folderName == "app")
 }
+
+@Test func aRoutinesOwnTimeoutStaysAmongThePhonesChoices() {
+    let presets = Routine.timeoutChoices(saved: nil)
+    #expect(presets.first == 60 && presets.last == 86_400)
+    #expect(Routine.timeoutChoices(saved: 3600) == presets)
+    #expect(Routine.timeoutChoices(saved: 90) == [60, 90] + presets.dropFirst())
+    #expect(Routine.timeoutChoices(saved: 0) == presets)
+}

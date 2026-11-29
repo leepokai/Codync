@@ -100,7 +100,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_interrupt",
-            "description": "Stop the turn a thread is running now.",
+            "description": "Stop the turn a thread is running now. Not a routine's run or another bot's request: those are the owner's to stop.",
             "inputSchema": {"type": "object", "properties": with(thread_ref(), limit.clone()), "required": ["botId", "taskId"]},
             "annotations": writes,
         }),

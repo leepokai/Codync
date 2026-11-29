@@ -6,6 +6,7 @@ use super::Caller;
 use super::access::{Code, Refusal};
 use super::clients::Principal;
 use crate::LockExt;
+use crate::chat::work::external::KEPT_MS;
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
 use anyhow::{Result, ensure};
@@ -22,8 +23,6 @@ pub const CALLS_PER_MINUTE: usize = 60;
 /// Calls the audit keeps, newest last, and how many a listing shows per app.
 const AUDIT_KEPT: usize = 500;
 const AUDIT_SHOWN: usize = 20;
-/// How long a write's `clientRequestId` replays it.
-const REQUEST_KEPT_MS: i64 = crate::chat::work::external::KEPT_MS;
 
 // MARK: audit
 
@@ -81,7 +80,7 @@ pub fn once(
     let now = now_ms();
     // One kept past its days counts as never made, though no newer write has swept it away yet.
     let kept = store.kv_get(&k).and_then(|v| serde_json::from_str::<Value>(&v).ok());
-    if let Some(done) = kept.filter(|d| d["at"].as_i64().is_some_and(|at| now - at <= REQUEST_KEPT_MS)) {
+    if let Some(done) = kept.filter(|d| d["at"].as_i64().is_some_and(|at| now - at <= KEPT_MS)) {
         return Ok((done["made"].clone(), true));
     }
     let made = write()?;
@@ -89,7 +88,7 @@ pub fn once(
     // ponytail: scans every kept write on each new one; an index by time if apps write thousands a week.
     for old in store.kv_prefix(REQUESTS) {
         let at = store.kv_get(&old).and_then(|v| serde_json::from_str::<Value>(&v).ok()).and_then(|v| v["at"].as_i64());
-        if at.is_none_or(|at| now - at > REQUEST_KEPT_MS)
+        if at.is_none_or(|at| now - at > KEPT_MS)
             && let Err(error) = store.kv_delete(&old)
         {
             tracing::warn!(key = old, error = format!("{error:#}"), "couldn't sweep a kept MCP request");

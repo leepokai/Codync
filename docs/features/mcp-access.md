@@ -61,14 +61,16 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 
 - **Access classes** (`access::class`, one table with a completeness test): reads, starts threads, writes threads,
   writes the owner's work (routines and workflows run with the bot's own setup, so they need Full).
-- **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per principal, first
-  so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
+- **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
+  for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
 - **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `not_found` (also for a thread the
   caller can't see), `invalid_request`, `rate_limited`, `revoked`, `expired`.
 - **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).
+- **The owner's work**: a routine's run or another bot's request can only be moved first (`thread_steer` `first`);
+  `thread_steer` `stop`, `retry` and `drop` and `thread_interrupt` refuse it (`capability_denied`).
 - **Limits**: 8 live threads per app, 32,000 characters a message, `thread_wait` up to 50 s locally and 8 s over the
   cloud (its 10 s call timeout).
 - **Folders**: a folder must be under one the app was given, or one of the reachable bots' projects and folders. A
@@ -97,6 +99,10 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - `host/tests/mcp_access_e2e.rs`: through `agentCall` with a token on a real host and scripted agents, an Ask app
   starts, replays, waits for, reads and writes to a thread that runs in a mode that asks; a Full app waits on and
   stops one; a revoked token is refused.
+- `apps/desktop/e2e/mcp-access.spec.ts` (Playwright): Computers → MCP access creates an app, changes levels and the
+  routines switch, and revokes it.
+- `apps/maestro/mcp-access.yaml` (tag `mcp-access`, run alone with `--include-tags mcp-access`; how to run it is at
+  the top of the file): iPhone Manage computers → MCP access lists an app and revokes it.
 
 ## Not built yet
 

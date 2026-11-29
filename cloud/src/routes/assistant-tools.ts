@@ -207,7 +207,7 @@ const WORKER_TOOLS = [
   {
     name: "thread_interrupt",
     title: "Interrupt a thread",
-    description: "Stop the turn a thread is running now.",
+    description: "Stop the turn a thread is running now. Not a routine's run or another bot's request: those are the owner's to stop.",
     inputSchema: { type: "object", properties: { ...THREAD, accessLimit: LIMIT }, required: ["botId", "taskId"] },
     annotations: WRITES,
   },

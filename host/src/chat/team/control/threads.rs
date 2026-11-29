@@ -1,18 +1,24 @@
 //! The thread tools: who sees which of this computer's threads, and what an outside app starts, writes to, reads and
-//! steers there (listing them is `list`, waiting on one `follow`). A thread is named by its bot and task
-//! (`{botId, taskId}`); one the caller may not see is `not_found`.
+//! steers there (starting one is `launch`, listing them `list`, waiting on one `follow`). A thread is named by its
+//! bot and task (`{botId, taskId}`); one the caller may not see is `not_found`.
 
 use super::access::{ACT_DIRECTLY, Code, Level, Refusal, Scope, within};
-use super::clients::{self, Principal};
-use super::{Caller, calls, denied, invalid, reachable, text, usable};
+use super::clients::Principal;
+use super::{Caller, calls, denied, invalid, text};
 use crate::agent::bot::Cmd;
 use crate::chat::work::{self, external, external::StartedBy, external::Target};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+mod follow;
+mod launch;
+mod list;
+pub use follow::wait;
+pub use launch::launch;
+pub use list::list;
 
 /// Threads one app may have going at once (waiting or working), on the whole computer.
 pub const MAX_LIVE: usize = 8;
@@ -83,28 +89,6 @@ fn room(hub: &Hub, client: &str) -> Result<()> {
     Ok(())
 }
 
-/// What `folder` resolves to for a launch on `cfg` (`None`: a thread without a bot), if the caller may work there:
-/// one of the bot's projects or its own folder, a project of a bot it may reach, or a folder its grant names.
-fn folder(hub: &Hub, p: &Principal, cfg: Option<&BotConfig>, folder: &str) -> Result<String> {
-    let real = clients::allowed_folder(folder).map_err(|e| invalid(format!("{e:#}")))?;
-    let real_path = Path::new(&real);
-    let canonical = |f: &String| std::fs::canonicalize(f).ok();
-    let mut allowed: Vec<PathBuf> = p.folders.clone();
-    if let Some(cfg) = cfg {
-        allowed.extend(cfg.projects.iter().chain([&cfg.cwd]).filter_map(canonical));
-    }
-    for bot in reachable(hub, p) {
-        allowed.extend(bot.projects.iter().filter_map(canonical));
-    }
-    if !allowed.iter().any(|a| real_path.starts_with(a)) {
-        return Err(denied(format!(
-            "{folder} isn't a folder this app may work in: one of the bot's projects, or a folder the user gave it in \
-             Codync's settings"
-        )));
-    }
-    Ok(real)
-}
-
 /// The call's `message`, within [`MAX_MESSAGE`].
 fn message(args: &Value) -> Result<String> {
     let message = text(args, "message")?;
@@ -112,85 +96,6 @@ fn message(args: &Value) -> Result<String> {
         return Err(invalid(format!("a message of at most {MAX_MESSAGE} bytes")));
     }
     Ok(message.to_owned())
-}
-
-/// What a launch asks for, before where it works: the level it runs at, and its setup (no folder yet), refused when
-/// it asks for more than a caller under `ceiling` may.
-fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
-    let approval = match args["approval"].as_str() {
-        None => Level::Ask,
-        Some(word) => match Level::parse(word) {
-            Some(level) if level >= Level::Ask => level,
-            _ => return Err(invalid("approval: ask, auto or full")),
-        },
-    };
-    within(approval, ceiling, "A thread with that approval")?;
-    let mode = args["mode"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
-    let options: std::collections::BTreeMap<String, String> = match &args["modelOptions"] {
-        Value::Null => std::collections::BTreeMap::default(),
-        v => serde_json::from_value(v.clone()).map_err(|_| invalid("modelOptions: names and values, as text"))?,
-    };
-    // The agent's own mode, and model settings that may set it, are what only Full may pick.
-    if (mode.is_some() || !options.is_empty()) && approval < Level::Full {
-        return Err(Refusal::err(
-            Code::ModeEscalationDenied,
-            format!(
-                "mode and modelOptions can set how freely the agent works: only approval full may pick them. \
-                 {ACT_DIRECTLY}"
-            ),
-        ));
-    }
-    let place = match args["place"].as_str() {
-        None => None,
-        Some(word) => Some(serde_json::from_value(json!(word)).map_err(|_| invalid("place: here or worktree"))?),
-    };
-    let model = args["model"].as_str().map(|id| work::Model { id: Some(id.to_owned()), options: options.clone() });
-    let model = model.or_else(|| (!options.is_empty()).then_some(work::Model { id: None, options }));
-    let setup = work::Setup {
-        backend: args["agent"].as_str().map(str::to_owned),
-        login_profile: args["loginProfile"].as_str().map(str::to_owned),
-        cwd: None,
-        model,
-        approval: Some(work::Approval { permission: approval.permission(), mode }),
-        workflow: None,
-        place,
-    };
-    Ok((approval, setup))
-}
-
-pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let p = me.principal;
-    let message = message(args)?;
-    let (approval, mut setup) = setup_of(me.ceiling(), args)?;
-    let cfg = match args["botId"].as_str() {
-        Some(bot) => Some(usable(hub, p, bot).ok_or_else(not_found)?),
-        None if !p.plain_threads => return Err(denied("this app may only start threads on bots")),
-        None if setup.backend.is_none() => return Err(invalid("a thread without a bot names its agent")),
-        None => None,
-    };
-    setup.cwd = args["folder"].as_str().map(|f| folder(hub, p, cfg.as_ref(), f)).transpose()?;
-    let bot = match &cfg {
-        Some(cfg) => cfg.id.clone(),
-        None => work::plain::owner(hub).await?,
-    };
-    let (started, owner) = (by(me, approval), bot.clone());
-    let (launched, replayed) = calls::once_blocking(hub, me, "thread_launch", args, move |hub| {
-        room(hub, &started.client)?;
-        let task = external::launch(hub, &owner, &message, setup, &started)?;
-        Ok(json!({"botId": owner, "taskId": task}))
-    })
-    .await?;
-    let properties = json!({"agent": args["agent"].as_str().or(cfg.as_ref().map(|c| c.backend.as_str())),
-        "plain": cfg.is_none(), "folder": args["folder"].is_string(), "approval": approval, "replayed": replayed,
-        "cloud": p.cloud});
-    crate::analytics::capture(
-        hub,
-        crate::analytics::Event::McpThreadLaunched,
-        properties.as_object().cloned().unwrap_or_default(),
-    );
-    let status = launched["taskId"].as_str().and_then(|t| external::target(hub, &bot, t)).map(|t| t.status);
-    Ok(json!({"thread": launched, "status": status, "replayed": replayed,
-        "note": "It runs on its own: follow it with thread_wait, then thread_read. Approvals are the user's, in Codync."}))
 }
 
 pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
@@ -365,11 +270,6 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         _ => Err(invalid("action: list, read or answer")),
     }
 }
-
-mod follow;
-mod list;
-pub use follow::wait;
-pub use list::list;
 
 #[cfg(test)]
 mod tests;

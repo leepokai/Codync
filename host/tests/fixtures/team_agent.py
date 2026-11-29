@@ -132,8 +132,12 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     asks = ("ASK ", "ASK_HOLD ", "ASK_AFTER_MESSAGE ", "ASK_PERMISSION ", "ASK_TWICE ")
-    # An app's message in a thread follows a note naming the app, and Codync's note comes after it.
-    asked = next((line for line in reversed(text.split("\n")) if line.startswith(asks)), None)
+    # An app's message in a thread follows a note naming the app, and Codync's note comes after it:
+    # the ask runs from its line to the end of its paragraph, so a question can span lines.
+    asked = next(
+        (p[p.index(line) :] for p in reversed(text.split("\n\n")) for line in p.split("\n") if line.startswith(asks)),
+        None,
+    )
     if asked:
         # ASK <question>|<option>|<option>[|<recommended>]: one card, and its answer as this turn's reply.
         # ASK_TWICE asks again when the first call comes back.

@@ -340,6 +340,43 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
 }
 
 #[tokio::test]
+async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
+    let hub = hub();
+    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    let full = app("a", Level::Full, &[Scope::Threads]);
+    // Its own thread that ended long ago, in the archive with its thread bot parked.
+    put_task(&hub, "b1", "old", "thread-o", Some(("a", Level::Ask)), json!({}));
+    let mut old: Value = serde_json::from_str::<Vec<Value>>(&hub.store.kv_get("work.b1").unwrap()).unwrap().remove(0);
+    (old["status"], old["endedAt"]) = (json!("stopped"), json!(5));
+    hub.store.kv_set("work.b1", "[]").unwrap();
+    hub.store.archive_tasks("b1", &[("old".into(), Some("thread-o".into()), 5, old.to_string())]).unwrap();
+    hub.store.park_thread(&hub.store.bot("thread-o").unwrap().unwrap().config).unwrap();
+    // As many of its threads as it may have are going: the message is refused.
+    for n in 0..MAX_LIVE {
+        put_task(&hub, "b1", &format!("live-{n}"), &format!("thread-{n}"), Some(("a", Level::Ask)), json!({}));
+    }
+    let send = json!({"botId": "b1", "taskId": "old", "message": "again"});
+    assert_eq!(refused(&hub, &full, "thread_send", send).await, Code::RateLimited);
+    assert!(hub.store.archived_task("b1", "old").unwrap().is_some(), "it stays in the archive");
+    assert!(hub.store.parked_thread("thread-o").unwrap().is_some(), "its thread stays parked");
+    let boxed: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    assert!(boxed.iter().all(|t| t["id"] != "old"), "and never comes back to the box");
+}
+
+#[tokio::test]
+async fn each_session_without_a_token_has_its_own_calls_a_minute() {
+    let hub = hub();
+    let session = |s: &str| Principal { session: Some(s.into()), ..app("local", Level::ReadOnly, &[Scope::Threads]) };
+    let (s1, s2) = (session("s1"), session("s2"));
+    for _ in 0..calls::CALLS_PER_MINUTE {
+        call(&hub, &s1, "worker_capabilities", &json!({})).await.unwrap();
+    }
+    assert_eq!(refused(&hub, &s1, "worker_capabilities", json!({})).await, Code::RateLimited);
+    assert!(call(&hub, &s2, "worker_capabilities", &json!({})).await.is_ok(), "another session's calls count apart");
+}
+
+#[tokio::test]
 async fn thread_wait_sees_progress_on_any_entry_not_only_the_newest() {
     let hub = hub();
     hub.store.save_bot(&bot_cfg("b1")).unwrap();

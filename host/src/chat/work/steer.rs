@@ -170,12 +170,27 @@ fn standing(hub: &Hub, cfg: &BotConfig, tasks: &[Task], id: &str, closed: Option
 /// Waiting task `id` no longer follows the task it was to go on after: it works in that task's project, not its thread.
 fn stop_following(tasks: &mut [Task], id: &str) -> Result<()> {
     let before = find(tasks, id)?.after.take();
-    let project = before.and_then(|before| tasks.iter().find(|i| i.id == before)).and_then(|i| i.setup.cwd.clone());
+    let project = before.and_then(|before| project_of(tasks, &before));
     let task = find(tasks, id)?;
     if task.setup.cwd.is_none() {
         task.setup.cwd = project;
     }
     Ok(())
+}
+
+/// The project task `id` works in when it names none: the one of the work it follows, down the chain
+/// (`dispatch::keep_setup` passes it on only as each one joins its thread). None: the bot's default.
+fn project_of(tasks: &[Task], id: &str) -> Option<String> {
+    let mut at = tasks.iter().find(|i| i.id == id);
+    // A chain is as long as the box at most: a loop in it stops there.
+    for _ in 0..tasks.len() {
+        let task = at?;
+        if let Some(cwd) = &task.setup.cwd {
+            return Some(cwd.clone());
+        }
+        at = task.after.as_deref().and_then(|before| tasks.iter().find(|i| i.id == before));
+    }
+    None
 }
 
 /// Why `bot`'s task `id` still waits after `steer_task now`, in words for the bot; none once it works.
@@ -190,8 +205,14 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<&'static str
         Standing::Start | Standing::Join(_) => AFTER_TURN,
         Standing::Wait(Wait::Usage) => NEAR_LIMIT,
         Standing::Wait(Wait::After) => FOLLOWS,
-        // Its own work could give way, yet cutting in left it waiting: a thread that gave way still ends its turn.
-        Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(&mut tasks, None, None).ok()?.is_some() => STOPPING,
+        // A thread that gave way, or was told to stop, still ends its turn.
+        Standing::Wait(Wait::Next | Wait::Behind { .. })
+            if dispatch::capacity(hub, &cfg, &tasks, None).running > tasks::working(&tasks) =>
+        {
+            STOPPING
+        }
+        // Its own work could give way, yet one seat freed would leave none: more works than the ceiling.
+        Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(&mut tasks, None, None).ok()?.is_some() => OVER,
         Standing::Wait(Wait::Next | Wait::Behind { .. }) => NO_GIVER,
     })
 }
@@ -205,6 +226,9 @@ const FOLLOWS: &str = "It still follows the unfinished work named in its after, 
                        now, name another working task with insteadOf, or stop one with steer_task stop.";
 const STOPPING: &str = "It is first in line and takes the next seat that frees: the work that gave way to it, or was \
                         told to stop, still ends its turn first.";
+const OVER: &str = "It is first in line, but more work runs than Threads at once allows (the user wrote to a thread \
+                    that had ended, or lowered the number), so even one giving way would leave no seat free: it starts \
+                    once enough of it ends.";
 const NO_GIVER: &str = "It is first in line, but every seat is taken by work that can't give way (a routine's run or \
                         another bot's request): it starts when one ends. Stop one with steer_task stop to start it now.";
 const HELD: &str = "It is first in line, but can't start yet: a run of its routine is under way, or the worktree it \
@@ -340,6 +364,26 @@ mod tests {
         let refused = giver(&mut tasks, Some("b"), Some("b")).expect_err("named");
         assert!(refused.to_string().contains("the work it follows"), "{refused}");
         assert_eq!(giver(&mut tasks[1..], None, Some("b")).expect("none").as_deref(), None);
+    }
+
+    #[test]
+    fn a_task_that_stops_following_finds_the_project_down_the_chain() {
+        // A works in /api; B follows A and hasn't joined it yet, so it names none; C follows B.
+        let mut a = working("a", 1, "bot");
+        a.setup.cwd = Some("/projects/api".into());
+        let follow = |id: &str, before: &str| {
+            let mut task = working(id, 2, "bot");
+            task.status = Status::Waiting;
+            task.after = Some(before.into());
+            task
+        };
+        let mut tasks = [a, follow("b", "a"), follow("c", "b")];
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!((tasks[2].after.as_deref(), tasks[2].setup.cwd.as_deref()), (None, Some("/projects/api")));
+        // A loop in the chain ends the look: the bot's default project.
+        let mut looped = [follow("x", "y"), follow("y", "x"), follow("z", "x")];
+        stop_following(&mut looped, "z").expect("found");
+        assert_eq!(looped[2].setup.cwd, None);
     }
 
     #[test]

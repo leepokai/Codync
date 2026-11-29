@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// The account's cloud assistant apps (ChatGPT, Claude, …), each with its name, address and domain, the same on every
-/// computer. Renamed (a new address; what it may do doesn't change) or forgotten from its `⋯` menu: an account name,
+/// computer, and how many letters wait for it on this computer. Renamed (a new address; what it may do doesn't change) or forgotten from its `⋯` menu: an account name,
 /// not access, so a phone may change it too. The computer is the `BotStore` in the environment.
 struct CloudAssistantsCard: View {
     let assistants: [NetworkView.CloudAssistant]
@@ -41,13 +41,21 @@ struct CloudAssistantsCard: View {
         }
     }
 
+    /// Its address and domain, then how many letters wait for it here, while some do (never their text).
+    private func detail(_ assistant: NetworkView.CloudAssistant) -> String {
+        guard let unread = assistant.unread, unread > 0 else { return assistant.detail }
+        return assistant.detail + " · " + L10n.fill(L10n.tr(unread == 1 ? "{count} letter waiting" : "{count} letters waiting"), ["count": "\(unread)"])
+    }
+
     /// Its name, then its address and domain; `⋯` to rename or forget it.
     private func row(_ assistant: NetworkView.CloudAssistant) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "cloud").foregroundStyle(Palette.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: assistant.label).foregroundStyle(Palette.text).lineLimit(1)
-                Text(verbatim: assistant.detail).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                // Wraps, so a long address or domain never hides the count at its end.
+                Text(verbatim: detail(assistant)).font(.caption).foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)

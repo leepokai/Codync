@@ -584,6 +584,36 @@ async fn a_session_a_rule_opens_takes_letters_from_another_computer_in_its_mailb
     laptop.wait_for(&lead, answered).await;
 }
 
+#[tokio::test]
+async fn a_computer_called_cloud_is_named_with_its_network_and_x_at_cloud_is_a_cloud_assistant() {
+    let (desk, laptop) = (Host::start().await, Host::start().await);
+    desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+    let invite = desk.call("networkInvite", json!({})).await["invite"].as_str().unwrap().to_owned();
+    laptop.call("networkJoin", json!({"invite": invite, "name": "cloud", "connector": "private"})).await;
+    let reviewer = desk.bot("Reviewer").await;
+    laptop.bot("Lead").await;
+    let network = desk.call("networkStatus", json!({})).await["networks"][0]["name"].as_str().unwrap().to_owned();
+    let list = json!({"botId": reviewer, "name": "list_bots", "arguments": {"computer": "cloud"}});
+    let row = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let bots = desk.call("teamCall", list.clone()).await;
+            if let Some(row) = bots["bots"].as_array().and_then(|b| b.first()).cloned() {
+                return row;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the desk never listed the computer called cloud");
+    let id = row["id"].as_str().unwrap();
+    assert!(id.ends_with(&format!("@cloud.{network}")), "always with its network: {row}");
+    // Bare, `@cloud` is a cloud assistant's address, never that computer.
+    let to_cloud =
+        json!({"botId": reviewer, "name": "message_bot", "arguments": {"botId": "lead@cloud", "message": "hi"}});
+    let refused = desk.refused("teamCall", to_cloud).await;
+    assert!(refused.contains("no cloud assistant is called lead@cloud"), "{refused}");
+}
+
 /// What `codync-host network hook <agent>` prints, fed `stdin`, against the host on `port` with `home`'s token.
 async fn hook(home: &std::path::Path, port: &str, agent: &str, stdin: &str, env: &[(&str, &str)]) -> String {
     use tokio::io::AsyncWriteExt;

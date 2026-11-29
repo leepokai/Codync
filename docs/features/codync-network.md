@@ -183,7 +183,11 @@ that was off learns of a removal.
   another session lists it, never stored. Display only.
 - **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `message_bot` to a session's address leaves a letter;
   `check_inbox` (`waitSecs` up to 50) returns them, each inside a random boundary with a note that they aren't the
-  user's words, and counts them read. Every tool result carries `you` (the address) and, with mail waiting,
+  user's words, with a `cursor`; they stay until the session's MCP server, once it wrote the result, acknowledges the
+  read (`ack_inbox`, `network/sessions/inbox.rs`). A read never acknowledged (the agent was gone) comes back once,
+  marked `again`, and goes a day later. Bots' replies to the session's own requests are letters too (`status`,
+  `replyTo` = the request); `read_replies` is a deprecated alias. A session may also write to the account's cloud
+  assistants (`chatgpt@cloud`, [mailboxes](cloud-assistants.md#mailboxes)), whose answers come to its inbox. Every tool result carries `you` (the address) and, with mail waiting,
   `unread` (a count, never text). The tier is `pull`, `turn` once its agent runs our hook, or `push` once its MCP server waits (below); it only rises.
 - **Turn tier** (`codync-host network hook <codex|copilot|grok>`, local API `networkHook`, loopback only): the
   agent's `PostToolUse` and `Stop` hooks run it with the hook's JSON on stdin (`hook_event_name`, `session_id`,
@@ -354,7 +358,7 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 - Shared networks (other people's computers): rules are per network, but which bots are offered is one switch per
   bot for all networks; a per-network list of offered bots comes with networks shared with other people.
 - Bots can't reach Claude Code or Codex sessions on another computer through the host (the standalone daemon can);
-  those sessions reach the bots with `codync-host mcp network`, and the replies wait for `read_replies`.
+  those sessions reach the bots with `codync-host mcp network`, and the replies wait in their inbox (`check_inbox`).
 - Each computer's share of the roster is capped (256 entries) and keeps its oldest: an owner or admin that has
   made 256 admissions, promotions and removals can't make more. Hellos sending changes since the last one, instead
   of the whole roster, would lift the cap.

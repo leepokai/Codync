@@ -113,11 +113,12 @@ class NetworkTest {
     @Test fun `cloud assistants read what the host says`() {
         val read = NetworkView.decode(WireJson.parseToJsonElement("""
             {"joined": false, "cloudAssistants": [
-              {"clientId": "https://chatgpt.com/c.json", "address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "lastSeenAt": 1},
+              {"clientId": "https://chatgpt.com/c.json", "address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "lastSeenAt": 1, "unread": 3},
               {"clientId": "zUoJne5k", "address": "assistant", "label": "Cloud assistant", "domain": null}]}
         """))
         assertTrue("the account's assistant apps alone are worth showing", read.shown)
         assertEquals(listOf("chatgpt@cloud · chatgpt.com", "assistant@cloud"), read.cloudAssistants.map { it.detail })
+        assertEquals("a host before mailboxes sends no count", listOf(3, 0), read.cloudAssistants.map { it.unread })
         assertFalse(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": false, "cloudAssistants": []}""")).shown)
     }
 }

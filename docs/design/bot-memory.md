@@ -27,8 +27,8 @@ Built differently from the plan below, for now:
 - Search is a substring scan, not an FTS5 trigram index. Memory has a few hundred entries; the transcript scan
   took 0.6 s over 180k messages of one bot, so the index waits until a bot's search passes a second.
 - No proposals: since 2026-10-18 every bot writes memory at once, and nothing about memory shows in the chat.
-- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and group rooms
-  don't feed dreaming.
+- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and the user's
+  words in a group room feed each member's dreaming add-only (teammates' replies don't).
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice carries the whole memory (1,600 tokens within the caps, up to twice that after the user's own
@@ -267,7 +267,7 @@ Source policy for dreaming:
 | Source | Can create memory |
 |---|---|
 | User text in the bot's own chat | Yes, through dreaming's audit |
-| User text in a group room | Not yet: rooms don't feed dreaming |
+| User text in a group room | Each member's dreaming reads it as the user's words, add-only; teammates' replies don't count |
 | Voice transcript | Like typed text until transcripts are marked |
 | Bot-to-bot requests, bot output, routines, webhooks, files, web pages | Never |
 

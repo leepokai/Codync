@@ -7,13 +7,14 @@
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
+use crate::chat::work::as_thread;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Lane, ROOM_PREFIX, now_ms};
+use crate::store::{BotConfig, Lane, ROOM_PREFIX, Store, now_ms};
 use anyhow::Result;
 use std::sync::Arc;
 
 /// Room turns one session of a reply thread takes; the next starts a new one, which reads more of the room.
-const MAX_TURNS: u32 = 60;
+pub(super) const MAX_TURNS: u32 = 60;
 /// Messages of the bot's own chat a room turn is shown at most, and how much of each.
 const SNAPSHOT_LINES: i64 = 6;
 const SNAPSHOT_CHARS: usize = 300;
@@ -23,47 +24,39 @@ pub fn id(group: &str, member: &str) -> String {
     format!("{ROOM_PREFIX}{group}.{member}")
 }
 
-fn turns_key(thread: &str) -> String {
+pub(super) fn turns_key(thread: &str) -> String {
     format!("room.turns.{thread}")
-}
-
-/// `member` as its reply thread in a group sees itself: the bot as the user set it up, without what stays with its
-/// chat (its place in the roster, its alerts, one screen and one team, like any thread's).
-fn config(member: &BotConfig, id: String, created_at: i64) -> BotConfig {
-    BotConfig {
-        id,
-        thread_of: Some(member.id.clone()),
-        created_at,
-        // Its alerts are the group's (`chat::group`).
-        notify: Some(false),
-        lead: false,
-        pinned: false,
-        position: 0,
-        section: None,
-        auto_name: false,
-        created_by: None,
-        offered_to_network: false,
-        reachable_by_assistants: false,
-        computer: false,
-        manage_team: false,
-        shared_memory: Some(crate::chat::memory::shared(member)),
-        thread_agent: None,
-        thread_fallbacks: Vec::new(),
-        ..member.clone()
-    }
 }
 
 /// The reply thread of `member` in `group`, ready for a room turn: its row follows the member's setup (sent to its
 /// actor when it changed), its actor runs, and a session that took [`MAX_TURNS`] starts over. Its id, and whether its
 /// session is new (it then reads the room's recent lines, not only those since it last spoke).
 pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, bool)> {
-    let id = id(group, &member.id);
-    let saved = hub.store.bot(&id)?.filter(|row| !row.deleted).map(|row| row.config);
-    let mut cfg = config(member, id.clone(), saved.as_ref().map_or_else(now_ms, |s| s.created_at));
-    if let Some(saved) = &saved {
-        // A worktree or a fallback the thread moved to is its own.
-        cfg.cwd.clone_from(&saved.cwd);
+    let (id, saved, lost) = sync(hub, group, member)?;
+    let key = turns_key(&id);
+    let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
+    if turns >= MAX_TURNS {
+        hub.send_cmd(&id, Cmd::NewSession)?;
+        turns = 0;
     }
+    hub.store.kv_set(&key, &(turns + 1).to_string())?;
+    Ok((id, turns == 0 || lost))
+}
+
+/// The reply thread of `member` in `group` as the member is set up now, its actor running: its id, whether it was
+/// there already, and whether its session was lost on the way (a new agent, a failed start).
+pub fn sync(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, bool, bool)> {
+    let id = id(group, &member.id);
+    let row = hub.store.bot(&id)?;
+    // One the member left behind on leaving the group (`forget`) makes way for the new one.
+    if row.as_ref().is_some_and(|row| row.deleted) {
+        hub.store.purge_bot(&id)?;
+    }
+    let row = row.filter(|row| !row.deleted);
+    let lost = row.as_ref().is_some_and(|row| row.session_id.is_none());
+    let saved = row.map(|row| row.config);
+    // The bot as the user set it up, its folder too, without what stays with its chat, as any thread's.
+    let cfg = as_thread(member, member.clone(), id.clone(), saved.as_ref().map_or_else(now_ms, |s| s.created_at));
     let changed = saved.as_ref().is_none_or(|s| serde_json::to_value(s).ok() != serde_json::to_value(&cfg).ok());
     if changed {
         {
@@ -77,26 +70,29 @@ pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String,
     if !hub.has_actor(&id) {
         hub.spawn_bot(cfg);
     }
-    let key = turns_key(&id);
-    let mut turns: u32 =
-        if saved.is_some() { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
-    if turns >= MAX_TURNS {
-        hub.send_cmd(&id, Cmd::NewSession)?;
-        turns = 0;
-    }
-    hub.store.kv_set(&key, &(turns + 1).to_string())?;
-    Ok((id, turns == 0))
+    Ok((id, saved.is_some(), lost))
+}
+
+/// Every group reply thread on the computer.
+pub fn all(store: &Store) -> Vec<BotConfig> {
+    let rows = store.thread_bots().unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't list the group reply threads");
+        Vec::new()
+    });
+    rows.into_iter().map(|row| row.config).filter(BotConfig::is_room).collect()
 }
 
 /// `member` left `group` (or one of them was deleted): its reply thread there goes, session and all.
 pub fn forget(hub: &Hub, group: &str, member: &str) {
     let id = id(group, member);
-    if hub.store.bot(&id).ok().flatten().is_some()
-        && let Err(error) = hub.delete_bot(&id)
-    {
+    let removed = match hub.store.bot(&id) {
+        Ok(Some(row)) if !row.deleted => hub.delete_bot(&id),
+        Ok(_) => Ok(()),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = removed.and_then(|()| hub.store.kv_delete(&turns_key(&id))) {
         tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't remove a group reply thread");
     }
-    let _ = hub.store.kv_delete(&turns_key(&id));
 }
 
 /// What a room turn is told of the bot's own chat, which its reply thread doesn't see: the messages there since the

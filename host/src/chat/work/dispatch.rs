@@ -433,15 +433,25 @@ fn checkouts(hub: &Hub, tasks: &[Task], except: &str) -> Vec<std::path::PathBuf>
 /// A thread bot for `cfg`: its config (on the threads' own agent, in Advisor mode) with what `task`'s `setup`
 /// changes, without what stays with the chat: it works in `task.folder(cfg)` and has no projects.
 fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
-    BotConfig {
-        id: format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()),
+    let base = BotConfig {
         cwd: task.folder(cfg),
         // Its folder is its own: the bot's projects are the bot's to send work to, with their shared folders.
         projects: Vec::new(),
         shared_folders: std::collections::BTreeMap::new(),
+        ..task.setup.over(&fallback::threads(cfg))
+    };
+    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+}
+
+/// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
+/// here, a group reply thread in `chat::group::thread`).
+pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+    BotConfig {
+        id,
         thread_of: Some(cfg.id.clone()),
-        created_at: now_ms(),
-        // Its alerts are its bot's: the cards it raises in the chat, and the turn its report starts there.
+        created_at,
+        // Its alerts are its bot's (or its group's): the cards it raises in the chat, and the turn its report starts
+        // there.
         notify: Some(false),
         lead: false,
         pinned: false,
@@ -460,7 +470,7 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         // A thread runs no threads of its own.
         thread_agent: None,
         thread_fallbacks: Vec::new(),
-        ..task.setup.over(&fallback::threads(cfg))
+        ..base
     }
 }
 

@@ -109,8 +109,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Reconfigure(mut base) => {
-                // A thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`) keep it.
-                if self.cfg.is_thread() {
+                // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
+                // keep it. A group reply thread answers in its bot's.
+                if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
                 let old = std::mem::replace(&mut self.base, *base);

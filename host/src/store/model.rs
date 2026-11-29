@@ -256,6 +256,11 @@ pub fn is_thread_id(id: &str) -> bool {
     id.starts_with(THREAD_PREFIX) || id.starts_with(OLD_THREAD_PREFIX)
 }
 
+/// Whether `id` is a group reply thread's (`chat::group::thread`).
+pub fn is_room_id(id: &str) -> bool {
+    id.starts_with(ROOM_PREFIX)
+}
+
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
@@ -267,7 +272,12 @@ impl BotConfig {
 
     /// A group reply thread (`chat::group::thread`): its bot answering one group, outside the box.
     pub fn is_room(&self) -> bool {
-        self.is_thread() && self.id.starts_with(ROOM_PREFIX)
+        self.is_thread() && is_room_id(&self.id)
+    }
+
+    /// A thread of the bot's box, on a task: a thread that isn't a group reply thread.
+    pub fn in_box(&self) -> bool {
+        self.is_thread() && !self.is_room()
     }
 
     /// The bot it is to the user: a thread's bot, else itself.

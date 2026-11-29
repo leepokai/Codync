@@ -269,7 +269,8 @@ impl Actor {
         push::notify(
             &self.hub,
             &target,
-            (!self.cfg.is_thread()).then_some(self.cfg.id.as_str()),
+            // A group reply thread's card is its bot's, who asks in the room.
+            (!self.cfg.in_box()).then_some(self.author()),
             &format!("{} needs you", self.cfg.name),
             title,
             AlertKind::NeedsInput,

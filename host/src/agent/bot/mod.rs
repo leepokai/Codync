@@ -444,7 +444,7 @@ impl Actor {
         match session {
             // A thread's session is spent like a run's; a task that follows reopens it. A group reply thread keeps its
             // agent for the room's next turn, as a bot does for its chat.
-            Some(sid) if routine || (self.cfg.is_thread() && !self.cfg.is_room()) => self.release_spent(&sid).await,
+            Some(sid) if routine || self.cfg.in_box() => self.release_spent(&sid).await,
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }

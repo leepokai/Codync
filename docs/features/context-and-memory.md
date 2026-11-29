@@ -216,7 +216,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex-acp.md)). The turn's end waits for the agent's answer,
   at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
-  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine, a room or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
+  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
   never goes out, its files are deleted and the chat hides it (`removed`).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
@@ -243,12 +243,13 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   starts fresh, but its memory remains.
 - Memory search is a substring scan, not semantic vectors. A voice call's transcript feeds dreaming from the call's
   line: what the user said counts as their own words (spoken, not typed), the voice's lines and what it relayed to
-  the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). Group rooms don't
-  feed dreaming.
+  the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). In a group room, the
+  user's words feed each member's dreaming (add-only, as from any turn outside its own chat; `Store::conversation_since`
+  reads the member's groups), with the member's own replies there as context; teammates' replies don't.
 - `search_history` covers the bot's own chat, not group chats it took part in. It finds messages by words, or
   reads back from a message id (`from`, then each page's `next`); `search_memory` gives each `MEMORY.md` line's
   source message, so a bot can check where a memory came from.
 - A bot told by something it read in the user's own turn (a web page, a file) can still change or take out
   memory; routines, rooms and other bots can't.
 
-A reply stays in its chat's session, and its quote stays out of what memory takes as the user's words; see [groups and replies](groups-and-replies.md). Group and delegated requests don't feed dreaming.
+A reply stays in its chat's session, and its quote stays out of what memory takes as the user's words; see [groups and replies](groups-and-replies.md). The user's words in a group feed each member's dreaming (add-only); delegated requests don't feed it.

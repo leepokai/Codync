@@ -142,18 +142,21 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
 
 /// The user's messages since the bookmark, a call's spoken lines each counting as one.
 fn waiting(store: &Store, bot: &str) -> usize {
-    store.conversation_since(bot, &groups(store, bot), bookmark(store, bot), READ_LIMIT).map_or(0, |entries| {
+    let entries =
+        groups(store, bot).and_then(|groups| store.conversation_since(bot, &groups, bookmark(store, bot), READ_LIMIT));
+    entries.map_or(0, |entries| {
         entries.iter().map(|e| if e.kind == EntryKind::User.as_str() { 1 } else { spoken(e).count() }).sum()
     })
 }
 
 /// The groups `bot` is in: what the user says there is the user's words to it too (add-only, as from any turn
 /// outside its own chat), and its replies there are its own.
-fn groups(store: &Store, bot: &str) -> Vec<String> {
-    let rows = store.bots().unwrap_or_default().into_iter();
-    rows.filter(|r| !r.deleted && r.config.is_group() && r.config.members.iter().any(|m| m == bot))
+fn groups(store: &Store, bot: &str) -> Result<Vec<String>> {
+    let rows = store.bots()?.into_iter();
+    Ok(rows
+        .filter(|r| !r.deleted && r.config.is_group() && r.config.members.iter().any(|m| m == bot))
         .map(|r| r.config.id)
-        .collect()
+        .collect())
 }
 
 /// What the user said on a call (`chat::calls`), from the voice's transcript.
@@ -214,7 +217,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     let shared = super::shared(&cfg);
     let _turn = if shared { Some(SHARED.lock().await) } else { None };
     let after = bookmark(&hub.store, bot_id);
-    let entries = hub.store.conversation_since(bot_id, &groups(&hub.store, bot_id), after, READ_LIMIT)?;
+    let entries = hub.store.conversation_since(bot_id, &groups(&hub.store, bot_id)?, after, READ_LIMIT)?;
     let read = within_batch(&entries);
     let more = read.len() < entries.len() || i64::try_from(entries.len()).is_ok_and(|n| n == READ_LIMIT);
     let last_seq = read.last().map_or(after, |e| e.seq);

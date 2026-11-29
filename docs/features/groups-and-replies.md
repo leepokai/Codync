@@ -17,7 +17,8 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `workingChat` (where the running turn talks). A group's
+  same computer; no nested groups), `workingChat` (where the running turn talks; a member's room turns run in its reply thread, so they
+  show on the group, not on the member). A group's
   `status` / `activity` are its busy member's (`"Alice: Writing a reply…"`); its `lastMessage`
   names who spoke (`"Alice: …"`).
 - Entry: `data.author` (the bot that wrote it; every agent-made entry has one); on a reply,
@@ -79,7 +80,8 @@ quotes itself.
   spoke). Removing the member from the group, deleting the member or deleting the group deletes it.
   It carries the bot's instructions (`context::render_room`: who the bot is, its memory and folders,
   the room it answers) and runs on the bot's own agent and settings, copied from the bot before each
-  room turn; like any thread it has no computer use or Manage the team. Since it can't see the bot's
+  room turn; like any thread it gets computer use and Manage the team when the bot has them, under the
+  computer lock and the team lock ([work](work.md)). Since it can't see the bot's
   chat, each prompt opens with what was said there since the member last spoke in the room (the
   newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
   The prompt goes on with who's in the room and what was said since it last spoke there, framed as
@@ -103,7 +105,8 @@ quotes itself.
   A group's `status` / `activity` are its members' reply threads'. One "done" push per room turn.
 - What the user says in a group reaches the member's dreaming as the user's words, with the member's
   own replies there (`Store::conversation_since` reads the groups it is in), add-only as before: a
-  room turn can add to memory but not change or remove it.
+  room turn can add to memory but not change or remove it. The member's own chat no longer holds what was
+  said in the room: it knows only what dreaming has recorded in memory by then.
 - Files sent to a group are kept in the group's data folder (`~/.codync/bots/<group>/uploads`);
   each member's prompt lists their paths under the user's line.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's

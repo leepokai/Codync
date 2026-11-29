@@ -205,7 +205,7 @@ pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()>
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a
 /// thread on a task the bot handed out, which is told the task alone.
 pub fn as_bot(cfg: &BotConfig, source: &Source) -> bool {
-    !cfg.is_thread() || cfg.is_room() || !source.is_bot()
+    !cfg.in_box() || !source.is_bot()
 }
 
 /// What a thread on a handed-out task is told of itself.
@@ -470,7 +470,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
         format!("Current description: {}", or_none(&identity.description, "(no description)")),
         skills.to_owned(),
         // A thread has none: the bot's projects are the bot's to send work to.
-        if cfg.is_thread() && !cfg.is_room() { String::new() } else { projects_line(&identity.projects) },
+        if cfg.in_box() { String::new() } else { projects_line(&identity.projects) },
         role.to_owned(),
         "Use this identity until a future conversation summary folds it into the Agent profile section.".to_owned(),
         "</agent_profile_update>".to_owned(),

@@ -378,31 +378,72 @@ async fn the_room_and_a_members_own_chat_never_wait_on_each_other() {
     assert_eq!(room.hub.runtime(&thread).status, BotStatus::Working, "Stop in its own chat leaves the room turn");
     crate::api::dispatch(&room.hub, &Caller::Local, "stop", json!({"botId": room.group})).await.unwrap();
     room.until(|| room.hub.runtime(&thread).status != BotStatus::Working, "the group's Stop ends it").await;
-    assert!(room.replies(&main).is_empty());
+    assert_eq!(room.replies(&main), [] as [(String, String); 0]);
     room.shutdown().await;
 }
 
-/// One reply thread per member and group, whose session goes on across room turns; it goes when the member leaves.
+/// One reply thread per member and group, whose session goes on across room turns until it took `MAX_TURNS`; it goes
+/// when the member leaves, and a new one answers when it comes back.
 #[tokio::test]
 async fn a_reply_thread_keeps_its_session_and_goes_with_the_member() {
     let room = Room::new();
-    room.send("@a first", None).await;
-    room.settle().await;
+    let ask = async |text: &str| {
+        room.send(text, None).await;
+        room.settle().await;
+        let prompts = std::fs::read_to_string(room.dir.join("a/prompts.jsonl")).unwrap();
+        prompts.lines().last().unwrap().to_owned()
+    };
+    // The sessions `a`'s agent began (the fixture names every session alike); its own chat stays quiet here.
+    let begun = || {
+        let log = std::fs::read_to_string(room.dir.join("a/sessions.jsonl")).unwrap_or_default();
+        log.lines().filter(|l| l.contains("\"session/new\"")).count()
+    };
     let thread = room.thread("a");
-    let session = || room.hub.store.bot(&thread).unwrap().and_then(|r| r.session_id);
-    let first = session().expect("a session");
-    room.send("@a second", None).await;
-    room.settle().await;
-    assert_eq!(session().as_deref(), Some(first.as_str()), "the same session");
-    let prompts = std::fs::read_to_string(room.dir.join("a/prompts.jsonl")).unwrap();
-    assert!(prompts.lines().last().unwrap().contains("User: @a second"), "{prompts}");
+    let row = || room.hub.store.bot(&thread).unwrap().filter(|r| !r.deleted);
+    ask("@a first").await;
+    assert_eq!(begun(), 1);
+    let prompt = ask("@a second").await;
+    assert_eq!(begun(), 1, "the same session");
+    assert!(prompt.contains("User: @a second") && !prompt.contains("@a first"), "only what's new: {prompt}");
     // What the user said in the room reaches the member's dreaming as the user's words.
     let read = room.hub.store.conversation_since("a", std::slice::from_ref(&room.group), 0, 100).unwrap();
     assert!(read.iter().any(|e| e.data["text"] == "@a second"));
 
+    // A session that took its room turns starts over, and reads the room's recent lines again.
+    room.hub.store.kv_set(&thread::turns_key(&thread), &thread::MAX_TURNS.to_string()).unwrap();
+    let prompt = ask("@a third").await;
+    assert_eq!(begun(), 2, "a new session");
+    assert!(prompt.contains("@a first"), "a new session reads the room: {prompt}");
+
     room.hub.update_bot(&json!({"id": room.group, "members": ["b"]})).unwrap();
-    assert!(room.hub.store.bot(&thread).unwrap().is_none_or(|r| r.deleted), "it left with the member");
+    assert!(row().is_none(), "it left with the member");
+    // Back in the group, the member answers from a new reply thread, which keeps its session in turn.
+    room.hub.update_bot(&json!({"id": room.group, "members": ["a", "b"]})).unwrap();
+    ask("@a fourth").await;
+    assert_eq!(begun(), 3, "a new thread, a new session");
+    let prompt = ask("@a fifth").await;
+    assert_eq!(begun(), 3, "the new thread keeps its session");
+    assert!(!prompt.contains("@a fourth"), "only what's new: {prompt}");
+    assert!(row().is_some_and(|r| r.config.is_room() && r.session_id.is_some()));
+
+    // The group's deletion takes its reply threads with it.
+    room.hub.delete_bot(&room.group).unwrap();
+    assert!(row().is_none() && room.hub.store.kv_get(&thread::turns_key(&thread)).is_none());
     room.shutdown().await;
+}
+
+/// A card in a group waits on the reply thread of the member that raised it; a thread's on that thread.
+#[test]
+fn a_card_in_a_group_is_answered_by_its_members_reply_thread() {
+    let card = |author: &str, thread: Option<&str>| Entry {
+        bot_id: "g".into(),
+        kind: "permission".into(),
+        data: json!({"author": author, "thread": thread.map(|id| json!({"id": id}))}),
+        ..said("")
+    };
+    assert_eq!(crate::chat::work::card_actor(&card("a", None)), thread::id("g", "a"));
+    assert_eq!(crate::chat::work::card_actor(&card("g", None)), "g", "the chat's own");
+    assert_eq!(crate::chat::work::card_actor(&card("a", Some("thread-1"))), "thread-1");
 }
 
 /// The room stopped waiting for a member that ran long: its answer still asks who it names.

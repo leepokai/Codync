@@ -35,7 +35,7 @@ mod tools;
 mod watch;
 mod worktree;
 
-pub use dispatch::{Wait, dispatch};
+pub use dispatch::{Wait, as_thread, dispatch};
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
@@ -43,7 +43,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 pub use tasks::put_working_for_test;
 pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
-pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, tools};
+pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
@@ -221,7 +221,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
         Vec::new()
     });
     let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| !c.is_room() && c.thread_of.as_deref() == Some(bot)).collect();
+        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -394,7 +394,7 @@ impl TaskMark {
 /// for a bot's own.
 pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
     // A group reply thread's cards go in the room it answers, as the room's other entries do.
-    let bot = cfg.thread_of.clone().filter(|_| !cfg.is_room())?;
+    let bot = cfg.thread_of.clone().filter(|_| cfg.in_box())?;
     let (task, title) = card_task(store, cfg).unzip();
     Some(TaskMark { bot, thread: cfg.id.clone(), title: title.unwrap_or_default(), task })
 }
@@ -432,7 +432,7 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// stay as they are. Nor while work its agent reports still runs ([`Outcome::Waiting`]).
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     // A group reply thread has no task: its room turn's end is the room's (`chat::group`).
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| !cfg.is_room()) else { return false };
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
     let left = matches!(outcome, Outcome::LeftRunning { .. } | Outcome::Waiting { .. });
@@ -707,9 +707,11 @@ pub fn restore(hub: &Arc<Hub>) {
         }
     }
     align_threads(hub);
-    // Every bot with a box, or with a thread bot left to clear away.
+    // Every bot with a box, or with a thread bot left to clear away (a group reply thread isn't the box's).
     let mut bots = tasks::bots(&hub.store);
-    bots.extend(threads.into_iter().filter_map(|thread| thread.config.thread_of));
+    bots.extend(
+        threads.into_iter().filter(|thread| thread.config.in_box()).filter_map(|thread| thread.config.thread_of),
+    );
     bots.sort();
     bots.dedup();
     for bot in &bots {

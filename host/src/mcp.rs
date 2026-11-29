@@ -153,8 +153,6 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     Ok(())
 }
 
-/// The `chat` server's tools, from each part of the host that answers them; a thread's (`thread`) without
-/// `work::chat_only`'s, with `ask_chat`.
 /// Whose `chat` server it is, for what it lists.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ChatOf {
@@ -167,7 +165,7 @@ pub(crate) enum ChatOf {
 
 impl ChatOf {
     pub(crate) fn of(bot: &str) -> Self {
-        if bot.starts_with(crate::store::ROOM_PREFIX) {
+        if crate::store::is_room_id(bot) {
             Self::Room
         } else if crate::store::is_thread_id(bot) {
             Self::Thread
@@ -177,6 +175,8 @@ impl ChatOf {
     }
 }
 
+/// The `chat` server's tools, from each part of the host that answers them: a bot's all of them; a thread's only
+/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`.
 pub(crate) fn chat_tools(chat: ChatOf) -> Value {
     let mut tools = crate::chat::outbox::tools();
     if let Some(list) = tools.as_array_mut() {
@@ -187,13 +187,9 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
-        if chat != ChatOf::Bot {
-            list.retain(|tool| !crate::chat::work::chat_only(tool["name"].as_str().unwrap_or_default()));
-        }
-        match chat {
-            ChatOf::Bot => {}
-            ChatOf::Thread => list.push(crate::chat::work::ask_chat::tool()),
-            ChatOf::Room => list.push(crate::chat::reactions::tool()),
+        list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
+        if chat == ChatOf::Thread {
+            list.push(crate::chat::work::ask_chat::tool());
         }
     }
     tools

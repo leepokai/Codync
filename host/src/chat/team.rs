@@ -10,7 +10,7 @@ use crate::network::Recipient;
 use crate::store::{BotConfig, BotRow, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
-use codync_network::Access;
+use codync_network::{Access, AgentKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -506,19 +506,14 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
         }
         "message_bot" => {
             let (to, message) = message_args(args)?;
-            // A cloud assistant's mailbox here: `x@cloud` always.
-            if let Some(cloud) = cloud_mail::named(hub, to, false)? {
-                return cloud_mail::from_bot(hub, &visible_bot(hub, from)?, turn, &cloud, message);
-            }
-            // A coding agent's session on this computer, by its address, then a cloud assistant by its bare one; a
-            // bot's id or address name wins.
-            if !names_bot(hub, to) {
-                if let Some(session) = hub.network.sessions.by_address(&hub.store, to) {
-                    return remote::to_local_session(hub, &visible_bot(hub, from)?, turn, &session, message);
-                }
-                if let Some(cloud) = cloud_mail::named(hub, to, true)? {
-                    return cloud_mail::from_bot(hub, &visible_bot(hub, from)?, turn, &cloud, message);
-                }
+            // A mailbox here: a cloud assistant's or a coding agent's session's.
+            if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
+                let source = visible_bot(hub, from)?;
+                return if mailbox.kind == AgentKind::Cloud {
+                    cloud_mail::from_bot(hub, &source, turn, &mailbox, message)
+                } else {
+                    remote::to_local_session(hub, &source, turn, &mailbox, message)
+                };
             }
             match hub.network.recipient(to)? {
                 Recipient::There(target) => {

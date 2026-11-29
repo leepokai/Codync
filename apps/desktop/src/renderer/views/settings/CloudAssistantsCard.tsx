@@ -40,7 +40,7 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
             <VStack grow className="settings-stack">
               <Text truncate>{a.label}</Text>
               <Text size="caption" tone="secondary" truncate>
-                {assistantDetail(a, fill(tr('{count} letters waiting'), { count: String(a.unread ?? 0) }))}
+                {assistantDetail(a, fill(tr(a.unread === 1 ? '{count} letter waiting' : '{count} letters waiting'), { count: String(a.unread ?? 0) }))}
               </Text>
             </VStack>
             <DropdownMenu

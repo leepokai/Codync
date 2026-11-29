@@ -2585,5 +2585,6 @@
   "n rename · x forget · esc back": "n umbenennen · x vergessen · esc zurück",
   "↵ save · esc back": "↵ speichern · esc zurück",
   "↵ forget · esc cancel": "↵ vergessen · esc abbrechen",
+  "{count} letter waiting": "{count} Brief wartet",
   "{count} letters waiting": "{count} Briefe warten"
 }

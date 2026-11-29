@@ -89,7 +89,8 @@ for being unseen.
 - **Address**: `chatgpt@cloud`. `x@cloud` (no `.network`) always means the assistant; a computer called `cloud` is
   `x@cloud.<network>`, which listings always show for it. The host keeps the address in `network_handles` (owner
   `cloud:<clientId>`, `Network::claim`) unless a bot or session here already has it: a bare name then means that one
-  (bots, then sessions, then cloud assistants), and `x@cloud` still the assistant.
+  (bots, then sessions, then cloud assistants, all here, before a bot of that name on another computer, which
+  `name@computer` reaches), and `x@cloud` still the assistant.
 - **Who writes**: this computer's bots and sessions, with `message_bot` to `chatgpt@cloud` (or the bare name when
   nothing else here has it); `list_bots` lists the assistants as `kind: cloud` rows ("reads its mail when the user
   next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting

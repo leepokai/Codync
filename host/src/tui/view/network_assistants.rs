@@ -21,7 +21,8 @@ pub(super) fn assistant_text(a: &Value) -> String {
         parts.push(domain.to_owned());
     }
     if let Some(unread) = a["unread"].as_u64().filter(|n| *n > 0) {
-        parts.push(fill(&tr("{count} letters waiting"), &[("count", &unread.to_string())]));
+        let waiting = if unread == 1 { "{count} letter waiting" } else { "{count} letters waiting" };
+        parts.push(fill(&tr(waiting), &[("count", &unread.to_string())]));
     }
     parts.join(" · ")
 }
@@ -101,5 +102,7 @@ mod tests {
         );
         let waiting = json!({"address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "unread": 3});
         assert_eq!(super::assistant_text(&waiting), "ChatGPT · chatgpt@cloud · chatgpt.com · 3 letters waiting");
+        let one = json!({"address": "chatgpt", "label": "ChatGPT", "unread": 1});
+        assert_eq!(super::assistant_text(&one), "ChatGPT · chatgpt@cloud · 1 letter waiting");
     }
 }

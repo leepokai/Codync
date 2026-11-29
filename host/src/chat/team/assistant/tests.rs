@@ -1,8 +1,11 @@
+use super::super::STOPPED;
 use super::super::tests::Fixture;
 use super::*;
+use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 const GPT: &str = "https://chatgpt.com/c.json";
@@ -210,7 +213,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
     crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
     let added = |request: &str| Reply {
         asker: cloud_id(GPT),
-        mailbox: Some(gpt_box()),
+        mailbox: gpt_box(),
         request: request.into(),
         bot: "Coder on laptop".into(),
         from: "coder@laptop".into(),
@@ -248,7 +251,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
     f.shutdown().await;
 }
 
-fn session(kind: codync_network::AgentKind, id: &str) -> Caller {
+fn session(kind: AgentKind, id: &str) -> Caller {
     Caller { kind, session: Some(id.into()), process: "1-test".into(), cwd: "/work/api".into() }
 }
 
@@ -348,7 +351,7 @@ async fn the_cloud_answers_who_it_is_and_an_older_cloud_is_refused() {
 async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
     let f = Fixture::new();
     let hub = &f.hub;
-    let codex = session(codync_network::AgentKind::Codex, "t1");
+    let codex = session(AgentKind::Codex, "t1");
     let me = local_call(hub, &codex, None, "whoami", &json!({})).await.unwrap();
     let address = me["address"].as_str().unwrap().to_owned();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
@@ -378,14 +381,14 @@ async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
 #[test]
 fn a_reply_with_no_room_is_refused_not_kept_and_dropped() {
     let replies = Replies(Mutex::new(Vec::new()));
-    for n in 0..KEEP {
-        assert!(replies.add(Reply::queued("bot", None, &n.to_string(), "Coder", "coder", "hi")).is_some());
+    for n in 0..replies::KEEP {
+        assert!(replies.add(Reply::queued("bot", "", &n.to_string(), "Coder", "coder", "hi")).is_some());
     }
     assert!(
-        replies.add(Reply::queued("bot", None, "late", "Coder", "coder", "hi").unlimited()).is_none(),
+        replies.add(Reply::queued("bot", "", "late", "Coder", "coder", "hi").unlimited()).is_none(),
         "no room for it"
     );
-    assert_eq!(replies.0.locked().len(), KEEP, "nothing else went");
+    assert_eq!(replies.0.locked().len(), replies::KEEP, "nothing else went");
 }
 
 #[tokio::test]
@@ -630,7 +633,7 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
             .unwrap();
     assert_eq!(to_cloud["botId"], "b@cloud", "{to_cloud}");
     // A computer called cloud is always named with its network.
-    assert!(super::super::cloud_mail::named(hub, "b@cloud.home", false).unwrap().is_none());
-    assert!(super::super::cloud_mail::named(hub, "nobody@cloud", false).is_err());
+    assert!(super::super::cloud_mail::mailbox_named(hub, "b@cloud.home").unwrap().is_none());
+    assert!(super::super::cloud_mail::mailbox_named(hub, "nobody@cloud").is_err());
     f.shutdown().await;
 }

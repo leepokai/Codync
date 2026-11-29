@@ -35,8 +35,6 @@ const KEPT_FOR_MS: i64 = 30 * DAY_MS;
 /// The levels a rule to a session can take: it reads its own mail, so no one is there to hold it
 /// to Auto or Ask (its letters would all be refused). The apps' rule pickers show these.
 pub const LEVELS: [codync_network::Access; 2] = [codync_network::Access::Allow, codync_network::Access::Deny];
-/// How long a returned letter waits for its read's acknowledgment before it counts as unread again.
-const UNACKED_GRACE_MS: i64 = 60 * 1000;
 /// How long after its last call a session still shows in the apps.
 const LISTED_FOR_MS: i64 = 7 * DAY_MS;
 
@@ -246,13 +244,6 @@ impl Mail {
             ..Self::default()
         }
     }
-
-    /// Waiting to be read at `now` (Unix ms): what `unread` counts and hooks tell of. Never returned by a read, or
-    /// returned a while ago by one that still waits for its acknowledgment (its reader never got it: the next read
-    /// returns it again); not one a read returned just now, nor one the next read acknowledges anyway.
-    pub fn unread(&self, now: i64) -> bool {
-        self.handed.as_ref().is_none_or(|h| !h.implicit && !self.again && now - h.at >= UNACKED_GRACE_MS)
-    }
 }
 
 /// What a call that registers a session changed.
@@ -433,8 +424,8 @@ impl Sessions {
         load(store).into_values().find(|s| s.kind != AgentKind::Cloud && s.address.eq_ignore_ascii_case(address))
     }
 
-    /// Leaves `mail` for the session at `key`; returns the ids of the oldest letters a full mailbox
-    /// dropped unread to make room.
+    /// Leaves `mail` for the session at `key`; returns the ids of the letters a full mailbox dropped unread to make
+    /// room (`inbox::make_room`).
     pub fn post(&self, store: &Store, key: &str, mail: Mail) -> Result<Vec<String>> {
         let dropped = {
             let _one = self.lock.locked();
@@ -446,7 +437,7 @@ impl Sessions {
             let waiting = all.entry(key.to_owned()).or_default();
             waiting.push(mail);
             let over = waiting.len().saturating_sub(MAIL_MAX);
-            let dropped = waiting.drain(..over).map(|m| m.id).collect();
+            let dropped = inbox::make_room(waiting, over);
             save_mail(store, &all)?;
             dropped
         };
@@ -540,15 +531,7 @@ fn forget_stale(store: &Store, all: &mut BTreeMap<String, Session>, now: i64) ->
         return Ok(false);
     }
     let mut mail = load_mail(store);
-    let stale = |key: &String, s: &Session| {
-        if !due(s) {
-            false
-        } else if s.temporary {
-            now - s.seen >= TEMPORARY_FOR_MS
-        } else {
-            now - s.seen >= KEPT_FOR_MS && !mail.contains_key(key)
-        }
-    };
+    let stale = |key: &String, s: &Session| due(s) && (s.temporary || !mail.contains_key(key));
     let gone: Vec<String> = all.iter().filter(|(key, s)| stale(key, s)).map(|(key, _)| key.clone()).collect();
     let offered = gone.iter().any(|key| all.get(key).is_some_and(|s| !s.temporary));
     let mut mail_gone = false;

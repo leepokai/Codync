@@ -118,7 +118,7 @@ fn session_row(s: &Session) -> Row {
 fn cloud_row(s: &Session) -> Row {
     let label = s.title.as_deref().unwrap_or(&s.address);
     let value = json!({
-        "id": format!("{}@cloud", s.address), "name": label, "kind": AgentKind::Cloud,
+        "id": super::cloud_mail::shown(s), "name": label, "kind": AgentKind::Cloud,
         "status": "reads its mail when the user next talks to it",
     });
     Row {

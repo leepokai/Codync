@@ -5,27 +5,31 @@
 
 use super::remote;
 use crate::hub::Hub;
+use crate::network::CLOUD;
 use crate::network::sessions::{Mail, Session};
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use codync_network::AgentKind;
 use serde_json::{Value, json};
 
-/// What follows the `@` of a cloud assistant's address. Never a computer's: one called `cloud` is `x@cloud.<network>`.
-const CLOUD: &str = "cloud";
-
-/// The cloud assistant `to` names: `x@cloud` always, a bare `x` only when `bare` (after this computer's bots and
-/// sessions had their turn).
-pub(super) fn named(hub: &Hub, to: &str, bare: bool) -> Result<Option<Session>> {
+/// The mailbox here `to` names, if any: the cloud assistant `x@cloud` always; else, unless it names one of this
+/// computer's bots (a bot's id or address name wins, `team::names_bot`), a session here by its address, then a cloud
+/// assistant by its bare one. Bots on the user's other computers come after (`Network::recipient`).
+pub(super) fn mailbox_named(hub: &Hub, to: &str) -> Result<Option<Session>> {
     let sessions = &hub.network.sessions;
-    match to.rsplit_once('@') {
-        Some((name, at)) if at.eq_ignore_ascii_case(CLOUD) => sessions
+    if let Some((name, at)) = to.rsplit_once('@')
+        && at.eq_ignore_ascii_case(CLOUD)
+    {
+        return sessions
             .cloud_by_address(&hub.store, name)
             .map(Some)
-            .ok_or_else(|| anyhow!("no cloud assistant is called {name}@cloud: list_bots lists them")),
-        None if bare => Ok(sessions.cloud_by_address(&hub.store, to)),
-        _ => Ok(None),
+            .ok_or_else(|| anyhow!("no cloud assistant is called {name}@cloud: list_bots lists them"));
     }
+    if super::names_bot(hub, to) {
+        return Ok(None);
+    }
+    let bare_cloud = || (!to.contains('@')).then(|| sessions.cloud_by_address(&hub.store, to)).flatten();
+    Ok(sessions.by_address(&hub.store, to).or_else(bare_cloud))
 }
 
 /// How a mailbox's owner signs a letter: a session's address, or `chatgpt@cloud`.
@@ -68,7 +72,6 @@ pub(super) fn from_session(
     message: &str,
     reply_to: Option<&str>,
 ) -> Result<Value> {
-    super::check_message(message)?;
     let id = super::mailbox::post(hub, to, Mail::new(None, &me.address, message, reply_to))?;
     hub.network.sessions.asked_cloud(&id, &to.key, &me.key);
     Ok(json!({

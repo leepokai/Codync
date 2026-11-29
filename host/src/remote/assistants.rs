@@ -191,6 +191,17 @@ mod tests {
     }
 
     #[test]
+    fn the_card_says_how_many_letters_wait_for_each() {
+        let hub = temp_hub();
+        hub.store.kv_set("test_cloud_url", "https://relay.example.com").unwrap();
+        remember(&hub, &[assistant("gpt", "chatgpt")]).expect("remembers");
+        assert_eq!(view(&hub)[0]["unread"], 0);
+        let mail = crate::network::sessions::Mail::new(None, "b", "the build is green", None);
+        hub.network.sessions.post(&hub.store, &cloud_key("gpt"), mail).unwrap();
+        assert_eq!(view(&hub)[0]["unread"], 1, "a count, never the text");
+    }
+
+    #[test]
     fn reads_an_older_cloud_s_rows() {
         let row: CloudAssistant =
             serde_json::from_value(json!({"clientId": "x", "address": "x", "label": "x"})).expect("reads");

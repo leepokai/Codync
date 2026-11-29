@@ -1,7 +1,9 @@
 # The account's cloud assistant apps on a computer's Network sheet on the phones (docs/features/cloud-assistants.md):
-# each with its name, address and domain; one renamed and another forgotten from its ⋯ menu. The host must already
+# each with its name, address and domain, and how many letters wait for it; one renamed and another forgotten from its
+# ⋯ menu. The host must already
 # hold the account's ChatGPT (chatgpt@cloud) and Claude (claude@cloud) apps, as the sandbox's own local cloud gives
-# them (apps/desktop/e2e/cloud-assistants.spec.ts seeds the same rows); the script stops the flow when they're missing.
+# them (apps/desktop/e2e/cloud-assistants.spec.ts seeds the same rows), with one letter waiting for ChatGPT (a bot's
+# message_bot to chatgpt@cloud); the script stops the flow when they're missing.
 # The phone must be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
 # apart from `welcome`. The flow renames and forgets on the account, so seed again before each phone, one at a time:
 #   maestro --device "<simulator udid or adb serial>" test --include-tags network \
@@ -61,7 +63,7 @@ tags:
     element: ".*claude@cloud · claude.ai.*"
     centerElement: true
 - assertVisible: "Cloud assistants"
-- assertVisible: ".*chatgpt@cloud · chatgpt.com.*"
+- assertVisible: ".*chatgpt@cloud · chatgpt.com · 1 letter waiting.*"
 - takeScreenshot: cloud-assistants
 # Renamed: a new address on the account.
 - tapOn:

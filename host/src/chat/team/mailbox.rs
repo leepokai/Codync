@@ -165,7 +165,7 @@ pub(super) fn read(hub: &Hub, s: &Session, read: &Read<'_>) -> Result<Taken> {
         }
     }
     // The Cloud assistants card shows how many wait.
-    if s.kind == AgentKind::Cloud && (!taken.letters.is_empty() || taken.dropped > 0) {
+    if s.kind == AgentKind::Cloud && (!taken.letters.is_empty() || taken.acked + taken.dropped > 0) {
         crate::network::emit(hub);
     }
     Ok(taken)
@@ -301,11 +301,8 @@ pub(super) fn with_notice(hub: &Hub, key: &str, result: Value) -> Value {
     let Some(s) = hub.network.sessions.by_key(&hub.store, key) else { return v };
     let unread = hub.network.sessions.unread(&hub.store, key);
     // A cloud assistant has a mailbox on each computer: this count is this one's.
-    let (you, here) = if s.kind == AgentKind::Cloud {
-        (format!("{}@cloud", s.address), " on this computer")
-    } else {
-        (s.address, "")
-    };
+    let (you, here) =
+        if s.kind == AgentKind::Cloud { (super::cloud_mail::shown(&s), " on this computer") } else { (s.address, "") };
     v["you"] = you.into();
     if unread > 0 {
         v["unread"] = unread.into();

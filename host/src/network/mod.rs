@@ -273,9 +273,12 @@ impl Network {
     }
 }
 
+/// What follows the `@` of a cloud assistant's address. Never a computer's: one called `cloud` is `x@cloud.<network>`.
+pub const CLOUD: &str = "cloud";
+
 /// Whether a computer's name is `cloud`, which bare means the cloud assistants (`x@cloud`).
 fn is_cloud(computer: &str) -> bool {
-    computer.eq_ignore_ascii_case("cloud")
+    computer.eq_ignore_ascii_case(CLOUD)
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.

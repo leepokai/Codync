@@ -439,6 +439,15 @@ mod tests {
     }
 
     #[test]
+    fn a_reads_cursor_is_found_in_the_result_written_for_the_agent() {
+        let read = json!({"cursor": "c1", "count": 1, "letters": "…", "you": "api-claude"});
+        let written = json!({"content": [{"type": "text", "text": read.to_string()}]});
+        assert_eq!(read_cursor(&written).as_deref(), Some("c1"));
+        let none = json!({"content": [{"type": "text", "text": "No letters."}]});
+        assert_eq!(read_cursor(&none), None);
+    }
+
+    #[test]
     fn the_network_server_refuses_a_bots_agent() {
         assert!(refuse_bot(Some("bot-1".into())).is_some_and(|v| v["isError"] == true));
         assert!(refuse_bot(None).is_none());

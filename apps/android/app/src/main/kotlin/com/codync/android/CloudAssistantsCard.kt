@@ -62,8 +62,9 @@ private const val ASSISTANT_NAME_LIMIT = 40
         Symbol("cloud", size = 18.dp, tint = Palette.secondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(assistant.label, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val waiting = if (assistant.unread > 0) " · " + fill(tr("{count} letters waiting"), "count" to assistant.unread.toString()) else ""
-            Text(assistant.detail + waiting, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val waiting = if (assistant.unread > 0) " · " + fill(tr(if (assistant.unread == 1) "{count} letter waiting" else "{count} letters waiting"), "count" to assistant.unread.toString()) else ""
+            // Wraps, so a long address or domain never hides the count at its end.
+            Text(assistant.detail + waiting, style = Type.footnote, color = Palette.secondary)
         }
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             DropdownMenu(menu, Modifier.size(36.dp).semantics { testTagsAsResourceId = true }.testTag("network.assistant.${assistant.address}"),

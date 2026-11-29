@@ -469,7 +469,7 @@ pub(super) fn dropped_unread(hub: &Hub, to: &Session, ids: &[String]) {
 pub(super) fn ask_for_replies(
     hub: &Arc<Hub>,
     asker: &str,
-    mailbox: Option<String>,
+    mailbox: &str,
     from: &str,
     to: &Target,
     message: &str,

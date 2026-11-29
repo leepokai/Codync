@@ -10,6 +10,30 @@ use crate::store::{Store, now_ms};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+/// How long a returned letter waits for its read's acknowledgment before it counts as unread again.
+const UNACKED_GRACE_MS: i64 = 60 * 1000;
+
+impl Mail {
+    /// Waiting to be read at `now` (Unix ms): what `unread` counts and hooks tell of. Never returned by a read, or
+    /// returned a while ago by one that still waits for its acknowledgment (its reader never got it: the next read
+    /// returns it again); not one a read returned just now, nor one the next read acknowledges anyway.
+    pub fn unread(&self, now: i64) -> bool {
+        self.handed.as_ref().is_none_or(|h| !h.implicit && !self.again && now - h.at >= UNACKED_GRACE_MS)
+    }
+}
+
+/// Drops `over` letters from a full mailbox, oldest first: those already read (only their acknowledgment waits),
+/// then unread ones. The ids of the letters dropped unread.
+pub(super) fn make_room(waiting: &mut Vec<Mail>, over: usize) -> Vec<String> {
+    let mut read = 0;
+    waiting.retain(|m| {
+        let drop = read < over && m.handed.is_some();
+        read += usize::from(drop);
+        !drop
+    });
+    waiting.drain(..over - read).map(|m| m.id).collect()
+}
+
 /// The read that returned a letter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -216,10 +240,19 @@ mod tests {
         let mut box_ = vec![letter("1", "a")];
         settle(&mut box_, &read(Some("older"), true), 0);
         assert!(!box_[0].unread(1), "just returned");
-        assert!(box_[0].unread(super::super::UNACKED_GRACE_MS), "its reader never got it: the next read returns it");
+        assert!(box_[0].unread(UNACKED_GRACE_MS), "its reader never got it: the next read returns it");
         let mut box_ = vec![letter("1", "a")];
         settle(&mut box_, &read(None, true), 0);
         assert!(!box_[0].unread(DAY_MS), "the next read acknowledges it anyway");
+    }
+
+    #[test]
+    fn a_full_mailbox_drops_letters_already_read_first() {
+        let mut box_ = vec![letter("1", "a"), letter("2", "b"), letter("3", "c")];
+        box_[1].handed = Some(Handed { cursor: "c".into(), at: 0, implicit: false });
+        assert!(make_room(&mut box_, 1).is_empty(), "the read one went, delivered");
+        assert_eq!(make_room(&mut box_, 1), ["1"], "then the oldest unread");
+        assert_eq!(box_.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["3"]);
     }
 
     #[test]

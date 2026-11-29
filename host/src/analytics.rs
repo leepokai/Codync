@@ -137,6 +137,9 @@ pub enum SessionAction {
     Acked,
     /// Letters a read returned without an acknowledgment came back once more.
     Redelivered,
+    /// A bot's reply to its request couldn't become a letter: its mailbox went meanwhile (`kind` `other`), or saving
+    /// the letter failed.
+    ReplyLost,
 }
 
 /// What happened to one of the account's cloud assistant apps (`remote::assistants`).
@@ -228,6 +231,7 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::PushFailed => "push_failed",
         SessionAction::Acked => "acked",
         SessionAction::Redelivered => "redelivered",
+        SessionAction::ReplyLost => "reply_lost",
     };
     capture(
         hub,

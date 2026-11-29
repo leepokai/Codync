@@ -117,9 +117,12 @@ export async function register(env: Env, user: string, clientId: string, now: nu
   // Two first calls at once may pick the same number: the loser picks again.
   for (let attempt = 0; attempt < 3; attempt++) {
     const address = numbered(base, new Set([...(await taken(env, user)), ...reserved]));
+    // Never for a deleted account, even when its deletion lands between the caller's check and this write.
     await env.DB.prepare(
       `INSERT INTO assistant_clients(owner_user_id, client_id, address, label, domain, created_at, last_seen_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT DO NOTHING`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6
+       WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ?1 AND status = 'deleted')
+       ON CONFLICT DO NOTHING`,
     )
       .bind(user, clientId, address, label, domain, now)
       .run();
@@ -154,10 +157,12 @@ export async function rename(
   if (!address) return { ok: false, error: "Give it a name with letters or digits." };
   if (address === current.address) return { ok: true, assistant: current };
   if ((await taken(env, user)).has(address)) return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };
-  await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO assistant_retired(owner_user_id, address) VALUES (?, ?)").bind(user, current.address),
-    env.DB.prepare("UPDATE assistant_clients SET address = ? WHERE owner_user_id = ? AND client_id = ?").bind(address, user, clientId),
-  ]);
+  try {
+    await env.DB.batch([retireCurrent(env, user, clientId), env.DB.prepare("UPDATE assistant_clients SET address = ? WHERE owner_user_id = ? AND client_id = ?").bind(address, user, clientId)]);
+  } catch {
+    // Another rename took the name first (the address is unique per account).
+    return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };
+  }
   await tellComputers(env, user);
   return { ok: true, assistant: { ...current, address } };
 }
@@ -166,9 +171,19 @@ export async function rename(
 export async function forget(env: Env, user: string, clientId: string): Promise<void> {
   const current = await row(env, user, clientId);
   if (!current) return;
-  await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO assistant_retired(owner_user_id, address) VALUES (?, ?)").bind(user, current.address),
-    env.DB.prepare("DELETE FROM assistant_clients WHERE owner_user_id = ? AND client_id = ?").bind(user, clientId),
-  ]);
+  await env.DB.batch([retireCurrent(env, user, clientId), env.DB.prepare("DELETE FROM assistant_clients WHERE owner_user_id = ? AND client_id = ?").bind(user, clientId)]);
   await tellComputers(env, user);
+}
+
+/** Retires the address `clientId` has when the batch runs, not one read before it, so a rename racing another still
+ * retires every address it gave up. */
+const retireCurrent = (env: Env, user: string, clientId: string) =>
+  env.DB.prepare(
+    "INSERT OR IGNORE INTO assistant_retired(owner_user_id, address) SELECT owner_user_id, address FROM assistant_clients WHERE owner_user_id = ? AND client_id = ?",
+  ).bind(user, clientId);
+
+/** Whether `user`'s account was deleted (its tombstone in `accounts`). */
+export async function accountDeleted(env: Env, user: string): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT status FROM accounts WHERE user_id = ?").bind(user).first<{ status: string }>();
+  return r?.status === "deleted";
 }

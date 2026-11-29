@@ -256,6 +256,23 @@ describe("assistant addresses", () => {
     expect((await deliverClerk(`msg_${crypto.randomUUID()}`, { type: "user.deleted", data: { id: user } })).status).toBe(200);
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ n: number }>();
     expect(left?.n).toBe(0);
+    // A token from before the deletion still verifies, but registers nothing again.
+    const again = await rpc(await oauthToken(user, undefined, CHATGPT), "tools/call", { name: "whoami", arguments: {} });
+    expect(again.body.error?.code).toBe(-32001);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it("retire every address two renames at once give up", async () => {
+    const user = "user_racing_renames";
+    await owned(user, "desk");
+    await callTool(await oauthToken(user, undefined, CLAUDE), "whoami");
+    const { rename } = await import("../src/assistant-clients");
+    const [a, b] = await Promise.all([rename(env, user, CLAUDE, "middle"), rename(env, user, CLAUDE, "last")]);
+    expect(a.ok && b.ok).toBe(true);
+    const { results } = await env.DB.prepare("SELECT address FROM assistant_retired WHERE owner_user_id = ? ORDER BY address").bind(user).all<{ address: string }>();
+    const now = (await env.DB.prepare("SELECT address FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ address: string }>())?.address;
+    // claude, and whichever of middle/last isn't the one it ended on.
+    expect(results.map((r) => r.address)).toEqual(["claude", now === "last" ? "middle" : "last"].sort());
   });
 
   it("are refused to a computer outside an account", async () => {

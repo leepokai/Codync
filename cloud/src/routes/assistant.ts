@@ -6,7 +6,7 @@
 // device channel, the cloud sees these calls.
 
 import type { Answer } from "../host-calls";
-import { assistantView, register, type AssistantRow } from "../assistant-clients";
+import { accountDeleted, assistantView, register, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
 import { ALL_TOOLS, type Assistant, FAN_OUT } from "./assistant-tools";
 import { ApiError, type Ctx } from "./common";
@@ -134,6 +134,8 @@ export async function mcp(c: Ctx): Promise<Response> {
       if (typeof name !== "string" || !ALL_TOOLS.some((t) => t.name === name)) return json(failure(id, -32602, `Unknown tool: ${name}`));
       if (typeof args !== "object" || Array.isArray(args)) return json(failure(id, -32602, "arguments must be an object"));
       try {
+        // A token issued before the account was deleted still verifies until it expires: it gets nothing.
+        if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
         // Its address on the account, given on its first call.
         const me = await register(c.env, who.user, who.client, c.now);
         const result = await tool(c, who, me, name, args as Record<string, unknown>);

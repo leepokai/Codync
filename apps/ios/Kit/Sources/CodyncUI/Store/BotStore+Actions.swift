@@ -251,6 +251,23 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// Pauses or resumes the bot: it answers nothing and spends nothing until it is resumed. Only the flag goes, so a
+    /// save of another setting (which carries the value its form loaded) can never put a pause back or take one away.
+    public func setPaused(_ bot: Bot, _ paused: Bool) {
+        // Shown at once, and put back if the computer refuses it: the switch must not keep a state the host never
+        // saved (the memory and Fast mode switches have no wrong-reading switch to correct).
+        let shown = bots[bot.id]?.paused
+        bots[bot.id]?.paused = paused
+        perform(replay: true) { [weak self] client in
+            do {
+                try await client.pauseBot(bot.id, paused: paused)
+            } catch {
+                self?.bots[bot.id]?.paused = shown
+                throw error
+            }
+        }
+    }
+
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {
         var d = BotDraft(bot)

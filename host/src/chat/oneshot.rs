@@ -14,6 +14,19 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The job stopped because its bot was paused before the prompt: it spent nothing, and the caller's own pause
+/// check could not see a pause that landed while the agent or its session was being set up.
+#[derive(Debug)]
+pub struct Paused;
+
+impl std::fmt::Display for Paused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the bot is paused")
+    }
+}
+
+impl std::error::Error for Paused {}
+
 /// Whether the throwaway agent may use tools. A side question (`chat::side`) must not, and only Claude's adapter
 /// can be opened with none: a harness that can't is refused rather than run with its own tools.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,7 +115,19 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
         if conn.adapter() != Adapter::Claude {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
-        let prompt = async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
+        // Unlocking the vault, starting the agent and opening its session take time, and a pause can land while they
+        // do: this prompt would spend for a paused bot, so the check sits as late as it can, with no await between it
+        // and the write it guards. That narrows the window; it does not close it, and the job never hears the pause
+        // afterwards: it runs on a connection of its own, outside the bot's actor, so a pause saved after the check
+        // -- even one that lands while the write is still in flight -- leaves the job streaming to its own timeout
+        // (`TIMEOUT`, three minutes). Nothing new is admitted once the pause's effects have run; the follow-up is to
+        // subscribe a job to the pause notice and send `session/cancel`, as a turn does.
+        let prompt = async {
+            if hub.paused(&cfg.id) {
+                return Err(Paused.into());
+            }
+            acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await
+        };
         tokio::pin!(prompt);
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);

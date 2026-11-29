@@ -480,8 +480,16 @@ impl Actor {
                     tracing::error!(error = format!("{error:#}"), run = run.id, "couldn't record the paused run");
                 }
             }
-            if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
-                tracing::error!(error = format!("{error:#}"), "couldn't cancel a paused bot's queued routines");
+            // A pause is not the bot's Stop: every run it has is ended, including one working in a box thread, a
+            // retry waiting for later and a webhook delivery whose sender was already acknowledged. `cancel_queued`
+            // would spare all three, and they would start after the resume as if the pause had not happened.
+            let runs = self.hub.routines.active_ids(&self.cfg.id);
+            // A run completed just above can still schedule a retry in the instant a pause is being saved: retry
+            // creation and this cancellation are not one transaction, so that retry can outlive the ids captured with
+            // the flag. It spends nothing while the bot is paused (the scheduler refuses a paused bot) and the next
+            // pause or resume ends it; closing it properly means one transaction for both.
+            if let Err(error) = self.hub.routines.cancel_ids_for_pause(&self.hub.store, &runs) {
+                tracing::error!(error = format!("{error:#}"), "couldn't cancel a paused bot's routine runs");
             }
         } else if let Some(run) = self.hub.routines.recovery(&self.cfg.id) {
             self.active_routine = Some(run.id.clone());

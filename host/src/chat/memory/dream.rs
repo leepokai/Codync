@@ -252,7 +252,13 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     tokio::task::spawn_blocking(move || super::files::scan(&h, &c)).await?;
     let snapshot = hub.store.memory_read(|c| dream::snapshot(c, bot_id, shared, &today))?;
     let (system, material) = dream::prompt(&snapshot, &messages);
-    let raw = oneshot::one_shot(hub, &cfg, &system, &material).await?;
+    let raw = match oneshot::one_shot(hub, &cfg, &system, &material).await {
+        Ok(raw) => raw,
+        // A pause landed while the agent or its session was set up: nothing was spent, and the run waits for a
+        // resume rather than counting a failure.
+        Err(error) if error.downcast_ref::<oneshot::Paused>().is_some() => return Ok(Ran::Later),
+        Err(error) => return Err(error),
+    };
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));

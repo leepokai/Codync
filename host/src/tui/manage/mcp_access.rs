@@ -58,6 +58,38 @@ impl McpSheet {
     fn rows(&self) -> usize {
         OWN.len() + self.apps().len()
     }
+
+    /// The selected app, as the sheet shows it.
+    fn app_mut(&mut self) -> Option<&mut Value> {
+        let i = self.cursor.checked_sub(OWN.len())?;
+        let all = self.data.as_mut()?["clients"].as_array_mut()?;
+        all.iter_mut().filter(|c| c["revokedAt"].is_null()).nth(i)
+    }
+
+    /// Moves the selected row's level one step (`by`) on screen, and the call that tells the host. Shown at once, so
+    /// a key pressed before the host answers steps on from it, never from the host's last answer.
+    pub fn step_selected(&mut self, by: i8) -> Option<(&'static str, Value)> {
+        if let Some(app) = self.app_mut() {
+            let level = step_level(app["access"].as_str().unwrap_or_default(), by);
+            app["access"] = json!(level);
+            return Some(("mcpClientUpdate", json!({"id": app["id"], "access": level})));
+        }
+        let own = OWN.get(self.cursor)?.0;
+        let levels = &mut self.data.as_mut()?["levels"];
+        let level = step_level(levels[own].as_str().unwrap_or_default(), by);
+        levels[own] = json!(level);
+        let mut body = serde_json::Map::new();
+        body.insert(own.into(), json!(level));
+        Some(("setMcpAccess", body.into()))
+    }
+
+    /// Switches whether the selected app may run routines and workflows, on screen at once as [`Self::step_selected`].
+    pub fn switch_runs(&mut self) -> Option<Value> {
+        let app = self.app_mut()?;
+        let runs = app["runs"] != true;
+        app["runs"] = runs.into();
+        Some(json!({"id": app["id"], "runs": runs}))
+    }
 }
 
 /// The level after (`+1`) or before (`-1`) `now` (as the host spells it), staying within the ladder.
@@ -151,12 +183,13 @@ impl App {
             KeyCode::Char('n') => s.step = McpStep::Name(Editor::default()),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
                 let by = if matches!(k.code, KeyCode::Right | KeyCode::Char('l')) { 1 } else { -1 };
-                self.step_selected_level(&s, app.as_ref(), by);
+                if let Some((method, body)) = s.step_selected(by) {
+                    self.call(method, body, changed);
+                }
             }
             KeyCode::Char('s') => {
-                if let Some(app) = app {
-                    let runs = app["runs"] != true;
-                    self.call("mcpClientUpdate", json!({"id": app["id"], "runs": runs}), changed);
+                if let Some(body) = s.switch_runs() {
+                    self.call("mcpClientUpdate", body, changed);
                 }
             }
             KeyCode::Char('r') => {
@@ -172,23 +205,6 @@ impl App {
             _ => {}
         }
         Some(Overlay::Mcp(s))
-    }
-
-    /// Moves the selected row's level one step (`by`): `app`'s when an app is selected, else the computer's own.
-    fn step_selected_level(&mut self, s: &McpSheet, app: Option<&Value>, by: i8) {
-        let changed = After::Mcp(McpReply::Changed);
-        match (app, OWN.get(s.cursor).map(|(key, ..)| key)) {
-            (Some(app), _) => {
-                let level = step_level(app["access"].as_str().unwrap_or_default(), by);
-                self.call("mcpClientUpdate", json!({"id": app["id"], "access": level}), changed);
-            }
-            (None, Some(own)) => {
-                let data = s.data.as_ref().map(|d| d["levels"][own].clone()).unwrap_or_default();
-                let level = step_level(data.as_str().unwrap_or_default(), by);
-                self.call("setMcpAccess", json!({ *own: level }), changed);
-            }
-            _ => {}
-        }
     }
 }
 
@@ -213,5 +229,24 @@ mod tests {
         };
         assert_eq!(sheet.apps().len(), 1, "a revoked app is gone from the list");
         assert_eq!(sheet.rows(), 4);
+    }
+
+    #[test]
+    fn keys_pressed_before_the_host_answers_step_on_from_what_the_sheet_shows() {
+        let mut sheet = McpSheet {
+            data: Some(json!({"levels": {"max": "auto"},
+                "clients": [{"id": "gone", "revokedAt": 5}, {"id": "a", "access": "ask", "runs": false, "revokedAt": null}]})),
+            cursor: OWN.len(),
+            ..McpSheet::default()
+        };
+        let access = |s: &mut McpSheet, by| s.step_selected(by).map(|(_, body)| body["access"].clone());
+        assert_eq!(access(&mut sheet, 1), Some(json!("auto")));
+        assert_eq!(access(&mut sheet, 1), Some(json!("full")), "twice is two steps");
+        assert_eq!(access(&mut sheet, -1), Some(json!("auto")), "and back is one step back");
+        assert_eq!(sheet.switch_runs().map(|b| b["runs"].clone()), Some(json!(true)));
+        assert_eq!(sheet.switch_runs().map(|b| b["runs"].clone()), Some(json!(false)), "a second s switches it back");
+        sheet.cursor = 0;
+        assert_eq!(sheet.step_selected(1), Some(("setMcpAccess", json!({"max": "full"}))));
+        assert_eq!(sheet.step_selected(-1), Some(("setMcpAccess", json!({"max": "auto"}))));
     }
 }

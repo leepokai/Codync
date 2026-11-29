@@ -89,7 +89,8 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - The MCP access section lists the computer's three levels and the apps, each with its level, days left, renew and
   revoke. A host before MCP access answers `unknown method`, and the section hides itself.
 - An audit log of the last 500 calls (`mcp.audit`: client, tool, outcome, code, time; never arguments) comes with
-  `mcpClients`. Analytics: `mcp_client_created`, `mcp_client_revoked`, `mcp_call`, `mcp_thread_launched`, and
+  `mcpClients`. A call whose token no app has, or whose app was revoked or expired, is kept too, with no client and
+  never the token. Analytics: `mcp_client_created`, `mcp_client_revoked`, `mcp_call`, `mcp_thread_launched`, and
   `work_added.mcp` ([events](../reference/analytics-events.md)).
 
 ## Verification

@@ -192,6 +192,19 @@ mod tests {
     }
 
     #[test]
+    fn a_call_with_a_token_no_app_has_is_kept_as_refused() {
+        let hub = hub();
+        let refusal = super::super::clients::local(&hub.store, Some("cdy_mcp_none")).unwrap_err();
+        let _ = super::super::refused_token(&hub, "thread_list", &json!({}), refusal);
+        let kept = audit(&hub.store).pop().unwrap();
+        assert_eq!(
+            (&kept["tool"], &kept["outcome"], &kept["code"]),
+            (&json!("thread_list"), &json!("refused"), &json!("revoked"))
+        );
+        assert!(kept["client"].is_null(), "and never the token: {kept}");
+    }
+
+    #[test]
     fn calls_are_limited_per_app() {
         let calls = Calls::default();
         for _ in 0..CALLS_PER_MINUTE {

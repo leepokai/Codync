@@ -89,24 +89,40 @@ pub fn has(tool: &str) -> bool {
 /// Runs worker tool `tool` for `principal`, after it is admitted, and keeps the call in the audit.
 pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
     let outcome = admitted(hub, principal, tool, args).await;
-    let code = outcome.as_ref().err().and_then(|e| e.downcast_ref::<Refusal>()).map(|r| r.code);
-    let word = match (&outcome, code) {
-        (Ok(_), _) => "ok",
-        (Err(_), Some(_)) => "refused",
-        (Err(_), None) => "failed",
+    let who = json!({"client": principal.id, "via": principal.via});
+    keep(hub, who, principal.cloud, tool, args, outcome.as_ref().err());
+    outcome
+}
+
+/// A worker call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
+/// analytics like any other, never with the token.
+pub fn refused_token(hub: &Arc<Hub>, tool: &str, args: &Value, refusal: anyhow::Error) -> anyhow::Error {
+    keep(hub, json!({"client": null, "via": null}), false, tool, args, Some(&refusal));
+    refusal
+}
+
+/// Keeps a call (`who`: its `client` and `via`; `failure`: why it didn't go through) in the audit and sends its
+/// `mcp_call`.
+fn keep(hub: &Arc<Hub>, who: Value, cloud: bool, tool: &str, args: &Value, failure: Option<&anyhow::Error>) {
+    let code = failure.and_then(|e| e.downcast_ref::<Refusal>()).map(|r| r.code);
+    let word = match (failure, code) {
+        (None, _) => "ok",
+        (Some(_), Some(_)) => "refused",
+        (Some(_), None) => "failed",
     };
     let class = access::class(tool, args).map(access::Class::word);
-    let at = crate::store::now_ms();
-    let record =
-        json!({"client": principal.id, "via": principal.via, "tool": tool, "outcome": word, "code": code, "at": at});
+    let mut record = who;
+    record["tool"] = tool.into();
+    record["outcome"] = word.into();
+    record["code"] = json!(code);
+    record["at"] = crate::store::now_ms().into();
     calls::record(&hub.store, &record);
-    let properties = json!({"tool": tool, "class": class, "outcome": word, "code": code, "cloud": principal.cloud});
+    let properties = json!({"tool": tool, "class": class, "outcome": word, "code": code, "cloud": cloud});
     crate::analytics::capture(
         hub,
         crate::analytics::Event::McpCall,
         properties.as_object().cloned().unwrap_or_default(),
     );
-    outcome
 }
 
 async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {

@@ -141,7 +141,8 @@ pub async fn local_call(
     let asker = Asker::session(hub, caller).await?;
     let key = asker.session.as_ref().map(|s| s.key.clone()).unwrap_or_default();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::local(&hub.store, token)?;
+        let mut principal = super::control::clients::local(&hub.store, token)
+            .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
         if token.is_none() {
             // A thread it starts says which session: its Network address; and its request ids are its own.
             principal.label.clone_from(&asker.handle);

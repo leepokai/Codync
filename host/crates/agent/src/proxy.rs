@@ -10,7 +10,7 @@
 //! So: with a proxy in the environment, loopback is added to `no_proxy`. With none, the macOS system proxy is passed
 //! on as variables (its HTTP and HTTPS proxies, its bypass list plus loopback), so the agent's traffic out still goes
 //! through it and loopback doesn't. It is read when the agent starts: an agent keeps the proxy it started with until
-//! it is started again.
+//! its process is started again (a new session keeps the process; restarting the host starts it again).
 
 use std::ffi::OsStr;
 
@@ -127,8 +127,12 @@ fn split(list: &str) -> Vec<String> {
     list.split(',').map(str::trim).filter(|e| !e.is_empty()).map(str::to_owned).collect()
 }
 
-/// `entries` and then the loopback hosts, each once, as one list.
+/// `entries` and then the loopback hosts, each once, as one list. `*` (bypass everything) stays `*` alone: `urllib`
+/// reads it only as the whole value.
 fn with_loopback(entries: Vec<String>) -> String {
+    if entries.iter().any(|e| e == "*") {
+        return "*".to_owned();
+    }
     let mut list: Vec<String> = vec![];
     for entry in entries.into_iter().chain(LOOPBACK.map(str::to_owned)) {
         if !list.contains(&entry) {
@@ -139,7 +143,10 @@ fn with_loopback(entries: Vec<String>) -> String {
 }
 
 /// A system bypass entry as `no_proxy` writes it: `*.local` is `.local`; hosts, addresses and full CIDR ranges stay;
-/// what `no_proxy` can't say (`169.254/16`, other wildcards) is left out.
+/// what `no_proxy` can't say (`169.254/16`, other wildcards) is left out. Go, curl and Node clients honor a CIDR
+/// range; Python's `urllib` matches `no_proxy` by name suffix only, so a Python agent sends an address in such a range
+/// to the proxy (which reaches it as a direct request would; Clash and Surge route private ranges direct). Before,
+/// that agent didn't start at all.
 fn exception(entry: &str) -> Option<String> {
     let entry = entry.trim();
     let entry = entry.strip_prefix('*').unwrap_or(entry);
@@ -213,6 +220,13 @@ mod tests {
     fn a_no_proxy_that_already_lists_loopback_is_left_alone() {
         let out = loopback_bypass(&env(&[("https_proxy", "http://h:1"), ("no_proxy", "localhost,127.0.0.1,::1")]));
         assert_eq!(out, vec![]);
+    }
+
+    #[test]
+    fn a_bypass_everything_no_proxy_stays_as_it_is() {
+        let out = loopback_bypass(&env(&[("https_proxy", "http://h:1"), ("no_proxy", "*")]));
+        assert!(out.iter().all(|(_, v)| v == "*"), "{out:?}");
+        assert!(!out.iter().any(|(n, _)| n == "no_proxy"), "an unchanged value isn't set again: {out:?}");
     }
 
     #[test]

@@ -140,7 +140,6 @@ impl Session {
             fit: None,
         };
         let channels: Arc<Mutex<Vec<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
-        let task = spawn_messages(helper.clone(), id.clone(), view, channels.clone(), rx);
         webrtc.connect("on-data-channel", false, {
             let channels = channels.clone();
             move |values| {
@@ -167,12 +166,13 @@ impl Session {
         if trickle {
             crate::candidates::observe(&webrtc, &id, helper);
         }
-        crate::connection::observe(&webrtc, id, helper);
+        crate::connection::observe(&webrtc, id.clone(), helper);
         let bus = pipeline.bus().context("pipeline has no bus")?;
-        let bus_task = spawn_bus(bus);
         pipeline
             .set_state(gst::State::Ready)
             .context("preparing the video pipeline")?;
+        let task = spawn_messages(helper.clone(), id, view, channels, rx);
+        let bus_task = spawn_bus(&bus, log_message);
         Ok(Self {
             pipeline,
             webrtc,
@@ -189,35 +189,42 @@ impl Session {
 
 /// Drains every bus message into a log, so the default 1024-message queue never overflows.
 /// The stream owns a sync handler; aborting its task on `Session::drop` drops the stream and unsets it.
-fn spawn_bus(bus: gst::Bus) -> tokio::task::JoinHandle<()> {
+fn spawn_bus(
+    bus: &gst::Bus,
+    mut observe: impl FnMut(&gst::MessageRef) + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    let mut messages = bus.stream();
     tokio::spawn(async move {
-        let mut messages = bus.stream();
         while let Some(message) = messages.next().await {
-            match message.view() {
-                gst::MessageView::Error(err) => tracing::error!(
-                    error = %err.error(),
-                    debug = ?err.debug(),
-                    source = ?message.src(),
-                    "screen pipeline error"
-                ),
-                gst::MessageView::Warning(warn) => tracing::warn!(
-                    warning = %warn.error(),
-                    debug = ?warn.debug(),
-                    source = ?message.src(),
-                    "screen pipeline warning"
-                ),
-                gst::MessageView::Eos(_) => tracing::debug!("screen pipeline ended"),
-                gst::MessageView::StateChanged(changed) => tracing::debug!(
-                    source = ?message.src(),
-                    old = ?changed.old(),
-                    current = ?changed.current(),
-                    pending = ?changed.pending(),
-                    "screen pipeline state"
-                ),
-                _ => {} // QoS, Tag and every other message are consumed here too.
-            }
+            observe(&message);
         }
     })
+}
+
+fn log_message(message: &gst::MessageRef) {
+    match message.view() {
+        gst::MessageView::Error(err) => tracing::error!(
+            error = %err.error(),
+            debug = ?err.debug(),
+            source = ?message.src(),
+            "screen pipeline error"
+        ),
+        gst::MessageView::Warning(warn) => tracing::warn!(
+            warning = %warn.error(),
+            debug = ?warn.debug(),
+            source = ?message.src(),
+            "screen pipeline warning"
+        ),
+        gst::MessageView::Eos(_) => tracing::debug!("screen pipeline ended"),
+        gst::MessageView::StateChanged(changed) => tracing::debug!(
+            source = ?message.src(),
+            old = ?changed.old(),
+            current = ?changed.current(),
+            pending = ?changed.pending(),
+            "screen pipeline state"
+        ),
+        _ => {} // QoS, Tag and every other message are consumed here too.
+    }
 }
 
 /// Applies the viewer's messages in order. Its data channels' handlers hold its sender and it
@@ -553,14 +560,23 @@ mod tests {
 
     #[tokio::test]
     async fn a_bus_watch_drains_messages_and_stops_with_its_session() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         gst::init().unwrap();
         let bus = gst::Bus::new();
+        let held = Arc::new(());
+        let seen = Arc::new(AtomicUsize::new(0));
         let mut session = Session::bare(
             gst::Pipeline::new(),
             gst::ElementFactory::make("webrtcbin").build().unwrap(),
             None,
         );
-        session.bus_task = Some(spawn_bus(bus.clone()));
+        let count = seen.clone();
+        let guard = held.clone();
+        session.bus_task = Some(spawn_bus(&bus, move |message| {
+            let _ = message.view();
+            let _keep = guard.clone();
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
         for _ in 0..2048 {
             bus.post(gst::message::Application::new(gst::Structure::new_empty(
                 "drain",
@@ -568,15 +584,20 @@ mod tests {
             .unwrap();
         }
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while bus.pop().is_some() {
+            while seen.load(Ordering::SeqCst) < 2048 {
                 tokio::task::yield_now().await;
             }
         })
         .await
-        .expect("the bus queue was drained");
+        .expect("the watcher consumed every message");
         drop(session);
-        tokio::task::yield_now().await;
-        assert!(bus.pop().is_none(), "no watch survives the session");
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while Arc::strong_count(&held) > 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("dropping the session stops the bus watcher");
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::bot::Cmd;
 use crate::remote::identity::Identity;
 use crate::store::{Permission, Store};
 
@@ -162,5 +163,287 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     assert_eq!(model_after(&options_only, Some("sonnet")), Some("sonnet"), "against the bot's own");
     let default = setup_patch(&json!({"model": "", "modelOptions": {"effort": "high"}}), &[]).unwrap();
     assert_eq!(model_after(&default, Some("sonnet")), None, "against the agent's default");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+async fn mock_icon_cloud() -> String {
+    let router = axum::Router::new().route(
+        "/v1/host/icons/{slot}",
+        axum::routing::put(|| async { axum::http::StatusCode::OK }).delete(|| async { axum::http::StatusCode::OK }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    url
+}
+
+#[tokio::test]
+async fn create_and_update_bot_support_avatar_image_validation_persistence_and_clear() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let cloud_url = mock_icon_cloud().await;
+    hub.store.kv_set("test_cloud_url", &cloud_url).unwrap();
+
+    assert!(arguments().contains("avatarImage"));
+
+    let svg_red = br##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ff0000"/></svg>"##;
+    let svg_blue = br##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#0000ff"/></svg>"##;
+    let red_data_url = format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg_red));
+    let blue_raw_b64 = STANDARD.encode(svg_blue);
+
+    // Pre-validation rejects invalid formats and oversized payloads before creating any bot.
+    let bots_before = hub.store.bots().unwrap().len();
+    let big_svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\"><!--{}--></svg>",
+        "a".repeat(257 * 1024)
+    );
+    for (label, bad_avatar) in [
+        ("non-image bytes", json!(format!("data:image/png;base64,{}", STANDARD.encode(b"not an image")))),
+        ("wrong mime", json!(format!("data:text/plain;base64,{}", STANDARD.encode(svg_red)))),
+        ("non-base64 data url", json!("data:image/svg+xml,<svg/>")),
+        ("invalid base64", json!("not!valid!base64")),
+        ("oversized svg", json!(format!("data:image/svg+xml;base64,{}", STANDARD.encode(big_svg.as_bytes())))),
+        ("non-string", json!(123)),
+    ] {
+        let err =
+            call(&hub, "lead", "create_bot", &json!({"name": "BadBot", "avatarImage": bad_avatar})).await.unwrap_err();
+        assert_eq!(err.downcast_ref::<Refused>().map(|r| r.category), Some("avatar"), "{label}: {err}");
+    }
+    assert_eq!(hub.store.bots().unwrap().len(), bots_before, "rejected avatarImage creates no bot");
+
+    // create_bot with valid data URL saves normalized icon under bot:<id>.
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(4, 4).write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
+    let png_data_url = format!("data:image/png;base64,{}", STANDARD.encode(png_bytes.into_inner()));
+    let mut card_fields = setup_patch(&json!({"name": "CardBot"}), &[]).unwrap();
+    card_fields.insert("avatarImage".into(), "custom image".into());
+    let card_text = describe(&hub.store, &card_fields, &[]);
+    assert!(card_text.contains("Avatar image: custom image"), "{card_text}");
+
+    let made =
+        call(&hub, "lead", "create_bot", &json!({"name": "IconBot", "agent": "claude", "avatarImage": red_data_url}))
+            .await
+            .unwrap();
+    let id = made["bot"]["id"].as_str().unwrap().to_owned();
+    let key = format!("bot:{id}");
+    let first_url = crate::icons::snapshot(&hub.store).unwrap().icons.get(&key).expect("icon saved").data_url.clone();
+    assert!(first_url.starts_with("data:image/png;base64,"));
+
+    // update_bot with PNG data URL and raw base64 SVG both update the icon cleanly.
+    call(&hub, "lead", "update_bot", &json!({"botId": id, "avatarImage": png_data_url})).await.unwrap();
+    let png_url = crate::icons::snapshot(&hub.store).unwrap().icons.get(&key).expect("png icon saved").data_url.clone();
+    assert!(png_url.starts_with("data:image/png;base64,"));
+    assert_ne!(png_url, first_url);
+
+    // update_bot with raw base64 updates the icon even when no BotConfig fields change.
+    call(&hub, "lead", "update_bot", &json!({"botId": id, "avatarImage": blue_raw_b64})).await.unwrap();
+    let second_url =
+        crate::icons::snapshot(&hub.store).unwrap().icons.get(&key).expect("icon updated").data_url.clone();
+    assert!(second_url.starts_with("data:image/png;base64,"));
+    assert_ne!(second_url, first_url);
+
+    // A rejected combined patch must not change the icon: settings are checked before icons::set. The fixture
+    // "lead" has no lead flag; make it the real lead so `hidden: true` fails config validation.
+    hub.make_lead("lead").unwrap();
+    let err = call(&hub, "lead", "update_bot", &json!({"botId": "lead", "hidden": true, "avatarImage": red_data_url}))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("lead bot can't be hidden"), "{err:#}");
+    let lead_icon = crate::icons::snapshot(&hub.store).unwrap().icons.get("bot:lead").cloned();
+    assert_eq!(lead_icon.map(|i| i.data_url), None, "a failed update left the lead bot's avatar untouched");
+
+    // update_bot with empty string removes custom icon.
+    call(&hub, "lead", "update_bot", &json!({"botId": id, "avatarImage": ""})).await.unwrap();
+    assert!(!crate::icons::snapshot(&hub.store).unwrap().icons.contains_key(&key));
+
+    assert_eq!(
+        notices(&hub, "lead"),
+        [
+            json!("Created bot IconBot"),
+            json!("Updated IconBot: avatar image"),
+            json!("Updated IconBot: avatar image"),
+            json!("Updated IconBot: avatar image"),
+        ]
+    );
+
+    // If icons::set fails after create_bot (e.g. cloud off), the newly created bot is rolled back cleanly.
+    hub.store.kv_set("test_cloud_url", "").unwrap();
+    let live_before: Vec<String> =
+        hub.store.bots().unwrap().into_iter().filter(|b| !b.deleted).map(|b| b.config.id).collect();
+    let err = call(
+        &hub,
+        "lead",
+        "create_bot",
+        &json!({"name": "RollbackBot", "agent": "claude", "avatarImage": red_data_url}),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("rolled back"), "{err:#}");
+    let live_after: Vec<String> =
+        hub.store.bots().unwrap().into_iter().filter(|b| !b.deleted).map(|b| b.config.id).collect();
+    assert_eq!(live_after, live_before, "bot was rolled back on icon save failure");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The upload handler holds the call open until the test has made a genuinely later write.
+#[tokio::test]
+async fn rollback_keeps_settings_written_after_the_failed_patch() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    hub.update_bot(&json!({"id": "dev", "model": "sonnet", "modelOptions": {"effort": "low"},
+        "autoName": true, "hidden": true}))
+        .unwrap();
+    let before = hub.store.bot("dev").unwrap().unwrap().config;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let router = axum::Router::new().route(
+        "/v1/host/icons/{slot}",
+        axum::routing::put({
+            let entered = entered.clone();
+            let release = release.clone();
+            move || {
+                let entered = entered.clone();
+                let release = release.clone();
+                async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    hub.store.kv_set("test_cloud_url", &format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut events = hub.events.subscribe();
+    let mut commands = hub.attach_bot_for_test("dev");
+    let notices_before = notices(&hub, "lead");
+    let pending = tokio::spawn({
+        let hub = hub.clone();
+        async move {
+            let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
+            call(
+                &hub,
+                "lead",
+                "update_bot",
+                &json!({"botId": "dev", "name": "Temporary name",
+                "model": "opus", "instructions": "Partially saved", "hidden": false,
+                "avatarImage": STANDARD.encode(svg)}),
+            )
+            .await
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.expect("upload reached the handler");
+    // This assertion fixes the ordering: the manager's settings already landed and the upload is still blocked.
+    let applied = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(applied.description, "Partially saved");
+    assert_eq!(applied.model.as_deref(), Some("opus"));
+    assert!(applied.model_options.is_empty());
+    assert!(!applied.auto_name && !applied.hidden);
+    assert!(!pending.is_finished());
+    hub.update_bot(&json!({"id": "dev", "description": "A later edit", "avatarColor": "red"})).unwrap();
+    hub.make_lead("dev").unwrap();
+    release.notify_one();
+    let err = tokio::time::timeout(Duration::from_secs(5), pending).await.unwrap().unwrap().unwrap_err();
+    assert!(format!("{err:#}").contains("settings were rolled back"), "{err:#}");
+    let after = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(after.description, "A later edit", "a later write to the same field survives");
+    assert_eq!(after.avatar_color, "red", "a later write to an unrelated field survives");
+    assert!(after.lead && !after.hidden, "rollback must not re-hide the new lead");
+    assert_eq!(after.name, before.name);
+    assert_eq!(after.auto_name, before.auto_name, "rename's dependent field is restored");
+    assert_eq!(after.model, before.model);
+    assert_eq!(after.model_options, before.model_options, "model's dependent options are restored");
+    crate::hub::validate(&after).unwrap();
+    assert_eq!(notices(&hub, "lead"), notices_before);
+    let mut last_cmd = None;
+    while let Ok(cmd) = commands.try_recv() {
+        if let Cmd::Reconfigure(cfg) = cmd {
+            last_cmd = Some(*cfg);
+        }
+    }
+    assert_eq!(serde_json::to_value(last_cmd.unwrap()).unwrap(), serde_json::to_value(&after).unwrap());
+    let mut last_event = None;
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" && event["bot"]["id"] == "dev" {
+            last_event = Some(event["bot"].clone());
+        }
+    }
+    let last_event = last_event.expect("independent bot event channel received the restored config");
+    assert_eq!(last_event["description"], "A later edit");
+    assert_eq!(last_event["modelOptions"], json!({"effort": "low"}));
+    assert_eq!(last_event["hidden"], false);
+    server.abort();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An image that can't be saved must roll back settings saved earlier in the same `update_bot` call.
+#[tokio::test]
+async fn update_bot_rolls_back_settings_when_the_avatar_cannot_be_saved() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let cloud_url = mock_icon_cloud().await;
+    hub.store.kv_set("test_cloud_url", &cloud_url).unwrap();
+
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(4, 4).write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
+    let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png_bytes.into_inner()));
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "avatarImage": data_url.clone()})).await.unwrap();
+    let icon_key = "bot:dev";
+    assert!(crate::icons::snapshot(&hub.store).unwrap().icons.contains_key(icon_key), "first icon saved");
+    let saved_url = crate::icons::snapshot(&hub.store).unwrap().icons.get(icon_key).unwrap().data_url.clone();
+
+    let before = hub.store.bot("dev").unwrap().unwrap().config;
+    let notices_before = notices(&hub, "lead");
+    let mut events = hub.events.subscribe();
+    let mut commands = hub.attach_bot_for_test("dev");
+    // Cloud storage refuses the second write: the setting was saved first, then rolled back with every hub effect.
+    hub.store.kv_set("test_cloud_url", "").unwrap();
+    let err = call(
+        &hub,
+        "lead",
+        "update_bot",
+        &json!({"botId": "dev", "instructions": "Partially saved", "avatarImage": data_url}),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("settings were rolled back"), "{err:#}");
+    let after = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(after.description, before.description, "settings rolled back on icon save failure");
+    assert_eq!(notices(&hub, "lead"), notices_before, "a failed call sends no change notice");
+    let mut saw_new = false;
+    let mut last_cmd = None;
+    while let Ok(cmd) = commands.try_recv() {
+        if let Cmd::Reconfigure(cfg) = cmd {
+            saw_new |= cfg.description == "Partially saved";
+            last_cmd = Some(cfg.description);
+        }
+    }
+    assert!(saw_new, "the actor first received the failed patch");
+    assert_eq!(last_cmd.as_deref(), Some(before.description.as_str()), "the actor's last config is restored");
+    let mut saw_new = false;
+    let mut saw_restored = false;
+    let mut last_event = None;
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" {
+            saw_new |= event["bot"]["description"] == "Partially saved";
+            saw_restored |= event["bot"]["description"] == before.description;
+            last_event = Some(event["bot"]["description"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+    assert!(saw_new && saw_restored, "clients saw both the new and the restored config event");
+    assert_eq!(last_event.as_deref(), Some(before.description.as_str()), "the clients' last event is restored");
+    assert_eq!(
+        crate::icons::snapshot(&hub.store).unwrap().icons.get(icon_key).map(|i| i.data_url.clone()),
+        Some(saved_url),
+        "the previous icon is intact"
+    );
+
     std::fs::remove_dir_all(&dir).unwrap();
 }

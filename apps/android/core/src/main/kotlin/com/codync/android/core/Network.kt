@@ -42,6 +42,8 @@ data class CloudAssistant(
     val domain: String? = null,
     /** Its last call (Unix ms). */
     val lastSeenAt: Long? = null,
+    /** Letters waiting for it on this computer (a count, never their text); hosts before mailboxes send none. */
+    val unread: Int = 0,
 ) {
     /** Under its name: its address and the domain it comes from. */
     val detail: String get() = listOfNotNull("$address@cloud", domain).joinToString(" · ")

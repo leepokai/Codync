@@ -2584,5 +2584,6 @@
   "Assistant forgotten": "Assistent vergessen",
   "n rename · x forget · esc back": "n umbenennen · x vergessen · esc zurück",
   "↵ save · esc back": "↵ speichern · esc zurück",
-  "↵ forget · esc cancel": "↵ vergessen · esc abbrechen"
+  "↵ forget · esc cancel": "↵ vergessen · esc abbrechen",
+  "{count} letters waiting": "{count} Briefe warten"
 }

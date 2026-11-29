@@ -12,12 +12,16 @@ use super::network::{line, wrapped};
 use super::overlay::input_line;
 use super::style::theme;
 
-/// Its name, then its address and the domain it comes from (its label is its own claim, the domain isn't).
+/// Its name, then its address and the domain it comes from (its label is its own claim, the domain isn't), and how
+/// many letters wait for it on this computer, while some do (never their text).
 pub(super) fn assistant_text(a: &Value) -> String {
     let text = |key: &str| a[key].as_str().unwrap_or_default();
     let mut parts = vec![text("label").to_owned(), format!("{}@cloud", text("address"))];
     if let Some(domain) = a["domain"].as_str() {
         parts.push(domain.to_owned());
+    }
+    if let Some(unread) = a["unread"].as_u64().filter(|n| *n > 0) {
+        parts.push(fill(&tr("{count} letters waiting"), &[("count", &unread.to_string())]));
     }
     parts.join(" · ")
 }
@@ -92,8 +96,10 @@ mod tests {
         let a = json!({"clientId": "https://chatgpt.com/c.json", "address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com"});
         assert_eq!(super::assistant_text(&a), "ChatGPT · chatgpt@cloud · chatgpt.com");
         assert_eq!(
-            super::assistant_text(&json!({"address": "assistant", "label": "Cloud assistant"})),
+            super::assistant_text(&json!({"address": "assistant", "label": "Cloud assistant", "unread": 0})),
             "Cloud assistant · assistant@cloud"
         );
+        let waiting = json!({"address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "unread": 3});
+        assert_eq!(super::assistant_text(&waiting), "ChatGPT · chatgpt@cloud · chatgpt.com · 3 letters waiting");
     }
 }

@@ -28,7 +28,7 @@ private const val ASSISTANT_NAME_LIMIT = 40
 
 /**
  * The account's cloud assistant apps (ChatGPT, Claude, …), each with its name, address and domain, the same on every
- * computer (iOS `CloudAssistantsCard`). Renamed (a new address; what it may do doesn't change) or forgotten from its `⋯`
+ * computer, and how many letters wait for it on this computer (iOS `CloudAssistantsCard`). Renamed (a new address; what it may do doesn't change) or forgotten from its `⋯`
  * menu: an account name, not access, so a phone may change it too.
  */
 @Composable internal fun CloudAssistantsCard(assistants: List<CloudAssistant>, store: AppStore) {
@@ -62,7 +62,8 @@ private const val ASSISTANT_NAME_LIMIT = 40
         Symbol("cloud", size = 18.dp, tint = Palette.secondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(assistant.label, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(assistant.detail, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val waiting = if (assistant.unread > 0) " · " + fill(tr("{count} letters waiting"), "count" to assistant.unread.toString()) else ""
+            Text(assistant.detail + waiting, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             DropdownMenu(menu, Modifier.size(36.dp).semantics { testTagsAsResourceId = true }.testTag("network.assistant.${assistant.address}"),

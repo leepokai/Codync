@@ -2584,5 +2584,6 @@
   "Assistant forgotten": "アシスタントを削除しました",
   "n rename · x forget · esc back": "n 名前を変更 · x 削除 · esc 戻る",
   "↵ save · esc back": "↵ 保存 · esc 戻る",
-  "↵ forget · esc cancel": "↵ 削除 · esc キャンセル"
+  "↵ forget · esc cancel": "↵ 削除 · esc キャンセル",
+  "{count} letters waiting": "未読の手紙 {count} 通"
 }

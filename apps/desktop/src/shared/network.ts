@@ -95,6 +95,8 @@ export interface CloudAssistant {
   domain: string | null
   /** Its last call (Unix ms). */
   lastSeenAt: number
+  /** Letters waiting for it on this computer (a count, never their text); absent on hosts before mailboxes. */
+  unread?: number
 }
 
 /** The recovery code of a network just made, kept until the user says they saved it. */

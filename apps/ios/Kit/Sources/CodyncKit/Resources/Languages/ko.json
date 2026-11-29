@@ -2584,5 +2584,6 @@
   "Assistant forgotten": "어시스턴트를 삭제했습니다",
   "n rename · x forget · esc back": "n 이름 바꾸기 · x 삭제 · esc 뒤로",
   "↵ save · esc back": "↵ 저장 · esc 뒤로",
-  "↵ forget · esc cancel": "↵ 삭제 · esc 취소"
+  "↵ forget · esc cancel": "↵ 삭제 · esc 취소",
+  "{count} letters waiting": "대기 중인 편지 {count}통"
 }

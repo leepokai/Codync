@@ -26,15 +26,18 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var domain: String?
         /// Its last call (Unix ms).
         public var lastSeenAt: Double?
+        /// Letters waiting for it on this computer (a count, never their text); hosts before mailboxes send none.
+        public var unread: Int?
 
         public var id: String { clientId }
 
-        public init(clientId: String, address: String, label: String, domain: String?, lastSeenAt: Double? = nil) {
+        public init(clientId: String, address: String, label: String, domain: String?, lastSeenAt: Double? = nil, unread: Int? = nil) {
             self.clientId = clientId
             self.address = address
             self.label = label
             self.domain = domain
             self.lastSeenAt = lastSeenAt
+            self.unread = unread
         }
 
         /// Under its name: its address and the domain it comes from.

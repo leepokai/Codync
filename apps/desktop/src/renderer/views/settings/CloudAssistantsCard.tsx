@@ -12,7 +12,8 @@ import { NameDialog, type Naming } from '../NameDialog'
 
 /**
  * The account's cloud assistant apps (ChatGPT, Claude, …), each with its name, address and domain, the same on every
- * computer. Renamed (a new address; what it may do doesn't change) or forgotten from its `⋯` menu, by any device.
+ * computer, and how many letters wait for it on this computer. Renamed (a new address; what it may do doesn't change)
+ * or forgotten from its `⋯` menu, by any device.
  */
 export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
   assistants: CloudAssistant[]
@@ -38,7 +39,9 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
             <Icon name="cloud" size={16} />
             <VStack grow className="settings-stack">
               <Text truncate>{a.label}</Text>
-              <Text size="caption" tone="secondary" truncate>{assistantDetail(a)}</Text>
+              <Text size="caption" tone="secondary" truncate>
+                {assistantDetail(a, fill(tr('{count} letters waiting'), { count: String(a.unread ?? 0) }))}
+              </Text>
             </VStack>
             <DropdownMenu
               className="icon-button"

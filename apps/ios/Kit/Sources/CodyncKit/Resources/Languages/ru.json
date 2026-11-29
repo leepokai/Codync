@@ -2584,5 +2584,6 @@
   "Assistant forgotten": "Ассистент забыт",
   "n rename · x forget · esc back": "n переименовать · x забыть · esc назад",
   "↵ save · esc back": "↵ сохранить · esc назад",
-  "↵ forget · esc cancel": "↵ забыть · esc отмена"
+  "↵ forget · esc cancel": "↵ забыть · esc отмена",
+  "{count} letters waiting": "Писем ждёт: {count}"
 }

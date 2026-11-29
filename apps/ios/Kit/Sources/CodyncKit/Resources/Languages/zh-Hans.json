@@ -2584,5 +2584,6 @@
   "Assistant forgotten": "已忘记助理",
   "n rename · x forget · esc back": "n 重命名 · x 忘记 · esc 返回",
   "↵ save · esc back": "↵ 保存 · esc 返回",
-  "↵ forget · esc cancel": "↵ 忘记 · esc 取消"
+  "↵ forget · esc cancel": "↵ 忘记 · esc 取消",
+  "{count} letters waiting": "{count} 封信待读"
 }

@@ -70,11 +70,12 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
 }
 
 @Test func cloudAssistantsReadWhatTheHostSays() throws {
-    let view = #"{"joined":false,"cloudAssistants":[{"clientId":"https://chatgpt.com/c.json","address":"chatgpt","label":"ChatGPT","domain":"chatgpt.com","lastSeenAt":1},{"clientId":"zUoJne5k","address":"assistant","label":"Cloud assistant","domain":null}]}"#
+    let view = #"{"joined":false,"cloudAssistants":[{"clientId":"https://chatgpt.com/c.json","address":"chatgpt","label":"ChatGPT","domain":"chatgpt.com","lastSeenAt":1,"unread":3},{"clientId":"zUoJne5k","address":"assistant","label":"Cloud assistant","domain":null}]}"#
     let decoded = try JSONDecoder().decode(NetworkView.self, from: Data(view.utf8))
     #expect(decoded.hasContent, "the account's assistant apps alone are worth showing")
     let assistants = try #require(decoded.cloudAssistants)
     #expect(assistants.map(\.detail) == ["chatgpt@cloud · chatgpt.com", "assistant@cloud"])
+    #expect(assistants.map(\.unread) == [3, nil], "a host before mailboxes sends no count")
     #expect(try !JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false,"cloudAssistants":[]}"#.utf8)).hasContent)
 }
 

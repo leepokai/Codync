@@ -120,6 +120,7 @@ pub(super) fn add_thread_by(
         ensure!(!cfg.plain || setup.backend.is_some(), "a thread without a bot names its agent");
         let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
         ensure!(setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
+        setup.model.as_ref().map_or(Ok(()), tasks::Model::check)?;
         if let Some(workflow) = &setup.workflow {
             ensure!(crate::workflows::exists(&hub.store, workflow)?, "unknown workflow");
         }

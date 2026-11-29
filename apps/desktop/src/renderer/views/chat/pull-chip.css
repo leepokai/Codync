@@ -1,0 +1,24 @@
+/* A thread's pull request in the window's bar (PullChip.tsx): a quiet chip, filled on hover, that opens it. */
+.pull-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-s);
+  color: var(--secondary);
+  transition: background-color var(--hover);
+}
+.pull-chip:hover,
+.pull-chip:focus-visible {
+  background: var(--field);
+}
+.pull-chip[data-pr-state='draft'] {
+  color: var(--tertiary);
+}
+.pull-chip .pull-checks {
+  color: var(--tertiary);
+}
+.pull-chip .pull-checks.failing {
+  color: var(--danger);
+}

@@ -130,6 +130,8 @@ pub enum Carried {
     Recap,
     /// A new session after the user moved the bot to another folder: the conversation so far, told as its own.
     Move,
+    /// A new session after the user switched the bot's model: the conversation so far, told as its own.
+    Model,
     /// A session it had before: what happened since it left.
     CatchUp,
 }

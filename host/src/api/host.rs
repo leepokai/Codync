@@ -118,6 +118,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "threadFolders": true,
                 // Phones may list the apps given MCP access and revoke one (`mcpClients`, `mcpClientRevoke`).
                 "mcpAccess": true,
+                // A thread's work row names its `model` (and `loginProfile`), which `setThreadModel` switches.
+                "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).
                 "autoOrder": hub.auto_order(),
                 // How many days after it last ended a thread is deleted, 0 never (`setThreadKeepDays`); a host that

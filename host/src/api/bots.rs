@@ -203,6 +203,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
+        // The user switches the model one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat.
+        "setThreadModel" => {
+            let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model)).await??;
+            json!({})
+        }
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.
         "olderThreads" => {
@@ -212,6 +220,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // A thread's transcript, for its details: no chat an app holds has it.
         "threadEntries" => work::entries(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?, 500)?,
+        // An app shows a thread: its pull request is looked up again (at most once a minute), and comes in its
+        // `work[].pr` and in the answer (`{pr}`), which is how an older thread, past `work`, gets it.
+        "refreshThreadPr" => {
+            let pr = work::pull::shown(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?).await;
+            json!({"pr": pr})
+        }
         "history" => {
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);

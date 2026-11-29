@@ -33,7 +33,9 @@ What the chat passes on to a working task's thread is a turn of its own unless i
 
 What the user writes to a thread is a turn of its own: it answers `Thread <their words>: <notes>`, where the
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
-and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does.
+and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does. Words of no command (an agent on its own hears
+the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
+does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
@@ -163,9 +165,9 @@ def relayed(text):
     return "Relayed: " + " | ".join(body.strip() or head for head, _, body in parts)
 
 
-def hold(text):
-    """Works until its `release-<name>` file is there, or it is stopped."""
-    name = re.search(r"HOLD:(\w+)", text)
+def hold(text, word="HOLD"):
+    """Works until its `release-<name>` file is there (`<word>:<name>` in `text`), or it is stopped."""
+    name = re.search(word + r":(\w+)", text)
     while name and not pathlib.Path("release-" + name.group(1)).exists() and not cancel.wait(0.01):
         pass
 
@@ -418,6 +420,8 @@ def answer(text, session):
         return elsewhere("Request", text)
     command = re.search(r"^(ADD|STEER|TELL|ASKTASK|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
+        # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
+        hold(text, "PAUSE")
         return "reply: " + text.strip().splitlines()[-1]
     name, rest = command.groups()
     if name == "ADD":
@@ -528,6 +532,9 @@ for line in sys.stdin:
     elif method == "session/set_mode" and HAS_MODES:
         modes[params["sessionId"]] = params["modeId"]
         log("modes.jsonl", {"session": params["sessionId"], "mode": params["modeId"], "inTurn": running > 0})
+        send({"id": message["id"], "result": {}})
+    elif method == "session/set_model":
+        log("models.jsonl", {"session": params["sessionId"], "model": params["modelId"]})
         send({"id": message["id"], "result": {}})
     elif method == "session/close":
         log("closed.jsonl", {"session": params.get("sessionId"), "prompts": prompted})

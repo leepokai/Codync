@@ -423,4 +423,30 @@ class WorkTest {
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
         assertTrue(work("""[{"id":"w","status":"working"}]""").single().background.isEmpty())
     }
+
+    @Test fun `a thread's pull request decodes, one it can't read is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[
+            {"id":"a","status":"done","pr":{"number":684,"url":"https://github.com/o/r/pull/684","state":"merged","checks":"passing","review":"approved"}},
+            {"id":"b","status":"done","pr":{"number":7,"url":"https://github.com/o/r/pull/7","state":"draft","checks":"weird"}},
+            {"id":"c","status":"done","pr":{"number":8,"url":"javascript:x","state":"open"}},
+            {"id":"d","status":"done","pr":{"number":9,"url":"https://github.com/o/r/pull/9","state":"reopened"}},
+            {"id":"e","status":"done"}]""")
+        assertEquals(PullRequest(684, "https://github.com/o/r/pull/684", PullState.Merged, PullChecks.Passing, PullReview.Approved), bot.work[0].pr)
+        assertEquals(PullRequest(7, "https://github.com/o/r/pull/7", PullState.Draft), bot.work[1].pr)
+        assertTrue("a link that isn't https, an unknown state and an older host: none", bot.work.drop(2).all { it.pr == null })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+
+    @Test fun `a pull request's label names its state, checks and review`() {
+        val pr = PullRequest(7, "https://github.com/o/r/pull/7", PullState.Open, PullChecks.Failing, PullReview.ChangesRequested)
+        assertEquals("Pull request #7, In review, Checks failing, Changes requested", pr.label { it })
+        assertEquals("Pull request #8, Merged", pr.copy(number = 8, state = PullState.Merged, checks = null, review = null).label { it })
+    }
+
+    @Test fun `refreshThreadPr's answer gives the pull request, none, or none it can't read`() {
+        val answer = { json: String -> shownPull(Json.parseToJsonElement(json)) }
+        assert(answer("""{"pr":{"number":3,"url":"https://github.com/o/r/pull/3","state":"closed"}}""") == ShownPull(PullRequest(3, "https://github.com/o/r/pull/3", PullState.Closed)))
+        assertNull(answer("""{"pr":null}""").pr)
+        assertNull(answer("""{"pr":{"number":3,"url":"http://x","state":"open"}}""").pr)
+    }
 }

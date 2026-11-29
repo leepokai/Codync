@@ -20,6 +20,7 @@ use super::time::elapsed;
 use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, standing};
+use crate::chat::work::pull::{Checks, Pull, State};
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
@@ -34,6 +35,22 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
             Folder::Path(folder) => md::truncate_path(&tilde(folder, &app.home), room),
         })
     })
+}
+
+/// The pull request a task's thread is tied to, for its heading: its number, its state and its checks' mark.
+fn pull_line(pr: &Pull) -> String {
+    let state = match pr.state {
+        State::Open => tr("In review"),
+        State::Draft => tr("Draft"),
+        State::Merged => tr("Merged"),
+        State::Closed => tr("Closed"),
+    };
+    let checks = pr.checks.map_or("", |checks| match checks {
+        Checks::Passing => " ✓",
+        Checks::Failing => " ✗",
+        Checks::Pending => " …",
+    });
+    format!("#{} {state}{checks}", pr.number)
 }
 
 /// Why a task's thread takes no message, where a client says so: its result has an owner already.
@@ -55,8 +72,8 @@ enum Keys {
     Reading { lines: bool },
 }
 
-/// The transcript's keys, on its last line.
-fn thread_keys(live: bool, keys: Keys) -> String {
+/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens.
+fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -68,7 +85,9 @@ fn thread_keys(live: bool, keys: Keys) -> String {
     };
     let stop = live.then(|| tr("X stops"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
-    let keys: Vec<_> = stop.into_iter().chain(tab).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
+    let pr = pr.then(|| tr("p opens the PR"));
+    let keys: Vec<_> =
+        stop.into_iter().chain(tab).chain(pr).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
     format!(" {}", keys.join(" · "))
 }
 
@@ -143,6 +162,9 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         if let Some(app) = &task.started_by {
             line = format!("{line} · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)]));
         }
+        if let Some(pr) = s.pr(Some(task)) {
+            line = format!("{line} · {}", pull_line(pr));
+        }
         let room = inner.right().saturating_sub(x);
         if let Some(place) = place(app, task, usize::from(room).saturating_sub(md::width(&line) + 3)) {
             line = format!("{line} · {place}");
@@ -161,7 +183,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else {
         Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
     };
-    put(buf, inner.x, foot, inner.width, &thread_keys(live, keys), t.dim.patch(t.panel));
+    put(buf, inner.x, foot, inner.width, &thread_keys(live, s.pr(task).is_some(), keys), t.dim.patch(t.panel));
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
     let mut bottom = foot;
     if talks {
@@ -271,6 +293,17 @@ mod tests {
 
     fn text(lines: &[Line<'_>]) -> Vec<String> {
         lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_threads_pull_request_reads_its_number_state_and_checks_and_p_opens_it() {
+        let pull =
+            |state: State, checks: Option<Checks>| Pull { number: 7, url: "u".into(), state, checks, review: None };
+        assert_eq!(pull_line(&pull(State::Merged, Some(Checks::Passing))), "#7 Merged ✓");
+        assert_eq!(pull_line(&pull(State::Open, Some(Checks::Failing))), "#7 In review ✗");
+        assert_eq!(pull_line(&pull(State::Draft, None)), "#7 Draft");
+        assert!(thread_keys(false, true, Keys::Reading { lines: false }).contains("p opens the PR"));
+        assert!(!thread_keys(false, false, Keys::Reading { lines: false }).contains("PR"));
     }
 
     /// Bot `a` with this `work`.

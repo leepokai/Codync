@@ -240,6 +240,11 @@ public extension HostClient {
         return res.entries
     }
 
+    /// Asks the computer to look a shown thread's pull request up again; it comes in the bot's `work[].pr`.
+    func refreshThreadPr(botId: String, threadId: String) async throws -> ShownPull {
+        try await call("refreshThreadPr", ["botId": botId, "threadId": threadId], timeout: 60)
+    }
+
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
     /// or ended task goes), `retryWork` (a stopped or failed task waits again, last).
     func work(_ method: String, botId: String, taskId: String) async throws {
@@ -319,6 +324,12 @@ public extension HostClient {
         struct Res: Decodable { var botId: String; var taskId: String }
         let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup))
         return (res.botId, res.taskId)
+    }
+
+    /// Puts `botId`'s task `taskId` on `model`: its thread runs on it from its next turn, its bot's setup stays.
+    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var model: ThreadSetup.Model }
+        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId, model: model))
     }
 
     /// The chat read; a no-op when nothing there is unread.

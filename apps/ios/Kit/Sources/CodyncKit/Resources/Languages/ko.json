@@ -2599,7 +2599,7 @@
   "A bot does by itself only what its agent judges safe, and asks you about the rest.": "봇은 에이전트가 안전하다고 판단한 일만 스스로 하고 나머지는 묻습니다.",
   "As the bot is set to work.": "봇 설정대로 작동합니다.",
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "처음 일치하는 규칙이 결정합니다. 보낸 사람이나 봇 하나를 지정한 규칙이 다른 규칙보다 먼저 옵니다.",
-  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "Codync 계정의 ChatGPT, Claude 등 어시스턴트. Codync 클라우드는 이들이 보내고 읽는 내용을 볼 수 있습니다. 각 봇의 스위치가 그 행을 추가하거나 제거합니다.",
-  "Coding agents on this computer without a token. Any program of yours can act as one.": "토큰 없는 이 컴퓨터의 코딩 에이전트. 실행하는 어떤 프로그램도 이것으로 행동할 수 있습니다.",
-  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "토큰이 있는 외부 앱(MCP 접근). 루틴과 워크플로에는 허용과 해당 스위치가 필요합니다."
+  "Who may do what here": "여기서 누가 무엇을 할 수 있는지",
+  "From": "보낸 사람",
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ 수준 · a 규칙 추가 · x 규칙 삭제 또는 앱 취소 · s 루틴과 워크플로 · n 새 앱 · r 갱신 · esc 닫기"
 }

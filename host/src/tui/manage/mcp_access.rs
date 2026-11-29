@@ -1,13 +1,13 @@
 //! The MCP access sheet: the access rules for cloud assistants and this computer's sessions (`accessRules` of the
 //! network view, saved whole with `setAccessRules`), then the outside apps that may drive this computer's threads
 //! (`mcpClients`; docs/features/mcp-access.md), each at its own row. ←/→ changes the selected row's level, x deletes a
-//! rule naming one sender or bot, n gives a new app access (its token shown once, y copies the command with it), s lets
+//! rule naming one sender or bot, a adds one (who, which bot, how far), n gives a new app access (its token shown once, y copies the command with it), s lets
 //! the selected app run routines and workflows (at Allow) or stops it, r renews an app, x revokes it after a second x.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Overlay, copy};
+use super::super::app::{After, App, Editor, Overlay, copy, cycle};
 use crate::access::Level;
 
 /// The groups of the access rules the sheet lists before the apps: the host's kind, its name, what it is.
@@ -34,6 +34,45 @@ pub enum McpStep {
     Token(String),
     /// Asked once to revoke this app.
     Revoke(String),
+    /// A new rule for cloud assistants or this computer's sessions.
+    NewRule(RuleDraft),
+}
+
+/// The fields of the add-rule form, in the order tab goes through them.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum DraftField {
+    #[default]
+    Access,
+    From,
+    To,
+}
+
+const DRAFT_FIELDS: [DraftField; 3] = [DraftField::Access, DraftField::From, DraftField::To];
+
+/// A new rule as the form builds it: who (a group's kind and a sender of it, `*` for any), which bot, how far.
+/// The choices are taken when it opens, so a `network` event under the form doesn't move a pick.
+pub struct RuleDraft {
+    /// (kind, sender id, how it reads).
+    pub senders: Vec<(&'static str, String, String)>,
+    /// (bot id, its name), `*` first.
+    pub bots: Vec<(String, String)>,
+    pub from: usize,
+    pub to: usize,
+    pub access: Level,
+    pub field: DraftField,
+}
+
+impl RuleDraft {
+    /// The sender kind picked.
+    pub fn kind(&self) -> &'static str {
+        self.senders.get(self.from).map_or("cloud", |s| s.0)
+    }
+
+    /// The row it adds.
+    pub fn row(&self) -> Value {
+        let (kind, who, _) = &self.senders[self.from];
+        json!({"from": format!("{kind}:{who}"), "to": self.bots[self.to].0, "access": self.access})
+    }
 }
 
 #[derive(Default)]
@@ -135,6 +174,26 @@ impl McpSheet {
         Some(("setAccessRules", self.table()))
     }
 
+    /// The levels a new rule of `kind` can take, as the host sends them with its group.
+    pub fn levels_of(&self, kind: &str) -> Vec<Level> {
+        let group = self.rules.as_array().into_iter().flatten().find(|g| g["kind"] == kind);
+        group.and_then(|g| serde_json::from_value(g["levels"].clone()).ok()).unwrap_or_else(|| Level::ALL.to_vec())
+    }
+
+    /// Adds `row` at the top of its group (a rule naming one sender or bot comes first anyway), replacing one for the
+    /// same sender and bot, and the call that saves the table.
+    pub fn add(&mut self, kind: &str, row: Value) -> Option<(&'static str, Value)> {
+        let groups = self.rules.as_array_mut()?;
+        if !groups.iter().any(|g| g["kind"] == kind) {
+            groups.push(json!({"kind": kind, "rows": []}));
+        }
+        let group = groups.iter_mut().find(|g| g["kind"] == kind)?;
+        let rows = group["rows"].as_array_mut()?;
+        rows.retain(|r| !(r["from"] == row["from"] && r["to"] == row["to"]));
+        rows.insert(0, row);
+        Some(("setAccessRules", self.table()))
+    }
+
     /// Queues a change; the one to send now, when none is on its way.
     pub fn write(&mut self, method: &'static str, body: Value) -> Option<(&'static str, Value)> {
         self.writes.push_back((method, body));
@@ -225,6 +284,7 @@ impl App {
             McpStep::List => return self.mcp_list_key(s, k),
             McpStep::Name(name) => self.mcp_name_key(&mut s, name, k),
             McpStep::Token(command) => self.mcp_token_key(command, k),
+            McpStep::NewRule(draft) => self.mcp_rule_key(&mut s, draft, k),
             McpStep::Revoke(id) => {
                 if k.code == KeyCode::Char('x') {
                     self.mcp_write(&mut s, "mcpClientRevoke", json!({"id": id}));
@@ -250,6 +310,67 @@ impl App {
                 McpStep::Name(name)
             }
         }
+    }
+
+    /// The add-rule form, with every sender and bot this computer knows of.
+    fn rule_draft(&self, s: &McpSheet) -> RuleDraft {
+        let any = |label: &str| ("*".to_owned(), super::super::l10n::tr(label).into_owned());
+        let list = |key: &str| self.network[key].as_array().cloned().unwrap_or_default();
+        let mut senders = vec![("cloud", any("Any assistant").0, any("Any assistant").1)];
+        senders.extend(list("cloudAssistants").iter().map(|a| {
+            let address = a["address"].as_str().unwrap_or_default();
+            ("cloud", a["clientId"].as_str().unwrap_or_default().to_owned(), format!("{address}@cloud"))
+        }));
+        senders.push(("session", "*".into(), any("Any session").1));
+        senders.extend(list("sessions").iter().map(|x| {
+            let address = x["address"].as_str().unwrap_or_default().to_owned();
+            ("session", address.clone(), address)
+        }));
+        let mut bots: Vec<(String, String)> =
+            self.bots.values().filter(|b| !b.hidden).map(|b| (b.id.clone(), b.name.clone())).collect();
+        bots.sort_by_key(|b| b.1.to_lowercase());
+        bots.insert(0, any("Any bot here"));
+        let access = *s.levels_of("cloud").first().unwrap_or(&Level::Deny);
+        RuleDraft { senders, bots, from: 0, to: 0, access, field: DraftField::default() }
+    }
+
+    fn mcp_rule_key(&mut self, s: &mut McpSheet, mut d: RuleDraft, k: KeyEvent) -> McpStep {
+        let i = DRAFT_FIELDS.iter().position(|f| *f == d.field).unwrap_or(0);
+        let by: isize = match k.code {
+            KeyCode::Esc => return McpStep::List,
+            KeyCode::Enter => {
+                let kind = d.kind();
+                if let Some((method, body)) = s.add(kind, d.row()) {
+                    self.mcp_write(s, method, body);
+                }
+                return McpStep::List;
+            }
+            KeyCode::Tab | KeyCode::Down => {
+                d.field = DRAFT_FIELDS[cycle(i, 1, DRAFT_FIELDS.len())];
+                return McpStep::NewRule(d);
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                d.field = DRAFT_FIELDS[cycle(i, -1, DRAFT_FIELDS.len())];
+                return McpStep::NewRule(d);
+            }
+            KeyCode::Left | KeyCode::Char('h') => -1,
+            KeyCode::Right | KeyCode::Char('l' | ' ') => 1,
+            _ => return McpStep::NewRule(d),
+        };
+        match d.field {
+            DraftField::Access => {
+                d.access = step_level(d.access.word(), if by > 0 { 1 } else { -1 }, &s.levels_of(d.kind()));
+            }
+            DraftField::From => {
+                d.from = cycle(d.from, by, d.senders.len());
+                let levels = s.levels_of(d.kind());
+                if !levels.contains(&d.access) {
+                    d.access = levels.first().copied().unwrap_or(Level::Deny);
+                }
+            }
+            DraftField::To => d.to = cycle(d.to, by, d.bots.len()),
+        }
+        McpStep::NewRule(d)
     }
 
     fn mcp_token_key(&mut self, command: String, k: KeyEvent) -> McpStep {
@@ -280,6 +401,7 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => s.cursor = (s.cursor + 1).min(s.rows().saturating_sub(1)),
             KeyCode::Char('n') => s.step = McpStep::Name(Editor::default()),
+            KeyCode::Char('a') => s.step = McpStep::NewRule(self.rule_draft(&s)),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
                 let by = if matches!(k.code, KeyCode::Right | KeyCode::Char('l')) { 1 } else { -1 };
                 if let Some((method, body)) = s.step_selected(by) {
@@ -376,6 +498,28 @@ mod tests {
         sheet.cursor = 0;
         let (_, body) = sheet.delete_selected().unwrap();
         assert_eq!(body["rows"].as_array().unwrap().len(), 3, "a rule naming one bot goes");
+    }
+
+    #[test]
+    fn a_new_rule_goes_first_in_its_group_and_replaces_one_for_the_same_sender_and_bot() {
+        let mut sheet = McpSheet { rules: rules(), ..McpSheet::default() };
+        let d = RuleDraft {
+            senders: vec![("cloud", "*".into(), "Any".into()), ("session", "api".into(), "api".into())],
+            bots: vec![("*".into(), "Any".into()), ("b1".into(), "Reviewer".into())],
+            from: 1,
+            to: 1,
+            access: Level::Read,
+            field: DraftField::default(),
+        };
+        assert_eq!(d.kind(), "session");
+        let (method, body) = sheet.add(d.kind(), d.row()).unwrap();
+        assert_eq!(method, "setAccessRules");
+        let table = body["rows"].as_array().unwrap();
+        assert_eq!(table[2], json!({"from": "session:api", "to": "b1", "access": "read"}), "before the catch-all");
+        assert_eq!(table[3]["from"], "session:*");
+        let (_, again) = sheet.add("session", json!({"from": "session:api", "to": "b1", "access": "deny"})).unwrap();
+        assert_eq!(again["rows"].as_array().unwrap().len(), 5, "the same sender and bot replace, never double");
+        assert_eq!(sheet.levels_of("cloud").len(), 5);
     }
 
     #[test]

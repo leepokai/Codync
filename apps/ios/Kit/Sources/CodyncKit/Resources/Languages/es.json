@@ -2599,7 +2599,7 @@
   "A bot does by itself only what its agent judges safe, and asks you about the rest.": "Un bot hace por sí solo solo lo que su agente considera seguro y te pregunta el resto.",
   "As the bot is set to work.": "Como esté configurado el bot.",
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "Decide la primera regla que coincide: una regla que nombra un remitente o bot va antes que las demás.",
-  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "ChatGPT, Claude y otros asistentes de tu cuenta de Codync. La nube de Codync puede leer lo que envían y leen. El interruptor de cada bot añade o quita su fila.",
-  "Coding agents on this computer without a token. Any program of yours can act as one.": "Agentes de programación en este ordenador sin token. Cualquier programa tuyo puede actuar como uno.",
-  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "Apps externas con token (acceso MCP). Las rutinas y los workflows necesitan Permitir y su interruptor."
+  "Who may do what here": "Quién puede hacer qué aquí",
+  "From": "De",
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ nivel · a añadir regla · x borrar regla o revocar app · s rutinas y workflows · n nueva app · r renovar · esc cierra"
 }

@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::super::l10n::{fill, tr};
-use super::super::manage::{MCP_GROUPS, McpSheet, McpStep, mcp_days_left};
+use super::super::manage::{MCP_GROUPS, McpDraftField, McpSheet, McpStep, RuleDraft, mcp_days_left};
 use super::buffer::{centered, frame_box, hline, put, restyle, rput};
 use super::network::wrapped;
 use super::overlay::field_line;
@@ -78,6 +78,10 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             wrapped(buf, body, &mut y, command, t.text);
             tr("y copies · enter done")
         }
+        McpStep::NewRule(d) => {
+            rule_form(buf, body, y, d);
+            tr("↵ add · tab next field · ←→ change · esc back")
+        }
         McpStep::List | McpStep::Revoke(_) => {
             if s.data.is_none() {
                 let text = s.error.clone().unwrap_or_else(|| tr("Loading").into_owned());
@@ -124,12 +128,52 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 tr("x again revokes it: its token stops working right away · any other key keeps it")
             } else {
                 tr(
-                    "←/→ level · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes",
+                    "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes",
                 )
             }
         }
     };
     keys_line(buf, inner, &keys);
+}
+
+/// What a level lets its sender have a bot here do, as the desktop's picker says it.
+fn level_detail(level: &str) -> String {
+    tr(match level {
+        "read" => "It lists and reads, and sends nothing.",
+        "ask" => "Every change and command a bot makes for it waits for your approval.",
+        "auto" => "A bot does by itself only what its agent judges safe, and asks you about the rest.",
+        "allow" => "As the bot is set to work.",
+        _ => "Refused.",
+    })
+    .into_owned()
+}
+
+/// The add-rule form: how far, who, which bot.
+fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
+    let t = theme();
+    put(buf, body.x, y, body.width, &tr("Add rule"), t.bold.patch(t.panel));
+    y += 2;
+    let rows = [
+        (McpDraftField::Access, "Access", level_name(d.access.word())),
+        (McpDraftField::From, "From", d.senders.get(d.from).map(|s| s.2.clone()).unwrap_or_default()),
+        (McpDraftField::To, "To bot", d.bots.get(d.to).map(|b| b.1.clone()).unwrap_or_default()),
+    ];
+    for (field, name, value) in rows {
+        let style = if field == d.field { t.bold } else { t.secondary };
+        put(buf, body.x, y, 18, &tr(name), style.patch(t.panel));
+        put(buf, body.x + 18, y, body.width.saturating_sub(18), &format!("‹ {value} ›"), style.patch(t.panel));
+        y += 1;
+    }
+    y += 1;
+    wrapped(buf, body, &mut y, &level_detail(d.access.word()), t.secondary);
+    y += 1;
+    wrapped(
+        buf,
+        body,
+        &mut y,
+        &tr("The first rule that matches decides: a rule naming one sender or bot comes before the others."),
+        t.secondary,
+    );
 }
 
 /// The first of `rows` apps shown so that the `selected` one (none: a row above the apps) is in view.

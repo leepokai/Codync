@@ -2599,7 +2599,7 @@
   "A bot does by itself only what its agent judges safe, and asks you about the rest.": "ボットはエージェントが安全と判断したことだけを自分で行い、それ以外は確認します。",
   "As the bot is set to work.": "ボットの設定どおりに動きます。",
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "最初に一致したルールで決まります。送信者やボットを1つ指定したルールが他より先になります。",
-  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "Codync アカウントの ChatGPT、Claude などのアシスタント。Codync のクラウドは送受信の内容を読めます。各ボットのスイッチでその行を追加・削除します。",
-  "Coding agents on this computer without a token. Any program of yours can act as one.": "トークンなしのこのコンピュータ上のコーディングエージェント。あなたが実行するどのプログラムもそれになりすませます。",
-  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "トークンを持つ外部アプリ（MCP アクセス）。ルーティンとワークフローには「許可」とそのスイッチが必要です。"
+  "Who may do what here": "ここで誰が何をできるか",
+  "From": "送信元",
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ レベル · a ルールを追加 · x ルール削除またはアプリ取り消し · s ルーティンとワークフロー · n 新しいアプリ · r 更新 · esc 閉じる"
 }

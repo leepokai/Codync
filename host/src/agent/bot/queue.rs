@@ -156,12 +156,10 @@ impl Actor {
                 // a later save's: an older save's whole snapshot is dropped, not just its pause flag. Installing it
                 // would revert a newer name, instructions or model. `None` (a fallback or lead change) isn't a save
                 // and says nothing about the pause flag, so it keeps this actor's.
-                if let Some(generation) = pause_generation {
-                    if !self.pauses.take(generation) {
-                        return true;
-                    }
-                } else {
-                    base.paused = self.base.paused;
+                match snapshot_action(pause_generation, &mut self.pauses) {
+                    Snapshot::Drop => return true,
+                    Snapshot::Keep => base.paused = self.base.paused,
+                    Snapshot::Take => {}
                 }
                 let old = std::mem::replace(&mut self.base, *base);
                 self.versions.ready(&self.hub, &self.base);
@@ -859,5 +857,48 @@ mod tests {
         assert!(pauses.take(4), "its own save's notice");
         assert!(pauses.take(5), "a later resume is obeyed");
         assert_eq!(pauses.newest(), 5);
+    }
+}
+
+/// What a whole snapshot may do with this actor's pause. `Some(g)` is a save, ordered by its number: one older than
+/// the newest the actor obeys is dropped whole; a current or newer one is a save that saw the pause, so its flag
+/// stands, in either direction. `None` is a save that is not a pause save (a thread, a lead change), so it says
+/// nothing about the pause and the actor keeps its own -- which is what stops a snapshot built before a pause from
+/// resuming a bot the user paused.
+enum Snapshot {
+    Drop,
+    Keep,
+    Take,
+}
+
+fn snapshot_action(generation: Option<u64>, pauses: &mut PauseNumbers) -> Snapshot {
+    match generation {
+        Some(g) if !pauses.take(g) => Snapshot::Drop,
+        Some(_) => Snapshot::Take,
+        None => Snapshot::Keep,
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_built_before_a_pause_cannot_resume_the_bot() {
+        let mut pauses = PauseNumbers::at(2);
+        // A thread or lead snapshot (no save number) arrives last: it keeps the actor's pause.
+        assert!(matches!(snapshot_action(None, &mut pauses), Snapshot::Keep));
+        // A whole save from before the pause is dropped, not installed.
+        assert!(matches!(snapshot_action(Some(1), &mut pauses), Snapshot::Drop));
+    }
+
+    #[test]
+    fn a_snapshot_from_the_newest_save_sets_the_flag_either_way() {
+        let mut pauses = PauseNumbers::at(2);
+        assert!(
+            matches!(snapshot_action(Some(2), &mut pauses), Snapshot::Take),
+            "the save that saw the pause may pause"
+        );
+        assert!(matches!(snapshot_action(Some(3), &mut pauses), Snapshot::Take), "a newer save still wins");
     }
 }

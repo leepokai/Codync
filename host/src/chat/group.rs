@@ -86,6 +86,10 @@ pub fn with_members(store: &Store, members: &[String]) -> Result<Option<String>>
 
 /// The user wrote in a group lane: start a room turn there (ending one still running).
 pub fn start(hub: &Arc<Hub>, group: &BotConfig, lane: Lane) {
+    // Every member's dreaming reads the user's words here, also a member that passes or isn't asked.
+    for member in &group.members {
+        let _ = hub.send_cmd(member, Cmd::DreamRecount);
+    }
     let turn = hub.groups.start(&lane);
     spawn(hub, group.id.clone(), lane, turn);
 }

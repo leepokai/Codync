@@ -105,6 +105,9 @@ impl Actor {
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
+            Cmd::DreamRecount => {
+                let _ = self.dreamer.send(memory::DreamEvent::Recount);
+            }
             Cmd::CallEnded { call } => {
                 if self.turn_call.as_ref() == Some(&call) {
                     self.turn_call = None;

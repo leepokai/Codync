@@ -27,6 +27,9 @@ pub enum DreamEvent {
     Turn(naming::Turn),
     /// Run soon: a new session started or the context was compacted.
     Flush,
+    /// The user said something outside the bot's own turns (in a group, answered or not): count it again, and run
+    /// once the bot is quiet.
+    Recount,
 }
 
 enum Ran {
@@ -105,6 +108,11 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                         waiting += 1;
                         idle.as_mut().reset(quiet_until(retry_at));
                         waiting >= BATCH && retry_at.is_none()
+                    }
+                    Some(DreamEvent::Recount) => {
+                        waiting = self::waiting(&hub.store, &bot_id);
+                        idle.as_mut().reset(quiet_until(retry_at));
+                        false
                     }
                     Some(DreamEvent::Flush) => {
                         // Recount: what waits may not have come as a turn (a call's spoken lines, a stopped turn).

@@ -101,7 +101,11 @@ The **Agents** section shows each agent's status: **Installed**, **Not installed
 
 ### Install
 
-For an agent Codync knows by name, **Install** runs the agent's official installer on the computer. Agents published only on npm (such as Gemini CLI, Cline, Auggie and Kilo) install with npm. The install runs in a terminal on the computer, and you watch it from the device you're on. Where Codync has no installer for your platform, the sheet tells you how to install the agent yourself.
+For an agent Codync knows by name, **Install** runs the agent's official installer on the computer. Agents published only on npm (such as Gemini CLI, Cline, Auggie and Kilo) install with npm. Where Codync has no installer for your platform, the sheet tells you how to install the agent yourself.
+
+The install runs on the computer by itself. Its sheet shows the agent, the computer it installs on, what it runs, and how it's going: **Preparing**, **Installing**, **Needs your input**, **Installed** or **Couldn't install**. The installer's own output is under **Details**, with **Copy log**. You don't have to keep the sheet open: **Continue in background** (or closing the sheet) leaves the install running, and the agent reads **Installing…** in the list until it's done. Opening it again shows the same install, output included. Only **Stop** ends it.
+
+When an install finishes, fails or stops at a question while its sheet is closed, a notice appears above the agents in Extensions. On the terminal UI it's a toast, and `^]` leaves an install's terminal without stopping it. If the installer asks something (a confirmation or a password), answer it in **Details**. If it fails, the log stays there and **Try again** runs it again. Starting the same install twice, from any device, shows the one already running.
 
 ### Node.js
 

@@ -107,6 +107,9 @@ pub enum Event {
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
     WorkSteered,
+    /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
+    /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
+    WorkOverCeiling,
     /// At host start, worktrees no task knew any more went, their work merged (`removed`).
     WorktreesTidied,
     /// Projects were added to a bot (`count`), by any client or tool (`hub::projects`).
@@ -189,6 +192,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
+    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
     AgentSignedIn,
@@ -331,6 +336,7 @@ impl Event {
             Self::WorkFinished => "work_finished",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
+            Self::WorkOverCeiling => "work_over_ceiling",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
@@ -378,6 +384,7 @@ impl Event {
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",
+            Self::AgentSetupFinished => "agent_setup_finished",
             Self::BotTerminalOpened => "bot_terminal_opened",
             Self::AgentSignedIn => "agent_signed_in",
             Self::LoginProfileChanged => "login_profile_changed",

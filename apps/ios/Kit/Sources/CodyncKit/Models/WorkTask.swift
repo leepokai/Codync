@@ -145,7 +145,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var folder: String?
     /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
     public var ownFolder: Bool
-    /// It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); nil from an
+    /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
     /// older host, where every live task takes one (`takesSeat`).
     public var seat: Bool?
     /// The agent a thread the user started runs on, where it isn't its bot's (always without a bot); nil for the bot's.
@@ -357,7 +357,7 @@ public struct WorkSections: Equatable, Sendable {
         ThreadLimit.atOnce(maxThreads).map { max(0, $0 - inUse) } ?? 0
     }
 
-    /// The seats taken: a thread waiting on the user takes none.
+    /// The seats taken, as the host says: a thread the user started takes none.
     public var inUse: Int { live.filter(\.takesSeat).count }
 
     /// Every thread is busy: a task starts now only when a live one gives way.

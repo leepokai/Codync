@@ -16,16 +16,18 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 依 bot 分組時，所有電腦上沒有 bot 的 thread 集中在同一個「No bot」群組。
 - 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
-- 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
+- 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」。
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 - bot 設定的「同時幾個 thread」在 6 之後多了「不限」。
+- 安裝代理時可以關掉畫面，會在電腦上繼續安裝；安裝畫面更清楚，失敗可以重試。
 
 ### en-US
-- A thread's background work shows in a capsule above the message box.
-- The folder picker groups recent folders and has Cancel.
-- The model picker shows Effort's level; Fast mode is a switch.
-- Bot-less threads show Own folder and share one No bot group.
-- New replies no longer overlap the message box.
+- Background work shows in a capsule above the message box.
+- Recent folders sit in one card, with Cancel.
+- Effort shows its level; Fast mode is a switch.
+- Bot-less threads share a No bot group and show Own folder.
+- Replies no longer overlap the message box.
 - Extensions lists login profiles; sign-in has Copy link and Paste.
-- `/side <question>` asks a busy Claude Code bot how it goes.
+- `/side` asks a busy Claude Code bot about its progress.
+- Agent installs go on with their screen closed.
 - A bot's Threads at once can be Unlimited.

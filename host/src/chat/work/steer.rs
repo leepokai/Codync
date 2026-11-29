@@ -1,12 +1,12 @@
 //! What the user (the API) and the bot (`steer_task`) do to a task: move it first, let it cut in, replace its
 //! brief, stop it, drop it, try it again.
 
-use super::dispatch::{Capacity, Standing};
+use super::dispatch::{Capacity, Standing, Wait};
 use super::tasks::{self, Status, Task, find};
 use super::{dispatch, ended, sources};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
-use crate::store::now_ms;
+use crate::store::{BotConfig, now_ms};
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -96,10 +96,13 @@ fn give_way(hub: &Hub, tasks: &mut [Task], id: &str, gives_way: Option<&str>) ->
 
 /// The working task that gives way to one cutting in: `instead_of`, else the one that started last. Only the bot's
 /// own work in one of its seats gives way: it starts again later, which a routine run or a request never does, and a
-/// thread the user started frees no seat.
-fn giver(tasks: &mut [Task], instead_of: Option<&str>) -> Result<Option<String>> {
+/// thread the user started frees no seat. Never `followed`, the work the task was to go on after: it cuts in to run
+/// beside it.
+fn giver(tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -> Result<Option<String>> {
     let Some(named) = instead_of else {
-        let working = tasks.iter().filter(|i| i.status == Status::Working && i.source.is_bot());
+        let working = tasks
+            .iter()
+            .filter(|i| i.status == Status::Working && i.source.is_bot() && Some(i.id.as_str()) != followed);
         return Ok(working.max_by_key(|i| i.started_at).map(|i| i.id.clone()));
     };
     let task = find(tasks, named)?;
@@ -112,37 +115,133 @@ fn giver(tasks: &mut [Task], instead_of: Option<&str>) -> Result<Option<String>>
     if !task.source.own() {
         bail!("\"{}\" is a routine run or another bot's request: it can't give way, stop it instead", task.title);
     }
+    if followed == Some(named) {
+        bail!("\"{}\" is the work it follows: it starts beside it, so name another to give way", task.title);
+    }
     Ok(Some(named.to_owned()))
 }
 
-/// A waiting task starts now. With every thread busy a working task gives way (`instead_of`, else the one that
-/// started last): its thread is closed, and it waits at the front to start again in a new session. With a thread free,
-/// or when the task couldn't start anyway (it follows unfinished work, or waits for usage), this is
-/// [`first`].
+/// A waiting task starts now. One that follows unfinished work (`after`) stops following it once it starts: it works
+/// in a thread of its own, in the project that work was given, and that work never gives way to it. With every thread
+/// busy a working task gives way (`instead_of`, else the one that started last): its thread is closed, and it waits at
+/// the front to start again in a new session. With a thread free, or when the task couldn't start anyway (no work can
+/// give way, it waits for usage), this is [`first`], and it still follows what it followed.
 pub fn cut_in(hub: &Arc<Hub>, bot: &str, id: &str, instead_of: Option<&str>) -> Result<()> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let released = tasks::change(hub, bot, |tasks| {
         waiting(tasks, id)?;
+        let follows = standing(hub, &cfg, tasks, id, None) == Some(Standing::Wait(Wait::After));
+        let followed = find(tasks, id)?.after.clone().filter(|_| follows);
         let full = dispatch::capacity(hub, &cfg, tasks, None).free == 0;
-        let gives_way = giver(tasks, instead_of)?.filter(|_| full);
-        // Tried on a copy first: a session is only closed for a task that then starts.
+        let gives_way = giver(tasks, instead_of, followed.as_deref())?.filter(|_| full);
+        // Tried on a copy first: a session is only closed, and what it follows let go, for a task that then starts.
         let mut freed = tasks.clone();
+        if follows {
+            stop_following(&mut freed, id)?;
+        }
         let closed = give_way(hub, &mut freed, id, gives_way.as_deref())?;
         // The bot's own turn (it may be the one steering) only delays the start, and so does the closed thread's
         // while it stops.
-        let capacity = Capacity { chat_free: true, ..dispatch::capacity(hub, &cfg, &freed, closed.as_deref()) };
-        let standings = dispatch::standings(
-            &freed,
-            &capacity,
-            |thread| dispatch::thread_state(hub, thread, None),
-            |task| dispatch::held(hub, task),
-        );
-        let starts = standings.iter().any(|(task, standing)| task == id && *standing == Standing::Start);
+        // A follow-up whose thread is idle goes on there once a seat is free.
+        let starts =
+            matches!(standing(hub, &cfg, &freed, id, closed.as_deref()), Some(Standing::Start | Standing::Join(_)));
+        if starts && follows {
+            stop_following(tasks, id)?;
+        }
         give_way(hub, tasks, id, gives_way.as_deref().filter(|_| starts))
     })?;
     settle(hub, bot, released);
     Ok(())
 }
+
+/// Where waiting task `id` of `tasks` stands once the bot's own turn is over (`closed`: a thread that gave it way, still
+/// stopping).
+fn standing(hub: &Hub, cfg: &BotConfig, tasks: &[Task], id: &str, closed: Option<&str>) -> Option<Standing> {
+    let capacity = Capacity { chat_free: true, ..dispatch::capacity(hub, cfg, tasks, closed) };
+    let standings = dispatch::standings(
+        tasks,
+        &capacity,
+        |thread| dispatch::thread_state(hub, thread, None),
+        |task| dispatch::held(hub, task),
+    );
+    standings.into_iter().find(|(task, _)| task == id).map(|(_, standing)| standing)
+}
+
+/// Waiting task `id` no longer follows the task it was to go on after: it works in that task's project, not its thread.
+fn stop_following(tasks: &mut [Task], id: &str) -> Result<()> {
+    let before = find(tasks, id)?.after.take();
+    let project = before.and_then(|before| project_of(tasks, &before));
+    let task = find(tasks, id)?;
+    if task.setup.cwd.is_none() {
+        task.setup.cwd = project;
+    }
+    Ok(())
+}
+
+/// The project task `id` works in when it names none: the one of the work it follows, down the chain
+/// (`dispatch::keep_setup` passes it on only as each one joins its thread). The chain ends at a task that started (its
+/// project was settled then) and at one that failed or was stopped (what follows it starts on its own). None: the
+/// bot's default.
+fn project_of(tasks: &[Task], id: &str) -> Option<String> {
+    let mut at = tasks.iter().find(|i| i.id == id);
+    // A chain is as long as the box at most: a loop in it stops there.
+    for _ in 0..tasks.len() {
+        let task = at?;
+        if let Some(cwd) = &task.setup.cwd {
+            return Some(cwd.clone());
+        }
+        if task.status != Status::Waiting {
+            return None;
+        }
+        at = task
+            .after
+            .as_deref()
+            .and_then(|before| tasks.iter().find(|i| i.id == before))
+            .filter(|before| !matches!(before.status, Status::Failed | Status::Stopped));
+    }
+    None
+}
+
+/// Why `bot`'s task `id` still waits after `steer_task now`, in words for the bot; none once it works.
+pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<&'static str> {
+    let cfg = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?.config;
+    let mut tasks = tasks::load(&hub.store, bot);
+    let task = tasks.iter().find(|i| i.id == id && i.status == Status::Waiting)?;
+    if dispatch::held(hub, task) {
+        return Some(HELD);
+    }
+    Some(match standing(hub, &cfg, &tasks, id, None)? {
+        Standing::Start | Standing::Join(_) => AFTER_TURN,
+        Standing::Wait(Wait::Usage) => NEAR_LIMIT,
+        Standing::Wait(Wait::After) => FOLLOWS,
+        // A thread that gave way, or was told to stop, still ends its turn.
+        Standing::Wait(Wait::Next | Wait::Behind { .. })
+            if dispatch::capacity(hub, &cfg, &tasks, None).running > tasks::working(&tasks) =>
+        {
+            STOPPING
+        }
+        // Its own work could give way, yet one seat freed would leave none: more works than the ceiling.
+        Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(&mut tasks, None, None).ok()?.is_some() => OVER,
+        Standing::Wait(Wait::Next | Wait::Behind { .. }) => NO_GIVER,
+    })
+}
+
+const AFTER_TURN: &str = "It is first in line and starts as soon as this turn of yours ends: work never starts during \
+                          your own turn.";
+const NEAR_LIMIT: &str = "It is first in line, but the agent is near its usage limit, so one thread runs at a time: it \
+                          starts when the one working ends.";
+const FOLLOWS: &str = "It still follows the unfinished work named in its after, since no seat is free beside it and \
+                       that work doesn't give way to it: it goes on in that work's thread once it is done. To start it \
+                       now, name another working task with insteadOf, or stop one with steer_task stop.";
+const STOPPING: &str = "It is first in line and takes the next seat that frees: the work that gave way to it, or was \
+                        told to stop, still ends its turn first.";
+const OVER: &str = "It is first in line, but more work runs than Threads at once allows (the user wrote to a thread \
+                    that had ended, or lowered the number), so even one giving way would leave no seat free: it starts \
+                    once enough of it ends.";
+const NO_GIVER: &str = "It is first in line, but every seat is taken by work that can't give way (a routine's run or \
+                        another bot's request): it starts when one ends. Stop one with steer_task stop to start it now.";
+const HELD: &str = "It is first in line, but can't start yet: a run of its routine is under way, or the worktree it \
+                    had is still being looked over.";
 
 /// A task's brief is replaced. One at work starts again from it, in a new session.
 pub fn replace(hub: &Arc<Hub>, bot: &str, id: &str, brief: &str) -> Result<()> {
@@ -262,8 +361,61 @@ mod tests {
     #[test]
     fn the_users_thread_never_gives_way() {
         let mut tasks = [working("a", 1, "bot"), working("u", 2, "user")];
-        assert_eq!(giver(&mut tasks, None).expect("picked").as_deref(), Some("a"), "it holds no seat to free");
-        assert!(giver(&mut tasks, Some("u")).is_err(), "not when named either");
-        assert_eq!(giver(&mut tasks, Some("a")).expect("named").as_deref(), Some("a"));
+        assert_eq!(giver(&mut tasks, None, None).expect("picked").as_deref(), Some("a"), "it holds no seat to free");
+        assert!(giver(&mut tasks, Some("u"), None).is_err(), "not when named either");
+        assert_eq!(giver(&mut tasks, Some("a"), None).expect("named").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn the_work_a_task_follows_never_gives_way_to_it() {
+        let mut tasks = [working("a", 1, "bot"), working("b", 2, "bot")];
+        assert_eq!(giver(&mut tasks, None, Some("b")).expect("picked").as_deref(), Some("a"), "not the last started");
+        let refused = giver(&mut tasks, Some("b"), Some("b")).expect_err("named");
+        assert!(refused.to_string().contains("the work it follows"), "{refused}");
+        assert_eq!(giver(&mut tasks[1..], None, Some("b")).expect("none").as_deref(), None);
+    }
+
+    #[test]
+    fn a_task_that_stops_following_finds_the_project_down_the_chain() {
+        // A works in /api; B follows A and hasn't joined it yet, so it names none; C follows B.
+        let mut a = working("a", 1, "bot");
+        a.setup.cwd = Some("/projects/api".into());
+        let follow = |id: &str, before: &str| {
+            let mut task = working(id, 2, "bot");
+            task.status = Status::Waiting;
+            task.after = Some(before.into());
+            task
+        };
+        let mut tasks = [a, follow("b", "a"), follow("c", "b")];
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!((tasks[2].after.as_deref(), tasks[2].setup.cwd.as_deref()), (None, Some("/projects/api")));
+        // B started on its own after A was stopped: in the bot's default project, which C takes too.
+        tasks[0].status = Status::Stopped;
+        tasks[1].status = Status::Working;
+        tasks[2].after = Some("b".into());
+        tasks[2].setup.cwd = None;
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!(tasks[2].setup.cwd, None);
+        // So does a chain through a task that was stopped before it started.
+        tasks[1].status = Status::Waiting;
+        tasks[2].after = Some("b".into());
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!(tasks[2].setup.cwd, None);
+        // A loop in the chain ends the look: the bot's default project.
+        let mut looped = [follow("x", "y"), follow("y", "x"), follow("z", "x")];
+        stop_following(&mut looped, "z").expect("found");
+        assert_eq!(looped[2].setup.cwd, None);
+    }
+
+    #[test]
+    fn a_task_that_stops_following_keeps_the_project_of_the_work_it_followed() {
+        let mut before = working("a", 1, "bot");
+        before.setup.cwd = Some("/projects/api".into());
+        let mut next = working("b", 2, "bot");
+        next.status = Status::Waiting;
+        next.after = Some("a".into());
+        let mut tasks = [before, next];
+        stop_following(&mut tasks, "b").expect("found");
+        assert_eq!((tasks[1].after.as_deref(), tasks[1].setup.cwd.as_deref()), (None, Some("/projects/api")));
     }
 }

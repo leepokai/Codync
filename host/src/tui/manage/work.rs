@@ -58,7 +58,7 @@ impl DetailsPage {
     pub fn sections<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Vec<DetailSection<'a>> {
         let Sections { threads, waiting, recent } = Sections::of(work);
         let (running, waits, most) = (threads.len(), waiting.len(), threads_at_once(max_threads));
-        // A thread waiting on the user takes no seat.
+        // As the host says: a thread the user started takes no seat.
         let taken = work.iter().filter(|i| i.takes_seat()).count();
         let section = |title, count, rows| DetailSection { title, count, rows, free: 0 };
         let mut out = vec![];
@@ -426,19 +426,23 @@ pub(in crate::tui) mod tests {
     }
 
     #[test]
-    fn a_thread_waiting_on_the_user_gives_its_seat_up() {
+    fn the_seats_in_use_are_what_the_host_says() {
         let page = DetailsPage::default();
         let task = |id: &str, status: &str, seat: Option<bool>| json!({"id": id, "title": "Fix login", "status": status, "thread": format!("thread-{id}"), "seat": seat});
-        let work = WorkTask::list(&json!([
-            task("w", "working", Some(true)),
-            task("n", "needsYou", Some(false)),
-            task("q", "waiting", None)
-        ]));
+        let box_of = |asking: bool| {
+            WorkTask::list(&json!([
+                task("w", "working", Some(true)),
+                task("n", "needsYou", Some(asking)),
+                task("q", "waiting", None)
+            ]))
+        };
         let threads = |work: &[WorkTask]| {
             let sections = page.sections(work, Some(Threads::AtMost(2)));
             (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(Threads::AtMost(2))))
         };
-        assert_eq!(threads(&work), ("1 / 2".into(), 1, false), "a free seat: nothing has to give way");
+        assert_eq!(threads(&box_of(true)), ("2 / 2".into(), 0, true), "the asking thread keeps its seat");
+        let work = box_of(false);
+        assert_eq!(threads(&work), ("1 / 2".into(), 1, false), "an older host lent it: a free seat, nothing gives way");
         let older: Vec<WorkTask> = work.into_iter().map(|i| WorkTask { seat: None, ..i }).collect();
         assert_eq!(threads(&older), ("2 / 2".into(), 0, true), "an older host's: every live task takes one");
     }

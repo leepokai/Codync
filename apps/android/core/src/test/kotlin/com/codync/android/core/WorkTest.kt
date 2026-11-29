@@ -108,7 +108,13 @@ class WorkTest {
         assertEquals(0 to 3, workSections(work, null).let { it.free to it.atOnce })
     }
 
-    @Test fun `a thread waiting on the user gives its seat up, as the host says`() {
+    @Test fun `the seats in use are what the host says`() {
+        // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+        val now = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":true},{"id":"c","status":"waiting","seat":false}]""")
+        val full = workSections(now, 2)
+        assertEquals(Triple(2, 2, 0), Triple(full.threads.size, full.inUse, full.free))
+        assertTrue(canCutIn(now, 2))
+        // An older host that lent the asking thread's seat says so, and is believed.
         val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":false},{"id":"c","status":"waiting","seat":false}]""")
         val sections = workSections(work, 2)
         assertEquals(Triple(2, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))

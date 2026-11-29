@@ -96,7 +96,7 @@ data class WorkTask(
     val ownFolder: Boolean = false,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
-    /** It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); null from an older host ([takesSeat]). */
+    /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
@@ -339,7 +339,7 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String): List<Thr
 data class WorkSections(
     /** The threads that run now: tasks that need the user, then the working ones. */
     val threads: List<WorkTask>,
-    /** The seats taken: the Threads heading's `2` of `2 / 3` (a thread waiting on the user takes none). */
+    /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
     /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered); null with
      *  no ceiling (`2 / ∞`, no Free rows). */

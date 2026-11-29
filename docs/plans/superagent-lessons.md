@@ -14,7 +14,7 @@ a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. 
 | 1 | Watchdog | An external control loop judges whether Workers make progress or drift | An hourly look at whether a thread's process is still there | Three layers, below |
 | 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the chat to hand work on | While the box holds work, the chat's own edits and commands are refused and it is told to hand them on |
 | 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The chat could only replace a working task (its session closes) or queue more | `tell_task`: the chat passes words to a working thread, at its next step |
-| 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | It gives its seat up; at most one thread past the ceiling |
+| 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | Reverted in 2.55.0: it lent its seat, and the answer took the bot one past `maxThreads` ("6 working; at most 5"), which users read as a broken limit. It keeps its seat again |
 | 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time; ended tasks are kept 30 days |
 
 A sixth came from the same idea (the Router and the Workers needn't be one model): **Advisor mode**, below.
@@ -62,13 +62,12 @@ again as the chat's, never as the user's. Refused for an ended task, a routine's
 
 ## 4. Seats
 
-`dispatch::free_seats`: a working task whose thread waits on the user (its runtime `needsInput`) takes no seat, but every
-live thread counts toward a hard bound of `maxThreads + 1`, so only one seat is ever lent. A thread that starts to
-wait on the user looks the box over again (`Work::seat_freed`). Each task row carries `seat` on the wire (the one
-waiting task that lent its seat says `false`); clients show `in use / maxThreads`, Free rows and Cut in from it
-(older hosts: every live task takes one). Near the usage limit a waiting thread still counts as running. Where the
-next thread gets no worktree (no repository, Worktree per thread off, the bot's own folder) it shares the waiting one's
-folder, even at `maxThreads` 1, which the manual says ([working folders](../../web/content/docs/working-folders.mdx)).
+Built, then reverted in 2.55.0. A working task whose thread waited on the user (its runtime `needsInput`) took no seat,
+under a hard bound of `maxThreads + 1`, so only one seat was ever lent. Users read the answered card's "6 working; at
+most 5 run at once" as a broken limit, so such a thread keeps its seat again (`tasks::in_seats`) and nothing the
+dispatcher starts goes past `maxThreads` ([the dispatcher](../features/work.md#the-dispatcher)). Each task row still
+carries `seat` on the wire; clients show `in use / maxThreads`, Free rows and Cut in from it (older hosts: every live
+task takes one, or the one that lent its seat says `false`).
 
 ## 5. `recall_task`
 

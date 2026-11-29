@@ -71,6 +71,7 @@ impl App {
             Some("hello") => {
                 self.snapshot_floors();
                 self.network = v["network"].clone();
+                self.setups_changed(&v["agentSetups"], false);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 if !v["usage"].is_null() {
                     self.usage = v["usage"].clone();
@@ -87,6 +88,7 @@ impl App {
             }
             Some("screen") => self.screen = v["screen"].clone(),
             Some("network") => self.network_changed(&v["network"]),
+            Some("agentSetups") => self.setups_changed(&v["setups"], true),
             Some("cloud") => self.cloud = v["cloud"].clone(),
             Some("name") => {
                 if let Some(name) = v["name"].as_str() {

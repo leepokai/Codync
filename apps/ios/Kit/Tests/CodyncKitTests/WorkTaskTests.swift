@@ -238,9 +238,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a", .waiting)).free(maxThreads: nil) == 3)
     }
 
-    @Test func aThreadWaitingOnTheUserGivesItsSeatUpAsTheHostSays() throws {
+    @Test func theSeatsInUseAreWhatTheHostSays() throws {
         var working = task("a"), asking = task("b", .needsYou)
         working.seat = true
+        // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+        asking.seat = true
+        let full = sections(working, asking, task("c", .waiting))
+        #expect(full.threadsCount(maxThreads: 2) == "2 / 2")
+        #expect(full.free(maxThreads: 2) == 0)
+        #expect(full.canCutIn(maxThreads: 2))
+        // An older host that lent the asking thread's seat says so, and is believed.
         asking.seat = false
         let work = sections(working, asking, task("c", .waiting))
         #expect(work.threadsCount(maxThreads: 2) == "1 / 2")

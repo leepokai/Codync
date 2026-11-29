@@ -8,8 +8,11 @@ struct Vectors: Sendable {
     let data: Data
     var json: [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
 
-    static let shared = Vectors(data: (try? Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../../../docs/reference/fixtures/remote-relay-vectors.json").standardized)) ?? Data())
+    /// The test bundle carries docs/reference/fixtures/remote-relay-vectors.json (linked beside this file, and
+    /// `.process` copies the file the link points to): #filePath holds the compile cache's mapped path
+    /// (tools/xcodebuild.sh), which doesn't exist.
+    static let shared = Vectors(data: Bundle.module.url(forResource: "remote-relay-vectors", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) } ?? Data())
 
     subscript(_ section: String) -> [String: Any] { json[section] as? [String: Any] ?? [:] }
 

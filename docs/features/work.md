@@ -73,7 +73,9 @@ threads changes: a task added, moved, dropped, stopped or retried; a thread's tu
 task:
 
 1. **It follows a task** (`after`) that is done and whose thread is still there and idle: that thread takes it, in the
-   same session. These go first, since that thread already runs. While what it follows waits or works, it
+   same session, when a seat under `maxThreads` is free (going on there takes one, as a new thread would). These go
+   first, ahead of the ordinary tasks: with every seat taken such a task is first in line (`wait: next`), and its
+   thread stays (`dispatch::followed_in`) so it still goes on in that session. While what it follows waits or works, it
    waits (`wait: after`). When what it follows failed, was stopped or dropped, or its thread is gone, it is an ordinary
    task.
 2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's group reply thread, which is outside the box and takes no seat, [groups](groups-and-replies.md)), and the agent is
@@ -85,13 +87,14 @@ A task that can't start now whatever is free (`dispatch::held`: a routine run wh
 or the host is stopping, a task whose worktree is still being looked over) takes no place: it reports `wait: next`
 and the tasks behind it may start first.
 
-**A thread waiting on the user gives its seat up** (`dispatch::free_seats`): while its runtime is `needsInput` (an approval,
-a choice, a sign-in) it doesn't count toward `maxThreads`, so the next task can start meanwhile; the user's answer
-lets it go on even past the ceiling. Every live thread still counts toward `maxThreads + 1`, so only one seat is ever
-lent. A thread that begins to wait on the user looks its bot's box over again (`Work::seat_freed`). Near the usage
-limit it still counts as running, so nothing else starts. Where the next thread gets no worktree of its own (a folder
-that isn't a Git repository, **Worktree mode** Off, the bot's own folder) it works in the same folder as the
-one that waits, even at `maxThreads` 1.
+**The ceiling holds**: nothing the dispatcher starts takes the bot's own work past `maxThreads`. A thread waiting on
+the user (`needsInput`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
+the ceiling. Until 2.55.0 such a thread lent its seat to the next task and went on past the ceiling once answered,
+which showed as "6 working; at most 5 run at once". The count can still be over it two ways: a message the user writes
+to a thread that had ended ([talking to a thread](#talking-to-a-thread)) works there again at once, and a lowered
+`maxThreads` stops nothing that works. Nothing new starts until fewer than `maxThreads` work, and `work::lines` says the
+count is over and names both. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
+reopened`), or should a dispatcher pass ever seat more work past it than it found (`cause: dispatch`, a bug).
 
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
 over the box again. A group reply thread is no thread of the box: it neither waits for these nor counts toward
@@ -185,8 +188,13 @@ bot can say what it is doing and place an `after` without a tool call.
   takes no seat, so naming one is refused): its thread is stopped and deleted, and it
   waits at the front, behind the task that cut in, with `cutIn` set. It starts again later in a new thread and session,
   told that the work was begun before. With a thread free, cutting in is moving first; so it is for a task that
-  wouldn't start on the freed thread (it follows unfinished work, or waits for usage), and the clients don't offer
-  Cut in on such a row. A held task (a routine run behind its routine's run, a task whose worktree is being looked
+  wouldn't start on the freed thread (it waits for usage, or no working task can give way), and the clients don't offer
+  Cut in on a row that waits for usage or follows unfinished work. A task that follows unfinished work (`after`) stops
+  following it when cutting in lets it start: it starts in a thread of its own, in the project that work was given; the
+  work it follows never gives way to it (naming it in `insteadOf` is refused), so with no other seat to free it keeps
+  following. `steer_task now` answers a task that still waits with a `note` that says why (`steer::still_waits`): it
+  starts when the bot's turn ends, the agent is near its usage limit, no working task can give way, it still follows
+  unfinished work, or it is held. A held task (a routine run behind its routine's run, a task whose worktree is being looked
   over) still shows Cut in, which only moves it to the front.
 - **Replace** (`steer_task replace`): the brief is replaced. A working task's thread is closed the same way and the
   task starts again from the new brief, at the front (`cutIn` stays as it was).
@@ -794,7 +802,7 @@ only recalled, never listed.
 
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
   in the last 24 hours (newest first, at most 20). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, source?, worktree?}`; `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::agent_of`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread; one waiting on the user lends its own, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, source?, worktree?}`; `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::agent_of`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `worktree` is

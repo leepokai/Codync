@@ -23,7 +23,8 @@ suspend fun AppStore.setAgentEnv(backend: String, values: Map<String, String>): 
     refreshBackends()
     return WireJson.decodeFromJsonElement(response)
 }
-internal fun AppStore.setupTerminal(owner: String, backend: String, step: String, method: String?, loginProfile: String? = null): SetupTerminalSession {
+/** `attach`: a run the computer already has (an install, ended or not), shown instead of starting one. */
+internal fun AppStore.setupTerminal(owner: String, backend: String, step: String, method: String?, loginProfile: String? = null, attach: String? = null): SetupTerminalSession {
     require(step in listOf("install", "login", "node"))
     return setupTerminals.getOrPut(owner) {
         val generation = state.value.generation
@@ -36,6 +37,7 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
                 return active
             }
             override suspend fun setup(cols: Int, rows: Int): String {
+                if (attach != null) return attach
                 val active = connection()
                 val response = active.call("agentSetup", buildJsonObject { put("backend", backend); put("step", step);
                     method?.let { put("method", it) }; loginProfile?.let { put("loginProfile", it) }; put("cols", cols); put("rows", rows) }, 300_000)
@@ -56,10 +58,13 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
             }
             override suspend fun close(term: String) { last?.takeIf { it.state.value is LinkState.Ready }?.call("termClose", body("term" to term), 2_000) }
         }
-        SetupTerminalSession(contextScope, transport)
+        // An install runs on the computer on its own: leaving its sheet leaves it running (not on a computer before that).
+        SetupTerminalSession(contextScope, transport, keepsRunning = step != "login" && state.value.runsSetups)
     }
 }
 internal fun AppStore.closeSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close(); refreshBackends() }
+/** Leaving an install's sheet: this phone stops watching it, and it runs on. */
+internal fun AppStore.leaveSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close() }
 fun AppStore.refreshPlugins() {
     if ("plugins" in state.value.busy) { pluginsRefreshAgain = true; return }
     action("plugins") {

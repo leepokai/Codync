@@ -273,8 +273,8 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    outright (stored threads still read them); the migration gives no sender owner work (`allow`) and a session set
    to Read only can no longer message bots (`read` sends nothing); the bot switch's row names the bot's id, so a
    rename keeps it closed; `setAssistants` off sets the cloud rows aside (kv `access_rules_aside`) and on brings them
-   back; the terminal UI edits the cloud and session rows (level, delete) but adds none (the desktop does), and its
-   network sheet keeps `setNetworkRules`.
+   back; the phones and the desktop list the cloud, session and app rows in one card, "Who may do what here", beside
+   the account's Cloud assistants card.
 4. **D: cleanup.** `read_replies` removed once the numbers say so; later a `minApp` raise drops `assistants`,
    `reachableByAssistants`, `setAssistants`, `setNetworkRules` and the old kv keys, held by the release gate until
    both stores have the apps.

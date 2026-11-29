@@ -344,9 +344,12 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   `cloud:* → <bot> deny`; `mcpLocalAccess` under the maximum, when below Auto → `session:* → *` at it; each app →
   `app:<id> → *` at its level under the maximum (`allow` only where the user set both to Full); each network's rules
   as they are. The old keys stay until the cleanup phase.
-- Clients: desktop Network page (`AccessRulesCard`, `AccessRuleSheet`; each network's rows in its own card),
-  terminal UI MCP access sheet (cloud and session rows: ←/→ level, `x` deletes one) and network sheet (each network's
-  rows), iPhone and Android `NetworkSheet` (read-only).
+- Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
+  card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
+  (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
+  (each network's rows, saved as its rows of the table with `setAccessRules`; `setNetworkRules` only on a host
+  before the table); iPhone and Android `NetworkSheet` (read-only), whose Network page also shows when the table
+  holds a rule of the user's (an app's, a bot's, or a catch-all off its default).
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
   (`cloud_auto`, …), never whom they name.
 - Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration

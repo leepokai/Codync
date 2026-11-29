@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AccessGroup
+import com.codync.android.core.ownRows
 import com.codync.android.core.NetworkComputer
 import com.codync.android.core.NetworkInfo
 import com.codync.android.core.NetworkRule
@@ -108,19 +109,18 @@ import com.kyant.shapes.Capsule
 }
 
 /**
- * The access rules for cloud assistants, sessions and apps, read-only (the table is changed on the computer); other
- * computers' rows show in each network's own card above. The note closes the last group.
+ * The access rules for cloud assistants, sessions and apps in one card, read-only (the table is changed on the
+ * computer); other computers' rows show in each network's own card above.
  */
 @Composable private fun AccessRulesCards(groups: List<AccessGroup>) {
-    val shown = groups.filter { it.kind != "computer" && it.rows.isNotEmpty() }
+    val rows = groups.ownRows()
+    if (rows.isEmpty()) return
     val translate = translator()
-    for ((index, group) in shown.withIndex()) {
-        CardSection(group.title, if (index == shown.lastIndex) "Change these on the computer." else null) {
-            for (rule in group.rows) row {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
-                    Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
-                }
+    CardSection("Who may do what here", "Change these on the computer.") {
+        for (rule in rows) row {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
+                Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
             }
         }
     }

@@ -199,10 +199,10 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var name: String
     }
 
-    /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions, or
-    /// the account has cloud assistant apps.
+    /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions,
+    /// the account has cloud assistant apps, or the access rules hold a rule of the user's.
     public var hasContent: Bool {
         joined || (assistantsAvailable == true && assistants == true) || !(sessions ?? []).isEmpty
-            || !(cloudAssistants ?? []).isEmpty
+            || !(cloudAssistants ?? []).isEmpty || accessRules?.hasRules == true
     }
 }

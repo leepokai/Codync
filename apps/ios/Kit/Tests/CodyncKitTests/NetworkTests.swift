@@ -107,7 +107,6 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     """#
     let groups = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules?.groups)
     #expect(groups.map(\.kind) == [.cloud, .session, .app, .computer], "a kind this app doesn't know is skipped")
-    #expect(groups.map(\.title) == ["Cloud assistants", "Sessions on this computer", "Apps", nil])
     let cloud = groups[0].rows
     #expect(cloud.count == 3, "a row it can't read is left out, not the view")
     #expect(cloud.map(\.text) == ["chatgpt@cloud → Reviewer", "Any assistant → any bot", "x → any bot"])
@@ -116,6 +115,15 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(groups[2].rows.map(\.text) == ["Laptop agent → any bot", "k2 → any bot"])
     #expect(groups[2].rows.map(\.levelTitle) == ["Allow", "Ask for every request"])
     #expect(groups[3].network == "n1" && groups[3].rows.map(\.levelTitle) == ["Delivered", "Auto"], "a mailbox row's allow says delivered")
+    let rules = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules)
+    #expect(rules.ownRows.count == 6, "the cloud, session and app rows in one card; the network's are in its own")
+    #expect(rules.hasRules)
+    // Only the catch-alls at their defaults: nothing the user set, so the page needn't show for them.
+    let defaults = #"{"joined":false,"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"deny"}]},{"kind":"session","rows":[{"from":"session:*","to":"*","access":"auto"}]}]}"#
+    let plain = try JSONDecoder().decode(NetworkView.self, from: Data(defaults.utf8))
+    #expect(!plain.hasContent)
+    let denied = defaults.replacingOccurrences(of: #"[{"from":"cloud:*""#, with: #"[{"from":"cloud:*","to":"b1","access":"deny"},{"from":"cloud:*""#)
+    #expect(try JSONDecoder().decode(NetworkView.self, from: Data(denied.utf8)).hasContent, "a bot's deny row alone shows the page")
     // An older host sends none; a table that isn't one never drops the view.
     #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false}"#.utf8)).accessRules == nil)
     #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false,"accessRules":7}"#.utf8)).accessRules?.groups == [])

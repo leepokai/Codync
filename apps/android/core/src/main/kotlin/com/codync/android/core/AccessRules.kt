@@ -32,13 +32,20 @@ data class AccessGroup(
     val network: String? = null,
     @Serializable(with = AccessRowsSerializer::class) val rows: List<AccessRule> = emptyList(),
 ) {
-    /** Its heading, untranslated; null for a kind this app doesn't know. */
-    val title: String? get() = when (kind) {
-        "cloud" -> "Cloud assistants"
-        "session" -> "Sessions on this computer"
-        "app" -> "Apps"
-        "computer" -> "Who may message bots here"
-        else -> null
+    companion object {
+        /** The kinds this app reads. */
+        val KINDS = setOf("cloud", "session", "app", "computer")
+    }
+}
+
+/** The cloud, session and app rows, in order, as the Network page's "Who may do what here" card lists them; each
+ * network's computers are in its own rules card. */
+fun List<AccessGroup>.ownRows(): List<AccessRule> = filter { it.kind != "computer" }.flatMap { it.rows }
+
+/** Any rule the user (or the migration) set: an app's, a bot's, or a catch-all off its default (CodyncKit hasRules). */
+fun List<AccessGroup>.hasRules(): Boolean = any { group ->
+    group.kind != "computer" && group.rows.any { row ->
+        !(row.from.endsWith(":*") && row.to == "*" && row.access == (if (group.kind == "cloud") "deny" else "auto"))
     }
 }
 
@@ -73,7 +80,7 @@ internal object AccessGroupsSerializer : KSerializer<List<AccessGroup>> {
     private val list = LenientList(AccessGroup.serializer())
     override val descriptor = list.descriptor
     override fun serialize(encoder: Encoder, value: List<AccessGroup>) = list.serialize(encoder, value)
-    override fun deserialize(decoder: Decoder): List<AccessGroup> = list.deserialize(decoder).filter { it.title != null }
+    override fun deserialize(decoder: Decoder): List<AccessGroup> = list.deserialize(decoder).filter { it.kind in AccessGroup.KINDS }
 }
 
 internal object AccessRowsSerializer : KSerializer<List<AccessRule>> by LenientList(AccessRule.serializer())

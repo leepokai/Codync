@@ -23,9 +23,10 @@ data class NetworkView(
     /** Who may reach this computer, by kind of sender, in the host's order; hosts before the table send none. */
     @Serializable(with = AccessGroupsSerializer::class) val accessRules: List<AccessGroup> = emptyList(),
 ) {
-    /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, or the
-     * account's cloud assistant apps. */
-    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty() || cloudAssistants.isNotEmpty()
+    /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, the
+     * account's cloud assistant apps, or a rule of the user's in the access rules. */
+    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty() || cloudAssistants.isNotEmpty() ||
+        accessRules.hasRules()
 
     companion object {
         fun decode(value: JsonElement): NetworkView = WireJson.decodeFromJsonElement(value)

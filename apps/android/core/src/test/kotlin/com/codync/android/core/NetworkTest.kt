@@ -136,7 +136,16 @@ class NetworkTest {
             listOf("Laptop agent → any bot: Allow", "b2 → any bot: Ask for every request"),
             listOf("lead@laptop → any bot: Ask for every request"),
         ), lines)
-        assertEquals(listOf("Cloud assistants", "Sessions on this computer", "Apps", "Who may message bots here"), read.accessRules.map { it.title })
+        assertEquals("the cloud, session and app rows in one card", 6, read.accessRules.ownRows().size)
+        assertTrue("the user's rules alone are worth showing", read.shown)
+        fun shown(json: String) = NetworkView.decode(WireJson.parseToJsonElement(json)).shown
+        val defaults = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "deny"}]},
+            {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto"}]}"""
+        assertFalse("the catch-alls at their defaults alone aren't", shown("""{"joined": false, "accessRules": [$defaults]}"""))
+        val denied = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "b1", "access": "deny"}]}"""
+        assertTrue("a bot's deny row alone is", shown("""{"joined": false, "accessRules": [$denied]}"""))
+        val app = """{"kind": "app", "rows": [{"from": "app:a1", "to": "*", "access": "auto"}]}"""
+        assertTrue("a token app alone is", shown("""{"joined": false, "accessRules": [$app]}"""))
         // Each word is translated; names stay as they are.
         assertEquals("任何助理 → Reviewer", read.accessRules[0].rows[1].copy(toLabel = "Reviewer", to = "r").describe { mapOf("Any assistant" to "任何助理")[it] ?: it })
         // Hosts before the table send none, or something this app can't read: nothing new to show, and the view still reads.

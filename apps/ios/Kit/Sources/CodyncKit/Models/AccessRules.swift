@@ -38,6 +38,21 @@ public struct AccessRules: Codable, Hashable, Sendable {
         try c.encode(groups)
     }
 
+    /// The cloud, session and app rows, in order, as the Network page's "Who may do what here" card lists them; each
+    /// network's computers are in its own rules card.
+    public var ownRows: [Row] {
+        groups.filter { $0.kind != .computer }.flatMap(\.rows)
+    }
+
+    /// Any rule the user (or the migration) set: an app's, a bot's, or a catch-all off its default.
+    public var hasRules: Bool {
+        groups.contains { group in
+            group.kind != .computer && group.rows.contains { row in
+                !(row.from.hasSuffix(":*") && row.to == "*" && row.access == (group.kind == .cloud ? .deny : .auto))
+            }
+        }
+    }
+
     public struct Group: Codable, Hashable, Sendable {
         public enum Kind: String, Codable, Hashable, Sendable {
             case cloud, session, app, computer
@@ -56,16 +71,6 @@ public struct AccessRules: Codable, Hashable, Sendable {
             network = try? c.decodeIfPresent(String.self, forKey: .network)
             name = try? c.decodeIfPresent(String.self, forKey: .name)
             rows = ((try? c.decodeIfPresent([Lossy<Row>].self, forKey: .rows)) ?? []).compactMap(\.value)
-        }
-
-        /// Its heading, untranslated; nil for a network's computers, which its own rules card shows.
-        public var title: String? {
-            switch kind {
-            case .cloud: "Cloud assistants"
-            case .session: "Sessions on this computer"
-            case .app: "Apps"
-            case .computer: nil
-            }
         }
     }
 

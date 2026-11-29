@@ -226,12 +226,22 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     threads
 }
 
+/// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
+/// bot has them, and its Approvals (`tasks::approval_of`; `tasks`: the bot's box).
+fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
+    thread.computer = cfg.computer;
+    thread.manage_team = cfg.manage_team;
+    let approval = tasks::approval_of(cfg, tasks, thread);
+    (thread.permission, thread.mode) = (approval.permission, approval.mode);
+}
+
 /// `cfg`'s fallbacks, computer use, Manage the team or Approvals changed: its threads fall back the same way from
-/// their next agent on, as the bot does, use the computer and manage the team only while it does, and are approved as
-/// it is (`tasks::approval_of`; a running turn switches mode right away where the agent can, see `Cmd::Reconfigure`).
-/// Read, saved and sent under one lock, so nothing a thread saves meanwhile is lost and a later change reaches it after
-/// this one.
+/// their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right away
+/// where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
+/// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
+/// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
+    let _boxes = hub.work.boxes.locked();
     let _g = hub.emit_lock.locked();
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
@@ -243,10 +253,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
         if let Some(chain) = chains.iter().find(|chain| login(chain) == login(thread)) {
             thread.fallbacks.clone_from(&chain.fallbacks);
         }
-        thread.computer = cfg.computer;
-        thread.manage_team = cfg.manage_team;
-        let approval = tasks::approval_of(cfg, &tasks, thread);
-        (thread.permission, thread.mode) = (approval.permission, approval.mode);
+        follow(cfg, &tasks, thread);
     }
     if let Err(error) = hub.store.save_bots(&threads) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
@@ -261,27 +268,45 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     }
 }
 
-/// At host start, before threads resume: each uses the computer, manages the team and is approved as its bot does,
-/// which `bot_changed` keeps so from then on (a row saved before that, or one a failed save left behind).
+/// Thread `thread` of `bot`'s, saved as it follows its bot now (`follow`; `tasks`: the box, held under its lock): a
+/// thread back from the archive missed every change while it was parked.
+fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
+    let _g = hub.emit_lock.locked();
+    let (Ok(Some(cfg)), Ok(Some(mut row))) = (hub.store.bot(bot), hub.store.bot(thread)) else { return };
+    follow(&cfg.config, tasks, &mut row.config);
+    if let Err(error) = hub.store.save_bot(&row.config) {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+    }
+}
+
+/// At host start, before threads resume: each takes from its bot what `bot_changed` keeps so from then on (a row
+/// saved before that, or one a failed save left behind).
 fn align_threads(hub: &Hub) {
     let _g = hub.emit_lock.locked();
+    // Each bot and its box, read once for all its threads.
+    let mut bots: HashMap<String, Option<(BotConfig, Vec<Task>)>> = HashMap::new();
     let aligned: Vec<BotConfig> = hub
         .store
         .thread_bots()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|row| {
-            let bot = hub.store.bot(row.config.owner()).ok().flatten()?.config;
-            let approval = tasks::approval_of(&bot, &tasks::load(&hub.store, &bot.id), &row.config);
-            let (computer, manage_team, permission, mode) =
-                (bot.computer, bot.manage_team, approval.permission, approval.mode);
-            let was = &row.config;
-            let differs = (was.computer, was.manage_team, was.permission, &was.mode)
-                != (computer, manage_team, permission, &mode);
-            if (was.permission, &was.mode) != (permission, &mode) {
+            let was = row.config;
+            let bot = bots.entry(was.owner().to_owned()).or_insert_with_key(|owner| {
+                let cfg = hub.store.bot(owner).ok().flatten()?.config;
+                let tasks = tasks::load(&hub.store, owner);
+                Some((cfg, tasks))
+            });
+            let (cfg, tasks) = bot.as_ref()?;
+            let mut aligned = was.clone();
+            follow(cfg, tasks, &mut aligned);
+            let approvals = |c: &BotConfig| (c.permission, c.mode.clone());
+            let stale = approvals(&was) != approvals(&aligned);
+            if stale {
                 analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale);
             }
-            differs.then_some(BotConfig { permission, mode, computer, manage_team, ..row.config })
+            (stale || (was.computer, was.manage_team) != (aligned.computer, aligned.manage_team)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {

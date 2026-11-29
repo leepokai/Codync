@@ -322,7 +322,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             }
             plan.join.push((thread, task.clone()));
         } else {
-            let thread = thread_bot(cfg, task);
+            let mut thread = thread_bot(cfg, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));
@@ -335,6 +335,10 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.thread = Some(thread.id.clone());
             {
                 let _g = hub.emit_lock.locked();
+                // As its bot is now: a change saved since `cfg` was read reaches only the threads saved by then
+                // (`bot_changed`, which waits for the box's lock this pass holds).
+                let now = hub.store.bot(&cfg.id)?.map_or_else(|| cfg.clone(), |row| row.config);
+                super::follow(&now, std::slice::from_ref(task), &mut thread);
                 hub.store.save_bot(&thread)?;
             }
             plan.start.push((thread, task.clone()));
@@ -659,6 +663,30 @@ mod tests {
         let wait = shown.iter().find(|i| i.task.id == ids[1]).and_then(|i| i.wait);
         assert_eq!(wait, Some(Wait::Next));
         assert_eq!(started(&pass()), [ids[2].clone()], "the task behind it takes the free thread");
+    }
+
+    #[test]
+    fn a_new_thread_is_approved_as_its_bot_is_as_it_is_saved() {
+        use super::tasks::Setup;
+        let hub = hub();
+        // Advisor mode: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
+        let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
+        let read = BotConfig { max_threads: 2, thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
+        // Saved after the dispatcher read the bot: Bypass permissions reaches the threads it starts.
+        let now = BotConfig { mode: Some("bypassPermissions".into()), ..read.clone() };
+        hub.store.save_bot(&now).expect("saved");
+        let on_claude = Setup { backend: Some("claude".into()), ..Setup::default() };
+        let box_ = [
+            Task::waiting("Dig", "x", None, None, 0),
+            Task { setup: on_claude, ..Task::waiting("Fix", "x", None, None, 0) },
+        ];
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &serde_json::to_string(&box_).expect("json")).expect("saved");
+        let planned = tasks::change(&hub, "b1", |tasks| plan(&hub, &read, tasks, None)).expect("planned");
+        let modes: Vec<_> =
+            planned.start.iter().map(|(thread, _)| (thread.backend.as_str(), thread.mode.as_deref())).collect();
+        assert_eq!(modes, [("codex", Some("auto")), ("claude", Some("bypassPermissions"))]);
+        let saved = |thread: &BotConfig| hub.store.bot(&thread.id).expect("read").expect("saved").config.mode;
+        assert!(planned.start.iter().all(|(thread, _)| saved(thread) == thread.mode), "saved as it starts");
     }
 
     #[test]

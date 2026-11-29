@@ -299,6 +299,36 @@ test('an apply whose computer never woke is a save error for a row still shown',
   assert.deepEqual(calls, [])
 })
 
+test('an apply whose patch cannot be built counts that row as a save error and goes on', async () => {
+  // A row the roster could not hydrate: building its patch throws before anything is sent. The throw belongs to that
+  // row alone, so the batch still reaches the next one instead of the whole run rejecting.
+  const broken = row('b1', () => ({ bot: {} }))
+  const good = row('b2', () => ({ bot: {} }))
+  const brokenItem = { ...broken.item, bot: null } as unknown as RosterItem
+  const items = [brokenItem, good.item]
+  const { run } = started()
+  const plan: ApplyPlan = { items, backend: 'claude', model: null, options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, {
+    requested: 2,
+    applied: 1,
+    failed: 1,
+    modelMissing: 0,
+    catalogUnreadable: 0,
+    settingsRejected: 0,
+    hostGuard: 0,
+    saveError: 1,
+  })
+  assert.deepEqual(appliedKeys, ['mac/b2'], 'the row after the bad patch is still saved')
+  assert.deepEqual(broken.calls, [], 'a row whose patch threw is never sent a write')
+  assert.deepEqual(good.calls.map((c) => c.method), ['updateBot'])
+  assert.deepEqual(reported['mac/b1']?.ok, false)
+})
+
 test('an apply whose computer never woke for a row the filter has since hidden is left alone', async () => {
   let shown = new Set(['mac/b1'])
   const { item, calls } = row('b1', () => ({ bot: {} }), {

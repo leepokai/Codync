@@ -201,13 +201,15 @@ export const applyBatch = async (
     }
     // The patch pins the login whose catalog was checked. The host requires that login to still be current under
     // the save lock, so a change from another window or device is never overwritten.
-    const patch = applyPatch(row.item, plan)
+    let patch: Record<string, unknown>
     let client: Awaited<ReturnType<RosterItem['store']['ready']>>
     try {
+      patch = applyPatch(row.item, plan)
       client = await row.item.store.ready()
     } catch (e) {
-      // The link never woke. A row the filter hid while it was waking is left alone, like one hidden before the
-      // wait, so its failure is not counted. Nothing was sent, so this is the only place a wake failure lands.
+      // The patch could not be built, or the link never woke. A row the filter hid while it was waking is left
+      // alone, like one hidden before the wait, so its failure is not counted. Nothing was sent, so these are the
+      // only failures that land before a write.
       if (remainingTargets([row.item], shownNow()).length === 0) continue
       countFailure(tally, 'saveError')
       if (run.live()) report(key, { ok: false, text: words.error(e) })

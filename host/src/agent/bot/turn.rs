@@ -673,8 +673,13 @@ impl Actor {
         let owner = self.cfg.owner().to_owned();
         let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
         turn.fresh = true;
+        // The turn still answers the message it began on: its call and memory were taken from it.
+        let answers = turn.answers.clone();
         match crate::chat::group::refresh(&self.hub, turn, &owner) {
-            Ok(()) => Some(turn.prompt.clone()),
+            Ok(()) => {
+                turn.answers = answers;
+                Some(turn.prompt.clone())
+            }
             Err(error) => {
                 tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a room prompt");
                 None

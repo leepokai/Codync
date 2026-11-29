@@ -249,10 +249,13 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     // Signed-out a2 only while it's the one picked; a profile without a name is a new one.
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map(\.name)
         == ["Claude Code · Default login profile", "Claude Code · New login profile", "Claude Code · New login profile"])
+    // The agent and the login apart, for a title over a subtitle.
+    #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map { [$0.agent, $0.account] }
+        == [["Claude Code", "Default login profile"], ["Claude Code", "New login profile"], ["Claude Code", "New login profile"]])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude", loginProfile: "a2")).map(\.login.loginProfile) == [nil, "a1", "a2", "a3"])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude"), logins: ["a3"]).map(\.login) == [AgentLogin(backend: "claude", loginProfile: "a3")])
     // Without login profiles, just the agent.
-    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), name: "Codex")])
+    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), agent: "Codex")])
 }
 
 @Test func aChatsBoxLeavesOutADefaultLoginWaitingOnASignIn() throws {

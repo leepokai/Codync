@@ -1,8 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// The model panel on a phone, as a sheet's body. At the top the agent in use (a menu of the agents' logins, and
-/// adding a login profile to an agent that has them) and a search button. Then the agent's models, the newest
+/// The model panel on a phone, as a sheet's body: a system navigation bar titled with the agent in use and its login
+/// (the title's menu picks among the agents' logins and adds a login profile to an agent that has them), Close, and
+/// Search, which opens the system search field. Then the agent's models, the newest
 /// ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
 /// agent doesn't list is offered as a model ID. Under them one card holds the model's effort (a slider) and its other
 /// settings, the approvals (where `approvals` can change them) and Fast mode (where the agent has it), then `notes`.
@@ -23,6 +24,7 @@ struct ModelPanel: View {
     var notes: [(text: String, tone: Color)] = []
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismissModal) private var dismiss
     @State private var models = AgentModelCatalog()
     @State private var query = ""
     @State private var searching = false
@@ -33,6 +35,7 @@ struct ModelPanel: View {
     private static let newest = 6
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
+    private var seat: LoginSeat? { seats.first { $0.login == current } }
     private var choices: [(id: String, name: String)] { AgentModels.choices(models.catalog, selection: model) }
     private var value: String { AgentModels.listValue(models.catalog, model: model) }
     private var selected: AgentModels.Model? { AgentModels.selected(models.catalog, model: model) }
@@ -55,13 +58,31 @@ struct ModelPanel: View {
     }
 
     var body: some View {
+        NavigationStack {
+            content
+                .background(Palette.background)
+                .navigationTitle(seat?.agent ?? backend)
+                .navigationSubtitle(seat?.account ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarTitleMenu { agentMenu }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { dismiss() }.accessibilityLabel(L10n.tr("Close"))
+                    }
+                    DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+                }
+                .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
+                .searchToolbarBehavior(.minimize)
+        }
+        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
+        // The one in use is never folded away.
+        .onChange(of: models.catalog == nil) { unfoldSelected() }
+        .onAppear(perform: unfoldSelected)
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
-            top
-            if searching {
-                SearchField(L10n.tr("Search or enter a model ID"), text: $query, autoFocus: true)
-                    .padding(.horizontal, 16).padding(.bottom, 8)
-                    .transition(.opacity)
-            }
             list
             // While searching, the list gets the room the keyboard leaves.
             if !searching { settings }
@@ -75,42 +96,22 @@ struct ModelPanel: View {
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
         }
-        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
-        // The one in use is never folded away.
-        .onChange(of: models.catalog == nil) { unfoldSelected() }
-        .onAppear(perform: unfoldSelected)
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
     }
 
-    /// The agent in use, a menu of the agents' logins; then search.
-    private var top: some View {
-        HStack(spacing: 8) {
-            DropdownMenu {
-                seats.map { seat in
-                    MenuItem(seat.name, selected: seat.login == current, verbatim: true) { if seat.login != current { pickSeat(seat.login) } }
-                } + addLoginProfile
-            } label: {
-                ChipLabel {
-                    AgentIcon(registry: store.agentRegistry(backend), size: 18)
-                    Text(seats.first { $0.login == current }?.name ?? backend).lineLimit(1)
-                }
-            }
-            .accessibilityLabel(L10n.tr("Agent"))
-            Spacer(minLength: 8)
-            if models.loading && models.catalog == nil { Spinner(size: 14).accessibilityLabel("Loading available models") }
-            IconButton(searching ? "Close search" : "Search models", systemImage: searching ? "xmark" : "magnifyingglass") {
-                withAnimation(Motion.reduced(Motion.fade, reduceMotion)) {
-                    searching.toggle()
-                    if !searching { query = "" }
-                }
+    /// The agent in use, as the title's menu: the agents' logins, then adding a login profile to an agent that has them.
+    @ViewBuilder private var agentMenu: some View {
+        // Toggles, not a picker: the system menu then shows the login as a subtitle under the agent's name.
+        ForEach(seats) { seat in
+            Toggle(isOn: Binding(get: { seat.login == current }, set: { if $0, seat.login != current { pickSeat(seat.login) } })) {
+                Text(verbatim: seat.agent)
+                if let account = seat.account { Text(verbatim: account) }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
-    }
-
-    private var addLoginProfile: [MenuItem] {
-        guard let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) else { return [] }
-        return [MenuItem("Add login profile", icon: "plus", divider: true) { adding = addsTo }]
+        if let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) {
+            Divider()
+            Button(L10n.tr("Add login profile"), systemImage: "plus") { adding = addsTo }
+        }
     }
 
     private var list: some View {
@@ -144,6 +145,9 @@ struct ModelPanel: View {
                         .padding(.horizontal, 12).frame(minHeight: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                if models.loading && models.catalog == nil {
+                    Spinner(size: 14).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel(L10n.tr("Loading available models"))
                 }
                 if let empty {
                     Text(empty).font(.caption).foregroundStyle(Palette.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(12)

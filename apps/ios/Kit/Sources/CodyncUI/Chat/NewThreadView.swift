@@ -168,7 +168,6 @@ public struct NewThreadView: View {
                            model = nil
                            options = [:]
                        })
-                .background(Palette.background)
                 .environment(plain)
         }
     }

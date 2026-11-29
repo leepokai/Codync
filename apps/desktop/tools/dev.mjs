@@ -144,7 +144,7 @@ async function listAndPrune() {
     ok = await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })
   }
   // After the prune, so the accounts of sandboxes it kept still have their folder.
-  const accounts = await pruneOrphanAccounts(sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
+  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
   if (flags.prune && !(ok && accounts)) {
     console.error('The cleanup is not done: a sandbox is only cleaned up once its Clerk test account is deleted.')
     process.exitCode = 1

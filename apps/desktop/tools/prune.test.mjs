@@ -45,17 +45,27 @@ test('ownerless test accounts are deleted, only listed on a dry run, and a Clerk
     { id: 'u3', emails: ['someone@example.com'] },
   ]
   const real = recorder()
-  assert.equal(await pruneOrphanAccounts(['here'], { listUsers: async () => users, deleteUser: async (id) => real.deleted.push(id), ...real.out }, { dryRun: false }), true)
+  assert.equal(await pruneOrphanAccounts(() => ['here'], { listUsers: async () => users, deleteUser: async (id) => real.deleted.push(id), ...real.out }, { dryRun: false }), true)
   assert.deepEqual(real.deleted, ['u2'])
 
   const dry = recorder()
-  assert.equal(await pruneOrphanAccounts(['here'], { listUsers: async () => users, deleteUser: async (id) => dry.deleted.push(id), ...dry.out }, { dryRun: true }), true)
+  assert.equal(await pruneOrphanAccounts(() => ['here'], { listUsers: async () => users, deleteUser: async (id) => dry.deleted.push(id), ...dry.out }, { dryRun: true }), true)
   assert.deepEqual(dry.deleted, [])
   assert.match(dry.logs[0], /sandbox-gone/)
 
   const failing = recorder()
-  assert.equal(await pruneOrphanAccounts(['here'], { listUsers: async () => users, deleteUser: async () => { throw new Error('500') }, ...failing.out }, { dryRun: false }), false)
+  assert.equal(await pruneOrphanAccounts(() => ['here'], { listUsers: async () => users, deleteUser: async () => { throw new Error('500') }, ...failing.out }, { dryRun: false }), false)
   const noKey = recorder()
-  assert.equal(await pruneOrphanAccounts([], { listUsers: async () => { throw new Error('no Clerk secret key') }, deleteUser: async () => {}, ...noKey.out }, { dryRun: false }), false)
+  assert.equal(await pruneOrphanAccounts(() => [], { listUsers: async () => { throw new Error('no Clerk secret key') }, deleteUser: async () => {}, ...noKey.out }, { dryRun: false }), false)
   assert.match(noKey.errors[0], /weren't checked \(no Clerk secret key\)/)
+})
+
+test('a sandbox that starts while the accounts are listed keeps its account', async () => {
+  const r = recorder()
+  const names = ['here']
+  const users = [{ id: 'u1', emails: ['sandbox-new+clerk_test@example.com'] }, { id: 'u2', emails: ['sandbox-late+clerk_test@example.com'] }]
+  const listUsers = async () => { names.push('new'); return users }
+  const deleteUser = async (id) => r.deleted.push(id)
+  assert.equal(await pruneOrphanAccounts(() => names, { listUsers, deleteUser, ...r.out }, { dryRun: false }), true)
+  assert.deepEqual(r.deleted, ['u2'])
 })

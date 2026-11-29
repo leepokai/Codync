@@ -174,7 +174,10 @@ pub async fn local_call(
     args: &Value,
 ) -> Result<Value> {
     let done = session_call(hub, caller, token, tool, args).await;
-    crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Session, tool, done.is_ok());
+    // Its MCP server's own acknowledgment, not a tool the agent called.
+    if tool != super::mailbox::ACK_TOOL {
+        crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Session, tool, done.is_ok());
+    }
     done
 }
 
@@ -333,7 +336,7 @@ fn reply_json(m: &Mail) -> Value {
 }
 
 /// The coding agents' sessions on this computer (but the one keyed `except`), each with whether it is busy now, then
-/// the account's cloud assistants while they may be written to here. A session whose saved address is a bot's id or
+/// the account's cloud assistants, which this computer's bots and sessions may always write to. A session whose saved address is a bot's id or
 /// address name stays unlisted: the name means the bot.
 /// `args`: `list_bots`'s, whose `kind` leaves the others out before any agent's files are read.
 pub(super) async fn sessions_here(hub: &Hub, except: Option<&str>, args: &Value) -> Result<Vec<Session>> {
@@ -346,11 +349,7 @@ pub(super) async fn sessions_here(hub: &Hub, except: Option<&str>, args: &Value)
         .into_iter()
         .filter(|s| Some(s.key.as_str()) != except && wanted(s) && !super::names_bot(hub, &s.address))
         .collect();
-    let clouds: Vec<Session> = if enabled(&hub.store) {
-        hub.network.sessions.clouds(&hub.store).into_iter().filter(wanted).collect()
-    } else {
-        Vec::new()
-    };
+    let clouds: Vec<Session> = hub.network.sessions.clouds(&hub.store).into_iter().filter(wanted).collect();
     // ponytail: reads each session's agent files on every listing; cache briefly if listings get slow.
     let others = tokio::task::spawn_blocking(move || {
         for s in &mut others {

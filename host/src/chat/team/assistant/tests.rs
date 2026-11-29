@@ -551,10 +551,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
         hub.team.start_turn("b", crate::chat::team::Turn::Chat(0));
         crate::chat::team::call_async(hub, "b", "b", "message_bot", &args).await
     };
-    // Off here, nothing is left for it: the cloud reads what lands there.
-    let off = bot(json!({"botId": "chatgpt@cloud", "message": "the build is green"})).await.unwrap_err().to_string();
-    assert!(off.contains("Cloud assistants are off"), "{off}");
-    set_enabled(hub, true).unwrap();
+    // Always open to this computer's bots, the Cloud assistants switch off or on.
     let listed = crate::chat::team::call_async(hub, "b", "b", "list_bots", &json!({"kind": "cloud"})).await.unwrap();
     assert_eq!(
         (&listed["bots"][0]["id"], &listed["bots"][0]["kind"]),
@@ -566,7 +563,9 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let letter = sent["requestId"].as_str().unwrap().to_owned();
     assert_eq!(f.hub.network.sessions.unread(&hub.store, &gpt_box()), 1);
     assert_eq!(crate::remote::assistants::view(hub), json!([]), "off the Codync cloud the card shows none");
-    // It reads through the cloud, and every read hands back a cursor (this one passes the one before).
+    // It reads through the cloud, which needs the switch on.
+    set_enabled(hub, true).unwrap();
+    // Every read hands back a cursor (this one passes the one before).
     let inbox =
         call(hub, "user_1", "check_inbox", &json!({"waitSecs": 30, "cursor": "before"})).await["result"].clone();
     assert!(inbox["letters"].as_str().unwrap().contains(&format!("id=\"{letter}\"")), "{inbox}");

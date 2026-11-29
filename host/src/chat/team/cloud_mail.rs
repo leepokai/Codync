@@ -4,11 +4,10 @@
 //! write here, and a letter written here waits here.
 
 use super::remote;
-use crate::analytics::SessionAction;
 use crate::hub::Hub;
 use crate::network::sessions::{Mail, Session};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use codync_network::AgentKind;
 use serde_json::{Value, json};
 
@@ -34,18 +33,6 @@ pub(super) fn shown(me: &Session) -> String {
     if me.kind == AgentKind::Cloud { format!("{}@{CLOUD}", me.address) } else { me.address.clone() }
 }
 
-/// Refuses a letter while cloud assistants are off here: what lands in its mailbox is read through the cloud.
-fn admit(hub: &Hub, to: &Session) -> Result<()> {
-    if super::assistant::enabled(&hub.store) {
-        return Ok(());
-    }
-    crate::analytics::network_session(hub, SessionAction::Refused, to.kind);
-    bail!(
-        "Cloud assistants are off on this computer, so nothing can be left for {}: the user turns them on in Codync's settings.",
-        shown(to)
-    )
-}
-
 /// What its sender is told: who reads it, and when.
 fn note(to: &Session) -> String {
     let label = to.title.as_deref().unwrap_or(&to.address);
@@ -63,7 +50,6 @@ pub(super) fn from_bot(
     to: &Session,
     message: &str,
 ) -> Result<Value> {
-    admit(hub, to)?;
     let mut v = remote::to_local_session(hub, source, turn, to, message)?;
     v["botId"] = shown(to).into();
     v["note"] = format!(
@@ -82,7 +68,6 @@ pub(super) fn from_session(
     message: &str,
     reply_to: Option<&str>,
 ) -> Result<Value> {
-    admit(hub, to)?;
     super::check_message(message)?;
     let id = super::mailbox::post(hub, to, Mail::new(None, &me.address, message, reply_to))?;
     hub.network.sessions.asked_cloud(&id, &to.key, &me.key);

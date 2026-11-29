@@ -137,8 +137,6 @@ pub enum SessionAction {
     Acked,
     /// Letters a read returned without an acknowledgment came back once more.
     Redelivered,
-    /// A letter to it was refused: cloud assistants are off on this computer.
-    Refused,
 }
 
 /// What happened to one of the account's cloud assistant apps (`remote::assistants`).
@@ -230,7 +228,6 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::PushFailed => "push_failed",
         SessionAction::Acked => "acked",
         SessionAction::Redelivered => "redelivered",
-        SessionAction::Refused => "refused",
     };
     capture(
         hub,

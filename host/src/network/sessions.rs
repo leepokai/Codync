@@ -35,6 +35,8 @@ const KEPT_FOR_MS: i64 = 30 * DAY_MS;
 /// The levels a rule to a session can take: it reads its own mail, so no one is there to hold it
 /// to Auto or Ask (its letters would all be refused). The apps' rule pickers show these.
 pub const LEVELS: [codync_network::Access; 2] = [codync_network::Access::Allow, codync_network::Access::Deny];
+/// How long a returned letter waits for its read's acknowledgment before it counts as unread again.
+const UNACKED_GRACE_MS: i64 = 60 * 1000;
 /// How long after its last call a session still shows in the apps.
 const LISTED_FOR_MS: i64 = 7 * DAY_MS;
 
@@ -245,9 +247,11 @@ impl Mail {
         }
     }
 
-    /// Never returned by a read yet: what `unread` counts and hooks tell of.
-    pub fn unread(&self) -> bool {
-        self.handed.is_none()
+    /// Waiting to be read at `now` (Unix ms): what `unread` counts and hooks tell of. Never returned by a read, or
+    /// returned a while ago by one that still waits for its acknowledgment (its reader never got it: the next read
+    /// returns it again); not one a read returned just now, nor one the next read acknowledges anyway.
+    pub fn unread(&self, now: i64) -> bool {
+        self.handed.as_ref().is_none_or(|h| !h.implicit && !self.again && now - h.at >= UNACKED_GRACE_MS)
     }
 }
 
@@ -453,7 +457,8 @@ impl Sessions {
     /// The letters no read returned yet.
     pub fn unread(&self, store: &Store, key: &str) -> usize {
         let _one = self.lock.locked();
-        load_mail(store).get(key).map_or(0, |waiting| waiting.iter().filter(|m| m.unread()).count())
+        let now = now_ms();
+        load_mail(store).get(key).map_or(0, |waiting| waiting.iter().filter(|m| m.unread(now)).count())
     }
 
     /// What a hook of the session at `key` tells it: how many letters wait, while its newest letter
@@ -466,11 +471,11 @@ impl Sessions {
         let mut all = load(store);
         let Some(session) = all.get_mut(key) else { return Ok(None) };
         let mail = load_mail(store);
-        // A letter a read returned isn't news, also while that read waits for its acknowledgment.
-        let waiting: Vec<&Mail> = mail.get(key).map_or_else(Vec::new, |w| w.iter().filter(|m| m.unread()).collect());
+        // A letter a read just returned isn't news, while that read waits for its acknowledgment.
+        let now = now_ms();
+        let waiting: Vec<&Mail> = mail.get(key).map_or_else(Vec::new, |w| w.iter().filter(|m| m.unread(now)).collect());
         let newest = waiting.last().map(|m| m.id.clone()).filter(|id| session.announced.as_ref() != Some(id));
         let raised = session.tier < tier;
-        let now = now_ms();
         if raised || now - session.seen >= DAY_MS {
             session.tier = session.tier.max(tier);
             session.seen = now;
@@ -512,7 +517,8 @@ impl Sessions {
         let Some(session) = all.get_mut(key) else { return Ok(false) };
         // An older hook's late confirmation doesn't undo a newer one.
         let mail = load_mail(store);
-        let newest = mail.get(key).and_then(|waiting| waiting.iter().rfind(|m| m.unread())).map(|m| m.id.as_str());
+        let now = now_ms();
+        let newest = mail.get(key).and_then(|waiting| waiting.iter().rfind(|m| m.unread(now))).map(|m| m.id.as_str());
         if newest != Some(letter) || session.announced.as_deref() == Some(letter) {
             return Ok(false);
         }

@@ -108,9 +108,10 @@ fn settle(waiting: &mut Vec<Mail>, read: &Read<'_>, now: i64) -> Taken {
     waiting.retain(|m| m.handed.as_ref().is_none_or(|h| !h.implicit && !acks.contains(&h.cursor.as_str())));
     let acked = before - waiting.len();
     let before = waiting.len();
+    // Returned twice and still unacknowledged: gone a day after; any other waits its turn (or its `keep_ms`).
     waiting.retain(|m| match &m.handed {
-        Some(h) => now - h.at < DAY_MS,
-        None => read.keep_ms.is_none_or(|keep| now - m.at < keep),
+        Some(h) if m.again => now - h.at < DAY_MS,
+        _ => read.keep_ms.is_none_or(|keep| now - m.at < keep),
     });
     let dropped = before - waiting.len();
     let cursor = uuid::Uuid::new_v4().simple().to_string();
@@ -193,6 +194,10 @@ mod tests {
         assert!(settle(&mut box_, &read(Some("older"), true), 2).letters.is_empty(), "not a third time");
         assert_eq!(settle(&mut box_, &read(None, false), DAY_MS + 1).dropped, 1);
         assert!(box_.is_empty());
+        // A reader that comes back days later still gets a lost read once more.
+        let mut box_ = vec![letter("1", "a")];
+        settle(&mut box_, &read(Some("older"), true), 0);
+        assert_eq!(settle(&mut box_, &read(Some("older"), true), 3 * DAY_MS).redelivered, 1);
     }
 
     #[test]
@@ -204,6 +209,17 @@ mod tests {
         let mut box_ = vec![letter("1", "a")];
         settle(&mut box_, &read(None, false), 0);
         assert_eq!(settle(&mut box_, &read(None, false), 1).redelivered, 1);
+    }
+
+    #[test]
+    fn a_letter_read_but_never_acknowledged_counts_as_unread_again_after_a_while() {
+        let mut box_ = vec![letter("1", "a")];
+        settle(&mut box_, &read(Some("older"), true), 0);
+        assert!(!box_[0].unread(1), "just returned");
+        assert!(box_[0].unread(super::super::UNACKED_GRACE_MS), "its reader never got it: the next read returns it");
+        let mut box_ = vec![letter("1", "a")];
+        settle(&mut box_, &read(None, true), 0);
+        assert!(!box_[0].unread(DAY_MS), "the next read acknowledges it anyway");
     }
 
     #[test]

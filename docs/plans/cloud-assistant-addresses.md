@@ -76,10 +76,10 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   `take`, `unread`, `mailbox::frame` with its random boundary). Not forgotten while the account lists it.
 - **Who writes there**: a bot or session on that computer with `message_bot` to `chatgpt@cloud` (or a bare address);
   bots' **replies** to the assistant's requests (below). A bot on another computer can't write to it: the letter
-  stays on the computer that wrote it, and nothing crosses the network. Writing is refused when this computer
-  doesn't let that assistant in at all (its rule is `deny`), because what lands there is later read by the cloud;
-  the sender's result says so ("goes through Codync's cloud to ChatGPT when it reads it"). Turns under a ceiling
-  can't call `message_bot` already.
+  stays on the computer that wrote it, and nothing crosses the network. Writing is always allowed, not a setting (decision 8): the access table governs only what this computer
+  enforces as a receiver, and an assistant's mailbox is read from the cloud, so there is no `to: cloud` row. The
+  sender's result says where the letter goes ("goes through Codync's cloud to ChatGPT when it reads it"). Turns
+  under a ceiling can't call `message_bot` already.
 - **Reading across computers**: the Worker's `check_inbox` asks every online computer at once and merges
   `{computers: [{computer, letters, more}]}`, as it does for `list_bots`; `computer` narrows it. Each letter says
   where it waits. Answering a letter (`message_bot` with `replyTo`) needs that `computer` when several are online,
@@ -145,8 +145,6 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   - **Letters into a session's mailbox** are delivered by default: a session can't be held to a ceiling, so its own
     agent settings govern what it does with a letter. The one exception where a level means "delivered" (session
     mailbox rows offer `deny` and delivered).
-  - **Letters into a cloud assistant's mailbox** (`x@cloud`) from bots and sessions on this computer are delivered
-    by default (decision 8), refused only while that assistant is denied here.
   - **A bot whose agent can't be held to `auto`** (no mode careful enough) runs a request from a sender at `auto`
     as `ask` instead: every request is an approval card on the user's devices, never a refused turn. Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
   invariants stay on the cloud rows: above `deny` only while the computer is in the Codync account
@@ -218,7 +216,7 @@ What stays different for cloud assistants:
 - D1 gains, per account, each assistant's client id, address, label, domain and last call: no content. The privacy
   page and the manual's Cloud assistants page say so.
 - Letters to an assistant are read by Codync's cloud and the assistant's provider when it reads them; the sending
-  agent's result says so, and the host refuses writing to an assistant it doesn't let in.
+  agent's result says so.
 - Labels are the client's own claim; the apps always show the domain next to them, and names come from the domain.
 - Analytics never carry letter text, addresses or labels; only the client's family (`chatgpt`, `claude`, `grok`,
   `other`).
@@ -230,8 +228,7 @@ What stays different for cloud assistants:
   for the cursor.
 - `assistant_tool` `{tool, outcome}` (host, every principal), which also tracks `read_replies` for its removal.
 - `access_migrated` `{rows by kind and level}` once; `access_rules_changed` replaces `network_changed`'s rule counts.
-- Failure categories: `check_inbox` per computer (`offline`, `timeout`, `old_host`), a letter refused for a closed
-  assistant.
+- Failure categories: `check_inbox` per computer (`offline`, `timeout`, `old_host`).
 
 ## 8. Tests and end to end
 
@@ -270,7 +267,7 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    `allow` for anything that can be ceilinged (owner, 2026-11-29, replacing the earlier "migrates to `allow`"). An
    existing "Cloud assistants on" becomes `cloud:* → * auto`; sessions and new token apps default to `auto`; #649's
    `full` becomes `allow` only for an app the user explicitly set to Full. Where `auto` can't hold: letters into a
-   session's or a cloud assistant's mailbox are delivered by default, and a bot whose agent can't be held to `auto`
+   session's mailbox are delivered by default, and a bot whose agent can't be held to `auto`
    runs such requests as `ask`.
 2. Cloud addresses are `x@cloud` and never carry a `.network`; a bare `@cloud` always means the cloud assistant. A
    computer may still be named `cloud`, and is then addressed `x@cloud.<network>` (lists show the full form). The
@@ -282,4 +279,5 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    or forget.
 6. Renaming and forgetting assistants from phones: yes.
 7. Assistants' letters on disk for 30 days, 100 per computer: yes.
-8. Sessions here may write to `x@cloud` by default: yes.
+8. Bots and sessions here may always write to `x@cloud`: not a setting, no rule, no UI, no migration. The access
+   table governs only what this computer can enforce as a receiver (owner, 2026-11-29).

@@ -15,17 +15,23 @@ const chain = (steps) => (steps || []).map((f) => f.backend).join(',')
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof STEP !== 'undefined') {
-  const bot = api('updateBot', { id: output.bot.id }).bot
-  const seen = `threads on ${bot.threadAgent ? bot.threadAgent.backend : 'none'} [${chain(bot.threadFallbacks)}], chat [${chain(bot.fallbacks)}]`
   const expected = {
     on: /^threads on kimi \[codex\], chat \[codex\]$/,
     picked: /^threads on claude \[codex\], chat \[codex\]$/,
     added: /^threads on claude \[codex,[^\]]+\], chat \[codex\]$/,
     off: /^threads on none \[\], chat \[codex\]$/,
   }[STEP]
-  if (!expected.test(seen)) throw new Error(`${seen}, not ${expected}`)
-  const steps = (bot.threadFallbacks || []).length
-  if (STEP === 'added' && steps !== output.threadSteps + 1) throw new Error(`${seen}: not one step more than ${output.threadSteps}`)
+  // The details sheet saves a moment after the tap (its autosave waits for edits to settle): read until it lands.
+  let seen, steps
+  for (let tries = 0; ; tries++) {
+    const bot = api('updateBot', { id: output.bot.id }).bot
+    seen = `threads on ${bot.threadAgent ? bot.threadAgent.backend : 'none'} [${chain(bot.threadFallbacks)}], chat [${chain(bot.fallbacks)}]`
+    steps = (bot.threadFallbacks || []).length
+    if (expected.test(seen) && (STEP !== 'added' || steps === output.threadSteps + 1)) break
+    if (tries === 50) throw new Error(`${seen}, not ${expected}${STEP === 'added' ? ` with one step more than ${output.threadSteps}` : ''}`)
+    const until = Date.now() + 100
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 5 s
+  }
   output.threadSteps = steps
 } else {
   const name = `Advisor ${Math.random().toString(36).slice(2, 6)}`

@@ -26,6 +26,7 @@ mod projects;
 mod queue;
 mod roster;
 mod section_order;
+pub mod setups;
 mod slash;
 mod steps;
 mod thread_keep;
@@ -54,8 +55,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, MAX_THREADS, Sections, Source, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once,
-    word,
+    Background, Folder, MAX_THREADS, Sections, Source, WorkStatus, WorkTask, can_cut_in, counts, is_shared,
+    threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -100,6 +101,8 @@ pub struct App {
     pub screen: Value,
     /// This computer's network (`networkView`'s shape); null on hosts without one.
     pub network: Value,
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    pub agent_setups: Vec<Value>,
     /// The host's account and relay (`cloudStatus`, `cloud` events): null until the pair sheet asks.
     pub cloud: Value,
     /// Phones waiting for this computer to let them in (`pairingRequests`), oldest first.
@@ -224,6 +227,7 @@ impl App {
             usage: Value::Null,
             screen: Value::Null,
             network: Value::Null,
+            agent_setups: vec![],
             cloud: Value::Null,
             pairing_requests: vec![],
             backends: vec![],

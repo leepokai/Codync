@@ -1,9 +1,11 @@
 import CodyncKit
 import SwiftUI
 
-/// Skills, connectors, rules and plugins the agent already has, under Sign in on its sheet.
+/// Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings: under
+/// the agent's login profiles, or on its sheet for an agent without them.
 struct AgentBrings: View {
     let backendId: String
+    var title = "What the agent brings"
     @Environment(BotStore.self) private var model
     @State private var gear: AgentGear?
     @State private var failed = false
@@ -22,7 +24,7 @@ struct AgentBrings: View {
                         .foregroundStyle(Palette.danger)
                 }
             } else if let gear, gear.shows {
-                CardSection("What the agent brings") {
+                CardSection(title) {
                     VStack(alignment: .leading, spacing: 14) {
                         row("Skills", gear.skills, $skills)
                         row("Connectors", gear.connectors, $connectors)

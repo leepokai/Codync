@@ -88,14 +88,19 @@ impl Fixture {
     }
 
     pub(super) async fn until(&self, condition: impl Fn() -> bool) {
+        self.until_named("fixture condition", condition).await;
+    }
+
+    /// As [`Self::until`], with the condition named: a timeout says which wait it was, not only that one did.
+    pub(super) async fn until_named(&self, condition: &str, done: impl Fn() -> bool) {
         // Generous: Windows runners need several seconds to run 16 queued turns.
         tokio::time::timeout(Duration::from_secs(30), async {
-            while !condition() {
+            while !done() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
-        .expect("fixture condition timed out");
+        .unwrap_or_else(|_| panic!("fixture condition timed out: {condition}"));
     }
 
     fn idle(&self, bot: &str) -> bool {
@@ -850,7 +855,7 @@ async fn a_steers_answer_handled_after_the_delete_leaves_no_entry() {
     let f = Fixture::new();
     let bot = f.steerable("steer 30 2");
     f.send_to(&bot, "first").await;
-    f.until(|| f.asked(&bot, "session/prompt") == 1).await;
+    f.until_named("its turn takes the first message", || f.asked(&bot, "session/prompt") == 1).await;
     // The message the user steers into that turn, waiting behind it.
     let lane = Lane::main(&bot);
     let queued = f.hub.add_entry(&lane, EntryKind::User, f.hub.store.max_turn(&bot) + 1, &json!({"text": "second"}));
@@ -858,12 +863,12 @@ async fn a_steers_answer_handled_after_the_delete_leaves_no_entry() {
     f.hub.send_cmd(&bot, Cmd::Send { lane, entry_id: entry.id.clone(), text: "second".into() }).unwrap();
     f.hub.send_cmd(&bot, Cmd::Steer { entry_id: entry.id }).unwrap();
     // The agent has the steer: the delete's writes run before it answers.
-    f.until(|| f.asked(&bot, "_session/steering") == 1).await;
+    f.until_named("the agent takes the steer", || f.asked(&bot, "_session/steering") == 1).await;
     f.hub.store.delete_bot(&bot).unwrap();
     f.hub.team.forget(&bot);
     assert!(!f.hub.team.tracked(&bot));
     // The answer was taken into the turn, which then ended: `Shutdown` never ran.
-    f.until(|| f.idle(&bot)).await;
+    f.until_named("the deleted bot's turn ends", || f.idle(&bot)).await;
     assert!(!f.hub.team.tracked(&bot), "a steer answered after the delete leaves no hop-limit entry");
     f.shutdown().await;
 }

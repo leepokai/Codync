@@ -71,6 +71,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
+            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // (the work a card it raised goes on with too) and marks what waited as cancelled.
+            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
@@ -129,6 +132,12 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::Dream(turn) => {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
+            Cmd::DreamRecount => {
+                let _ = self.dreamer.send(memory::DreamEvent::Recount);
+            }
             Cmd::CallEnded { call } => {
                 if self.turn_call.as_ref() == Some(&call) {
                     self.turn_call = None;
@@ -136,8 +145,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Reconfigure(mut base) => {
-                // A thread's folder is its own (`enter_worktree`): its bot's changes (`work::fallbacks_changed`) keep it.
-                if self.cfg.is_thread() {
+                // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
+                // keep it. A group reply thread answers in its bot's.
+                if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
                 let old = std::mem::replace(&mut self.base, *base);
@@ -166,7 +176,7 @@ impl Actor {
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
                     || memory_changed;
-                // Live sessions switch before their next turn (see `fast_mode`).
+                // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
@@ -184,7 +194,7 @@ impl Actor {
                     self.fast_mode_changed();
                 }
                 if mode_changed {
-                    self.mode_changed();
+                    self.mode_changed().await;
                 }
                 if memory_changed {
                     // Claude Code's notes come or go on the memory screen.
@@ -212,7 +222,7 @@ impl Actor {
     }
 
     pub(super) async fn stop(&mut self) {
-        self.hub.team.end_turn_in_control(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
         }
@@ -222,14 +232,12 @@ impl Actor {
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything". A room's late turn stays: the room was
-        // told this member answers there once free, and only the group's Stop drops it.
+        // Queued messages are dropped too: Stop means "stop everything".
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                Queued::Group(turn) if turn.late => self.queue.push_back(Queued::Group(turn)),
                 // A task's report is news the user still wants.
                 Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
@@ -523,12 +531,11 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this; a late turn
-                    // answers anyway (see `GroupTurn::late`).
-                    if turn.reply.is_closed() || !(turn.late || self.hub.groups.current(&turn.lane, turn.epoch)) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, &self.cfg.id) {
+                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -643,7 +650,7 @@ impl Actor {
         // Capture before the teardown clears it: only the failed clarification turn itself (it set `control`)
         // frees the ask. A later unrelated failed start must not refund an ask whose prompt was delivered.
         let was_control = self.hub.team.in_control(&self.cfg.id);
-        self.hub.team.end_turn_in_control(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         if was_control {
             self.hub.team.abandon_open_ask(&self.cfg.id);
         }

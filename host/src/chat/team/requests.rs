@@ -213,9 +213,7 @@ impl Requests {
 
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
-        let mut state = self.0.locked();
-        state.active.remove(bot);
-        state.stopped.remove(bot);
+        self.end_turn_in_control(bot);
     }
 
     /// `bot`'s turn ended: the active turn is removed and a hop-limit clarification flag is cleared under the one

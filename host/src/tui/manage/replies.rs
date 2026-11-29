@@ -181,15 +181,22 @@ impl App {
             }
             Reply::LoginKeys(backend) => self.login_keys_saved(&backend, &v),
             Reply::ShellVariables(login_profile) => self.shell_variables(&login_profile, Ok(&v)),
-            Reply::Setup(login_profile) => {
+            Reply::Setup { login_profile, install } => {
                 let Some(id) = v["term"].as_str() else { return };
                 let backend = match self.overlays.last() {
                     Some(Overlay::Agent(a)) => a.backend.clone(),
                     _ => String::new(),
                 };
                 let input = self.client.spawn_term(id.to_owned(), self.tx.clone());
+                // Said once over the output: leaving doesn't stop an install.
+                let out = if install {
+                    let note = tr("Runs on this computer on its own: ^] goes back to Codync and it keeps going.");
+                    format!("\x1b[2m{note}\x1b[0m\r\n").into_bytes()
+                } else {
+                    vec![]
+                };
                 self.shell =
-                    Some(Shell { id: id.to_owned(), input, backend, login_profile, exited: None, out: vec![] });
+                    Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
             Reply::FieldsSaved => {
                 if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {

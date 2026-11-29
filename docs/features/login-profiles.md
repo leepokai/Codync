@@ -22,7 +22,8 @@ agents and no app, for the account kind: `agents.rs` (how each agent keeps a log
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
 Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
 `LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile…** (the
-model panel's `+`) opens at that agent; the phones still keep the section in the agent's setup sheet. Every place
+model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
+sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile…** opens it. Every place
 that picks an agent picks its login with it: the desktop's model panel (`views/bots/ModelPicker.tsx`, its rail's seats from
 `loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Advisor mode's threads' agent, a chat's message
 box, a new thread) and the phones' agent picker list each agent once per login. A new thread sends its pick as

@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
+import com.codync.android.core.NO_BOT_GROUP
+import com.codync.android.core.OWN_FOLDER_GROUP
 import com.codync.android.core.ThreadGroup
 import com.codync.android.core.ThreadGroupKind
 import com.codync.android.core.ThreadGrouping
@@ -261,7 +263,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val first = group.rows.first().of
     // The box of threads without a bot is no bot: its group says so.
-    val plain = group.kind == ThreadGroupKind.Bot && first.bot.plain
+    val plain = group.key == NO_BOT_GROUP
     val loud = if (folded) (group.rows.firstOrNull { it.task.status == WorkStatus.Failed } ?: group.rows.firstOrNull { it.task.status == WorkStatus.Working }) else null
     Row(Modifier.fillMaxWidth().plainButton(action = toggle).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +274,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
             ThreadGroupKind.Routine -> Symbol("clock", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Computer -> Symbol("desktopcomputer", size = 14.dp, tint = Palette.secondary)
         }
-        Text(if (plain) tr("No bot") else group.title, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (plain || group.key == OWN_FOLDER_GROUP) tr(group.title) else group.title, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         loud?.let { WorkMark(it.task.status) }
         Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
     }

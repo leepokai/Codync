@@ -128,8 +128,9 @@ the bot's routines from it, so `save_progress` and `follow_up` work as before, a
 dropped while it waits, and tried again (the routine runs again) from the bot's Details; pausing or deleting the
 routine takes a waiting run out of the box. Stop in the chat doesn't cancel it.
 
-A bot with computer use or Manage the team on runs its routines in its chat instead, one at a time, since a thread
-has neither (`work::boxed`); the rest of this paragraph is that path. A run talks in the bot's chat: a
+A bot with computer use or Manage the team on still runs its routines in its chat instead, one at a time
+(`work::boxed`): its threads now have both, under the computer and team locks, but moving these runs to the box is
+its own change; the rest of this paragraph is that path. A run talks in the bot's chat: a
 "Routine · <name>" notice, then the run's trace and
 its reply, which is the result, all in the turn the notice takes when the run begins (a
 message sent meanwhile gets the next one). It runs in a fresh agent session of its own

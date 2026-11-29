@@ -43,6 +43,11 @@ usage = ["dep:chrono", "dep:portable-pty", "dep:rusqlite"]
 [dev-dependencies]
 rusqlite = { version = "0.41.0", features = ["bundled"] }
 
+# The system proxy agents get on macOS (`proxy`); both already come with iroh's DNS resolver.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+system-configuration = "0.8.0"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

@@ -221,7 +221,7 @@ struct ModelPanel: View {
                     Toggle(isOn: fast) {
                         Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
-                    .toggleStyle(.row)
+                    .toggleStyle(.codync)
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }

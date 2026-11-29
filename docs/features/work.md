@@ -69,7 +69,7 @@ task:
    same session. These go first, since that thread already runs. While what it follows waits or works, it
    waits (`wait: after`). When what it follows failed, was stopped or dropped, or its thread is gone, it is an ordinary
    task.
-2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run or a room's turn shares the actor), and the agent is
+2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's group reply thread, which is outside the box and takes no seat, [groups](groups-and-replies.md)), and the agent is
    not near its usage limit (near it, one thread at a time: `wait: usage`).
 3. **Otherwise it waits**: `wait: next` for the first in line, `behind` with how many are `ahead` for the rest.
    Nothing is refused for being over the ceiling.
@@ -86,8 +86,9 @@ limit it still counts as running, so nothing else starts. Where the next thread 
 that isn't a Git repository, **Worktree mode** Off, the bot's own folder) it works in the same folder as the
 one that waits, even at `maxThreads` 1.
 
-A new thread waits for any turn of the bot to end, a routine run's or a room's too (they share its actor); that turn's
-end looks over the box again.
+A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
+over the box again. A group reply thread is no thread of the box: it neither waits for these nor counts toward
+`maxThreads` ([groups](groups-and-replies.md)).
 
 The decisions are one pure function (`dispatch::standings`), which the wire's `wait` reads too.
 

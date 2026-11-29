@@ -130,7 +130,7 @@ fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
         return Ok(json!({"error": "No such option.", "options": names}));
     };
     // A card in a group belongs to the bot that asked.
-    let owner = crate::chat::work::card_actor(card).to_owned();
+    let owner = crate::chat::work::card_actor(card);
     let option_id = pick["optionId"].as_str().map(str::to_owned);
     hub.send_cmd(&owner, Cmd::Permission { entry_id: card.id.clone(), option_id })?;
     Ok(json!({"answered": pick["name"]}))
@@ -209,7 +209,8 @@ mod tests {
 
         let group =
             BotConfig { kind: BotKind::Group, members: vec!["b1".into()], ..context::tests::bot("g", "Team", "") };
-        hub.set_runtime("b1", |rt| {
+        // Its member answers it from its reply thread there.
+        hub.set_runtime(&crate::chat::group::thread::id("g", "b1"), |rt| {
             rt.status = crate::hub::BotStatus::Working;
             rt.activity = "Running tests".into();
             rt.lane = Some(Lane::main("g"));

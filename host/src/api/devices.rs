@@ -39,6 +39,8 @@ const LOCAL_ONLY: &[&str] = &[
     "setAnalytics",
     "track",
     "reportError",
+    // A notice is written by this computer's own scripts; a phone sends with `send`.
+    "notice",
     // Voice keys, and the server a key is sent to, are entered on the computer itself; phones only use them.
     "setVoiceKey",
     "setVoiceServer",

@@ -392,6 +392,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             json!({"entry": crate::chat::messages::post(hub, &row.config, data)?})
         }
+        // A line the user reads in the chat, put there by a script or an automation that only reports: it starts no
+        // turn, so reporting costs nothing. `send` stays the way to ask the bot something it should answer.
+        "notice" => {
+            let bot = str_arg(&b, "botId")?;
+            let text = b["text"].as_str().unwrap_or_default().trim();
+            if text.is_empty() {
+                bail!("empty notice");
+            }
+            // A thread is written to through its bot, never by its own id: the same rule `send` keeps.
+            let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
+            let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
+            let id = row.config.id.clone();
+            let entry = hub
+                .add_entry(&Lane::main(&id), EntryKind::Notice, hub.store.max_turn(&id), &json!({"text": text}))
+                .ok_or_else(|| anyhow!("couldn't save the notice"))?;
+            json!({"entry": entry})
+        }
         // A voice call is on (its audio flows): the lead speaks first.
         "callStarted" => {
             let call = b["callId"].as_str().map(crate::chat::calls::checked).transpose()?;

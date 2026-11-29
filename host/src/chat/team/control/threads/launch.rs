@@ -14,7 +14,14 @@ use std::sync::Arc;
 
 /// What `folder` resolves to for a launch on `cfg` (`None`: a thread without a bot), if the caller may work there:
 /// one of the bot's projects or its own folder, a project of a bot it may reach, or a folder its grant names.
-fn folder(hub: &Hub, p: &Principal, cfg: Option<&BotConfig>, folder: &str) -> Result<String> {
+pub(super) fn folder(hub: &Hub, p: &Principal, cfg: Option<&BotConfig>, folder: &str) -> Result<String> {
+    // The bot's own folder is where it works anyway, even one Codync keeps in its data folder for it.
+    let own = cfg.and_then(|cfg| std::fs::canonicalize(&cfg.cwd).ok());
+    if let (Some(own), Ok(real)) = (own, std::fs::canonicalize(folder))
+        && real == own
+    {
+        return Ok(real.to_string_lossy().into_owned());
+    }
     let real = clients::allowed_folder(folder).map_err(|e| invalid(format!("{e:#}")))?;
     let real_path = Path::new(&real);
     let canonical = |f: &String| std::fs::canonicalize(f).ok();

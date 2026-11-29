@@ -39,6 +39,10 @@ pub struct McpSheet {
     pub cursor: usize,
     pub step: McpStep,
     pub error: Option<String>,
+    /// Changes waiting for the one the host is taking now: sent one at a time, so they land in the order made.
+    writes: std::collections::VecDeque<(&'static str, Value)>,
+    /// A change is on its way to the host.
+    writing: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +87,19 @@ impl McpSheet {
         Some(("setMcpAccess", body.into()))
     }
 
+    /// Queues a change; the one to send now, when none is on its way.
+    pub fn write(&mut self, method: &'static str, body: Value) -> Option<(&'static str, Value)> {
+        self.writes.push_back((method, body));
+        if self.writing { None } else { self.next_write() }
+    }
+
+    /// The change to send once the host answered the last one, if one waits.
+    pub fn next_write(&mut self) -> Option<(&'static str, Value)> {
+        let next = self.writes.pop_front();
+        self.writing = next.is_some();
+        next
+    }
+
     /// Switches whether the selected app may run routines and workflows, on screen at once as [`Self::step_selected`].
     pub fn switch_runs(&mut self) -> Option<Value> {
         let app = self.app_mut()?;
@@ -116,6 +133,17 @@ impl App {
         let Some(Overlay::Mcp(s)) = self.overlays.iter_mut().rev().find(|o| matches!(o, Overlay::Mcp(_))) else {
             return;
         };
+        if let McpReply::Changed = r {
+            // The next change goes once this one landed; the list is read again after the last.
+            let next = s.next_write();
+            if let Err(e) = res {
+                s.error = Some(e);
+            }
+            return match next {
+                Some((method, body)) => self.call(method, body, After::Mcp(McpReply::Changed)),
+                None => self.call("mcpClients", json!({}), After::Mcp(McpReply::View)),
+            };
+        }
         match (r, res) {
             (_, Err(e)) => s.error = Some(e),
             (McpReply::View, Ok(v)) => {
@@ -127,7 +155,7 @@ impl App {
                 s.step = McpStep::Token(v["command"].as_str().unwrap_or_default().to_owned());
                 self.call("mcpClients", json!({}), After::Mcp(McpReply::View));
             }
-            (McpReply::Changed, Ok(_)) => self.call("mcpClients", json!({}), After::Mcp(McpReply::View)),
+            (McpReply::Changed, Ok(_)) => {}
         }
     }
 
@@ -138,7 +166,7 @@ impl App {
             McpStep::Token(command) => self.mcp_token_key(command, k),
             McpStep::Revoke(id) => {
                 if k.code == KeyCode::Char('x') {
-                    self.call("mcpClientRevoke", json!({"id": id}), After::Mcp(McpReply::Changed));
+                    self.mcp_write(&mut s, "mcpClientRevoke", json!({"id": id}));
                 }
                 McpStep::List
             }
@@ -173,8 +201,14 @@ impl App {
         }
     }
 
+    /// Sends a change to the host, after any still on its way.
+    fn mcp_write(&self, s: &mut McpSheet, method: &'static str, body: Value) {
+        if let Some((method, body)) = s.write(method, body) {
+            self.call(method, body, After::Mcp(McpReply::Changed));
+        }
+    }
+
     fn mcp_list_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
-        let changed = After::Mcp(McpReply::Changed);
         let app = s.cursor.checked_sub(OWN.len()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
@@ -184,17 +218,17 @@ impl App {
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
                 let by = if matches!(k.code, KeyCode::Right | KeyCode::Char('l')) { 1 } else { -1 };
                 if let Some((method, body)) = s.step_selected(by) {
-                    self.call(method, body, changed);
+                    self.mcp_write(&mut s, method, body);
                 }
             }
             KeyCode::Char('s') => {
                 if let Some(body) = s.switch_runs() {
-                    self.call("mcpClientUpdate", body, changed);
+                    self.mcp_write(&mut s, "mcpClientUpdate", body);
                 }
             }
             KeyCode::Char('r') => {
                 if let Some(app) = app {
-                    self.call("mcpClientUpdate", json!({"id": app["id"], "renew": true}), changed);
+                    self.mcp_write(&mut s, "mcpClientUpdate", json!({"id": app["id"], "renew": true}));
                 }
             }
             KeyCode::Char('x') => {
@@ -248,5 +282,17 @@ mod tests {
         sheet.cursor = 0;
         assert_eq!(sheet.step_selected(1), Some(("setMcpAccess", json!({"max": "full"}))));
         assert_eq!(sheet.step_selected(-1), Some(("setMcpAccess", json!({"max": "auto"}))));
+    }
+
+    #[test]
+    fn changes_go_to_the_host_one_at_a_time_in_the_order_made() {
+        let mut sheet = McpSheet::default();
+        let up = json!({"max": "full"});
+        let down = json!({"max": "auto"});
+        assert_eq!(sheet.write("setMcpAccess", up.clone()), Some(("setMcpAccess", up)));
+        assert_eq!(sheet.write("setMcpAccess", down.clone()), None, "the second waits for the first");
+        assert_eq!(sheet.next_write(), Some(("setMcpAccess", down)), "and goes once it landed");
+        assert_eq!(sheet.next_write(), None);
+        assert_eq!(sheet.write("mcpClientRevoke", json!({"id": "a"})).map(|(m, _)| m), Some("mcpClientRevoke"));
     }
 }

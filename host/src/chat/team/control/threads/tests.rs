@@ -164,6 +164,23 @@ async fn a_launch_never_asks_for_more_than_the_app_may() {
     // Where it works and on what.
     let outside = launch(json!({"folder": away.to_string_lossy()}));
     assert_eq!(refused(&hub, &auto, "thread_launch", outside).await, Code::CapabilityDenied);
+    // A bot's own workspace that Codync keeps in its data folder, as worker_capabilities lists it: that one only.
+    let managed = crate::service::data_dir().join(format!("bots/{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&managed).unwrap();
+    hub.store.save_bot(&bot("b3", "Kai", managed.to_str().unwrap())).unwrap();
+    let real = std::fs::canonicalize(&managed).unwrap();
+    let p = Principal { bots: Some(vec!["*".into()]), ..auto.clone() };
+    assert_eq!(
+        launch::folder(&hub, &p, hub.store.bot("b3").unwrap().map(|r| r.config).as_ref(), managed.to_str().unwrap())
+            .unwrap(),
+        real.to_string_lossy()
+    );
+    let data = crate::service::data_dir();
+    assert!(
+        launch::folder(&hub, &p, hub.store.bot("b3").unwrap().map(|r| r.config).as_ref(), data.to_str().unwrap())
+            .is_err(),
+        "never the rest of it"
+    );
     let no_plain = Principal { plain_threads: false, ..auto.clone() };
     let plain = json!({"message": "x", "agent": "codex"});
     assert_eq!(refused(&hub, &no_plain, "thread_launch", plain).await, Code::CapabilityDenied);

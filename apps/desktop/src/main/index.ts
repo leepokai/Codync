@@ -31,7 +31,7 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure } from './analytics'
+import { reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
@@ -263,7 +263,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows())
+    registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))

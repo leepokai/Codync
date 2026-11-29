@@ -85,6 +85,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignedOutPairingsMoved(val computers: Int, val keys: MovedKeys) : AnalyticsEvent("signed_out_pairings_moved") {
         override val properties get() = mapOf("computers" to JsonPrimitive(computers), "keys" to keys.json)
     }
+    /** A tap on an agent setup terminal's sign-in keys (iOS `setupTerminalUsed`): [action] `copy_link` or `paste`. */
+    data class SetupTerminalUsed(val action: String) : AnalyticsEvent("setup_terminal_used") {
+        override val properties get() = mapOf("action" to JsonPrimitive(action))
+    }
+    /** An agent setup terminal gave up (iOS `setupTerminalFailed`). */
+    data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
+    }
     data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
         override val properties get() = mapOf("reason" to reason.json)
     }
@@ -200,10 +208,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ApprovalReadFailed(val reason: ApprovalReadFailure) : AnalyticsEvent("approval_read_failed") {
         override val properties get() = mapOf("reason" to reason.json)
     }
+    /** A tap on a computer's heading in the bot list: what it did (iOS `computerHeadingTapped`). */
+    data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
+        override val properties get() = mapOf("target" to target.json)
+    }
 }
 
 /** One of a property's catalog values, as sent. */
 internal interface CatalogValue { val wire: String }
+
+/** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 

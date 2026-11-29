@@ -83,6 +83,7 @@ import androidx.annotation.DrawableRes
     "envelope.fill" -> R.drawable.sf_envelope_fill
     "escape" -> R.drawable.sf_escape
     "exclamationmark" -> R.drawable.sf_exclamationmark
+    "exclamationmark.bubble.fill" -> R.drawable.sf_exclamationmark_bubble_fill
     "exclamationmark.circle" -> R.drawable.sf_exclamationmark_circle
     "exclamationmark.circle.fill" -> R.drawable.sf_exclamationmark_circle_fill
     "exclamationmark.triangle" -> R.drawable.sf_exclamationmark_triangle
@@ -161,6 +162,7 @@ import androidx.annotation.DrawableRes
     "power" -> R.drawable.sf_power
     "qrcode" -> R.drawable.sf_qrcode
     "qrcode.viewfinder" -> R.drawable.sf_qrcode_viewfinder
+    "questionmark.circle" -> R.drawable.sf_questionmark_circle
     "rectangle.and.hand.point.up.left" -> R.drawable.sf_rectangle_and_hand_point_up_left
     "rectangle.portrait.and.arrow.right" -> R.drawable.sf_rectangle_portrait_and_arrow_right
     "rectangle.stack.fill" -> R.drawable.sf_rectangle_stack_fill

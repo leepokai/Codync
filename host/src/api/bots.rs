@@ -177,7 +177,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "manageCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            work::refuse_in_thread(hub, bot, name)?;
             crate::chat::manage::call(hub, bot, name, &b["arguments"]).await?
         }
         // A thread the user starts themselves: its first message, as a task of the bot's box, or with no `botId`
@@ -486,7 +485,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;
             let option_id = b["optionId"].as_str().map(str::to_owned);
-            hub.send_cmd(work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
+            hub.send_cmd(&work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
             json!({})
         }
         _ => return Ok(ControlFlow::Continue(b)),

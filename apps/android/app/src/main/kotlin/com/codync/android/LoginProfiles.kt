@@ -38,11 +38,13 @@ internal class OwnLogin(val status: String, val checking: Boolean, val check: ()
  * An agent's login profiles in one place: the default one (the login the computer already has, with its sign-in options
  * as [ownRows]) and the others, each an account (the agent's own sign-in) or an API key (variables, edited in [editKeys]'
  * form). Each can be named; others are added, signed in or given keys, or removed. Bots pick theirs in their own
- * settings. [signIn] opens the sign-in terminal for an account; [signInNow] is one whose sign-in was asked for (a chat's
+ * settings. [title] heads the card (the agent's name where several agents' cards stand together), [footer] the note
+ * under it (none where the page says it once). [signIn] opens the sign-in terminal for an account; [signInNow] is one whose sign-in was asked for (a chat's
  * sign-in card), started here ([signInStarted]) when its agent signs itself in.
  */
 @Composable internal fun LoginProfiles(backend: AgentBackend, host: String, store: AppStore, own: OwnLogin, signIn: (String) -> Unit,
-    editKeys: (LoginProfile) -> Unit, signInNow: String?, signInStarted: () -> Unit, ownRows: CardRows.() -> Unit) {
+    editKeys: (LoginProfile) -> Unit, signInNow: String?, signInStarted: () -> Unit, title: String = "Login profiles",
+    footer: String? = "A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.", ownRows: CardRows.() -> Unit) {
     val scope = rememberCoroutineScope()
     // The login profile being changed, [OWN], [ADDING] or [ADDING_KEY].
     var busy by remember { mutableStateOf<String?>(null) }
@@ -78,7 +80,7 @@ internal class OwnLogin(val status: String, val checking: Boolean, val check: ()
     val finishing = tr("Finish signing in in the browser on $host…")
     val apiKey = tr("API key")
     val noKey = tr("No key yet")
-    CardSection("Login profiles", footer = "A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.") {
+    CardSection(title, footer = footer) {
         row {
             LoginProfileLine(defaultName, defaultDetail, { rename(null, mine?.label) }) {
                 CheckAgain(own.checking, own.check)

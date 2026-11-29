@@ -263,7 +263,7 @@ pub async fn respond(hub: &Arc<Hub>, entry_id: &str, option: &str) -> Result<Val
     let card = pending_card(&hub.store, entry_id)?;
     let owner = crate::chat::work::card_actor(&card);
     let (reply, received) = tokio::sync::oneshot::channel();
-    hub.send_cmd(owner, Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), reply })?;
+    hub.send_cmd(&owner, Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), reply })?;
     tokio::time::timeout(Duration::from_secs(10), received)
         .await
         .map_err(|_| anyhow!("the bot did not acknowledge the choice"))?

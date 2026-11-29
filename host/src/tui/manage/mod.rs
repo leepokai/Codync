@@ -110,8 +110,11 @@ pub enum Reply {
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
     Auth(String),
-    /// The setup terminal opened; for a login profile's sign-in, that login profile.
-    Setup(Option<String>),
+    /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
+    Setup {
+        login_profile: Option<String>,
+        install: bool,
+    },
     /// An agent's login profiles changed (`backends` comes with the answer), on its sheet.
     LoginProfiles(String),
     /// `addLoginProfile` for that agent: the new login profile signs in, or gets its keys, next.
@@ -357,6 +360,8 @@ pub struct Shell {
     pub backend: String,
     /// The login profile it signs in; `None`: the computer's own sign-in.
     pub login_profile: Option<String>,
+    /// An install (or Codync's Node.js), which runs on when this app leaves it, instead of a sign-in.
+    pub install: bool,
     pub exited: Option<i64>,
     /// Output not yet written to the screen.
     pub out: Vec<u8>,

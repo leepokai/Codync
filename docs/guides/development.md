@@ -114,6 +114,7 @@ Unlock the phone when required. Build, install, launch, and visual inspection ar
 | Host checks | `cd host && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm test` | Node and npm; CI uses Node 24 |
+| Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack.md#in-ci)) |
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck` | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
 | APNs relay | `cd relay && npm ci && npm test && npm run typecheck` | Separate package from `cloud/` |
@@ -121,6 +122,12 @@ Unlock the phone when required. Build, install, launch, and visual inspection ar
 ### Rust toolchain
 
 `host/rust-toolchain.toml` and `apps/screen-linux/rust-toolchain.toml` each pin the Rust version for their own crates (`host/crates/*` follow the host's). The two files must name the same version: when you bump one, bump the other, run clippy on both and commit them together. CI steps that install Rust run inside the crate's folder so rustup finds its file.
+
+Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and builds match CI. It only applies when `cargo` and `rustc` are rustup's proxies:
+
+- Install Rust through rustup only, and remove any other Rust (`brew uninstall rust`): a Homebrew `rust` on PATH runs its own version and ignores both pin files.
+- With Homebrew's `rustup`, its proxies are not linked into `/opt/homebrew/bin`; put them first on PATH (for zsh, in `~/.zshrc`): `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`. With rustup.rs's installer they are in `~/.cargo/bin`.
+- Check from `host/`: `cargo -V` and `rustc -V` print the pinned version, and `which cargo` points at rustup's proxy.
 
 ### Pre-commit checks
 

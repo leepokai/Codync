@@ -185,7 +185,7 @@ apply are reused; `{count} tasks running` goes.
 ## Analytics
 
 `work_added {outcome: added | elsewhere | invalid | full | hops | failed, after, source}`, `work_finished {outcome,
-agent, minutes, error, source, worktree, kept, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
+agent, minutes, error, source, worktree, kept, worktreeGone, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
 user}`, replacing the `task_*` events. Screen `thread`
 (sent as `task` before the rename) is the task's thread view (a thread's transcript before stage 11). A thread's `turn_finished` carries `work`
 (its task's source), which is where a task's failure gets its reason (the agent's error, a sign-in, a rate limit);
@@ -221,7 +221,8 @@ from the text below:
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
 - **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`): a thread has neither server, so a run that drives the screen or sets up a bot would break.
+  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
+  requests to the box is its own change.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a
@@ -370,7 +371,9 @@ only when the workspace is a git repository). With it on, a thread that starts w
 the same repository gets its own git worktree (`~/.codync/worktrees/<bot>/<task>`, branch `codync/<title-slug>` from
 the workspace's HEAD) as its working directory; the first thread alone keeps the workspace. Its report names the
 branch. When the task ends: a worktree with no changes and no commits of its own is removed with its branch; anything
-else is kept and the report says where it is. Codync never merges, rebases or deletes a branch that has work on it.
+else that is still there is kept and the report says where it is; one whose folder is already gone (its thread
+removed it, as the project's rules asked, or the user did) is noted gone and the report names its branch. Codync never
+merges, rebases or deletes a branch that has work on it.
 
 **8. The same line elsewhere.** The iPhone Live Activity, Android's ongoing notification and the desktop island
 (face and status dot included) treat a bot with working tasks as working and show the roster's line

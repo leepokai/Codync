@@ -6,7 +6,6 @@ test('picking Browser or Terminal again opens another tab', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   await setPref(page, 'macAccountOnboardingCompleted', true)
-  await setPref(page, 'withoutAccount', true)
   const restore = await withPrefs(page, { listHidden: false, panelLayout: [{ tabs: [], shown: null }] })
   const name = `Multi tabs ${Date.now()}`
   let botId: string | undefined

@@ -27,6 +27,9 @@ pub enum DreamEvent {
     Turn(naming::Turn),
     /// Run soon: a new session started or the context was compacted.
     Flush,
+    /// The user said something outside the bot's own turns (in a group, answered or not): count it again, and run
+    /// once the bot is quiet.
+    Recount,
 }
 
 enum Ran {
@@ -106,6 +109,11 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                         idle.as_mut().reset(quiet_until(retry_at));
                         waiting >= BATCH && retry_at.is_none()
                     }
+                    Some(DreamEvent::Recount) => {
+                        waiting = self::waiting(&hub.store, &bot_id);
+                        idle.as_mut().reset(quiet_until(retry_at));
+                        false
+                    }
                     Some(DreamEvent::Flush) => {
                         // Recount: what waits may not have come as a turn (a call's spoken lines, a stopped turn).
                         waiting = self::waiting(&hub.store, &bot_id);
@@ -142,9 +150,21 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
 
 /// The user's messages since the bookmark, a call's spoken lines each counting as one.
 fn waiting(store: &Store, bot: &str) -> usize {
-    store.conversation_since(bot, bookmark(store, bot), READ_LIMIT).map_or(0, |entries| {
+    let entries =
+        groups(store, bot).and_then(|groups| store.conversation_since(bot, &groups, bookmark(store, bot), READ_LIMIT));
+    entries.map_or(0, |entries| {
         entries.iter().map(|e| if e.kind == EntryKind::User.as_str() { 1 } else { spoken(e).count() }).sum()
     })
+}
+
+/// The groups `bot` is in: what the user says there is the user's words to it too (add-only, as from any turn
+/// outside its own chat), and its replies there are its own.
+fn groups(store: &Store, bot: &str) -> Result<Vec<String>> {
+    let rows = store.bots()?.into_iter();
+    Ok(rows
+        .filter(|r| !r.deleted && r.config.is_group() && r.config.members.iter().any(|m| m == bot))
+        .map(|r| r.config.id)
+        .collect())
 }
 
 /// What the user said on a call (`chat::calls`), from the voice's transcript.
@@ -205,7 +225,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     let shared = super::shared(&cfg);
     let _turn = if shared { Some(SHARED.lock().await) } else { None };
     let after = bookmark(&hub.store, bot_id);
-    let entries = hub.store.conversation_since(bot_id, after, READ_LIMIT)?;
+    let entries = hub.store.conversation_since(bot_id, &groups(&hub.store, bot_id)?, after, READ_LIMIT)?;
     let read = within_batch(&entries);
     let more = read.len() < entries.len() || i64::try_from(entries.len()).is_ok_and(|n| n == READ_LIMIT);
     let last_seq = read.last().map_or(after, |e| e.seq);
@@ -225,7 +245,8 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     let (system, material) = dream::prompt(&snapshot, &messages);
     let raw = oneshot::one_shot(hub, &cfg, &system, &material).await?;
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
-    let (kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
+    let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
+    rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;
     rejected.extend(dropped);
     if !rejected.is_empty() {
@@ -299,6 +320,21 @@ fn write(hub: &Hub, cfg: &BotConfig, edits: &Edits) -> Result<bool> {
     hub.store.memory_write(|c, _, _| dream::discard_if_empty(c, dream))?;
     tracing::info!(bot = %cfg.id, added = edits.added.len(), removed = edits.removed.len(), files = edits.files.len(), "memory dreamed");
     Ok(whole)
+}
+
+/// What the user said in a group may add to memory, never take out of it, as a room turn may (add-only): a removal
+/// that cites a group's message is dropped. Why each was.
+fn keep_rooms_add_only(kept: &mut dream::Plan, messages: &[Message], read: &[Entry], bot: &str) -> Vec<String> {
+    let in_room = |label: &str| {
+        let index = label.trim().strip_prefix('m').and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
+        let id = index.and_then(|i| messages.get(i)).map(|m| m.id.as_str());
+        id.is_some_and(|id| read.iter().any(|e| e.id == id && e.bot_id != bot))
+    };
+    let (room, own): (Vec<_>, Vec<_>) = std::mem::take(&mut kept.remove).into_iter().partition(|r| in_room(&r.message));
+    kept.remove = own;
+    room.into_iter()
+        .map(|r| format!("remove \"{}\": it cites a group chat, where memory is add-only", r.line))
+        .collect()
 }
 
 /// The entries up to the [`BATCH`]th user message and the replies after it.
@@ -393,6 +429,28 @@ mod tests {
         let spoken = entry(EntryKind::User, json!({"text": "swims on Sundays", "call": "c"}));
         assert!(messages(&spoken).iter().all(|m| m.from_user));
         assert!(messages(&entry(EntryKind::User, json!({"text": "x", "from": "host"}))).is_empty());
+    }
+
+    #[test]
+    fn a_group_message_never_takes_a_line_out() {
+        let own = entry(EntryKind::User, json!({"text": "I moved to Taipei"}));
+        let room =
+            Entry { id: "r".into(), bot_id: "g".into(), ..entry(EntryKind::User, json!({"text": "forget Tokyo"})) };
+        let read = [own.clone(), room.clone()];
+        let msgs: Vec<super::Message> = read.iter().flat_map(messages).collect();
+        let remove = |line: &str, message: &str| codync_mem::dream::Remove {
+            line: line.into(),
+            shared: false,
+            quote: String::new(),
+            message: message.into(),
+        };
+        let mut plan = codync_mem::dream::Plan {
+            remove: vec![remove("Lives in Tokyo", "m1"), remove("Likes Tokyo", "m2")],
+            ..Default::default()
+        };
+        let why = super::keep_rooms_add_only(&mut plan, &msgs, &read, "b");
+        assert_eq!(plan.remove.iter().map(|r| r.line.as_str()).collect::<Vec<_>>(), ["Lives in Tokyo"]);
+        assert_eq!(why.len(), 1);
     }
 
     #[test]

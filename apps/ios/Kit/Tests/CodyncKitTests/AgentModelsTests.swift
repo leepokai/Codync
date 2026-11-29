@@ -139,3 +139,32 @@ import Testing
     #expect(try body(true)["refresh"] as? Bool == true)
     #expect(try body(nil)["refresh"] == nil)
 }
+
+@Test func effortRestsOnTheChosenLevelElseTheAgentsOwnElseTheMiddle() throws {
+    func option(_ json: String) throws -> AgentModels.Option { try JSONDecoder().decode(AgentModels.Option.self, from: Data(json.utf8)) }
+    let effort = try option(#"{"id":"effort","name":"Effort","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}"#)
+    #expect(effort.level("high") == 2)
+    #expect(effort.restingLevel("high") == 2)
+    #expect(effort.defaultLevel == 1)
+    #expect(effort.restingLevel(nil) == 1)
+    // A saved level the model no longer lists counts as no override.
+    #expect(effort.level("xhigh") == nil)
+    #expect(effort.restingLevel("xhigh") == 1)
+    // A default the agent doesn't list: the knob rests on the middle level.
+    let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"},{"id":"d","name":"D"},{"id":"e","name":"E"}]}"#)
+    #expect(unlisted.defaultLevel == nil)
+    #expect(unlisted.restingLevel(nil) == 2)
+    let single = try option(#"{"id":"effort","name":"Effort","values":[{"id":"only","name":"Only"}]}"#)
+    #expect(single.restingLevel(nil) == 0)
+}
+
+@Test func pickingTheAgentsOwnEffortRemovesTheOverride() throws {
+    func option(_ json: String) throws -> AgentModels.Option { try JSONDecoder().decode(AgentModels.Option.self, from: Data(json.utf8)) }
+    let effort = try option(#"{"id":"effort","name":"Effort","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}"#)
+    #expect(effort.selection(at: 0) == "low")
+    #expect(effort.selection(at: 1) == nil)
+    #expect(effort.selection(at: 2) == "high")
+    // Without a listed level of its own, every level is saved, the middle one too.
+    let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]}"#)
+    #expect(unlisted.selection(at: 1) == "b")
+}

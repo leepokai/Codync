@@ -19,6 +19,7 @@ mod lifecycle;
 mod observe;
 pub mod reported;
 mod session;
+mod side;
 mod turns;
 
 pub use event::Event;
@@ -28,6 +29,7 @@ pub use lifecycle::{
 };
 pub use observe::{answered, failed, observe_call};
 pub use reported::track;
+pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
     Carried, Retired, Steer, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired,
     agent_switched_by_user, context_compacted, handoff_carried, message_steered, turn_finished,
@@ -75,6 +77,27 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Migrate => "migrate",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+#[derive(Clone, Copy, Debug)]
+pub enum ApprovalsStage {
+    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
+    Stale,
+    /// A change of the bot's couldn't be saved to its threads.
+    Save,
+    /// A running turn's agent didn't switch to the new mode; it is switched again before its next turn.
+    Switch,
+}
+
+/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
+    let stage = match stage {
+        ApprovalsStage::Stale => "stale",
+        ApprovalsStage::Save => "save",
+        ApprovalsStage::Switch => "switch",
+    };
+    capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
 /// What a coding agent's session did with its Network mailbox.

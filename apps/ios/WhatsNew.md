@@ -19,6 +19,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在輸入框有草稿或正在打字時收到新的回覆或工作列，訊息會從輸入框上緣平順地往上推，不會再有一瞬間和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔；代理的設定頁只留安裝與登入，登入設定檔改成另開一頁，「新增登入設定檔」也會直接開到這裡。
 - 在手機上登入 Claude Code 等代理時，終端機下方多了「複製連結」和「貼上」按鈕：一鍵複製登入網址，再一鍵貼上登入頁給的代碼。離開 app 再回來時，登入畫面的文字不會再消失，也能繼續輸入。
+- 在 bot 的聊天裡輸入 `/side` 加上問題，就能在 bot 還在忙的時候順便問它目前的進度：回答以備註形式出現在聊天中，不會打斷 bot，也不會進入它的記憶（需使用 Claude Code 的 bot）。
 - 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
 - 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
 
@@ -34,5 +35,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - New replies and working lines that arrive while you type now push the messages up smoothly from the top of the message box, instead of overlapping it for a moment.
 - Extensions has a Login profiles section with every agent's login profiles. An agent's sheet keeps to installing and signing in, and opens its login profiles as a page of their own, where Add login profile takes you too.
 - Signing in to Claude Code and other agents on the phone has Copy link and Paste under the terminal: one tap copies the sign-in address, one pastes the code its page gives you. Leaving the app and coming back keeps the sign-in text on screen, and typing keeps working.
+- Type `/side` and a question in a bot's chat to ask about its progress while it's still busy: the answer appears as a note in the chat, without interrupting the bot or entering its memory (bots on Claude Code).
 - A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.
 - See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.

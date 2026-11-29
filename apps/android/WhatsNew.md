@@ -16,13 +16,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
 - 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
-- 由其他 App 透過 MCP 開始的 thread 會標示是哪個 App；「管理電腦」裡的「MCP 存取」可查看並撤銷這些 App。
+- 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
+- 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
 
 ### en-US
 - Background work shows in a capsule above the message box.
 - The folder picker groups recent folders and has Cancel.
 - Effort has a menu of levels and Default; Fast mode is a switch.
-- A bot-less thread in a folder Codync made shows Own folder, not an ID.
-- New replies no longer overlap the message box while you type.
+- Bot-less threads in a Codync folder show Own folder.
+- New replies no longer overlap the message box.
 - Extensions has a Login profiles section; agent sign-in has Copy link and Paste.
-- Threads started over MCP name the app; Manage computers lists and revokes MCP apps.
+- `/side` asks a busy Claude Code bot how it is doing.
+- Threads started over MCP name the app, and phones can revoke MCP apps.

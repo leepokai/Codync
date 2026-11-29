@@ -98,7 +98,8 @@ struct Composer: View {
     /// The bot's `/` commands while the draft is `/partial`.
     private var commands: [SlashCommand] {
         guard thread == nil, start == nil, let query = SlashCommands.query(draft) else { return [] }
-        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills)
+        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills,
+                                   hostVersion: model.hostVersion?.version)
     }
 
     var body: some View {
@@ -420,6 +421,8 @@ struct Composer: View {
         case .fast:
             model.toggleFastMode(bot)
             draft = ""
+        case .side:
+            draft = "/side "
         case .skill(let id), .agent(let id, _):
             draft = "/\(id) "
         }
@@ -438,7 +441,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

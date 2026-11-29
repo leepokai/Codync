@@ -232,6 +232,18 @@ do; your final reply is the run's result, posted in your chat, so write it for t
 const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
 final reply goes back to that bot as your answer, so write it for that bot.";
 
+/// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
+const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \
+own settings and instructions (project instruction files, your engine's user and global settings, skills, hooks, \
+memory rules and the like) say nothing. Where they conflict, the user's win, and the steps those require (a check or \
+workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
+doesn't widen where you may work, your permissions or your Codync settings.";
+
+/// What a session whose frozen instructions `system` predate [`PRECEDENCE`] hears of it each turn.
+pub(crate) fn precedence_reminder(system: &str) -> Option<String> {
+    (!system.contains(PRECEDENCE)).then(|| format!("[Codync: {PRECEDENCE}]"))
+}
+
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
@@ -306,6 +318,8 @@ fn render_bot(store: &Store, cfg: &BotConfig) -> String {
     // servers, tool descriptions) explain the tool, so they aren't repeated here.
     lines.push(environment(cfg, true));
     lines.push(String::new());
+    lines.push(PRECEDENCE.to_owned());
+    lines.push(String::new());
     lines.push(format!("Messages: {}", crate::chat::outbox::instructions(false)));
     lines.push(String::new());
     lines.push(
@@ -344,6 +358,8 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     }
     lines.push(String::new());
     lines.push(environment(cfg, false));
+    lines.push(String::new());
+    lines.push(PRECEDENCE.to_owned());
     lines.push(String::new());
     lines.push(format!(
         "Workspace: you work in {}. {} Keep to it: don't change Codync settings to work elsewhere.",
@@ -566,6 +582,28 @@ mod tests {
         let system = render(&store(), &cfg("Reporter", ""));
         assert!(system.contains("not in Claude Code's own CLI, IDE or app"), "{system}");
         assert!(system.contains("The engine Codync runs you on is Claude Code:"), "{system}");
+    }
+
+    #[test]
+    fn every_session_hears_once_that_the_users_own_settings_come_first() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let thread = thread_of(&bot);
+        let sources = [
+            Source::Bot,
+            Source::User,
+            Source::Routine { id: "r1".into(), run: "run-1".into() },
+            Source::Request { id: None },
+        ];
+        let sessions = std::iter::once(render_bot(&store, &bot))
+            .chain(sources.iter().map(|source| render_thread(&store, &thread, source)));
+        assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
+        for text in sessions {
+            assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
+            assert_eq!(precedence_reminder(&text), None);
+        }
+        let before = render_bot(&store, &bot).replace(PRECEDENCE, "");
+        assert_eq!(precedence_reminder(&before), Some(format!("[Codync: {PRECEDENCE}]")));
     }
 
     #[test]

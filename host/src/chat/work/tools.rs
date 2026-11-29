@@ -67,7 +67,7 @@ pub fn tools() -> Vec<Value> {
             "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that sees nothing of this chat, and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
             "inputSchema": {"type": "object", "properties": {
                 "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
-                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like."},
+                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
                 "after": {"type": "string", "description": "The id of a task that is working or waiting: this one is done after it, in the same thread, knowing what that one did. For more of the same work."},
                 "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself, e.g. to build on what the task before it left there. worktree: in a git worktree of its own from the last commit, away from the user's checkout, e.g. when it edits code the user may be touching. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
@@ -441,6 +441,15 @@ mod tests {
         assert!(placed(Some(PlaceChoice::Here), FolderKind::Project, &repo, true).1.is_some(), "after: where it was");
         assert_eq!(placed(None, FolderKind::Project, &repo, false), (None, None), "the mode decides");
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn a_brief_carries_the_steps_the_users_own_instructions_require() {
+        let steps = "with the steps the user's own instructions require for it";
+        let add_task = tools().into_iter().find(|tool| tool["name"] == "add_task").expect("add_task");
+        let brief = add_task["inputSchema"]["properties"]["brief"]["description"].as_str().expect("a description");
+        assert!(brief.contains(steps), "{brief}");
+        assert!(crate::chat::work::prompts::BRIEF.contains(steps));
     }
 
     #[test]

@@ -68,7 +68,9 @@ struct AgentModelPicker: View {
     private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.0 == value.wrappedValue }?.1 ?? value.wrappedValue }
     private var summary: String {
         let settings = modelOptions.compactMap { option in
-            option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
+            // The effort names the level in use, as its row does.
+            option.isReasoning && !option.values.isEmpty ? option.values[option.restingLevel(options[option.id])].name
+                : option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
         }
         return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : [])).joined(separator: " · ")
     }

@@ -11,7 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - Thread 裡 Claude Code 在背景執行的指令、workflow 和監看，會在輸入框上方的膠囊顯示正在跑的項目與時間；跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
 - 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，並多了「取消」按鈕。
-- 選擇模型畫面的推理強度旁多了選單，可直接選程度或回到「預設」；「快速模式」改成開關。
+- 選擇模型畫面的推理強度旁直接顯示目前的程度；「快速模式」改成開關。
 - 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，會顯示為「專屬資料夾」而不是 ID，依資料夾分組時也集中在同一組。
 - 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
@@ -22,7 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Background work shows in a capsule above the message box.
 - The folder picker groups recent folders and has Cancel.
-- Effort has a menu of levels and Default; Fast mode is a switch.
+- Effort shows its level beside its name; Fast mode is a switch.
 - Bot-less threads in a Codync folder show Own folder.
 - New replies no longer overlap the message box.
 - Extensions has a Login profiles section; agent sign-in has Copy link and Paste.

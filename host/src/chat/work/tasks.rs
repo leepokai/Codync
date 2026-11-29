@@ -161,6 +161,7 @@ impl Setup {
         let mut cfg = cfg.clone();
         // Another agent runs on its own login, without the bot's fallbacks, command or Fast mode.
         if let Some(backend) = self.backend.as_ref().filter(|b| **b != cfg.backend) {
+            cfg.mode = crate::agent::fallback::mode_on(&cfg, backend);
             backend.clone_into(&mut cfg.backend);
             cfg.login_profile = None;
             cfg.command = None;
@@ -188,6 +189,18 @@ impl Setup {
         }
         cfg
     }
+}
+
+/// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
+/// with approvals of its own (a task that went on there after it has none), else as its bot is (`permission`, and its
+/// mode on the agent the thread runs on). Every thread follows its bot's Approvals, set before it started or since
+/// (`work::bot_changed`).
+pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
+    let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
+    own.unwrap_or_else(|| Approval {
+        permission: cfg.permission,
+        mode: crate::agent::fallback::mode_on(cfg, &thread.backend),
+    })
 }
 
 /// One piece of work in a bot's box.
@@ -812,6 +825,36 @@ mod tests {
         let codex = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&chained);
         assert!(!codex.fast_mode && codex.fallbacks.is_empty());
         assert_eq!(serde_json::to_value(Setup::default().over(&bot)).ok(), serde_json::to_value(&bot).ok());
+    }
+
+    #[test]
+    fn a_thread_is_approved_as_its_bot_is_now_unless_the_user_gave_it_approvals_of_its_own() {
+        let bot: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/bot",
+            "mode": "bypassPermissions", "createdAt": 0}))
+        .expect("a bot");
+        let thread = |id: &str, backend: &str| BotConfig { id: id.into(), backend: backend.into(), ..bot.clone() };
+        let task = |id: &str, thread: &str, setup: Value| -> Task {
+            serde_json::from_value(json!({"id": id, "title": "t", "brief": "x", "status": "working", "order": 0,
+                "createdAt": id.len(), "thread": thread, "setup": setup}))
+            .expect("a task")
+        };
+        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
+        let tasks = [
+            task("t1", "t1", json!({})),
+            task("t2", "t2", own),
+            // A task that went on in the user's thread (`after`) carries no setup of its own.
+            task("t2-next", "t2", json!({})),
+            task("t3", "t3", json!({"backend": "codex"})),
+        ];
+        let of = |id: &str, backend: &str| approval_of(&bot, &tasks, &thread(id, backend));
+        let bypass = Approval { permission: Permission::Ask, mode: Some("bypassPermissions".into()) };
+        assert_eq!(of("t1", "claude"), bypass, "a thread of the bot's own work");
+        assert_eq!(of("t2", "claude"), Approval { permission: Permission::Auto, mode: Some("plan".into()) });
+        // Another agent's mode ids are its own: Bypass Permissions there is its Auto, never its freest mode.
+        assert_eq!(of("t3", "codex").mode.as_deref(), Some("auto"));
+        assert_eq!(of("gone", "claude"), bypass, "a thread whose task left the box");
+        let started = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&bot);
+        assert_eq!(started.mode.as_deref(), Some("auto"), "it starts the way it goes on");
     }
 
     #[test]

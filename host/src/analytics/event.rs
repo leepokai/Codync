@@ -250,6 +250,8 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
+    /// A bot's Approvals didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
+    ApprovalsSyncFailed,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
@@ -415,6 +417,7 @@ impl Event {
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
+            Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",

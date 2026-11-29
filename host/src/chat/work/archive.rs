@@ -91,11 +91,16 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
         let task: Task = serde_json::from_str(&data)?;
-        if let Some(thread) = &task.thread {
+        let thread = task.thread.clone();
+        if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
         }
         hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
+        // As its bot is now: no change of the bot's reached it while it was parked.
+        if let Some(thread) = &thread {
+            super::follow_now(hub, bot, tasks, thread);
+        }
         Ok(())
     })
 }
@@ -294,7 +299,7 @@ pub(super) fn move_old_past(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::{EntryKind, Lane};
+    use crate::store::{EntryKind, Lane, Permission};
 
     const THREAD: &str = "thread-old";
 
@@ -351,6 +356,26 @@ mod tests {
             older(&hub, None, None).expect("a page")["threads"].as_array().is_some_and(|t| t.len() == 1),
             "listed once"
         );
+    }
+
+    #[test]
+    fn a_thread_back_from_the_archive_is_approved_as_its_bot_is_now() {
+        let approvals = |setup: Value| {
+            let hub = ended_thread(10);
+            let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+            box_[0]["setup"] = setup;
+            hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+            super::super::age(&hub, "b1");
+            let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+            hub.store.save_bot(&bypass).expect("saved");
+            super::super::bot_changed(&hub, &bypass);
+            bring_back(&hub, "b1", "t1").expect("back");
+            let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
+            (row.permission, row.mode)
+        };
+        assert_eq!(approvals(json!({})), (Permission::Ask, Some("bypassPermissions".into())), "a change while parked");
+        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
+        assert_eq!(approvals(own), (Permission::Auto, Some("plan".into())), "the user's own approvals stay");
     }
 
     #[tokio::test]

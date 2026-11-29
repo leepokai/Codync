@@ -136,7 +136,7 @@ impl Actor {
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
                     || memory_changed;
-                // Live sessions switch before their next turn (see `fast_mode`).
+                // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
@@ -154,7 +154,7 @@ impl Actor {
                     self.fast_mode_changed();
                 }
                 if mode_changed {
-                    self.mode_changed();
+                    self.mode_changed().await;
                 }
                 if memory_changed {
                     // Claude Code's notes come or go on the memory screen.

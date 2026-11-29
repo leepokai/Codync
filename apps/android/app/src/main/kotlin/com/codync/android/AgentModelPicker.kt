@@ -69,7 +69,11 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
     val modelChoices = catalog?.options(selection)?.map { it.id.orEmpty() to it.name } ?: listOf("" to "Default")
     val agentName = agents.firstOrNull { it.login == current }?.name ?: backend
     val modelName = if (value.isEmpty()) "Default" else modelChoices.firstOrNull { it.first == value }?.second ?: value
-    val levels = modelOptions.mapNotNull { option -> option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name }
+    // The effort names the level in use, as its row does.
+    val levels = modelOptions.mapNotNull { option ->
+        if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
+        else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
+    }
     val summary = (listOf(agentName, modelName) + levels + if (fastMode) listOf("Fast") else emptyList()).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(8.dp)) {

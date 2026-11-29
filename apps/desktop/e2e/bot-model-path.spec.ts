@@ -12,10 +12,13 @@ async function appPage() {
   if (await page.locator('.welcome').count()) await page.reload()
   await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
-  for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+  for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
     await page.keyboard.press('Escape').catch(() => {})
-    await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-    await page.waitForTimeout(400)
+    // Escape has usually closed it already: only wait on Close while a sheet is still there.
+    if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+    }
+    await page.waitForTimeout(400).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
   return attached
@@ -107,10 +110,13 @@ test("the Bot Manager lists each bot's model path, and its search reads the mode
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
     // The same close as appPage's entry, on the way out: the sheet is a modal, and left up its dim
     // overlay intercepts the next spec's first click until that click times out.
-    for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+    for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
       await page.keyboard.press('Escape').catch(() => {})
-      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-      await page.waitForTimeout(400)
+      // Escape has usually closed it already: only wait on Close while a sheet is still there.
+      if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+        await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+      }
+      await page.waitForTimeout(400).catch(() => {})
     }
     await browser.close()
   }

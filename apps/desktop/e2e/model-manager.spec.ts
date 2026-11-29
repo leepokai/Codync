@@ -16,10 +16,13 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
   // Previous failed runs may have left one or more sheets open over the app, and maybe an anchored
   // panel over them; dismiss the panel first, then close the sheets.
-  for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+  for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
     await page.keyboard.press('Escape').catch(() => {})
-    await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-    await page.waitForTimeout(400)
+    // Escape has usually closed it already: only wait on Close while a sheet is still there.
+    if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+    }
+    await page.waitForTimeout(400).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
 
@@ -137,10 +140,13 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
     // The same close as the entry, on the way out: the sheet is a modal, and left up its dim overlay
     // intercepts the next spec's first click until that click times out.
-    for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+    for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
       await page.keyboard.press('Escape').catch(() => {})
-      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-      await page.waitForTimeout(400)
+      // Escape has usually closed it already: only wait on Close while a sheet is still there.
+      if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+        await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+      }
+      await page.waitForTimeout(400).catch(() => {})
     }
     await browser.close()
   }
@@ -156,10 +162,13 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
   await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
   // Same close as the test above: an anchored panel can sit over a sheet a bare click cannot dismiss.
-  for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+  for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
     await page.keyboard.press('Escape').catch(() => {})
-    await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-    await page.waitForTimeout(400)
+    // Escape has usually closed it already: only wait on Close while a sheet is still there.
+    if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+    }
+    await page.waitForTimeout(400).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
 
@@ -229,10 +238,13 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
     // The same close as the entry, on the way out: the sheet is a modal, and left up its dim overlay
     // intercepts the next spec's first click until that click times out.
-    for (let i = 0; i < 4 && (await page.locator('.model-manager').count()) > 0; i++) {
+    for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
       await page.keyboard.press('Escape').catch(() => {})
-      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-      await page.waitForTimeout(400)
+      // Escape has usually closed it already: only wait on Close while a sheet is still there.
+      if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
+        await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
+      }
+      await page.waitForTimeout(400).catch(() => {})
     }
     await browser.close()
   }

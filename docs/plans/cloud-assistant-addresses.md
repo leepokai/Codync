@@ -136,9 +136,19 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   `cloud:` rows for that client **and** its row for the sending computer; the stricter wins (what package 4
   planned). The sending computer is a member, so its word for the client is as good as its word for any of its
   agents.
-- **Defaults** (no row): `cloud:*` `deny` (off by default, as now); `session:*` `ask` on new installs (#649's
-  default for sessions without a token); apps the level given at creation, at most `auto`; computers the network's
-  default (`auto`). No default is ever above `auto`: `allow` exists only on a row the user set to it. Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
+- **Defaults** (no row), chosen so a new user's inbound rules just work (owner, 2026-11-29): `auto` wherever a
+  sender can be held to it. `session:*` `auto`; a new token app `auto`; computers the network's default (`auto`);
+  `cloud:*` `deny` while cloud assistants are off or the computer isn't in the account, and turning them on sets
+  `cloud:* → * auto`. No default is ever `allow` for anything that can be held to a ceiling: `allow` exists only on a
+  row the user set to it.
+- **Where `auto` can't hold**, the owner's answers:
+  - **Letters into a session's mailbox** are delivered by default: a session can't be held to a ceiling, so its own
+    agent settings govern what it does with a letter. The one exception where a level means "delivered" (session
+    mailbox rows offer `deny` and delivered).
+  - **Letters into a cloud assistant's mailbox** (`x@cloud`) from bots and sessions on this computer are delivered
+    by default (decision 8), refused only while that assistant is denied here.
+  - **A bot whose agent can't be held to `auto`** (no mode careful enough) runs a request from a sender at `auto`
+    as `ask` instead: every request is an approval card on the user's devices, never a refused turn. Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
   invariants stay on the cloud rows: above `deny` only while the computer is in the Codync account
   (`assistantsAvailable`), and a state pull with no owner resets them to `deny`, so the next account is asked again.
 - **No separate cap** (decision 3): `mcpMaxAccess` goes; the table is the one place to look.
@@ -153,10 +163,10 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   | Today | Becomes |
   |---|---|
   | Cloud assistants off | nothing (`cloud:*` defaults to `deny`) |
-  | Cloud assistants on | `cloud:* → * min(auto, mcpMaxAccess, mcpCloudAccess when the user set it)` (decision 1: a cap, never a raise; today's `message_bot` ran at `Access::Allow`, so its turns now run under the `auto` ceiling at most) |
+  | Cloud assistants on | `cloud:* → * auto` (decision 1; #649's levels never reached `main` and default to Auto there, so they don't lower it) |
   | A bot with Reachable by cloud assistants off | `cloud:* → <bot> deny`, before the `*` row |
-  | Sessions here | `session:* → * min(mcpLocalAccess, mcpMaxAccess, auto)`, `ask` with #649's defaults; new installs get the `ask` default |
-  | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess)` capped at `auto`, and `allow` only for an app the user explicitly set to Full; `mcpLocalAccess` and `mcpCloudAccess` feed the two rows above |
+  | Sessions here | `session:* → * auto`, the default (a lower `mcpLocalAccess` the user set on `dev` carries over) |
+  | #649 apps | `app:<id> → * min(level, auto)`, and `allow` only for an app the user explicitly set to Full |
   | Each network's rules | moved as they are, tagged with the network |
 
   The old kv keys stay until the cleanup phase. `access_migrated` reports the counts.
@@ -256,10 +266,12 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
 
 ## Decisions (owner, 2026-11-29)
 
-1. No default and no migration is ever above `auto` (owner, 2026-11-29, replacing the earlier "migrates to `allow`"):
-   `allow` exists only on a row the user set to it. An existing "Cloud assistants on" becomes `cloud:* → * auto`; a
-   new token app's level is capped at `auto` (Full only by explicit choice); #649's `full` becomes `allow` only for an
-   app the user explicitly set to Full.
+1. Defaults are `auto` wherever a sender can be held to it, for ease of use; no default and no migration is ever
+   `allow` for anything that can be ceilinged (owner, 2026-11-29, replacing the earlier "migrates to `allow`"). An
+   existing "Cloud assistants on" becomes `cloud:* → * auto`; sessions and new token apps default to `auto`; #649's
+   `full` becomes `allow` only for an app the user explicitly set to Full. Where `auto` can't hold: letters into a
+   session's or a cloud assistant's mailbox are delivered by default, and a bot whose agent can't be held to `auto`
+   runs such requests as `ask`.
 2. Cloud addresses are `x@cloud` and never carry a `.network`; a bare `@cloud` always means the cloud assistant. A
    computer may still be named `cloud`, and is then addressed `x@cloud.<network>` (lists show the full form). The
    computer name isn't reserved.

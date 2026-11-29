@@ -69,7 +69,7 @@ const isFree = async (port) => (await bindable(port)) && !(await answers(port))
 
 async function firstFreePort() {
   for (const port of sandboxPorts(sandboxes().map((s) => s.port))) if (await isFree(port)) return port
-  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune')
+  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune (it needs CODYNC_CLERK_SECRET_KEY; without it delete the ~/.codync-dev-<name> folders and their Codync <name> simulators by hand)')
 }
 
 /** The host this worktree's code builds (or `CODYNC_HOST_BIN`), compiled for Codync Dev. */

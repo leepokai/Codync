@@ -11,7 +11,7 @@ import { devClerkSecretKey, testAccountEmail } from '../src/shared/dev-sandbox.t
 
 const API = 'https://api.clerk.com/v1'
 
-export function secretKey() {
+function secretKey() {
   // A linked worktree's git common dir is the main checkout's `.git`, so its parent holds the shared `.env.development`.
   const here = dirname(fileURLToPath(import.meta.url))
   const git = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: here, encoding: 'utf8' })
@@ -27,9 +27,15 @@ async function clerk(key, method, path, body) {
     signal: AbortSignal.timeout(20_000),
   })
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(json.errors?.[0]?.long_message ?? `Clerk ${method} ${path}: ${res.status}`)
+  if (!res.ok) throw Object.assign(new Error(json.errors?.[0]?.long_message ?? `Clerk ${method} ${path}: ${res.status}`), { status: res.status })
   return json
 }
+
+/** A DELETE that finds the user already gone (another prune got there first) has reached the state it wanted. */
+const deleteById = (key, id) =>
+  clerk(key, 'DELETE', `/users/${id}`).catch((e) => {
+    if (e.status !== 404) throw e
+  })
 
 const findUser = (key, email) => clerk(key, 'GET', `/users?email_address=${encodeURIComponent(email)}`).then((found) => found[0])
 
@@ -55,7 +61,7 @@ export async function deleteTestAccount(sandbox) {
   const key = requireKey()
   const user = await findUser(key, testAccountEmail(sandbox))
   if (!user) return false
-  await clerk(key, 'DELETE', `/users/${user.id}`)
+  await deleteById(key, user.id)
   return true
 }
 
@@ -71,5 +77,5 @@ export async function listUsers() {
 }
 
 export async function deleteUser(id) {
-  await clerk(requireKey(), 'DELETE', `/users/${id}`)
+  await deleteById(requireKey(), id)
 }

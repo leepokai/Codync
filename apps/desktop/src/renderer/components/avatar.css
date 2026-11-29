@@ -37,9 +37,6 @@
   background: var(--warning);
   color: var(--on-warning);
 }
-.avatar-badge.unread {
-  background: var(--accent-fill);
-}
 
 .avatar-agent {
   position: absolute;

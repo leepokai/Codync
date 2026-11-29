@@ -114,6 +114,11 @@ data class WorkTask(
     val background: List<BackgroundTask> = emptyList(),
     /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
     val pr: PullRequest? = null,
+    /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
+    val origin: ThreadOrigin? = null,
+    /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
+     *  thread a bot started (the decoding drops one). */
+    val dot: NotificationDot? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -218,10 +223,15 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val model = ThreadSetup.Model.decode(fields["model"])
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val pr = pullRequest(fields["pr"])
+            // One this app doesn't know (a newer host's) reads as none.
+            val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val dot = NotificationDot.of((fields["dot"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+                ?.takeIf { origin == ThreadOrigin.User }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr)
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
+                    origin = origin, dot = dot)
         }
     }
 }
@@ -500,3 +510,14 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** Who started a task: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
+ *  run, another bot's request). Only the user's notify. */
+@Serializable
+enum class ThreadOrigin(val wire: String) {
+    @SerialName("user") User("user"), @SerialName("bot") Bot("bot");
+
+    companion object {
+        fun of(wire: String?): ThreadOrigin? = entries.firstOrNull { it.wire == wire }
+    }
+}

@@ -6,7 +6,7 @@ import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, can
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
-  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, ...change,
+  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null, ...change,
 })
 const ids = (tasks: WorkTask[]) => tasks.map((t) => t.id)
 
@@ -27,10 +27,10 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
   ]
   const work = normalizeBot({ id: 'b', work: raw as WorkTask[] }).work
   assert.deepEqual(work, [
-    { id: 'i1', title: 'Audit', status: 'needsYou', activity: 'Reading', thread: 'thread-1', wait: null, cutIn: true, createdAt: 3, startedAt: 5, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: 'codex', background: [], pr: null },
-    { id: 'i2', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 2 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
-    { id: 'i3', title: '', status: 'waiting', activity: '', thread: null, wait: null, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
-    { id: 'i4', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 1 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
+    { id: 'i1', title: 'Audit', status: 'needsYou', activity: 'Reading', thread: 'thread-1', wait: null, cutIn: true, createdAt: 3, startedAt: 5, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: 'codex', background: [], pr: null, origin: 'bot', dot: null },
+    { id: 'i2', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 2 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
+    { id: 'i3', title: '', status: 'waiting', activity: '', thread: null, wait: null, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
+    { id: 'i4', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 1 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
   ], 'a status this app does not know, or none, leaves the task out; a reason it does not know reads as none')
 })
 
@@ -239,17 +239,16 @@ test('the Threads page puts what needs the user on top, groups the rest as chose
   ]
   const shape = (grouping: ThreadGrouping) => {
     const all = threadSections(roster, grouping, (of) => of.ref)
-    return [ids(all.needsYou.map((r) => r.task)), all.groups.map((g) => `${g.kind}:${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ids(all.recent.map((r) => r.task)), all.working]
+    return [ids(all.needsYou.map((r) => r.task)), all.groups.map((g) => `${g.kind}:${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ids(all.recent.map((r) => r.task))]
   }
   // By folder: work outside its bot's own folder under that folder (a worktree of it is the bot's), a routine's runs under it.
-  assert.deepEqual(shape('folder'), [['d'], ['routine:Check in=fe', 'folder:other=b'], ['g', 'c', 'a'], 2])
+  assert.deepEqual(shape('folder'), [['d'], ['routine:Check in=fe', 'folder:other=b'], ['g', 'c', 'a']])
   // By bot: a group each, in the bot list's order, a bot without work left out.
-  assert.deepEqual(shape('bot'), [['d'], ['bot:Code=bca', 'bot:Ops=gfe'], [], 2])
-  assert.deepEqual(shape('none'), [['d'], [], ['g', 'f', 'b', 'e', 'c', 'a'], 2])
+  assert.deepEqual(shape('bot'), [['d'], ['bot:Code=bca', 'bot:Ops=gfe'], []])
+  assert.deepEqual(shape('none'), [['d'], [], ['g', 'f', 'b', 'e', 'c', 'a']])
   // By computer: a group each, in the order the computers come.
   const computers = threadSections(roster, 'computer', (of) => of.ref, (of) => (of.ref === 'ops' ? 'Mini' : 'Mac'))
   assert.deepEqual(computers.groups.map((g) => `${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['Mac=bca', 'Mini=gfe'])
-  assert.equal(threadSections(roster.slice(0, 1), 'folder', (of) => of.ref).working, 0, 'the rail shows no count')
   // Threads without a bot each in the folder Codync made for it: one "Own folder" group, not one per folder.
   const alone = [{ ref: 'box', bot: { name: 'Agents', cwd: '/home', work: [
     at('x', 'done', 1, { folder: '/home/.codync/threads/1', ownFolder: true }),

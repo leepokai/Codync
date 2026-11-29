@@ -120,6 +120,12 @@ pub enum Event {
     BotProjectsMigrated,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
+    /// `unread`, `failed`).
+    ThreadSeen,
+    /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
+    /// (`kind`: `done`, `failed`, `needsInput`).
+    ThreadAlertSkipped,
     /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
     /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
     WorkHeld,
@@ -353,6 +359,8 @@ impl Event {
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::ThreadSeen => "thread_seen",
+            Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::WorkHeld => "work_held",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

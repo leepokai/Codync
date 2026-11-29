@@ -5,7 +5,7 @@ import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { detailMinWidth, frameInset, railWidth, sidebarMinWidth } from '@shared/chat-layout'
 import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
-import { isLive, threadSections } from '@shared/work'
+import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
@@ -17,6 +17,7 @@ import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
 import { Text } from '../components/Text'
 import { useModels } from '../lib/observable'
 import { prefs, stepTextSize, usePref, DEFAULT_TEXT_SIZE } from '../lib/prefs'
+import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
@@ -124,8 +125,8 @@ export function ChatWindow() {
             return openRef(app, c.ref)
           case 'openAlert':
             analytics.track({ event: 'desktop_notification_opened', kind: alertAnalyticsKind(c.alert) })
-            // A workflow's alert is opened on its page (ChatSplitView); any other, in its bot's chat.
-            return alertWorkflow(c) ? undefined : openRef(app, c.ref)
+            // A workflow's alert is opened on its page, a thread's on Threads (ChatSplitView); any other, in its bot's chat.
+            return alertWorkflow(c) || c.threadId ? undefined : openRef(app, c.ref)
           case 'stopBot': {
             const ref = parseRef(c.ref)
             const store = ref && app.store(ref.computerId)
@@ -298,7 +299,22 @@ function ChatSplitView() {
   const visibleRoster = roster.items
   // The Threads page lists the boxes of threads without a bot too, of the computers shown, and their older threads.
   const threadRoster = withOlderThreads([...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))], (of) => of.store.olderThreads.shown)
-  const threads = threadSections(threadRoster, threadsGroup, (of) => refKey(of.ref), (of) => of.store.hostName, { status: threadsByStatus, active: threadsByActivity })
+  // The rail's dots: the bots' chats, the threads the user started, an install that failed.
+  const railDots = {
+    bots: chatsDot(visibleRoster.map((i) => i.bot)),
+    threads: threadsDot(threadRoster.flatMap((of) => of.bot.work)),
+    extensions: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
+  }
+  /** The thread `threadId` of the bot `ref` names (a key), on the Threads page: a clicked alert of a thread's. Looked
+   * for among the threads the list has (its older ones too), else in the bot's work on a computer the list hides. */
+  const openThread = (key: string, threadId: string) => {
+    const ref = parseRef(key)
+    const ofThread = (work: readonly WorkTask[] | undefined) => work?.find((t) => t.thread === threadId)
+    const task = ofThread(threadRoster.find((of) => refKey(of.ref) === key)?.bot.work)
+      ?? (ref ? ofThread(app.store(ref.computerId)?.bots.get(ref.botId)?.work) : undefined)
+    if (ref && task) setPicked({ ref, taskId: task.id })
+    setPage('threads')
+  }
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -374,6 +390,7 @@ function ChatSplitView() {
         if (c.kind === 'openAlert') {
           const workflow = alertWorkflow(c)
           if (workflow) openWorkflows(workflow.computerId, workflow.workflowId)
+          else if (c.threadId) openThread(c.ref, c.threadId)
           else setPage('bots')
         }
         if (c.kind === 'voiceKey') {
@@ -577,7 +594,7 @@ function ChatSplitView() {
         setTitle={setBarTitle}
         setEnd={setBarEnd}
       />
-      <NavRail page={page} go={go} working={threads.working} approvals={app.approvals.length} workflows={!!workflowStore} />
+      <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
       <div className="page-frame">
       {list ? (
         <>

@@ -82,7 +82,7 @@ buffers candidates until the answer is installed, and keeps established media
 running through a brief signaling disconnect. Older hosts and helpers continue
 using complete SDP.
 
-The roster shows activity, previews, unread counts, groups, pin/hide actions and sections
+The roster shows activity, previews, notification dots, groups, pin/hide actions and sections
 (Move to section in a bot's menu; tap a section's header to fold it on this phone, touch and hold it to rename or remove it; bots in none sit under a "Bots" label);
 touch and hold a bot, then move it, to reorder within its section (the order syncs through the host). Cached bots remain readable offline and are labeled as saved. An
 unreachable computer is distinguished from an empty online roster. Chat supports

@@ -28,6 +28,7 @@ pub mod plain;
 mod prompts;
 pub mod pull;
 mod recall;
+mod seen;
 mod sources;
 mod steer;
 mod sweep;
@@ -40,12 +41,14 @@ mod worktree;
 
 pub use dispatch::{Wait, as_thread, dispatch};
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
+pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+    Approval, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
+    working_threads,
 };
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
 pub use thread_model::set_model as set_thread_model;

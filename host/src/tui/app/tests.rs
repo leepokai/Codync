@@ -328,3 +328,20 @@ fn update_notices_name_the_side_that_needs_updating() {
         "Update Codync on Office Mac: it runs 2.20.0; that computer needs Codync 2.46.3 or newer. ^k → Check for updates."
     );
 }
+
+#[tokio::test]
+async fn an_open_thread_with_a_white_or_red_dot_is_marked_seen_once_and_amber_waits() {
+    let mut app = test_app();
+    let work = |dot: &str| {
+        json!({"type": "bot", "bot": {"id": "b", "name": "B", "work": [{"id": "i", "title": "Ship",
+            "status": "failed", "thread": "thread-1", "origin": "user", "dot": dot}]}})
+    };
+    app.on_msg(Msg::Event(work("needsYou")));
+    app.overlays.push(Overlay::Thread(crate::tui::manage::ThreadSheet::new("b".into(), "i".into(), "thread-1".into())));
+    assert_eq!(app.thread_to_mark(), None, "amber waits for the answer");
+    app.on_msg(Msg::Event(work("failed")));
+    assert_eq!(app.thread_to_mark().as_deref(), Some("thread-1"));
+    app.tick();
+    assert!(app.reading.contains("thread-1"));
+    assert_eq!(app.thread_to_mark(), None, "marked once, not on every tick");
+}

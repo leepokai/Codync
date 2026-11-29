@@ -184,6 +184,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
             withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+            forgetSeenThreads(batch)
             refresh()
             receiveArtifacts(batch)
             receiveNetwork(batch)
@@ -195,7 +196,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
             receiveWorkflows(batch)
             hearCalls(batch)
-            acknowledgeVisible(readAfter(batch, state.value.readingChats))
+            acknowledgeVisible(readAfter(batch, reading))
             readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
             if (resync) throw Resync()
         }

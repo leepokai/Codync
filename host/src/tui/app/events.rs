@@ -171,6 +171,14 @@ impl App {
         if self.bots.get(&new.id).is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
         }
+        for task in &new.work {
+            let before = self.bots.get(&new.id).and_then(|old| old.work.iter().find(|t| t.id == task.id));
+            if let Some(thread) = &task.thread
+                && before.is_none_or(|old| old.dot != task.dot)
+            {
+                self.reading.remove(thread);
+            }
+        }
         let old = self.bots.insert(new.id.clone(), new.clone());
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);

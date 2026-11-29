@@ -28,6 +28,7 @@ import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
 import { PanelBarButtons } from './PanelBarButtons'
+import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
 import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { RequestRun } from './PermissionCard'
@@ -67,6 +68,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
   const pr = useThreadPr(bot, task)
+  // On screen, the thread is read: its row's dot goes on every device.
+  useReading(store, threadId)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])

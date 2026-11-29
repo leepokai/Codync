@@ -54,8 +54,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, Folder, MAX_THREADS, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared,
-    threads_at_once, word,
+    Background, Folder, MAX_THREADS, Origin, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts,
+    is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -171,7 +171,7 @@ pub struct App {
     pub modes: HashMap<ModelKey, Vec<codync_agent::modes::Mode>>,
     /// A setup terminal holding the screen.
     pub shell: Option<Shell>,
-    /// Chats marked read since their bot's unread count last changed.
+    /// Chats marked read since their bot's unread count last changed, and threads since their dot last changed.
     reading: HashSet<String>,
     history_busy: HashSet<String>,
     /// Permission cards whose answer is on its way, with the chosen option.
@@ -495,10 +495,22 @@ impl App {
                 self.call("markRead", json!({"botId": id}), After::Nothing);
             }
         }
+        if let Some(thread) = self.thread_to_mark() {
+            self.reading.insert(thread.clone());
+            self.call("markRead", json!({"botId": thread}), After::Nothing);
+        }
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }
         self.refresh_shown_thread_pr();
+    }
+
+    /// The thread open on screen, when its row's dot is white or red: it is seen now (amber waits for the answer).
+    fn thread_to_mark(&self) -> Option<String> {
+        let Some(Overlay::Thread(sheet)) = self.overlays.last() else { return None };
+        let task = self.bots.get(&sheet.bot)?.work.iter().find(|t| t.id == sheet.task)?;
+        let news = task.dot.is_some_and(crate::hub::Dot::clears_on_open);
+        (self.term_focused && news && !self.reading.contains(&sheet.thread)).then(|| sheet.thread.clone())
     }
 
     fn load_history(&mut self) {

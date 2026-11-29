@@ -54,7 +54,7 @@ onFlowComplete:
     visible: ${output.bot.name}
     timeout: 10000
 # Every thread, on the Threads tab: the working task is a row of its own (the coding agent's icon, its title and its mark), with no Free rows.
-# (The tab's count of working tasks may read after its name.) Its filter button offers the list's groupings. The row
+# (The tab's dot may be said after its name.) Its filter button offers the list's groupings. The row
 # pushes its thread over the list, in the chat's form, and Back returns to the list.
 - tapOn: "Threads(, .*)?"
 - extendedWaitUntil:

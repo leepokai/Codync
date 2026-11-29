@@ -1,4 +1,6 @@
+import type { Dot } from '@shared/dot'
 import type { Bot, EntryData, Usage } from '@shared/models'
+import type { WorkStatus } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
 // isoWeek / weeklyTotals bug), the "Ship room" group, replies quoting earlier messages and a pending
@@ -140,6 +142,44 @@ const replies: Record<string, string[]> = {
   ],
 }
 
+/** A thread of a bot's, with its transcript: one the user started notifies (its `dot`), one a routine ran doesn't. */
+export interface SeedThread {
+  id: string
+  botId: string
+  title: string
+  status: WorkStatus
+  /** Minutes ago it started, and how long it ran. */
+  at: number
+  ran: number
+  origin: 'user' | 'bot'
+  dot?: Dot
+  /** The routine whose run it is. */
+  routine?: string
+  result?: string
+  said: { kind: 'user' | 'agent'; text: string }[]
+}
+
+const threads: SeedThread[] = [
+  {
+    id: 'thread-chart', botId: 'scout', title: 'Add a weekly pace chart', status: 'done', at: 40, ran: 6, origin: 'user', dot: 'unread',
+    said: [
+      { kind: 'user', text: 'Add a small chart of the weekly pace under the totals.' },
+      { kind: 'agent', text: 'Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.' },
+    ],
+  },
+  {
+    id: 'thread-nightly', botId: 'scout', title: 'Nightly test run', status: 'failed', at: 300, ran: 7, origin: 'bot', routine: 'nightly', result: '1 test failed: sync › uploads a run recorded offline',
+    said: [{ kind: 'agent', text: '212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.' }],
+  },
+  {
+    id: 'thread-readme', botId: 'relay', title: 'Update the README for weekly totals', status: 'done', at: 120, ran: 3, origin: 'user',
+    said: [
+      { kind: 'user', text: 'Mention weekly totals in the README.' },
+      { kind: 'agent', text: 'Added a "Weekly totals" section with a screenshot placeholder.' },
+    ],
+  },
+]
+
 /** One computer in the demo: what its host says about itself, its bots and their history. */
 export interface DemoComputer {
   id: string
@@ -148,11 +188,13 @@ export interface DemoComputer {
   device: string
   bots: SeedBot[]
   entries: SeedEntry[]
+  /** Its bots' threads. */
+  threads?: SeedThread[]
   /** What a bot says back to a new message: rotated so repeated sends read differently. */
   replies: Record<string, string[]>
 }
 
-export const macBook: DemoComputer = { id: 'demo-mac', name: 'MacBook Pro', device: 'laptop', bots, entries, replies }
+export const macBook: DemoComputer = { id: 'demo-mac', name: 'MacBook Pro', device: 'laptop', bots, entries, threads, replies }
 
 const e2eRun = '212 passing (6m 04s)\n1 failing\n\n1) sync › uploads a run recorded offline:\n   Error: Timeout of 30000ms exceeded'
 

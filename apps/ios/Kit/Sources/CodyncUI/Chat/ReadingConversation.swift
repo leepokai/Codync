@@ -1,14 +1,16 @@
 import SwiftUI
 
 extension View {
-    func readingConversation(_ botId: String) -> some View {
+    /// `botId`'s chat, or the thread whose thread bot it is, is read while this shows; nil (a task no thread took
+    /// yet) reads nothing.
+    func readingConversation(_ botId: String?) -> some View {
         modifier(ReadingConversation(botId: botId))
     }
 }
 
 /// A scoped read receipt follows view visibility, rather than roster selection.
 private struct ReadingConversation: ViewModifier {
-    let botId: String
+    let botId: String?
     @Environment(BotStore.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var token = UUID()
@@ -24,6 +26,6 @@ private struct ReadingConversation: ViewModifier {
     }
 
     private func update() {
-        model.setReading(token, botId: botId, active: visible && scenePhase == .active)
+        model.setReading(token, botId: botId ?? "", active: botId != nil && visible && scenePhase == .active)
     }
 }

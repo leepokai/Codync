@@ -34,6 +34,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.highestDot
+import com.codync.android.core.threadsDot
 import com.codync.android.design.*
 
 internal enum class AppTab { Bots, Threads, Workflows, Settings }
@@ -64,6 +67,18 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     val threads = threadRoster(states.filter { it.computer.id in shownIds }) { sectionOrders[SectionOrders.key(app.contextId, it.computer.id)].orEmpty() }
+    // A notification's thread, opened over the Threads tab once its computer has it (a cold launch syncs first): from
+    // the list (its older threads too), else straight from that computer, which the tab's filter may hide.
+    val linked = app.threadLink?.let { link ->
+        val work = threads.firstOrNull { it.state.computer.id == link.computerId && it.bot.id == link.botId }?.bot?.work
+            ?: states.firstOrNull { it.computer.id == link.computerId }?.bots?.firstOrNull { it.id == link.botId }?.work
+        work?.firstOrNull { it.thread == link.threadId }?.let { ThreadRef(link.computerId, link.botId, it.id) }
+    }
+    LaunchedEffect(linked) {
+        if (linked == null) return@LaunchedEffect
+        thread = linked
+        accounts.threadLinkOpened()
+    }
     val filter = ComputerFilter(states, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
         { for (state in states) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage)
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(when (tab) {
@@ -93,7 +108,10 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it / 2 }) {
             Box(contentAlignment = Alignment.BottomCenter) {
                 ScrollEdge(Edge.Bottom, barSpace)
-                GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot"), TabItem(AppTab.Threads, "Threads", "checklist", badge = workingCount(threads)),
+                // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
+                val botsDot = states.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
+                val threadDot = threadsDot(threads) { it.bot }
+                GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Settings, "Settings", "gearshape")),
                     onTab, Modifier.padding(bottom = maxOf(bottom - 4.dp, 12.dp)))
             }
@@ -146,3 +164,6 @@ private fun Modifier.tabLayer(selected: Boolean): Modifier = zIndex(if (selected
     .then(if (selected) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
     })
+
+/** A tab's [dot] as the tab bar draws it, said in the user's language; none when all is seen. */
+@Composable private fun tabDot(dot: NotificationDot?): TabDot? = dot?.let { TabDot(it.color, tr(it.label), it.accessibilityId) }

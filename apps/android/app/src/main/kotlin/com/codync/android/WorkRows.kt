@@ -1,6 +1,5 @@
 package com.codync.android
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
+import com.codync.android.core.NotificationDot
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkTask
@@ -192,7 +192,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
             WorkStatus.Working -> ThinkingOrb(size = 13.dp, color = Palette.secondary)
             WorkStatus.Waiting -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.tertiary, CircleShape))
             WorkStatus.Done -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.secondary, CircleShape))
-            WorkStatus.Failed, WorkStatus.Stopped -> Box(Modifier.size(8.dp).background(Palette.danger, CircleShape))
+            WorkStatus.Failed, WorkStatus.Stopped -> NotificationDotView(NotificationDot.Failed, label = status.title)
         }
     }
 }

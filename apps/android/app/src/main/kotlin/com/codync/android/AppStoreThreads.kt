@@ -39,8 +39,12 @@ internal suspend fun AppStore.refreshThreadPr(botId: String, threadId: String): 
     catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { null }
 
-/** One more thread chat shows [threadId] (the same thread can show under its bot's details over it). */
-internal fun AppStore.watchThread(threadId: String) { threadViews.merge(threadId, 1, Int::plus) }
+/** One more thread chat shows [threadId] (the same thread can show under its bot's details over it); it is read while it does. */
+internal fun AppStore.watchThread(threadId: String) {
+    threadViews.merge(threadId, 1, Int::plus)
+    // Seen while on screen, as a chat is read: its white or red dot goes on every device.
+    acknowledgeVisible(listOf(threadId))
+}
 
 /** A thread chat of [threadId] closed: its transcript is let go once none shows it. */
 internal fun AppStore.closeThread(threadId: String) {

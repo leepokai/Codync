@@ -2522,7 +2522,7 @@
   "Full access": "Полный доступ",
   "Expires in {count} days": "Истекает через {count} дн.",
   "Renew for 30 days": "Продлить на 30 дней",
-  "It starts at Ask for every request on any bot, for 30 days. You can change it after.": "Сначала для всех ботов — «Спрашивать при каждом запросе» на 30 дней. Потом это можно изменить.",
+  "It starts at Auto on any bot, for 30 days. You can change it after.": "Сначала для всех ботов — «Авто» на 30 дней. Потом это можно изменить.",
   "Copy its token now": "Скопируйте токен сейчас",
   "It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.": "Он больше не будет показан. Любой, у кого он есть, может действовать как это приложение: не храните его в чатах и репозиториях.",
   "Its token stops working right away.": "Его токен сразу перестаёт работать.",

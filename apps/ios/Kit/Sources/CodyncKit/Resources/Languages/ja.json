@@ -2522,7 +2522,7 @@
   "Full access": "フルアクセス",
   "Expires in {count} days": "{count} 日後に期限切れ",
   "Renew for 30 days": "30 日延長",
-  "It starts at Ask for every request on any bot, for 30 days. You can change it after.": "最初はどのボットでも「リクエストごとに確認」で 30 日間です。あとで変更できます。",
+  "It starts at Auto on any bot, for 30 days. You can change it after.": "最初はどのボットでも「自動」で 30 日間です。あとで変更できます。",
   "Copy its token now": "トークンを今コピー",
   "It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.": "二度と表示されません。持っている人は誰でもこのアプリになりすませます。チャットやリポジトリに置かないでください。",
   "Its token stops working right away.": "トークンはすぐに無効になります。",

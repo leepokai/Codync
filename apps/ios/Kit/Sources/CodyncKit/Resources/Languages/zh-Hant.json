@@ -2522,7 +2522,7 @@
   "Full access": "完整存取",
   "Expires in {count} days": "{count} 天後到期",
   "Renew for 30 days": "延長 30 天",
-  "It starts at Ask for every request on any bot, for 30 days. You can change it after.": "一開始對所有 bot 都是「每個請求都詢問」，為期 30 天，之後可以再改。",
+  "It starts at Auto on any bot, for 30 days. You can change it after.": "一開始對所有 bot 都是「自動」，為期 30 天，之後可以再改。",
   "Copy its token now": "現在就複製權杖",
   "It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.": "之後不會再顯示。拿到它的人都能冒充這個 App：別貼到聊天或程式庫裡。",
   "Its token stops working right away.": "它的權杖會立即失效。",

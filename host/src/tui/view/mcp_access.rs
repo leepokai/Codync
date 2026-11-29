@@ -39,7 +39,7 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 buf,
                 body,
                 &mut y,
-                &tr("It starts at Ask for every request on any bot, for 30 days. You can change it after."),
+                &tr("It starts at Auto on any bot, for 30 days. You can change it after."),
                 t.secondary,
             );
             field_line(buf, body, y + 1, name, &tr("Name"), true);

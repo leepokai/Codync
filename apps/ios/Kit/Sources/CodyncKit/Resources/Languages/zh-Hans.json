@@ -2522,7 +2522,7 @@
   "Full access": "完全访问",
   "Expires in {count} days": "{count} 天后到期",
   "Renew for 30 days": "延长 30 天",
-  "It starts at Ask for every request on any bot, for 30 days. You can change it after.": "一开始对所有 bot 都是“每个请求都询问”，为期 30 天，之后可以再改。",
+  "It starts at Auto on any bot, for 30 days. You can change it after.": "一开始对所有 bot 都是“自动”，为期 30 天，之后可以再改。",
   "Copy its token now": "现在就复制令牌",
   "It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.": "之后不会再显示。拿到它的人都能冒充这个 App：别贴到聊天或代码库里。",
   "Its token stops working right away.": "它的令牌会立即失效。",

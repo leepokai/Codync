@@ -94,7 +94,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
       <Dialog
         open={naming !== null}
         title={tr('Give an app access')}
-        message={tr('It starts at Ask for every request on any bot, for 30 days. You can change it after.')}
+        message={tr('It starts at Auto on any bot, for 30 days. You can change it after.')}
         actions={[{ title: 'Create', disabled: !(naming ?? '').trim(), action: create }]}
         onClose={() => setNaming(null)}
       >

@@ -2522,7 +2522,7 @@
   "Full access": "Acceso total",
   "Expires in {count} days": "Caduca en {count} días",
   "Renew for 30 days": "Renovar 30 días",
-  "It starts at Ask for every request on any bot, for 30 days. You can change it after.": "Empieza con Preguntar en cada solicitud en cualquier bot, durante 30 días. Puedes cambiarlo después.",
+  "It starts at Auto on any bot, for 30 days. You can change it after.": "Empieza con Automático en cualquier bot, durante 30 días. Puedes cambiarlo después.",
   "Copy its token now": "Copia su token ahora",
   "It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.": "No se vuelve a mostrar. Quien lo tenga puede actuar como esta app: no lo pongas en chats ni repositorios.",
   "Its token stops working right away.": "Su token deja de funcionar al instante.",

@@ -123,6 +123,12 @@ Unlock the phone when required. Build, install, launch, and visual inspection ar
 
 `host/rust-toolchain.toml` and `apps/screen-linux/rust-toolchain.toml` each pin the Rust version for their own crates (`host/crates/*` follow the host's). The two files must name the same version: when you bump one, bump the other, run clippy on both and commit them together. CI steps that install Rust run inside the crate's folder so rustup finds its file.
 
+Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and builds match CI. It only applies when `cargo` and `rustc` are rustup's proxies:
+
+- Install Rust through rustup only, and remove any other Rust (`brew uninstall rust`): a Homebrew `rust` on PATH runs its own version and ignores both pin files.
+- With Homebrew's `rustup`, its proxies are not linked into `/opt/homebrew/bin`; put them first on PATH (for zsh, in `~/.zshrc`): `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`. With rustup.rs's installer they are in `~/.cargo/bin`.
+- Check from `host/`: `cargo -V` and `rustc -V` print the pinned version, and `which cargo` points at rustup's proxy.
+
 ### Pre-commit checks
 
 Enable the repository's pre-commit hook once per checkout:

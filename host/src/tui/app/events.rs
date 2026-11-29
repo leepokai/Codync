@@ -228,7 +228,7 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
-                    After::Tracked => {}
+                    After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
@@ -261,6 +261,7 @@ impl App {
             }
         };
         match after {
+            After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Nothing
             | After::Tracked
             | After::Answered(_)

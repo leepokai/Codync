@@ -281,6 +281,8 @@ pub enum Link {
     Support,
     InstallCommand,
     WhatsNewFilm,
+    /// A thread's pull request, from its header or its row's menu.
+    PullRequest,
     #[serde(other)]
     Other,
 }

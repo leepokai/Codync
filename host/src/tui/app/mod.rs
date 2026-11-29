@@ -474,7 +474,7 @@ impl App {
         }
     }
 
-    /// Drops expired toasts and keeps the viewed bot marked read.
+    /// Drops expired toasts, keeps the viewed bot marked read and the shown thread's pull request fresh.
     pub fn tick(&mut self) {
         if self.selected.is_none()
             && let Some(id) = self.roster().first().map(|b| b.id.clone())
@@ -499,6 +499,7 @@ impl App {
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }
+        self.refresh_shown_thread_pr();
     }
 
     fn load_history(&mut self) {

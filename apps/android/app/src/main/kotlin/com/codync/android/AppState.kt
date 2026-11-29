@@ -143,6 +143,8 @@ data class AppState(
     val screen: ScreenState? = null,
     /** The computer's network as phones see it (`null`: the host predates it). */
     val network: NetworkView? = null,
+    /** The apps given MCP access here, as last read (`null`: not read yet). */
+    val mcpApps: List<McpApp>? = null,
     /** The computer's installs, running on their own or just ended (`agentSetups`). */
     val agentSetups: List<AgentSetup> = emptyList(),
     /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
@@ -176,6 +178,8 @@ data class AppState(
     internal val botProjects: Boolean get() = hello?.get("projects")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's git projects can list shared folders, linked into each new worktree (`hello.worktreeFill`). */
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
+    /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
+    internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The computer's name, as its hello gives it. */

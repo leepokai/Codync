@@ -304,6 +304,10 @@ pub(super) struct Task {
     /// gets a copy of each as it starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Value>,
+    /// The outside app that started it over MCP (`external`), for a thread of the user's: its turns run at the level
+    /// the app was given, and its words are the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<super::external::StartedBy>,
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
@@ -390,6 +394,7 @@ impl Task {
             told: Vec::new(),
             said: None,
             files: Vec::new(),
+            started_by: None,
             pull: None,
         }
     }
@@ -677,6 +682,10 @@ pub(super) fn row(
     }
     if let Some(worktree) = task.worktree.as_ref().and_then(Worktree::wire) {
         row["worktree"] = worktree;
+    }
+    // The outside app that started it (`external`): every client names it on the thread.
+    if let Some(by) = &task.started_by {
+        row["startedBy"] = json!(by);
     }
     if let Some(pull) = &task.pull {
         row["pr"] = json!(pull);

@@ -50,6 +50,10 @@ enum class SourceKind { @SerialName("routine") Routine, @SerialName("request") R
 @Serializable
 data class WorkSource(val kind: SourceKind, val id: String? = null)
 
+/** The outside app that started a thread over MCP (docs/features/mcp-access.md); only its name shows. */
+@Serializable
+data class StartedBy(val label: String = "")
+
 /** The git worktree a thread works in, when it started while another thread of the bot worked in the same repository. */
 @Serializable
 data class Worktree(val branch: String, val path: String = "")
@@ -100,6 +104,8 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
+    /** The outside app that started it over MCP; null for the user's own, and from an older host. */
+    val startedBy: StartedBy? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
     val model: ThreadSetup.Model? = null,
     /** The login of the agent its thread runs on; null for that agent's default login. */

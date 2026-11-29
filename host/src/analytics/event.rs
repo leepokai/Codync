@@ -145,6 +145,10 @@ pub enum Event {
     ThreadsDeleted,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
+    McpClientCreated,
+    McpClientRevoked,
+    McpCall,
+    McpThreadLaunched,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
@@ -358,6 +362,10 @@ impl Event {
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
+            Self::McpClientCreated => "mcp_client_created",
+            Self::McpClientRevoked => "mcp_client_revoked",
+            Self::McpCall => "mcp_call",
+            Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::WatchdogFlagged => "watchdog_flagged",

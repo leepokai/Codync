@@ -128,7 +128,11 @@ class FakeStore extends Observable {
     return BACKENDS.find((b) => b.id === id)?.registry ?? id
   }
 
-  async save(_draft: BotDraft) {}
+  readonly saves: BotDraft[] = []
+
+  async save(draft: BotDraft) {
+    this.saves.push(draft)
+  }
   async switchBack(_botId: string) {}
 }
 
@@ -151,5 +155,7 @@ export function mount() {
   return {
     unmount,
     calls: () => store.calls.filter((c) => c.method === 'agentModels').map((c) => c.body),
+    /** The model settings the last autosave sent. */
+    savedOptions: () => store.saves.at(-1)?.modelOptions ?? null,
   }
 }

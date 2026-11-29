@@ -382,8 +382,18 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 
 A thread's permission request becomes a card in **its bot's chat**, with `data.thread = {id, title}` (the thread bot's id,
 its task's title), `data.task` (the task's id) and the bot as `data.author`, so `respondPermission` reaches the
-thread's actor and a client can link the card to the task. The approval setting is the bot's (copied when the thread
-starts). A waiting card stops only its thread; the chat goes on.
+thread's actor and a client can link the card to the task. The approval setting (`permission`, `mode`) is the bot's as it is
+now (`tasks::approval_of`, applied with computer use and Manage the team by `work::follow`): as the bot's row reads when
+the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
+under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
+comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
+runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
+an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
+stopped for it); what still asks follows the new `permission` at once. Exceptions, on purpose: a thread the user
+started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
+keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) gets
+`modes::on_other_agent` (a picked mode becomes that agent's Auto, never its freest one), as Advisor mode's threads
+always have. A waiting card stops only its thread; the chat goes on.
 
 ## Fallbacks and sign-in
 

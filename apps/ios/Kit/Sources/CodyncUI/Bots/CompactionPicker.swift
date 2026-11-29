@@ -6,9 +6,8 @@ struct CompactionPicker: View {
     @Binding var selection: CompactionThreshold
     /// Nil until the agent has told its window.
     let range: TokenRange?
-    /// Custom size…: the form asks for it (`compactionSizeDialog`), from outside its list, where a list row's dialog
-    /// keeps the actions it opened with and its Save never enables.
-    let askSize: () -> Void
+    @State private var typing = false
+    @State private var typed = ""
 
     private static let presets: [(CompactionThreshold, String)] =
         [(.off, "Auto (default)"), (.early, "Early"), (.nearLimit, "Near the limit")]
@@ -25,6 +24,13 @@ struct CompactionPicker: View {
                 .outlinedPill()
             }
         }
+        .codyncDialog("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
+                      field: DialogField(range.map { "\($0.min / 1000)–\($0.max / 1000)" } ?? "", text: $typed, keyboard: .numbersAndPunctuation)) {
+            let tokens = TokenRange.typed(typed)
+            return [DialogAction("Save", enabled: tokens != nil) {
+                if let range, let tokens { selection = .tokens(range.fit(tokens)) }
+            }]
+        }
     }
 
     private var items: [MenuItem] {
@@ -37,7 +43,10 @@ struct CompactionPicker: View {
         }
         var own = false
         if case .tokens(let tokens) = selection { own = !range.presets.contains(tokens) }
-        let custom = MenuItem("Custom size…", selected: own, divider: !picks.isEmpty, action: askSize)
+        let custom = MenuItem("Custom size…", selected: own, divider: !picks.isEmpty) {
+            if case .tokens(let tokens) = selection { typed = "\(tokens / 1000)" } else { typed = "" }
+            typing = true
+        }
         return rows + [MenuItem("Set a size", divider: true, submenu: picks + [custom])]
     }
 
@@ -48,33 +57,4 @@ struct CompactionPicker: View {
 
     /// "120K".
     static func size(_ tokens: Int) -> String { "\(tokens / 1000)K" }
-}
-
-extension View {
-    /// The Custom size dialog of a `CompactionPicker`, opening with the size picked now.
-    func compactionSizeDialog(isPresented: Binding<Bool>, selection: Binding<CompactionThreshold>, range: TokenRange?) -> some View {
-        modifier(CompactionSizeDialog(isPresented: isPresented, selection: selection, range: range))
-    }
-}
-
-private struct CompactionSizeDialog: ViewModifier {
-    @Binding var isPresented: Bool
-    @Binding var selection: CompactionThreshold
-    let range: TokenRange?
-    @State private var typed = ""
-
-    func body(content: Content) -> some View {
-        content
-            .codyncDialog("Custom size", isPresented: $isPresented, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
-                          field: DialogField(range.map { "\($0.min / 1000)–\($0.max / 1000)" } ?? "", text: $typed, keyboard: .numbersAndPunctuation)) {
-                let tokens = TokenRange.typed(typed)
-                return [DialogAction("Save", enabled: tokens != nil) {
-                    if let range, let tokens { selection = .tokens(range.fit(tokens)) }
-                }]
-            }
-            .onChange(of: isPresented) { _, shown in
-                guard shown else { return }
-                if case .tokens(let tokens) = selection { typed = "\(tokens / 1000)" } else { typed = "" }
-            }
-    }
 }

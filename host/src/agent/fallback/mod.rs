@@ -61,10 +61,16 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
     let other = agent.backend != cfg.backend;
     BotConfig {
         fast_mode: cfg.fast_mode && !other,
-        mode: if other { codync_agent::modes::on_other_agent(cfg.mode.as_deref()) } else { cfg.mode.clone() },
+        mode: mode_on(cfg, &agent.backend),
         fallbacks: cfg.thread_fallbacks.clone(),
         ..on(cfg, agent)
     }
+}
+
+/// Bot `cfg`'s mode on agent `backend`: its own on its agent; on another, whose mode ids are its own, a picked one
+/// becomes Auto (`modes::on_other_agent`), never a freer mode the user didn't pick there.
+pub(crate) fn mode_on(cfg: &BotConfig, backend: &str) -> Option<String> {
+    if backend == cfg.backend { cfg.mode.clone() } else { codync_agent::modes::on_other_agent(cfg.mode.as_deref()) }
 }
 
 /// The first step, in order, whose login `passed` doesn't pass over and that isn't resting at `now`.

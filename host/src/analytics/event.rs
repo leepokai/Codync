@@ -123,6 +123,9 @@ pub enum Event {
     /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
     /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
     WorkHeld,
+    /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
+    /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
+    ThreadPrChecked,
     /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
     /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
     ThreadBackground,
@@ -345,6 +348,7 @@ impl Event {
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::WorkHeld => "work_held",
+            Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::WorkTold => "work_told",

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ import com.codync.android.core.MarketConnector
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
+import com.codync.android.core.PullRequest
+import com.codync.android.core.ShownPull
 import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
@@ -79,6 +82,9 @@ import kotlinx.coroutines.CancellationException
  * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
  * the computer's events (`AppStore.loadThread`).
  */
+/** How often a shown thread's pull request is looked up again. */
+private const val PR_REFRESH_MS = 2 * 60 * 1000L
+
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
     openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, back: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
@@ -103,6 +109,21 @@ import kotlinx.coroutines.CancellationException
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "Couldn't complete the action." }
     }
+    // Its pull request is looked up again as it shows, and every two minutes while it does: the bot's `work` carries
+    // it, and the answer too, which is how an older thread, past `work`, gets it.
+    // The answer shows while the task's own `pr` is still what it was when asked: a late answer never replaces a newer one.
+    var shown by remember(threadId) { mutableStateOf<Pair<ShownPull, PullRequest?>?>(null) }
+    val carried by rememberUpdatedState(task.pr)
+    LaunchedEffect(bot.id, threadId) {
+        if (threadId == null) return@LaunchedEffect
+        while (true) {
+            val asked = carried
+            store.refreshThreadPr(bot.id, threadId)?.let { shown = it to asked }
+            kotlinx.coroutines.delay(PR_REFRESH_MS)
+        }
+    }
+    val answered = shown
+    val pr = if (answered != null && answered.second == task.pr) answered.first.pr else task.pr
     DisposableEffect(threadId) {
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
@@ -135,7 +156,7 @@ import kotlinx.coroutines.CancellationException
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        ThreadHeader(bot, task, state, showsWhere = !talks, back, openDetails?.takeIf { !inDetails }, Modifier.padding(top = top))
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, openDetails?.takeIf { !inDetails }, Modifier.padding(top = top))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
@@ -242,10 +263,10 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 
 /**
  * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
- * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), and Details
- * ([details]) when it opens from here.
+ * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
+ * (a tap opens it) and Details ([details]) when it opens from here.
  */
-@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, state: AppState, showsWhere: Boolean, back: () -> Unit, details: ((DetailsRequest) -> Unit)?,
+@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit, details: ((DetailsRequest) -> Unit)?,
     modifier: Modifier) {
     // The Bots tab's header: glass Back and Details, the title between them.
     Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
@@ -266,6 +287,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
         }
+        pr?.let { PullChip(it) }
         // Kept as wide when there are none, so the title stays centered.
         if (details != null) HeaderButton("sidebar.right", "Details") { details(DetailsRequest()) } else Spacer(Modifier.size(44.dp))
     }

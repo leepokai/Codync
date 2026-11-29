@@ -547,6 +547,13 @@ extension BotStore {
         usageOrderSending = nil
     }
 
+    /// Asks the computer to look a shown thread's pull request up again (it keeps to once a minute); a computer
+    /// from before pull requests doesn't know the call, and nothing changes.
+    public func refreshThreadPr(_ botId: String, thread: String) async -> ShownPull? {
+        guard !retired, let client else { return nil }
+        return try? await client.refreshThreadPr(botId: botId, threadId: thread)
+    }
+
     public func refreshUsage() async {
         guard !retired, let client else { return }
         if let u = try? await client.usage(refresh: true), !Task.isCancelled { setUsage(u) }

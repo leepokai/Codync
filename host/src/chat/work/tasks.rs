@@ -304,6 +304,9 @@ pub(super) struct Task {
     /// gets a copy of each as it starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Value>,
+    /// The pull request its thread is tied to, as last looked up (`pull`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<super::pull::Pull>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -387,6 +390,7 @@ impl Task {
             told: Vec::new(),
             said: None,
             files: Vec::new(),
+            pull: None,
         }
     }
 
@@ -673,6 +677,9 @@ pub(super) fn row(
     }
     if let Some(worktree) = task.worktree.as_ref().and_then(Worktree::wire) {
         row["worktree"] = worktree;
+    }
+    if let Some(pull) = &task.pull {
+        row["pr"] = json!(pull);
     }
     // The agent a thread the user started runs on, where it isn't its bot's (always without a bot).
     if let Some(agent) = &task.setup.backend {
@@ -967,6 +974,27 @@ mod tests {
             about.starts_with("Its work in the background: 1 working, 0 waiting; at most 1 run at once"),
             "{about}"
         );
+    }
+
+    #[test]
+    fn a_threads_pull_request_is_kept_with_its_task_and_shown_in_its_row() {
+        let task: Task = serde_json::from_value(json!({
+            "id": "i", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0, "thread": "thread-1",
+            "pull": {"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"},
+        }))
+        .expect("a task");
+        let saved = serde_json::to_value(&task).expect("saved");
+        assert_eq!(saved["pull"]["state"], "merged", "it outlives the host");
+        let shown = row(task, Status::Done, "", None, false, None, None);
+        assert_eq!(
+            shown["pr"],
+            json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"})
+        );
+        let none: Task = serde_json::from_value(json!({
+            "id": "j", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0,
+        }))
+        .expect("a task from before pull requests");
+        assert!(row(none, Status::Done, "", None, false, None, None).get("pr").is_none());
     }
 
     #[test]

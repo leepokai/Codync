@@ -106,6 +106,8 @@ data class WorkTask(
     val loginProfile: String? = null,
     /** What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host, and for an agent that doesn't say. */
     val background: List<BackgroundTask> = emptyList(),
+    /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
+    val pr: PullRequest? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -202,10 +204,11 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val background = (fields["background"] as? JsonArray).orEmpty().mapNotNull { backgroundTask(it) }
             val model = ThreadSetup.Model.decode(fields["model"])
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+            val pr = pullRequest(fields["pr"])
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile)
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr)
         }
     }
 }

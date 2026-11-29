@@ -25,6 +25,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
 - 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
 - 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
+- Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊：編號、狀態（審查中、草稿、已合併、已關閉）和檢查結果；點一下就在瀏覽器打開。Threads 清單長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
 
 ### en-US
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
@@ -44,3 +45,4 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
 - In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
 - With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
+- A thread's GitHub pull request shows at the top beside Details: its number, state (In review, Draft, Merged, Closed) and checks; tap it to open it in the browser. Touch and hold a thread on Threads for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.

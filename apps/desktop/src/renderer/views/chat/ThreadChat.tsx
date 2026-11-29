@@ -37,6 +37,8 @@ import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
+import { PullChip } from './PullChip'
+import { useThreadPr } from './use-thread-pr'
 import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
 import './chat.css'
 import './composer.css'
@@ -64,6 +66,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
+  const pr = useThreadPr(bot, task)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
@@ -132,6 +135,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <WorkDot mark={WORK_MARK[task.status]} />
       <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
+      {pr ? <PullChip pr={pr} /> : null}
     </HStack>
   )
   return (

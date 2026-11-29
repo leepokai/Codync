@@ -2673,3 +2673,70 @@ async fn an_answer_after_the_wait_is_passed_on_to_the_thread() {
     let heard = logged(&host.workspace(&bot), "prompts.jsonl");
     assert!(heard.iter().any(|p| p["text"].as_str().unwrap().contains("Prod after all.")), "the thread heard it");
 }
+
+/// A stand-in `gh` in `bin`: `pr view <url>` answers an open pull request numbered after the link, `pr list` none; with
+/// a `fail` file beside it, it fails as GitHub being down would. Each call is logged to `calls.log` there.
+#[cfg(unix)]
+fn stub_gh(bin: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir_all(bin).unwrap();
+    let script = r#"#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/calls.log"
+if [ -e "$dir/fail" ]; then echo "HTTP 502" >&2; exit 1; fi
+case "$1 $2" in
+  "pr view") printf '{"number":%s,"url":"%s","state":"OPEN","isDraft":false,"statusCheckRollup":[],"reviewDecision":"","updatedAt":""}' "${3##*/}" "$3" ;;
+  *) echo '[]' ;;
+esac
+"#;
+    let gh = bin.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends() {
+    let bin = std::env::temp_dir().join(format!("codync-gh-{}", uuid::Uuid::new_v4()));
+    stub_gh(&bin);
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&inherited))).unwrap();
+    let host = Host::start_with(&[("PATH", path.as_os_str())]).await;
+    let views = || {
+        let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default();
+        calls.lines().filter(|l| l.starts_with("pr view")).count()
+    };
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Ship the fix|Done").await;
+    let done = task(&host, &bot, "Ship the fix", "done").await;
+    assert_eq!(done["pr"], Value::Null, "no link and no worktree: nothing to look up");
+    assert_eq!(views(), 0);
+
+    // Its thread says a link (the fixture repeats what it is told): the turn's end looks it up, and the bot is sent.
+    let mut events = host.events().await;
+    tell(&host, &bot, &done, "Opened https://github.com/o/r/pull/7").await;
+    let sent = wait("the bot with its pull request", async || {
+        let event = tokio::time::timeout(Duration::from_millis(200), events.recv()).await.ok().flatten()?;
+        let tied = event["type"] == "bot" && event["bot"]["id"] == bot;
+        tied.then(|| event["bot"]["work"][0]["pr"].clone()).filter(|pr| !pr.is_null())
+    })
+    .await;
+    assert_eq!(sent, json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "open"}));
+    assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent, "saved on the task");
+    assert_eq!(views(), 1);
+
+    // An app showing it asks again, at most once a minute: that turn's look just began.
+    let thread = done["thread"].clone();
+    let shown = host.call("refreshThreadPr", json!({"botId": bot, "threadId": thread})).await;
+    assert_eq!(shown["pr"], sent, "the answer carries it, for an older thread past `work`");
+    assert_eq!(views(), 1, "too soon after the last look");
+
+    // `gh` fails: the next turn's look keeps the pull request it had.
+    std::fs::write(bin.join("fail"), "").unwrap();
+    tell(&host, &bot, &done, "Again").await;
+    wait("the next look", async || (views() == 2).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent);
+    assert_eq!(views(), 2, "the link it had is the same one: asked once");
+    let _ = std::fs::remove_dir_all(&bin);
+}

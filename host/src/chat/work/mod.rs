@@ -25,6 +25,7 @@ mod dispatch;
 mod fill;
 pub mod plain;
 mod prompts;
+pub mod pull;
 mod recall;
 mod sources;
 mod steer;
@@ -181,6 +182,8 @@ pub struct Work {
     asks: Mutex<HashMap<String, ask::Pending>>,
     /// Thread → its question to its bot that waits for the answer (`ask_chat`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Thread → its pull request's last look (`pull`).
+    pulls: pull::Looks,
 }
 
 impl Work {
@@ -435,6 +438,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         }
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
+    // Its turn may have opened or changed a pull request.
+    pull::refresh(hub, bot, &cfg.id, pull::TURN_EVERY);
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => next(hub),

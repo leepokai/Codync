@@ -240,6 +240,11 @@ public extension HostClient {
         return res.entries
     }
 
+    /// Asks the computer to look a shown thread's pull request up again; it comes in the bot's `work[].pr`.
+    func refreshThreadPr(botId: String, threadId: String) async throws -> ShownPull {
+        try await call("refreshThreadPr", ["botId": botId, "threadId": threadId], timeout: 60)
+    }
+
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
     /// or ended task goes), `retryWork` (a stopped or failed task waits again, last).
     func work(_ method: String, botId: String, taskId: String) async throws {

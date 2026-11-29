@@ -22,6 +22,8 @@ import androidx.annotation.DrawableRes
     "arrow.right.to.line" -> R.drawable.sf_arrow_right_to_line
     "arrow.triangle.2.circlepath" -> R.drawable.sf_arrow_triangle_2_circlepath
     "arrow.triangle.branch" -> R.drawable.sf_arrow_triangle_branch
+    "arrow.triangle.merge" -> R.drawable.sf_arrow_triangle_merge
+    "arrow.triangle.pull" -> R.drawable.sf_arrow_triangle_pull
     "arrow.turn.down.right" -> R.drawable.sf_arrow_turn_down_right
     "arrow.turn.right.up" -> R.drawable.sf_arrow_turn_right_up
     "arrow.up" -> R.drawable.sf_arrow_up

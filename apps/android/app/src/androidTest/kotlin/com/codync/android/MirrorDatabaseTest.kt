@@ -335,7 +335,7 @@ class MirrorDatabaseTest {
         assertEquals(1_700_000_001_000, kept.updatedAt)
     }
 
-    @Test fun aThreadHeldBotCanPageBackToAnApprovalMoreThanEightyRowsBehind() {
+    @Test fun aThreadHeldBotKeepsAnApprovalMoreThanEightyRowsBehindInItsSnapshot() {
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
@@ -348,7 +348,13 @@ class MirrorDatabaseTest {
         val preview = mirror.snapshot(Residency(emptySet(), preview = 8, window = 8))
         assertFalse("the thread owner's old card is past the preview", preview.entries.any { it.id == "ask" })
         val first = mirror.snapshot(Residency(setOf("bot"), preview = 8, window = 80))
-        assertFalse("the approval is older than the held owner's first window", first.entries.any { it.id == "ask" })
+        // The window's reserved slice keeps the pending card the computer waits on past its row target: the card is on
+        // screen without a page, and its whole row is read from the reserve, so it can still be answered here.
+        val held = first.entries.single { it.id == "ask" }
+        assertTrue("a pending card more than a window of rows behind is kept past the edge", held.isBeyondWindow)
+        assertEquals("the reserve reads its whole row, so it is still pending here", "pending", held.status)
+        assertEquals("its answers are on the phone", listOf("allow", "deny"),
+            (held.data["options"] as JsonArray).map { (it as JsonObject).text("optionId") })
         val residents = ResidentBots()
         val threads = ThreadViews(residents)
         assertTrue(threads.watch("bot", "thread"))
@@ -406,13 +412,14 @@ class MirrorDatabaseTest {
         assertTrue("its healthy neighbour still loads", kept.any { it.id == neighbor.id })
     }
 
-    @Test fun anApprovalTooLargeForTheCursorDoesNotAbortTheSnapshot() {
+    @Test fun anApprovalTooLargeForTheWindowIsNeverReadAndDoesNotAbortTheSnapshot() {
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
             put("detail", "D".repeat(3_000_000))
         })
-        // Corrupt it as well as making it huge, so the test fails whether the cursor read or the decode is the first error.
+        // A row this long is also corrupt, so the test fails whether the read refuses it by length or by decode: at this
+        // head the window's own length check refuses it before any read, so neither happens.
         val huge = WireJson.encodeToString(approval).dropLast(1)
         val neighbor = chat("bot", 2)
         mirror.receive(listOf(neighbor))
@@ -432,7 +439,11 @@ class MirrorDatabaseTest {
         val kept = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
         val card = kept.single { it.id == "ask" }
         assertTrue("the oversized approval stays as a stub", card.isStoredStub)
-        assertTrue("the card says it could not be read", card.approvalReadFailed)
+        // The pre-check keeps a card the window cannot hold from being read at all, so nothing failed: the card says
+        // its message is kept in storage, not that this phone could not read it.
+        assertFalse("a card the window never reads is not a read failure", card.approvalReadFailed)
+        assertEquals("the stub still says how long the stored row is", huge.length.toLong(), card.storedChars)
+        assertTrue("no answers are offered from a card that was not read", (card.data["options"] as? JsonArray).isNullOrEmpty())
         assertTrue("its healthy neighbour still loads", kept.any { it.id == neighbor.id })
     }
 
@@ -441,7 +452,9 @@ class MirrorDatabaseTest {
             // The host writes the body first and marks the thread after it: neither the stored head nor the tail names it.
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
-            put("detail", "D".repeat(3_000_000))
+            // Over one message's characters, so it is a stub, and under the window's budget, so the read the warning
+            // stands for still happens (a longer row would be refused before any read, see the test below).
+            put("detail", "D".repeat(64_000))
             put("diffs", buildJsonArray {})
             put("author", "bot")
             putJsonObject("thread") { put("id", "thread-1"); put("title", "A thread's approval") }
@@ -454,7 +467,7 @@ class MirrorDatabaseTest {
         storeRaw(approval, huge, thread = "thread-1")
         val entries = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
         val card = entries.single { it.id == "ask" }
-        assertTrue("the oversized thread approval stays as a stub", card.isStoredStub)
+        assertTrue("the unreadable thread approval stays as a stub", card.isStoredStub)
         assertTrue("the card says it could not be read", card.approvalReadFailed)
         assertTrue("no answers are offered from an unreadable card", (card.data["options"] as? JsonArray).isNullOrEmpty())
         assertEquals("the warning keeps its thread association",
@@ -463,6 +476,32 @@ class MirrorDatabaseTest {
             .filterIsInstance<ChatItem.Message>()
         assertEquals(listOf("ask"), shown.map { it.entry.id })
         assertTrue(shown.single().entry.approvalReadFailed)
+    }
+
+    @Test fun anOversizedThreadApprovalStaysInItsThreadWithoutClaimingAReadFailure() {
+        val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
+            put("title", "Edit docs/design/bot-memory.md")
+            put("status", "pending")
+            putJsonObject("thread") { put("id", "thread-1") }
+            put("detail", "D".repeat(3_000_000))
+            put("diffs", buildJsonArray {})
+            put("author", "bot")
+            put("task", "task-1")
+        })
+        val huge = WireJson.encodeToString(approval).dropLast(1)
+        storeRaw(approval, huge, thread = "thread-1")
+        val entries = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
+        val card = entries.single { it.id == "ask" }
+        assertTrue("the oversized thread approval stays as a stub", card.isStoredStub)
+        // Over the window's budget: the card is refused before any read, so it is kept in storage, not unreadable.
+        assertFalse("a card the window never reads is not a read failure", card.approvalReadFailed)
+        assertTrue("no answers are offered from a card that was not read", (card.data["options"] as? JsonArray).isNullOrEmpty())
+        assertEquals("the stub keeps its thread association",
+            "thread-1", ((card.data["thread"] as JsonObject)["id"] as JsonPrimitive).content)
+        val shown = threadChatItems(emptyList(), entries, "thread-1", emptyList(), live = false)
+            .filterIsInstance<ChatItem.Message>()
+        assertEquals(listOf("ask"), shown.map { it.entry.id })
+        assertFalse(shown.single().entry.approvalReadFailed)
     }
 
     @Test fun aThreadMarkerInsideAnUnreadableRowsTextIsNotARoute() {
@@ -482,9 +521,11 @@ class MirrorDatabaseTest {
         val entries = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
         val card = entries.single { it.id == "ask" }
         assertTrue("the cut approval stays as a stub", card.isStoredStub)
-        assertTrue("the card says it could not be read", card.approvalReadFailed)
+        // Longer than the window's budget, so its body is never read: the card says it is kept in storage, not unreadable.
+        assertFalse("a card the window never reads is not a read failure", card.approvalReadFailed)
+        assertEquals("the stub still says how long the stored row is", payload.length.toLong(), card.storedChars)
         assertNull("a thread object that never closes names no route", card.data["thread"])
-        assertTrue("the warning stays in the owner chat",
+        assertTrue("the stub stays in the owner chat",
             threadChatItems(emptyList(), entries, "thread-cut", emptyList(), live = false).none {
                 it is ChatItem.Message && it.entry.id == "ask"
             })
@@ -610,10 +651,11 @@ class MirrorDatabaseTest {
         assertEquals("healthy rows on both sides are committed", setOf(before.id, malformed.id, after.id),
             entries.map { it.id }.toSet())
         val card = entries.single { it.id == malformed.id }
-        assertTrue("the oversized approval remains as a warning", card.isStoredStub)
-        assertTrue("the warning says its row could not be read", card.approvalReadFailed)
+        assertTrue("the oversized approval remains as a stub", card.isStoredStub)
+        // Over the window's budget: never read, so the card is kept in storage rather than reported unreadable.
+        assertFalse("a card the window never reads is not a read failure", card.approvalReadFailed)
         assertNull("an object is not a routing id", card.data["thread"])
-        assertTrue("an unreadable card offers no answer", (card.data["options"] as? JsonArray).isNullOrEmpty())
+        assertTrue("an unread card offers no answer", (card.data["options"] as? JsonArray).isNullOrEmpty())
     }
 
     @Test fun anOversizedRoutingIdCannotBreakTheSnapshotOrHealthyNeighbours() {
@@ -895,7 +937,9 @@ class MirrorDatabaseTest {
         val approval = Entry("once-approval", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
-            put("detail", "D".repeat(3_000_000))
+            // Over one message's characters (a stub) and under the window's budget (so it is read), which is the only
+            // shape that can fail a read now: a longer row is refused before its body is touched.
+            put("detail", "D".repeat(64_000))
         })
         val huge = WireJson.encodeToString(approval).dropLast(1)
         mirror.receive(listOf(chat("bot", 2)))

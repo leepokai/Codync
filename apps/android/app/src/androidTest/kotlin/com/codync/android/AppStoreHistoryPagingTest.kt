@@ -41,7 +41,7 @@ class AppStoreHistoryPagingTest {
     private fun chat(seq: Long) = Entry("m-$seq", seq, "bot", rev = 1, kind = "user",
         data = buildJsonObject { put("text", "message $seq") })
 
-    @Test fun aClosedThreadReclaimsItsPagingStopAndReopeningPagesBackToTheApproval() = runBlocking(Dispatchers.Main) {
+    @Test fun aClosedThreadReclaimsItsPagingStopAndReopeningKeepsTheApproval() = runBlocking(Dispatchers.Main) {
         val application = context.applicationContext as Application
         val computerId = "store-paging-test-0001"
         val opened = AppStore(application, LocalStore(application), Computer(computerId, "Paging test", "android"),
@@ -60,7 +60,13 @@ class AppStoreHistoryPagingTest {
         opened.mutableState.update { it.copy(loading = false, selectedBot = null, historyEnd = mapOf("bot" to HistoryEnd.Complete)) }
         opened.watchThread("bot", "thread-1")
         opened.refresh()
-        assertFalse("the approval starts beyond the held owner's first window", opened.state.value.entries.any { it.id == "ask" })
+        // The window's reserved slice keeps the pending card the computer waits on without a page, and the paging
+        // floor stays with the rows the chat shows, so a later page still starts below the card.
+        val held = opened.state.value.entries.singleOrNull { it.id == "ask" }
+        assertNotNull("the held owner's first window keeps its thread's pending card", held)
+        assertEquals("the reserve reads its whole row, so it is still pending here", "pending", held!!.status)
+        assertTrue("the card is marked as kept past the window's edge", held.isBeyondWindow)
+        assertTrue("the chat's paging floor stays with the rows it shows", (opened.floors["bot"] ?: 0L) > 1L)
 
         opened.closeThread("bot", "thread-1")
         opened.refresh()
@@ -74,7 +80,7 @@ class AppStoreHistoryPagingTest {
         opened.holdChat("bot", task)
         opened.actions[historyKey("bot")]?.join()
         assertFalse("the paging action finished", historyKey("bot") in opened.state.value.busy)
-        assertTrue("the reopened thread pages back to its old approval", opened.state.value.entries.any { it.id == "ask" })
+        assertTrue("the reopened thread still holds its old approval", opened.state.value.entries.any { it.id == "ask" })
         assertTrue("the approval is the card its task waits on", pendingCard(opened.state.value.entries, task)?.id == "ask")
     }
 
@@ -124,10 +130,14 @@ class AppStoreHistoryPagingTest {
         mirror.receive(listOf(approval) + (2L..100L).map(::chat))
         opened.watchThread("bot", "thread-1")
         opened.refresh()
-        assertFalse("the approval starts beyond the reopened first window", opened.state.value.entries.any { it.id == "ask" })
+        // The reopened owner holds the card its task waits on without a page: the window's reserved slice keeps it.
+        val reopened = opened.state.value.entries.singleOrNull { it.id == "ask" }
+        assertNotNull("the reopened first window keeps the thread's pending card", reopened)
+        assertEquals("the reserve reads its whole row, so it is still pending here", "pending", reopened!!.status)
+        assertTrue("the card is marked as kept past the window's edge", reopened.isBeyondWindow)
         opened.holdChat("bot", task)
         opened.actions[historyKey("bot")]?.join()
-        assertTrue("the reopened thread pages back to its old approval", opened.state.value.entries.any { it.id == "ask" })
+        assertTrue("the reopened thread still holds its old approval", opened.state.value.entries.any { it.id == "ask" })
         assertTrue("the approval is the card its task waits on", pendingCard(opened.state.value.entries, task)?.id == "ask")
     }
 

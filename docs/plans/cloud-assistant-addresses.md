@@ -255,12 +255,13 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
 2. **B: mailboxes. Built** (codync-network 0.5.0; [mailboxes](../features/cloud-assistants.md#mailboxes)).
    `AgentKind::Cloud`, `x@cloud`, cloud mailboxes, `check_inbox` fan-out with the cursor (and
    the cursor for sessions), unread hints, replies as letters for assistants and sessions, `read_replies` as an alias.
-   Where it differs from §2 and §7: a cursor is taken by `check_inbox` and `read_replies` only (`list_bots`,
+   Where it differs from §2 and §7: a cloud read that passes no cursor is acknowledged by the assistant's next read
+   (the "any later call when none passed"), so a lost cursor-less read isn't recovered, while a read that passed a
+   cursor is acknowledged only by a later one naming its own cursor; a letter returned and unacknowledged counts as
+   unread again after a minute (so hooks and the card tell of it), and goes a day after its second return; a cursor is taken by `check_inbox` and `read_replies` only (`list_bots`,
    `thread_list` and `thread_wait` already page with `cursor`); a session's reads are acknowledged only by its MCP
    server (`ack_inbox`), so a session whose MCP server is from before B sees each letter twice, the second marked
-   `again`; the 30 days apply to cloud mailboxes only (session mail keeps its rules); the gate stand-in for `deny`
-   is the computer's Cloud assistants switch (C replaces it), and `list_bots` lists the assistants only while it is
-   on; the assistant answers into a session's inbox only a session that wrote to it (a link kept in memory, the
+   `again`; the 30 days apply to cloud mailboxes only (session mail keeps its rules); the assistant answers into a session's inbox only a session that wrote to it (a link kept in memory, the
    newest 256); a call from a Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
    Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
    `failed`, not PostHog (its PostHog path is for Codync Cloud machines only).

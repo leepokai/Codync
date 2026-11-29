@@ -92,8 +92,8 @@ for being unseen.
   (bots, then sessions, then cloud assistants), and `x@cloud` still the assistant.
 - **Who writes**: this computer's bots and sessions, with `message_bot` to `chatgpt@cloud` (or the bare name when
   nothing else here has it); `list_bots` lists the assistants as `kind: cloud` rows ("reads its mail when the user
-  next talks to it") while cloud assistants are on here. Writing is refused while they're off
-  (`chat/team/cloud_mail.rs`), and the sender is told the letter goes through Codync's cloud to the assistant when it
+  next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
+  (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it
   reads it. Nothing crosses to other computers: a letter waits on the computer it was written on. The assistant's
   answer (`replyTo`) reaches a bot as its reply turn (as a session's answer does) and a session in its inbox (only
   to a session that wrote to it; that link is kept in memory, the newest 256).
@@ -106,8 +106,9 @@ for being unseen.
   computer (`more` for the rest), `waitSecs` at most 8 (the relay's call allows 10).
 - **No lost mail** (`network/sessions/inbox.rs`): a read returns a `cursor`, and its letters stay until a later read
   passes it back (the Worker joins every computer's into one; each host ignores the others'), or, for a read made
-  without a cursor, until the next read. Letters returned and never acknowledged come back once, marked
-  `again`, and go a day later. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
+  without a cursor, until the next read (so a lost cursor-less read isn't recovered). Letters returned and never
+  acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
+  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
 - **Kept** on the host's disk in plain text, like session mail: 100 letters per assistant per computer (the oldest
   dropped first), unread ones for 30 days.
 - **Unread**: every host result says `you` (`chatgpt@cloud`) and `unread` on this computer; a fan-out sums them over

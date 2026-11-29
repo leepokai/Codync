@@ -708,6 +708,42 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   }
 })
 
+test("grouped by bot, the threads without a bot are one No bot group, whose + starts one with no bot", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  try {
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    const title = `No bot e2e ${Date.now()}`
+    await start.getByRole('textbox').fill(title)
+    await start.getByRole('textbox').press('Enter')
+    await expect(page.locator('.thread-chat')).toBeVisible({ timeout: 20_000 })
+
+    await page.locator('.sidebar-header .computer-filter').click()
+    const byBot = page.getByRole('menuitemradio', { name: 'Group by bot', exact: true })
+    if ((await byBot.getAttribute('aria-checked')) !== 'true') await byBot.click()
+    await page.keyboard.press('Escape')
+    // Every computer's threads without a bot share one group.
+    const list = page.locator('aside.sidebar')
+    const group = list.getByRole('group', { name: 'No bot', exact: true })
+    await expect(group).toHaveCount(1)
+    await expect(group.locator('[data-thread-row]').first()).toHaveAttribute('data-thread-row', title)
+    // Its + starts a thread with no bot.
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(bots).toContainText('No bot')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
 test('a new thread starts with a picture: it opens with the file, read from the thread', async () => {
   const { browser, page } = await attach()
   const name = `Thread files e2e ${Date.now()}`

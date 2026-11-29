@@ -115,7 +115,7 @@ public struct ThreadList: View {
     @ViewBuilder private func group(_ group: ThreadSections<RosterItem>.Group) -> some View {
         let isFolded = folded.contains(group.key)
         let of = group.rows[0].of
-        let plain = group.kind == .bot && of.bot.plain
+        let plain = group.key == ThreadGrouping.noBotGroup
         // Folded, its heading still says that something in it went wrong or works.
         let loud = isFolded ? (group.rows.first { $0.task.status == .failed } ?? group.rows.first { $0.task.status == .working }) : nil
         Button { toggle(group.key) } label: {
@@ -127,7 +127,7 @@ public struct ThreadList: View {
                 case .routine: Image(systemName: "clock").foregroundStyle(Palette.secondary)
                 case .computer: Image(systemName: "desktopcomputer").foregroundStyle(Palette.secondary)
                 }
-                Text(plain ? L10n.tr("No bot") : group.title)
+                Text(group.title)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)

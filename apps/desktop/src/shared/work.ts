@@ -226,6 +226,10 @@ export interface ThreadRowOf<T> {
  * a phrase the view looks up. */
 export const OWN_FOLDER_GROUP = 'folder:own'
 
+/** The one Threads group, by bot, of every computer's threads without a bot (`plain`): titled "No bot", a phrase the
+ * view looks up. */
+export const NO_BOT_GROUP = 'bot:plain'
+
 /** One group of the Threads page: a folder a thread works in outside its bot's own, a routine's runs, a bot, or a
  * computer. */
 export interface ThreadGroup<T> {
@@ -242,12 +246,14 @@ export interface ThreadGroup<T> {
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
  * the order the computers come), then the rest. `keyOf` tells the bots apart. `working` is how many tasks are worked on in all (the count on the rail's Threads).
  */
-export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
+export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
   working: number
 } {
+  // Every computer's box of threads without a bot shares one group.
+  const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
   const time = sort.active ? lastActive : (t: WorkTask) => t.createdAt
   const newest = (a: ThreadRowOf<T>, b: ThreadRowOf<T>) =>
     (sort.status ? threadRank(a.task.status) - threadRank(b.task.status) : 0) || time(b.task) - time(a.task)
@@ -260,7 +266,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
     const { of, task } = row
     const path = wherePath(task)
     const group: Omit<ThreadGroup<T>, 'rows'> | null =
-      grouping === 'bot' ? { key: `bot:${keyOf(of)}`, kind: 'bot', title: of.bot.name }
+      grouping === 'bot' ? { key: botKey(of), kind: 'bot', title: of.bot.plain ? 'No bot' : of.bot.name }
       : grouping === 'computer' ? { key: `computer:${computerOf(of)}`, kind: 'computer', title: computerOf(of) }
       : grouping === 'none' ? null
       : task.source?.kind === 'routine' ? { key: `routine:${keyOf(of)}:${task.source.id ?? task.title}`, kind: 'routine', title: task.title }
@@ -271,7 +277,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
     else (groups.get(group.key) ?? groups.set(group.key, { ...group, rows: [] }).get(group.key)!).rows.push(row)
   }
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
-  const ordered = grouping === 'bot' ? roster.map((of) => `bot:${keyOf(of)}`) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
+  const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
   return { needsYou, groups: byBot, recent, working: rows.filter((r) => r.task.status === 'working').length }
 }

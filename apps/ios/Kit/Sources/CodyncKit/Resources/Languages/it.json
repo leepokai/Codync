@@ -2539,5 +2539,18 @@
   "The installer on {computer} is asking something.": "Il programma di installazione su {computer} chiede qualcosa.",
   "Answer": "Rispondi",
   "Still installing on this computer. Its row says when it's done.": "L'installazione continua su questo computer. La sua riga dice quando ha finito.",
-  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "Gira da solo su questo computer: ^] torna a Codync e continua."
+  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "Gira da solo su questo computer: ^] torna a Codync e continua.",
+  "Open pull request": "Apri pull request",
+  "Pull request #{number}, {status}": "Pull request #{number}, {status}",
+  "In review": "In revisione",
+  "Draft": "Bozza",
+  "Merged": "Unita",
+  "Closed": "Chiusa",
+  "Checks passing": "Controlli superati",
+  "Checks failing": "Controlli non superati",
+  "Checks running": "Controlli in corso",
+  "Approved": "Approvata",
+  "Changes requested": "Modifiche richieste",
+  "Review required": "Revisione richiesta",
+  "p opens the PR": "p apre la PR"
 }

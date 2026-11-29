@@ -39,6 +39,14 @@ internal fun AppStore.watchThread(botId: String, threadId: String) {
     if (threadViews.watch(botId, threadId)) contextScope.launch { refresh() }
 }
 
+/** Asks the computer to look a shown thread's pull request up again (it keeps to once a minute): it comes in the bot's
+ *  `work[].pr` and in the answer, which an older thread (past `work`) shows. Null without an answer: offline, or a
+ *  computer from before pull requests, which doesn't know the call. */
+internal suspend fun AppStore.refreshThreadPr(botId: String, threadId: String): ShownPull? =
+    try { shownPull(hostCall("refreshThreadPr", body("botId" to botId, "threadId" to threadId), 60_000)) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
+
 /**
  * A thread chat of [threadId] closed. Its owner stays held while another view or another of its threads is open; its
  * transcript is let go only when this thread's last view closes.

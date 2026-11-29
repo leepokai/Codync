@@ -94,6 +94,12 @@ impl Hub {
         projects::changed(self, &[], &cfg.projects);
         crate::network::publish(self);
         if !cfg.is_group() {
+            // Created paused: the gate has to be closed before the actor can take a message, as `start` does for a
+            // bot paused before a restart. Otherwise a message to it is queued rather than refused, and runs (and
+            // spends) after the resume although it arrived during the pause.
+            if cfg.paused {
+                self.pause.block(&cfg.id);
+            }
             self.spawn_bot(cfg.clone());
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }

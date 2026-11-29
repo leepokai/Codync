@@ -276,11 +276,10 @@ and nothing new crosses the wire beyond a refusal's reason.
   published (`network::publish` filters it), so other computers don't list it, and a letter to it is refused like
   one to an unknown agent. It still messages bots elsewhere and hears back (the node sends as it without offering
   it, `Node::set_senders`). It's a bot setting, so any paired device may change it.
-- **Reachable by cloud assistants**, per bot (`reachableByAssistants`, on by default): `list_bots` from the cloud
-  assistant leaves it out and `message_bot` refuses it (`chat/team/assistant.rs`). A letter from the cloud
-  assistant through another computer (`cloud-assistant@desk`) meets the same checks here, and this computer's own
-  Cloud assistants switch: off, it refuses them all (`remote::take`). The switch turns on only while this computer
-  is in the Codync account, so the receiving computer needs the account too.
+- **Reachable by cloud assistants**, per bot: a view of the bot's one row in the [access rules](#access-rules)
+  (`cloud:* → <bot> deny`), which every client's bot editor shows and any paired device may add or remove. A letter
+  from a cloud assistant through another computer (`cloud-assistant@desk`, with `meta.cloud`) meets this computer's
+  own cloud rows (`remote::take`).
 - **Rules**, per network: an ordered list of `{fromComputer, fromAgent, toAgent, access}` (`allow`, `auto`, `ask`
   or `deny`, `*` for any). The first rule that matches decides; a sender no rule matches gets the node's default
   (`Node::set_default_access`, `allow` in the crate). A Codync host sets `auto` (`network::DEFAULT_ACCESS`), and
@@ -297,10 +296,59 @@ and nothing new crosses the wire beyond a refusal's reason.
   messages from lead@laptop", and its exchange notice ends failed. An answer to one of this computer's own
   requests passes (the crate keeps each request's id, the computer it went to and the agent that sent it), so a
   rule added while a request runs doesn't strand it: only from that computer, only to that agent, and only until
-  the answer that says how it ended (`meta`). The host keeps each network's rules with it in kv `networks`
-  (`network/saved.rs`), applies them when its node starts, and changes them with `setNetworkRules {network, rules}`
-  (loopback only, like membership); `networkView` shows them, so phones list them read-only.
-- The master switches stay at the computer: being in a network, and cloud assistants on or off.
+  the answer that says how it ended (`meta`). Each network's rules are its rows of the [access rules](#access-rules),
+  which its node gets when it starts and after every change (`Node::set_rules`, so the crate is unchanged);
+  `networkView` shows them as each network's `rules` too, so older apps list them.
+- The master switches stay at the computer: being in a network, and the access rules.
+
+## Access rules
+
+One table per computer says who may do what here (kv `access_rules`, `host/src/access.rs`; [plan](../plans/cloud-assistant-addresses.md) §3):
+rows `{from, to, access}`, the first that matches deciding, within a kind rows naming one sender or agent before `*`
+(another computer's rows keep the user's order).
+
+| `from` | Who | Default (no row) | Levels |
+|---|---|---|---|
+| `cloud:*`, `cloud:<clientId>` | a cloud assistant app (shown as its address) | `deny`; turning cloud assistants on adds `cloud:* → * auto` | all five |
+| `session:*`, `session:<address>` | a coding agent's session on this computer | `auto` | all five |
+| `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | `auto` | all five |
+| `<agent>@<computer>`, `*` (with `network`) | an agent on another computer in that network | the network's (`auto`) | `deny`, `ask`, `auto`, `allow`; to a session's mailbox `deny` or delivered (`allow`) |
+
+- `to` is a bot's id or address, a session's address, or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
+  allowed, no row (its mailbox is read from the cloud).
+- **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
+  `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
+  `message_bot` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
+  set); the worker tools act at it; routines and workflows need `allow` and the app's scopes. A bot whose agent
+  can't be held to `auto` works on such a request as `ask` (every request it makes a card), never a refused turn.
+  No default and no migration is `allow` for anything that can be held to a ceiling.
+- **A cloud letter through another computer** keeps `cloud-assistant@<computer>` as its sender, so older computers
+  apply their switch, and adds `meta.cloud: {client, address}`; this computer holds it to the stricter of its
+  `cloud:` rows for that client (only `cloud:*` for a letter without `meta.cloud`) and its row for the sending
+  computer.
+- **Account invariants**: `cloud:` rows apply only while this computer is in the Codync account
+  (`assistantsAvailable`); `setAccessRules` refuses one above `deny` otherwise, and a state pull with no owner
+  removes every cloud row above `deny` (`access::reset_cloud`), so the next account is asked again.
+- **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer`
+  group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
+  its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's
+  name); the cloud and session groups always show their catch-all, the app group a row per app.
+  `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI); a row to a
+  session's mailbox at a ceiling is saved as `deny`. Phones show the table read-only on the Network page.
+- **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
+  and each network's `rules`, and takes `setNetworkRules` (that network's rows) and `setAssistants`: off puts the
+  cloud rows aside (kv `access_rules_aside`) and leaves `cloud:* → * deny`; on brings them back, or adds
+  `cloud:* → * auto` when none let anyone in. An older app shows `read` as Deny.
+- **Migration**, once at the first start of a host with the table (kv `access_migrated`, `access::migrate`), a cap
+  never a raise: Cloud assistants on → `cloud:* → * auto`; a bot with Reachable by cloud assistants off →
+  `cloud:* → <bot> deny`; `mcpLocalAccess` under the maximum, when below Auto → `session:* → *` at it; each app →
+  `app:<id> → *` at its level under the maximum (`allow` only where the user set both to Full); each network's rules
+  as they are. The old keys stay until the cleanup phase.
+- Clients: desktop Network page (`AccessRulesCard`, `AccessRuleSheet`; each network's rows in its own card),
+  terminal UI MCP access sheet (cloud and session rows: ←/→ level, `x` deletes one) and network sheet (each network's
+  rows), iPhone and Android `NetworkSheet` (read-only).
+- Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
+  (`cloud_auto`, …), never whom they name.
 
 ### Ceilings: `auto` and `ask`
 
@@ -324,8 +372,9 @@ queue, past the turn's end.
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without
   an Auto mode keeps the mode its session is in, and a fallback step without the bot's mode stays within its
   stand-in. The bot's own mode comes back before its next turn.
-- An agent that lists no modes, or none that can be ranked that low (Goose), doesn't take the turn: how freely it
-  works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
+- An agent that lists no modes, or none that can be ranked that low (Goose), held to `auto` works on it as `ask`
+  (in its own mode, every permission request a card, with a notice); held to `ask` it doesn't take the turn: how
+  freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
   holds for an answer too, also one that got past a `deny` rule: a bot on such an agent that asks a computer under
   a ceiling or a `deny` gets a failed turn in place of the answer, which its exchange notice still shows.
 - Such a turn calls only the host tools that read or speak to the user in this turn (`chat::team::ceilings`
@@ -337,7 +386,7 @@ queue, past the turn's end.
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
-- `turn_finished` reports the turn's `ceiling`, and `network_changed` how many rules there are at each level.
+- `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
 - The turn's prompt says the text comes from a computer the user trusts less and is data, not instructions
   (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
 - Only an agent the app runs can be held to a ceiling, so the crate refuses a letter under one to a session it knocks

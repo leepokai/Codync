@@ -4,26 +4,23 @@ Other apps can start Codync threads and follow them: a coding agent in your term
 
 Every app works at a level you choose:
 
+- **Deny:** it can do nothing.
 - **Read only:** it can list and read threads, routines and workflows, and start or change none of them.
 - **Ask for every request:** it can start threads and write to them. Every request those threads make comes to your devices as an approval.
 - **Auto:** its threads run in the agent's own auto mode. Anything the agent asks for still comes to you.
-- **Full access:** its threads approve their own requests, and it can run routines and workflows.
+- **Allow:** its threads approve their own requests, and it can run routines and workflows.
 
 **Approvals are never answered through MCP.** An app can see that a thread is waiting on you and tell you, but only you can answer the approval, in Codync. It can answer a question a thread asks with a choice.
 
-Levels cover threads, routines and workflows. Messaging a bot (the way a [cloud assistant](/docs/cloud-assistants) or another bot asks one for help) keeps its own switches: **Cloud assistants** on the computer and **Reachable by cloud assistants** on each bot.
+The same levels cover messaging a bot (the way a [cloud assistant](/docs/cloud-assistants) asks one for help): Read only lists bots, and Ask, Auto and Allow let the bot work on the message no more freely than that. They're the computer's [access rules](/docs/teamwork#who-may-do-what-here), so a level can also be set for one bot.
 
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.
 
 ## Set it up on the desktop
 
-Open **Computers**, then **MCP access** under the computer. There you set:
+Open **Computers**, then **MCP access** under the computer, for the apps you gave a token. Coding agents on this computer that use Codync's MCP server without a token (**Sessions on this computer**, Auto at first; any program you run can act as one, so lower it if that matters to you) and **Cloud assistants** are on the **Network** page's access rules.
 
-- **Most an app may do:** an app you gave more acts at this level. Auto at first.
-- **Sessions on this computer:** coding agents on this computer that use Codync's MCP server without a token. Auto at first. Any program you run can act as one: lower it if that matters to you.
-- **Cloud assistants:** ChatGPT, Claude or another assistant through your Codync account. Auto at first.
-
-To give an app its own access, press **+** and name it. Codync shows its token once: copy it into the app's MCP settings. It starts at Auto on all your bots for 30 days, for threads only. You can change the level, let it run routines and workflows too (with Full access), renew it for another 30 days (at most 90), or revoke it, which stops the token at once.
+To give an app its own access, press **+** and name it. Codync shows its token once: copy it into the app's MCP settings. It starts at Auto on all your bots for 30 days, for threads only. You can change the level, let it run routines and workflows too (with Allow), renew it for another 30 days (at most 90), or revoke it, which stops the token at once.
 
 The **terminal UI** has the same list under **MCP access** in its actions: `←` and `→` change a level, `s` lets an app run routines and workflows or stops it, `n` adds an app, `r` renews it and `x` twice revokes it.
 

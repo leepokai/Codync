@@ -265,9 +265,16 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    newest 256); a call from a Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
    Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
    `failed`, not PostHog (its PostHog path is for Codync Cloud machines only).
-3. **C: one table.** `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
+3. **C: one table. Built** ([access rules](../features/codync-network.md#access-rules)). `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
    [package 4](network-request-trust.md) is done by it. Best landed before #649 reaches `main`, so its three levels
    never ship as settings of their own; otherwise C migrates them as above.
+   Where it differs from §3: turning cloud assistants on (and the `setAssistants` alias) gives `auto` (the Decisions,
+   over §3's `ask`); #649 never reached `main`, so `setMcpAccess` and the `readOnly`/`full` wire words are gone
+   outright (stored threads still read them); the migration gives no sender owner work (`allow`) and a session set
+   to Read only can no longer message bots (`read` sends nothing); the bot switch's row names the bot's id, so a
+   rename keeps it closed; `setAssistants` off sets the cloud rows aside (kv `access_rules_aside`) and on brings them
+   back; the terminal UI edits the cloud and session rows (level, delete) but adds none (the desktop does), and its
+   network sheet keeps `setNetworkRules`.
 4. **D: cleanup.** `read_replies` removed once the numbers say so; later a `minApp` raise drops `assistants`,
    `reachableByAssistants`, `setAssistants`, `setNetworkRules` and the old kv keys, held by the release gate until
    both stores have the apps.

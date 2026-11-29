@@ -157,12 +157,11 @@ impl Actor {
                     base.cwd.clone_from(&self.base.cwd);
                 }
                 // A whole snapshot can be built before a pause (a lead change, a thread save, a fallback switch) and
-                // arrive after it. Its `paused` is a copy taken at build time, so installing it could resume a bot the
-                // user paused, or pause one already resumed with the same generation (a resume does not advance it);
-                // either way the actor and the saved flag would disagree, and the next pause would not cancel the
-                // turn. The saved row is the truth: the snapshot is only sent after its own save, and a pause's save
-                // lands before its notice, so read the flag instead of taking the copy.
-                base.paused = self.hub.paused(self.cfg.owner());
+                // arrive after it: installing its `paused` would resume a bot the user paused, and the bot would
+                // answer and spend while the saved flag says paused. The epoch it carries says which pause it
+                // belongs to; only a snapshot from the newest one may set the flag.
+                let newest = self.hub.pause.epoch(self.cfg.owner());
+                base.paused = snapshot_paused(base.paused, pause_epoch, newest, self.base.paused);
                 let old = std::mem::replace(&mut self.base, *base);
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
@@ -909,5 +908,32 @@ impl Actor {
             Inflight { started: now_ms(), follow_up }
         });
         Inflight::row(&self.cfg.id, turn)
+    }
+}
+
+/// The pause flag a whole snapshot may install. `snapshot_epoch` is the pause generation read when the snapshot was
+/// built, `newest_epoch` the bot's now: a snapshot older than the newest pause keeps this actor's flag, because the
+/// save that produced it knew nothing of that pause. A snapshot from the newest generation is a save that saw it, so
+/// its flag stands, in either direction.
+fn snapshot_paused(snapshot: bool, snapshot_epoch: u64, newest_epoch: u64, current: bool) -> bool {
+    if snapshot_epoch < newest_epoch { current } else { snapshot }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snapshot_paused;
+
+    #[test]
+    fn a_snapshot_built_before_a_pause_cannot_resume_the_bot() {
+        // Paused at generation 1; a lead/fallback/thread snapshot built at generation 0 and arriving last.
+        assert!(snapshot_paused(false, 0, 1, true), "an older snapshot keeps the actor's pause");
+        assert!(!snapshot_paused(true, 0, 1, false), "an older snapshot cannot pause a bot either");
+    }
+
+    #[test]
+    fn a_snapshot_from_the_newest_pause_sets_the_flag_either_way() {
+        assert!(snapshot_paused(true, 1, 1, false), "a save that saw the pause may pause");
+        assert!(!snapshot_paused(false, 1, 1, true), "and a later resume may resume");
+        assert!(snapshot_paused(true, 2, 1, false), "a newer save still wins");
     }
 }

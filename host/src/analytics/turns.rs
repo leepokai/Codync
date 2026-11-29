@@ -243,6 +243,9 @@ fn reason_of(message: &str) -> &'static str {
         ("quota", &["quota", "usage limit", "credit balance", "billing", "insufficient", "402"]),
         ("overloaded", &["overloaded", "529", "503", "unavailable", "capacity"]),
         ("context", &["context length", "context window", "maximum context", "too long", "token limit"]),
+        // Before `network`: an agent whose own connection went to the user's proxy ("connecting through a SOCKS
+        // proxy requires python-socks").
+        ("proxy", &["proxy"]),
         (
             "network",
             &[
@@ -342,6 +345,7 @@ mod tests {
         assert_eq!(reason_of("429 Too Many Requests: rate limit reached for model x"), "rate_limit");
         assert_eq!(reason_of("Your credit balance is too low"), "quota");
         assert_eq!(reason_of("Overloaded"), "overloaded");
+        assert_eq!(reason_of("Internal error (connecting through a SOCKS proxy requires python-socks)"), "proxy");
         assert_eq!(reason_of("prompt is too long: 210000 tokens"), "context");
         assert_eq!(reason_of("prompt is too long: 205290 tokens > 200000 maximum"), "context", "529 inside a count");
         assert_eq!(reason_of("Error 503 Service Unavailable"), "overloaded");

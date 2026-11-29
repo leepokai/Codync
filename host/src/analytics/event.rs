@@ -192,6 +192,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
+    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
     AgentSignedIn,
@@ -382,6 +384,7 @@ impl Event {
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",
+            Self::AgentSetupFinished => "agent_setup_finished",
             Self::BotTerminalOpened => "bot_terminal_opened",
             Self::AgentSignedIn => "agent_signed_in",
             Self::LoginProfileChanged => "login_profile_changed",

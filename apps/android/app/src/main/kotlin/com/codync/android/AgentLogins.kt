@@ -73,7 +73,7 @@ private sealed interface LoginProfileStep {
     }
     CodyncSheet(step, { close() }) { shown ->
         when (shown) {
-            is LoginProfileStep.SignIn -> SetupTerminal(backend, "login", null, state, store, shown.id, ::close)
+            is LoginProfileStep.SignIn -> SetupTerminal(backend, null, state, store, shown.id, ::close)
             // A just added one isn't in the list this card drew yet: the live list has it.
             is LoginProfileStep.Keys -> agentBackends(state).firstOrNull { it.id == backend.id }?.loginProfiles?.firstOrNull { it.id == shown.id }
                 ?.let { LoginProfileKeysForm(backend, it, state, store, ::close) }

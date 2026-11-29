@@ -170,15 +170,7 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 if let Some(text) = hub.groups.notice_busy(lane, &names) {
                     notice(hub, lane, &text);
                 }
-                tokio::spawn(answered_late(
-                    hub.clone(),
-                    lane.clone(),
-                    members.clone(),
-                    member.clone(),
-                    answer,
-                    turn.budget,
-                    Push::Done,
-                ));
+                tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, turn.budget, Push::Done));
                 continue;
             }
             // A failed or cancelled member turn counts as a pass; its error shows in the room.
@@ -187,8 +179,8 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 Ok(Ok(Ok(Some(text)))) => {
                     spoke += 1;
                     let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
-                    let (gate, notified) = hub.groups.replied(lane, turn.budget, &member.id, &text, &mentions);
-                    if notified {
+                    let (gate, fused_now) = hub.groups.replied(lane, turn.budget, &member.id, &text, &mentions);
+                    if fused_now {
                         fuse(hub, lane, gate.reason().unwrap_or(FuseReason::PingPong));
                         break 'rounds;
                     }
@@ -200,7 +192,6 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                     tokio::spawn(answered_late(
                         hub.clone(),
                         lane.clone(),
-                        members.clone(),
                         member.clone(),
                         answer,
                         turn.budget,
@@ -233,18 +224,21 @@ enum Push {
 async fn answered_late(
     hub: Arc<Hub>,
     lane: Lane,
-    members: Vec<BotConfig>,
     member: BotConfig,
     answer: oneshot::Receiver<Result<Option<String>>>,
     budget: Budget,
     push: Push,
 ) {
     let Ok(Ok(Some(text))) = answer.await else { return };
+    // The prompt is refreshed when a busy turn finally starts, so its @-mention can name a member who joined or
+    // was renamed after it was queued. Match against the current roster, not the one captured at queue time.
+    let Ok(group) = group(&hub, &lane.chat) else { return };
+    let members = members(&hub, &group);
+    let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
     // A late answer counts like any other reply: without this, a queue of busy/overdue members could exceed
     // both limits. A reply from before the user's newest message is ignored by `Rooms::replied`.
-    let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
-    let (gate, notified) = hub.groups.replied(&lane, budget, &member.id, &text, &mentions);
-    if notified {
+    let (gate, fused_now) = hub.groups.replied(&lane, budget, &member.id, &text, &mentions);
+    if fused_now {
         fuse(&hub, &lane, gate.reason().unwrap_or(FuseReason::PingPong));
         return;
     }
@@ -253,7 +247,6 @@ async fn answered_late(
     {
         tracing::warn!(group = lane.chat, error = format!("{error:#}"), "late room reply not pushed");
     }
-    let Ok(group) = group(&hub, &lane.chat) else { return };
     let named = !mentions.is_empty();
     if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id), budget) {
         spawn(&hub, group.id, lane, turn);
@@ -267,6 +260,9 @@ fn notice(hub: &Hub, lane: &Lane, text: &str) {
 
 /// The one user-facing notice and content-free event for every reason a room pauses.
 fn fuse(hub: &Hub, lane: &Lane, reason: FuseReason) {
+    if !hub.groups.announce_fuse(lane, reason) {
+        return;
+    }
     notice(hub, lane, WATCHDOG_NOTICE);
     analytics::capture(
         hub,

@@ -89,8 +89,12 @@ struct Room {
     /// The two authors of the most recent reply and its single @-mention: a closed A↔B route, independent of the
     /// full group roster (a silent third member must not hide a loop).
     last_pair: Option<(String, String)>,
+    /// Replies from the newest user message use this stable budget; room epochs move with every follow-up turn.
+    user_budget: u64,
     /// Once fused, no automatic reply runs until the user writes again.
     fused: Option<FuseReason>,
+    /// The one pause notice and event per user exchange, even when several late replies land after it.
+    fuse_announced: bool,
     /// Whether the busy-members notice has gone out in this user turn.
     busy_noticed: bool,
 }
@@ -146,14 +150,16 @@ impl Room {
 
     /// Counts one group reply and checks the ping-pong guard. `closed_pair`: this author and its single
     /// @-mention are the same pair as the previous reply, and the author repeats its own earlier content/route.
-    fn replied(&mut self, now: Instant, closed_pair: bool, repeated: bool) -> Gate {
+    /// The boolean says this reply—not an earlier one—tripped the fuse.
+    fn replied(&mut self, now: Instant, closed_pair: bool, repeated: bool) -> (Gate, bool) {
+        let already_fused = self.fused.is_some();
         self.total_replies += 1;
         self.reply_times.push_back(now);
         if closed_pair && repeated {
             self.fused = Some(FuseReason::PingPong);
-            return Gate::Fused(FuseReason::PingPong);
+            return (Gate::Fused(FuseReason::PingPong), !already_fused);
         }
-        Gate::Allow
+        (Gate::Allow, false)
     }
 }
 
@@ -183,9 +189,11 @@ impl Rooms {
         room.total_replies = 0;
         room.last_replies.clear();
         room.last_pair = None;
+        room.user_budget += 1;
         room.fused = None;
+        room.fuse_announced = false;
         room.busy_noticed = false;
-        let budget = Budget(room.epoch + 1);
+        let budget = Budget(room.user_budget);
         room.begin(None, budget)
     }
 
@@ -205,28 +213,25 @@ impl Rooms {
     pub(super) fn late(&self, lane: &Lane, seq: i64, budget: Budget) -> Option<Turn> {
         let mut rooms = self.rooms.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
-        if room.fused.is_some() {
+        if room.fused.is_some() || room.user_budget != budget.0 {
             return None;
         }
         room.pending = Some(room.pending.map_or(seq, |p| p.min(seq)));
         if room.running.is_some() {
             return None;
         }
-        // A late turn inherits its originating exchanging's budget while `epoch` keeps moving for each turn.
-        let inherited = if room.epoch == budget.0 { budget } else { Budget(room.epoch) };
-        room.follow_up(inherited)
+        room.follow_up(budget)
     }
 
     /// `epoch`'s room turn ended: the late room turn that follows up what landed meanwhile, if any.
     pub(super) fn ended(&self, lane: &Lane, epoch: u64, budget: Budget) -> Option<Turn> {
         let mut rooms = self.rooms.locked();
         let room = rooms.get_mut(&lane.chat)?;
-        if room.running != Some(epoch) {
+        if room.running != Some(epoch) || room.user_budget != budget.0 {
             return None;
         }
         room.running = None;
-        let inherited = if room.epoch == budget.0 { budget } else { Budget(room.epoch) };
-        room.follow_up(inherited)
+        room.follow_up(budget)
     }
 
     /// Records a reply and checks the ping-pong guard. A stale `budget` (a reply from before the user's newest
@@ -255,8 +260,11 @@ impl Rooms {
     ) -> (Gate, bool) {
         let mut rooms = self.rooms.locked();
         let Some(room) = rooms.get_mut(&lane.chat) else { return (Gate::Stale, false) };
-        if room.epoch != budget.0 {
+        if room.user_budget != budget.0 {
             return (Gate::Stale, false);
+        }
+        if let Some(reason) = room.fused {
+            return (Gate::Fused(reason), false);
         }
         let fingerprint = fingerprint(text);
         let repeated =
@@ -264,8 +272,21 @@ impl Rooms {
         let closed_pair = mentions.len() == 1
             && room.last_pair.as_ref().is_some_and(|(author, named)| *author == mentions[0] && named == from);
         room.last_replies.insert(from.to_owned(), (fingerprint, mentions.to_vec()));
-        room.last_pair = Some((from.to_owned(), mentions.first().cloned().unwrap_or_default()));
-        (room.replied(now, closed_pair, repeated), room.fused.is_some())
+        // Several @-mentions bring a third bot into the work: they cannot form a closed A↔B pair.
+        room.last_pair = if mentions.len() == 1 { Some((from.to_owned(), mentions[0].clone())) } else { None };
+        room.replied(now, closed_pair, repeated)
+    }
+
+    /// Whether this pause still owes the user one notice and one content-free event. Late replies that arrive
+    /// after a fuse must not report it again.
+    pub(super) fn announce_fuse(&self, lane: &Lane, reason: FuseReason) -> bool {
+        let mut rooms = self.rooms.locked();
+        let Some(room) = rooms.get_mut(&lane.chat) else { return false };
+        if room.fuse_announced || room.fused != Some(reason) {
+            return false;
+        }
+        room.fuse_announced = true;
+        true
     }
 
     /// One normalised Info notice when several members are busy elsewhere in the same room turn.
@@ -300,6 +321,7 @@ impl Rooms {
         room.late_turns = MAX_LATE_TURNS;
         room.running = None;
         room.fused = Some(FuseReason::TotalReplies); // a distinct frozen reason, only cleared by the user
+        room.fuse_announced = true; // Stop is the user's own action, not a watchdog pause
         true
     }
 
@@ -335,9 +357,9 @@ impl Rooms {
     fn count(&self, lane: &Lane, budget: Budget, at: Instant) {
         let mut rooms = self.rooms.locked();
         if let Some(room) = rooms.get_mut(&lane.chat)
-            && room.epoch == budget.0
+            && room.user_budget == budget.0
         {
-            room.replied(at, false, false);
+            let _ = room.replied(at, false, false);
         }
     }
 }
@@ -359,8 +381,9 @@ mod tests {
         let now = Instant::now().checked_sub(Duration::from_secs(SLIDING_WINDOW_SECS + 1)).unwrap();
         for _ in 0..MAX_TOTAL_REPLIES_PER_USER_TURN {
             assert_eq!(rooms.admit(&main, turn.epoch), Gate::Allow);
-            let (gate, _) = rooms.replied_at(&main, turn.budget, "a", "a fresh increment", &[], now);
+            let (gate, announced) = rooms.replied_at(&main, turn.budget, "a", "a fresh increment", &[], now);
             assert_eq!(gate, Gate::Allow);
+            assert!(!announced);
         }
         assert_eq!(
             rooms.admit(&main, turn.epoch),
@@ -396,13 +419,13 @@ mod tests {
         let rooms = Rooms::default();
         let main = Lane::main("g");
         let old = rooms.start(&main);
-        let (gate, notified) = rooms.replied(&main, old.budget, "a", "old", &[]);
+        let (gate, announced) = rooms.replied(&main, old.budget, "a", "old", &[]);
         assert_eq!(gate, Gate::Allow);
-        assert!(!notified);
+        assert!(!announced);
         let fresh = rooms.start(&main);
-        let (gate, notified) = rooms.replied(&main, old.budget, "a", "old", &[]);
+        let (gate, announced) = rooms.replied(&main, old.budget, "a", "old", &[]);
         assert_eq!(gate, Gate::Stale);
-        assert!(!notified);
+        assert!(!announced);
         assert_eq!(rooms.admit(&main, fresh.epoch), Gate::Allow, "the fresh budget is untouched");
     }
 
@@ -420,9 +443,9 @@ mod tests {
             } else {
                 ("b", std::slice::from_ref(&a))
             };
-            let (gate, notified) = rooms.replied_at(&main, turn.budget, from, content, mentions, now);
+            let (gate, announced) = rooms.replied_at(&main, turn.budget, from, content, mentions, now);
             assert_eq!(gate, Gate::Allow);
-            assert!(!notified);
+            assert!(!announced);
         }
         assert!(!rooms.frozen("g"), "a closed route alone is not a ping-pong: content kept incrementing");
     }
@@ -436,18 +459,71 @@ mod tests {
         let b = "b".to_owned();
         let now = Instant::now().checked_sub(Duration::from_secs(SLIDING_WINDOW_SECS + 1)).unwrap();
         rooms.replied_at(&main, turn.budget, "c", "unrelated", &[], now);
-        let (gate, notified) =
+        let (gate, announced) =
             rooms.replied_at(&main, turn.budget, "a", "  same   text  ", std::slice::from_ref(&b), now);
         assert_eq!(gate, Gate::Allow);
-        assert!(!notified);
-        let (gate, notified) = rooms.replied_at(&main, turn.budget, "b", "same text", std::slice::from_ref(&a), now);
+        assert!(!announced);
+        let (gate, announced) = rooms.replied_at(&main, turn.budget, "b", "same text", std::slice::from_ref(&a), now);
         assert_eq!(gate, Gate::Allow);
-        assert!(!notified);
-        let (gate, notified) = rooms.replied_at(&main, turn.budget, "a", "same text", std::slice::from_ref(&b), now);
+        assert!(!announced);
+        let (gate, announced) = rooms.replied_at(&main, turn.budget, "a", "same text", std::slice::from_ref(&b), now);
         assert_eq!(gate, Gate::Fused(FuseReason::PingPong), "A↔B repeats after an unrelated reply");
-        assert!(notified);
-        assert!(notified, "the first fuse must be reported once");
+        assert!(announced);
+        assert!(announced, "the first fuse must be reported once");
         assert!(rooms.frozen("g"));
+    }
+
+    #[test]
+    fn a_late_follow_up_reply_still_counts_towards_the_budget() {
+        let rooms = Rooms::default();
+        let main = Lane::main("g");
+        let user = rooms.start(&main);
+        assert!(rooms.late(&main, 7, user.budget).is_none(), "the late answer waits for the main turn to end");
+        let follow_up = rooms.ended(&main, user.epoch, user.budget).expect("a late turn needs a pending answer");
+        assert_ne!(follow_up.epoch, user.epoch, "a follow-up moves the room epoch");
+        let (gate, announced) = rooms.replied(&main, follow_up.budget, "a", "late answer", &[]);
+        assert_eq!(gate, Gate::Allow, "follow-up epoch moved but the user budget did not");
+        assert!(!announced);
+        assert!(!rooms.frozen("g"), "one reply is far below the fuse");
+    }
+
+    #[test]
+    fn a_multi_mention_reply_does_not_keep_a_closed_pair() {
+        let rooms = Rooms::default();
+        let main = Lane::main("g");
+        let user = rooms.start(&main);
+        let many = vec!["b".to_owned(), "c".to_owned()];
+        let (gate, announced) = rooms.replied(&main, user.budget, "a", "please review", &many);
+        assert_eq!(gate, Gate::Allow);
+        assert!(!announced);
+        let (gate, announced) = rooms.replied(&main, user.budget, "b", "please review", &["a".to_owned()]);
+        assert_eq!(gate, Gate::Allow, "a's previous reply named two bots, so no A↔B pair exists");
+        assert!(!announced);
+    }
+
+    #[test]
+    fn a_pause_is_announced_once_even_when_more_late_replies_arrive() {
+        let rooms = Rooms::default();
+        let main = Lane::main("g");
+        let user = rooms.start(&main);
+        let a = "a".to_owned();
+        let b = "b".to_owned();
+        let now = Instant::now().checked_sub(Duration::from_secs(SLIDING_WINDOW_SECS + 1)).unwrap();
+        rooms.replied_at(&main, user.budget, "c", "unrelated", &[], now);
+        let (gate, announced) = rooms.replied_at(&main, user.budget, "a", "same text", std::slice::from_ref(&b), now);
+        assert_eq!(gate, Gate::Allow);
+        assert!(!announced);
+        let (gate, announced) = rooms.replied_at(&main, user.budget, "b", "same text", std::slice::from_ref(&a), now);
+        assert_eq!(gate, Gate::Allow);
+        assert!(!announced);
+        let (gate, announced) = rooms.replied_at(&main, user.budget, "a", "same text", std::slice::from_ref(&b), now);
+        assert_eq!(gate, Gate::Fused(FuseReason::PingPong));
+        assert!(announced);
+        assert!(rooms.announce_fuse(&main, FuseReason::PingPong), "first caller announces the pause");
+        assert!(!rooms.announce_fuse(&main, FuseReason::PingPong), "later replies do not re-announce it");
+        let (gate, announced) = rooms.replied(&main, user.budget, "b", "another late reply", &[]);
+        assert_eq!(gate, Gate::Fused(FuseReason::PingPong));
+        assert!(!announced, "a late reply after the pause must not announce it again");
     }
 
     #[test]

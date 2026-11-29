@@ -2552,5 +2552,18 @@
   "The installer on {computer} is asking something.": "{computer} のインストーラが質問しています。",
   "Answer": "回答",
   "Still installing on this computer. Its row says when it's done.": "このコンピュータでインストールを続けています。終わると行に表示されます。",
-  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "このコンピュータ上で単独で動きます。^] で Codync に戻っても続きます。"
+  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "このコンピュータ上で単独で動きます。^] で Codync に戻っても続きます。",
+  "Open pull request": "プルリクエストを開く",
+  "Pull request #{number}, {status}": "プルリクエスト #{number}、{status}",
+  "In review": "レビュー中",
+  "Draft": "下書き",
+  "Merged": "マージ済み",
+  "Closed": "クローズ",
+  "Checks passing": "チェック成功",
+  "Checks failing": "チェック失敗",
+  "Checks running": "チェック実行中",
+  "Approved": "承認済み",
+  "Changes requested": "変更をリクエスト済み",
+  "Review required": "レビューが必要",
+  "p opens the PR": "p で PR を開く"
 }

@@ -765,6 +765,8 @@ export interface Hello {
   worktreeFill?: boolean
   /** A thread without a bot sent no `cwd` gets a folder of its own (an older host: the home folder). */
   threadFolders?: boolean
+  /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
+  threadModel?: boolean
 }
 
 export interface PairingInfo {

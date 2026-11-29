@@ -15,9 +15,10 @@ import {
   type SharedFile,
   type Usage,
 } from '@shared/models'
+import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
@@ -273,6 +274,11 @@ export class BotStore extends BotSync {
   /** A thread without a bot sent no folder gets one of its own here (an older host: the home folder). */
   get givesThreadsOwnFolders() {
     return this.hello?.threadFolders === true
+  }
+
+  /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
+  get switchesThreadModels() {
+    return this.hello?.threadModel === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -636,6 +642,12 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
+  /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
+   *  after the current turn, keeping the conversation. */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel) {
+    this.perform((c) => c.call('setThreadModel', { botId, taskId, model }))
+  }
+
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
@@ -773,6 +785,15 @@ export class BotStore extends BotSync {
       for (const e of older) this.upsert(e)
       this.changed()
     } catch {}
+  }
+
+  /** Asks the host to look a shown thread's pull request up again: it comes in the bot's `work[].pr` and in the
+   * answer, which an older thread (past `work`) shows. Undefined when there is no answer: offline, or a host from
+   * before pull requests, which doesn't know the call. */
+  async refreshThreadPr(botId: string, threadId: string): Promise<PullRequest | null | undefined> {
+    if (this.retired || this.isOffline) return undefined
+    const answer = await this.withLink((c) => c.call<{ pr?: unknown }>('refreshThreadPr', { botId, threadId })).catch(() => undefined)
+    return answer && normalizePullRequest(answer.pr)
   }
 
   /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded

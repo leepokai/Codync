@@ -2552,5 +2552,18 @@
   "The installer on {computer} is asking something.": "{computer}의 설치 프로그램이 질문하고 있습니다.",
   "Answer": "답하기",
   "Still installing on this computer. Its row says when it's done.": "이 컴퓨터에서 계속 설치 중입니다. 끝나면 해당 행에 표시됩니다.",
-  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "이 컴퓨터에서 따로 실행됩니다. ^]로 Codync에 돌아가도 계속됩니다."
+  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "이 컴퓨터에서 따로 실행됩니다. ^]로 Codync에 돌아가도 계속됩니다.",
+  "Open pull request": "풀 리퀘스트 열기",
+  "Pull request #{number}, {status}": "풀 리퀘스트 #{number}, {status}",
+  "In review": "검토 중",
+  "Draft": "초안",
+  "Merged": "병합됨",
+  "Closed": "닫힘",
+  "Checks passing": "검사 통과",
+  "Checks failing": "검사 실패",
+  "Checks running": "검사 진행 중",
+  "Approved": "승인됨",
+  "Changes requested": "변경 요청됨",
+  "Review required": "검토 필요",
+  "p opens the PR": "p PR 열기"
 }

@@ -18,11 +18,13 @@ export interface ThreadMenuActions {
   retry: () => void
   drop: () => void
   copy: (text: string) => void
+  /** Opens a link in the browser: its pull request. */
+  openLink: (url: string) => void
 }
 
 /**
- * A thread's menu on the Threads page, from its `…` button or a right-click: where it goes (the thread, its bot's chat,
- * another thread with the bot), what its bot's box does with it (the actions its bot's Details offers on the row: Stop
+ * A thread's menu on the Threads page, from its `…` button or a right-click: where it goes (the thread, its pull
+ * request in the browser, its bot's chat, another thread with the bot), what its bot's box does with it (the actions its bot's Details offers on the row: Stop
  * while it runs; First, Cut in and Drop while it waits; Try again and Drop once it ended), then what can be copied.
  * `canStart`: the bot can start another thread now. Only what applies is listed.
  */
@@ -32,6 +34,7 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
   const path = wherePath(task)
   const go: MenuItem[] = [
     ...(task.thread ? [{ title: 'Open thread', icon: 'arrow.triangle.branch', action: act.open }] : []),
+    ...(task.pr ? [{ title: 'Open pull request', icon: 'arrow.triangle.pull', action: () => act.openLink(task.pr!.url) }] : []),
     // The box of threads without a bot has no chat of its own.
     ...(bot.plain ? [] : [{ title: task.status === 'needsYou' ? 'Answer in chat' : 'Open chat', icon: 'bubble.left', action: act.openChat }]),
     ...(canStart ? [{ title: 'New thread', icon: 'square.and.pencil', action: act.startAnother }] : []),

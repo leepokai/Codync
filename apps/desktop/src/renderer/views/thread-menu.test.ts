@@ -5,7 +5,7 @@ import type { WorkStatus, WorkTask } from '../../shared/work.ts'
 import { threadMenuItems, type ThreadMenuActions } from './thread-menu.ts'
 
 const task = (id: string, status: WorkStatus, change: Partial<WorkTask> = {}): WorkTask => ({
-  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], ...change,
+  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, ...change,
 })
 const bot = (work: WorkTask[], change: Partial<Bot> = {}) => ({ id: 'b', work, maxThreads: 1, plain: false, ...change }) as Bot
 
@@ -16,6 +16,7 @@ function menu(b: Bot, t: WorkTask, canStart = true) {
   const act: ThreadMenuActions = {
     open: log('open'), openChat: log('chat'), startAnother: log('new'), stop: log('stop'), cutIn: log('cutIn'),
     first: log('first'), retry: log('retry'), drop: log('drop'), copy: (text) => did.push(`copy ${text}`),
+    openLink: (url) => did.push(`link ${url}`),
   }
   const items = threadMenuItems(b, t, canStart, act)
   return { titles: items.flatMap((i) => (i.divider ? ['—', i.title] : [i.title])), items, did }
@@ -51,4 +52,13 @@ test('an ended one is tried again unless another bot asked for it, and the box w
   assert.ok(!menu(bot([asked]), asked).titles.includes('Try again'))
   const plain = task('p', 'done', { thread: 'th' })
   assert.ok(!menu(bot([plain], { plain: true }), plain).titles.includes('Open chat'))
+})
+
+test('a thread tied to a pull request opens it in the browser, after the thread', () => {
+  const pr = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'open' as const, checks: null, review: null }
+  const done = task('d', 'done', { thread: 'th', pr })
+  const { titles, items, did } = menu(bot([done]), done)
+  assert.deepEqual(titles.slice(0, 3), ['Open thread', 'Open pull request', 'Open chat'])
+  items[1]?.action?.()
+  assert.deepEqual(did, ['link https://github.com/o/r/pull/7'])
 })

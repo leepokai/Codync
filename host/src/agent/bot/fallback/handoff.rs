@@ -1,11 +1,12 @@
 //! A switch the user made to another login (another agent, or another login profile of it: `Cmd::Reconfigure`). The
 //! main session is left as on a move down the chain, so the next message carries a recap of the chat; until then a
 //! line in the chat says a handoff is pending (`agentSwitch.manual`, `state`), and once it goes, it unfolds to what
-//! was carried. A move to another folder owes the same recap, without a line. What is owed is kept (`kv`
-//! `fallback.handoff.<bot>`), so a host restart in between still carries it.
+//! was carried. A move to another folder, or a switch of model, owes the same recap, without a line. What is owed is
+//! kept (`kv` `fallback.handoff.<bot>`), so a host restart in between still carries it.
 
 use super::super::Actor;
 use crate::agent::fallback;
+use crate::agent::fallback::carry::Change;
 use crate::store::{BotConfig, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,20 +15,28 @@ fn key(bot: &str) -> String {
     format!("fallback.handoff.{bot}")
 }
 
-/// The handoff the next main-chat message carries: its line (none for a move to another folder), `relay.recap` as it
-/// was owed, and the login it left.
+/// The handoff the next main-chat message carries: its line (none for a move to another folder or model), what the
+/// user changed, `relay.recap` as it was owed, and the login it left.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Owed {
     pub(super) line: Option<String>,
+    /// None in a row an older host kept: a folder move then was the only one owed without a line.
+    #[serde(default)]
+    change: Option<Change>,
     pub(super) from: String,
     pub(super) session: Option<String>,
     login: Option<String>,
 }
 
 impl Owed {
-    /// A move to another folder, told to the same login it left (`fallback::login::of`), not one down the chain.
-    pub(super) fn moved(&self, login: &str) -> bool {
-        self.line.is_none() && self.login.as_deref() == Some(login)
+    /// What the recap tells `login`: a move to another folder or model on the same login it left
+    /// (`fallback::login::of`) is its own conversation; anything else, one down the chain, another agent's.
+    pub(super) fn change(&self, login: &str) -> Change {
+        if self.line.is_none() && self.login.as_deref() == Some(login) {
+            self.change.unwrap_or(Change::Folder)
+        } else {
+            Change::Agent
+        }
     }
 }
 
@@ -68,7 +77,13 @@ pub(crate) fn owe_move(store: &Store, cfg: &BotConfig, session: Option<String>) 
     if store.kv_get(&key(&cfg.id)).is_some() {
         return Ok(());
     }
-    let owed = Owed { line: None, from: cfg.backend.clone(), session, login: Some(fallback::login::of(cfg)) };
+    let owed = Owed {
+        line: None,
+        change: Some(Change::Folder),
+        from: cfg.backend.clone(),
+        session,
+        login: Some(fallback::login::of(cfg)),
+    };
     store.kv_set(&key(&cfg.id), &serde_json::to_string(&owed)?)
 }
 
@@ -118,21 +133,22 @@ impl Actor {
         set_state(&mut data, State::Pending);
         // In the bot's own chat, whichever lane a running turn is in: the recap is of that chat.
         let Some(line) = self.main_line(&data) else { return };
-        self.keep(&Owed { line: Some(line), from, session, login: None });
+        self.keep(&Owed { line: Some(line), change: Some(Change::Agent), from, session, login: None });
         crate::analytics::agent_switched_by_user(&self.hub, &to.backend, to.login_profile.is_some());
     }
 
-    /// `Cmd::Reconfigure` to another folder: the agent starts again there in a new session (`restart_agent`), so the
-    /// next message carries a recap of the chat, as after a switch of login. No line: the chat shows the folder in
-    /// the bot's settings, not as a step of its conversation. A handoff already owed carries it as it is.
-    pub(in crate::agent::bot) fn moved_folder(&mut self) {
-        if self.owed().is_some() {
+    /// `Cmd::Reconfigure` to another folder or model (`change`) on the same login: the agent starts again in a new
+    /// session (`restart_agent`), so the next message carries a recap of the chat, as after a switch of login. No
+    /// line: the chat shows the folder or model in the bot's settings, not as a step of its conversation. A handoff
+    /// already owed carries it as it is; with no session and none owed there is no conversation to carry.
+    pub(in crate::agent::bot) fn changed_in_place(&mut self, change: Change) {
+        if self.owed().is_some() || (change == Change::Model && self.session_id.is_none()) {
             return;
         }
         self.owe_recap();
         let Some((from, session)) = self.relay.recap.clone() else { return };
         let login = Some(fallback::login::of(&self.cfg));
-        self.keep(&Owed { line: None, from, session, login });
+        self.keep(&Owed { line: None, change: Some(change), from, session, login });
     }
 
     fn keep(&self, owed: &Owed) {
@@ -159,5 +175,20 @@ impl Actor {
             self.hub.set_entry(id, &line.data);
         }
         super::park::logged(&self.base.id, "forget the owed handoff", self.hub.store.kv_delete(&key(&self.base.id)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_handoff_an_older_host_kept_is_still_owed() {
+        let parse = |v: &str| serde_json::from_str::<Owed>(v).expect("an older host's row parses");
+        let switch = parse(r#"{"line":"e1","from":"claude","session":"s1","login":null}"#);
+        assert_eq!(switch.change("codex"), Change::Agent);
+        let moved = parse(r#"{"line":null,"from":"claude","session":"s1","login":"claude"}"#);
+        assert_eq!(moved.change("claude"), Change::Folder);
+        assert_eq!(moved.change("codex"), Change::Agent, "carried down the chain, told as another agent");
     }
 }

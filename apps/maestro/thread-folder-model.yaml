@@ -1,0 +1,96 @@
+# New thread picks the folder and model a thread starts with, and a thread's chat switches its model
+# (docs/features/work.md#a-threads-model): the folder chip lists the bot's projects and its own folder, the model chip
+# opens the model panel; the thread's composer has a model chip of its own, and a pick there moves that thread alone.
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-folder-model \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-folder-model
+onFlowComplete:
+  - runScript:
+      file: thread-folder-model.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-folder-model.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          stopApp: true
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+          stopApp: true
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+# Its project (the home folder) is the default; its own folder is the other choice, then Browse other folders.
+- tapOn:
+    id: "thread-folder"
+- assertVisible: "Browse other folders"
+- tapOn: "Own folder"
+- waitForAnimationToEnd
+# A model ID the agent doesn't list, typed in the panel's search and picked from the row offered for it.
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
+- inputText: "e2e-thread"
+- tapOn: "(?-i).*Model ID"
+- runFlow: subflows/model-panel-close.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.message}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: thread-folder-model.js
+    env:
+      STEP: started
+      MODEL: e2e-thread
+# In the thread, its own model chip: a pick moves this thread, not its bot.
+- tapOn:
+    id: "thread-model"
+- runFlow: subflows/model-panel-shown.yaml
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
+- inputText: "e2e-switched"
+- tapOn: "(?-i).*Model ID"
+- runFlow: subflows/model-panel-close.yaml
+- runScript:
+    file: thread-folder-model.js
+    env:
+      STEP: switched
+      MODEL: e2e-switched
+- takeScreenshot: thread-folder-model
+- runFlow: subflows/thread-back.yaml

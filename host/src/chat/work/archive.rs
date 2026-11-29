@@ -239,9 +239,12 @@ pub fn older(hub: &Hub, only: Option<&str>, before: Option<i64>) -> Result<Value
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let runs_on = thread.as_ref().map(|c| tasks::agent_of(&hub.store, c));
+            let (runs_on, model) = thread.as_ref().map(|c| tasks::runs(&hub.store, c)).unzip();
             let status = task.status;
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            if let Some(on) = model.flatten() {
+                tasks::put_model(&mut row, on);
+            }
             row["botId"] = bot.into();
             row
         })

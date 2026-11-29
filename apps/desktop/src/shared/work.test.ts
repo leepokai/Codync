@@ -392,6 +392,14 @@ test('a task says where its thread works: its branch in a worktree, else its fol
   assert.deepEqual(whereLine(own, '/Users/u'), { kind: 'own', text: 'Own folder' }, 'the folder Codync made, not its path')
   assert.equal(wherePath(own), '/Users/u/.codync/threads/1', 'its path is still what the line copies')
   assert.equal(normalizeWork([{ id: 'a', status: 'working', folder: '/x' }])[0]!.ownFolder, false, 'an older host')
+  const [chosen, plain, older] = normalizeWork([
+    { id: 'm', status: 'working', model: { id: 'gpt-5', options: { effort: 'high', bad: 3 } }, loginProfile: 'work' },
+    { id: 'd', status: 'waiting', model: { id: null, options: {} }, loginProfile: '' },
+    { id: 'o', status: 'working' },
+  ])
+  assert.deepEqual([chosen!.model, chosen!.loginProfile], [{ id: 'gpt-5', options: { effort: 'high' } }, 'work'], 'a setting that is not text is left out')
+  assert.deepEqual([plain!.model, plain!.loginProfile], [{ id: null, options: {} }, undefined], "the agent's default model, on its default login")
+  assert.ok(!('model' in older!) && !('loginProfile' in older!), 'a host before threadModel names neither')
   // What the line copies is the thread's own folder, which is inside the worktree.
   assert.equal(wherePath(task('a', 'working', { folder: `${worktree.path}/web`, worktree })), `${worktree.path}/web`)
   assert.equal(wherePath(task('a', 'working', { worktree })), worktree.path, 'a host that names no folder')

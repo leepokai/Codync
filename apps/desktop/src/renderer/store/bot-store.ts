@@ -18,7 +18,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
@@ -274,6 +274,11 @@ export class BotStore extends BotSync {
   /** A thread without a bot sent no folder gets one of its own here (an older host: the home folder). */
   get givesThreadsOwnFolders() {
     return this.hello?.threadFolders === true
+  }
+
+  /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
+  get switchesThreadModels() {
+    return this.hello?.threadModel === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -635,6 +640,12 @@ export class BotStore extends BotSync {
   /** Stops one working task of the bot's box, or all of them without `taskId`. */
   stopWork(botId: string, taskId?: string) {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
+  }
+
+  /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
+   *  after the current turn, keeping the conversation. */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel) {
+    this.perform((c) => c.call('setThreadModel', { botId, taskId, model }))
   }
 
   /** Moves a waiting task to the front of the box. */

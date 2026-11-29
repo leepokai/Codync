@@ -634,6 +634,30 @@ async fn a_command_right_after_the_users_switch_leaves_the_recap_for_the_next_me
     wait_for(&host, &bot, "handed-off line", |e| state(e, "handedOff")).await;
 }
 
+#[tokio::test]
+async fn a_switch_of_model_carries_the_conversation_as_its_own_without_a_line() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    // The same login on another model: a new session, told the chat so far as its own.
+    host.call("updateBot", json!({"id": bot, "model": "bigger"})).await;
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(prompt.contains("<handoff>\nThis chat has been going on with you on another model"), "{prompt}");
+    assert!(prompt.contains("Fix the login tests") && !prompt.contains("another agent"), "{prompt}");
+    host.reply(&bot, "Thanks").await;
+    assert!(!last_prompt(&host, &bot, "primary").contains("<handoff>"), "carried once");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert!(!history["entries"].as_array().unwrap().iter().any(manual), "a model switch shows no line: {history}");
+
+    // A bot with no session yet has no conversation to carry.
+    let fresh = relay_bot(&host).await;
+    host.call("updateBot", json!({"id": fresh, "model": "bigger"})).await;
+    host.reply(&fresh, "Hello").await;
+    assert!(!last_prompt(&host, &fresh, "primary").contains("<handoff>"));
+}
+
 /// The host moves `bot`, which works in a project, to its own folder (`hub::projects::migrate`, at a host start):
 /// its store is set back to before projects, and the host starts again.
 async fn moved_home(host: &mut Host, bot: &str) {

@@ -323,8 +323,9 @@ private struct ThreadStatusLine: View {
     }
 }
 
-/// What a thread runs on, in its composer's row: the agent, then where it works unless that is its bot's own folder,
-/// which goes without saying (the desktop's).
+/// What a thread runs on, in its composer's row: the agent, or where the computer can switch it its model
+/// (`ThreadModelChip`), then where it works unless that is its bot's own folder, which goes without saying (the
+/// desktop's).
 struct ThreadComposerChips: View {
     let bot: Bot
     let task: WorkTask
@@ -333,12 +334,17 @@ struct ThreadComposerChips: View {
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                AgentIcon(registry: model.agentRegistry(agent), size: 14)
-                Text(model.backendName(agent)).font(.footnote).lineLimit(1)
+            // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
+            if model.switchesThreadModels, task.model != nil {
+                ThreadModelChip(botId: bot.id, task: task, agent: agent)
+            } else {
+                HStack(spacing: 6) {
+                    AgentIcon(registry: model.agentRegistry(agent), size: 14)
+                    Text(model.backendName(agent)).font(.footnote).lineLimit(1)
+                }
+                .foregroundStyle(Palette.secondary)
+                .accessibilityElement(children: .combine)
             }
-            .foregroundStyle(Palette.secondary)
-            .accessibilityElement(children: .combine)
             if !(bot.managedWorkspace && task.worktree == nil && task.folder == bot.cwd) {
                 WhereCopy(task: task).layoutPriority(-1)
             }

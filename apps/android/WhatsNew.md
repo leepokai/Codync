@@ -20,6 +20,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 關掉安裝畫面後安裝會在電腦上繼續，失敗可重試。
 - Thread 的 GitHub PR 顯示在上方，點一下打開。
 - 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
+- Routine 設定改成三組卡片，頻率和星期直接點選。
 
 ### en-US
 - New threads pick a folder and model; threads switch models.
@@ -29,5 +30,5 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot-less threads: Own folder, one No bot group.
 - Replies no longer overlap the message box.
 - Login profiles in Extensions; `/side` for busy bots.
-- Installs go on in the background.
+- Installs go on in the background; simpler routine editor.
 - Threads show their pull request; MCP threads their app.

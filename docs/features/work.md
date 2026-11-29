@@ -62,8 +62,8 @@ deleted with its transcript; one whose tasks went to the [archive](#older-thread
 
 The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, or Unlimited; 3 unless changed, `updateBot`). It is
 the only ceiling: the computer as a whole has none. Unlimited is `null` on the wire and in the stored config (a config
-saved without the field reads 3): the bot starts every task it can at once (`dispatch::free_seats` has no seat to
-count), still one thread at a time near the usage limit, and the bot's box lines say so. Apps offer it only where
+saved without the field reads 3): the bot starts every task it can at once (`dispatch::capacity` counts no seats: `free` is
+`usize::MAX`), still one thread at a time near the usage limit, and the bot's box lines say so. Apps offer it only where
 `hello.unlimitedThreads` is true; an app from before reads `null` as a host without the setting, so it hides **Threads
 at once**, never sends it and can't rewrite it, and counts the bot's threads as 3 (`2 / 3`, Free rows, Cut in, which
 the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back.

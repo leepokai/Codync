@@ -147,15 +147,16 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   network's computers. The bot editor's **Reachable by cloud assistants** switch stays on every client as a view of
   one row (`cloud:* → <bot> deny`): any paired device may add or remove that row only, as it may flip the switch now.
 - **Migration**, once at the first start of the new host (kv `access_migrated`), never widening what a sender could
-  already do on some path, and never producing `allow` (decision 1):
+  already do on some path, and never producing `allow` (decision 1). Every row is a cap on what the user's settings
+  allowed: migration never raises a level.
 
   | Today | Becomes |
   |---|---|
   | Cloud assistants off | nothing (`cloud:*` defaults to `deny`) |
-  | Cloud assistants on | `cloud:* → * auto` (decision 1: no migration or default ever produces `allow`; today's `message_bot` ran at `Access::Allow`, so its turns now run under the `auto` ceiling) |
+  | Cloud assistants on | `cloud:* → * min(auto, mcpMaxAccess, mcpCloudAccess when the user set it)` (decision 1: a cap, never a raise; today's `message_bot` ran at `Access::Allow`, so its turns now run under the `auto` ceiling at most) |
   | A bot with Reachable by cloud assistants off | `cloud:* → <bot> deny`, before the `*` row |
-  | Sessions here (message at `allow` today) | `session:* → * auto` on hosts that have any session; new installs get the `ask` default |
-  | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess, auto)`, and `allow` only for an app the user explicitly set to Full; `mcpCloudAccess` and `mcpLocalAccess` only lower the rows above if the user set them below the default |
+  | Sessions here | `session:* → * min(mcpLocalAccess, mcpMaxAccess, auto)`, `ask` with #649's defaults; new installs get the `ask` default |
+  | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess)` capped at `auto`, and `allow` only for an app the user explicitly set to Full; `mcpLocalAccess` and `mcpCloudAccess` feed the two rows above |
   | Each network's rules | moved as they are, tagged with the network |
 
   The old kv keys stay until the cleanup phase. `access_migrated` reports the counts.

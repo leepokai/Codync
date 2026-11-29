@@ -140,16 +140,16 @@ pub fn max_access(store: &Store) -> Level {
     level(store, MAX_KV, Level::Auto)
 }
 
-/// What a session on this computer that brings no token may do (default Ask). Not a boundary: any program of the
+/// What a session on this computer that brings no token may do (default Auto). Not a boundary: any program of the
 /// user's can read the computer's own token. It only keeps a session to the least it needs unless the user says more.
 pub fn local_access(store: &Store) -> Level {
-    level(store, LOCAL_KV, Level::Ask)
+    level(store, LOCAL_KV, Level::Auto)
 }
 
-/// What the user's cloud assistant may do here (default read only): its calls pass through the Codync cloud, which
+/// What the user's cloud assistant may do here (default Auto): its calls pass through the Codync cloud, which
 /// can read them.
 pub fn cloud_access(store: &Store) -> Level {
-    level(store, CLOUD_KV, Level::ReadOnly)
+    level(store, CLOUD_KV, Level::Auto)
 }
 
 /// `mcpAccess`: the computer's own levels.
@@ -263,13 +263,13 @@ pub fn command(token: &str) -> String {
 }
 
 /// `mcpClientCreate`: a new app, and its token, which is shown this once and never kept. What the grant leaves out
-/// is what every client gives a new app: Ask, threads on every bot and without one, for [`DEFAULT_DAYS`].
+/// is what every client gives a new app: Auto, threads on every bot and without one, for [`DEFAULT_DAYS`].
 pub fn create(hub: &Hub, grant: Grant) -> Result<(Value, String)> {
     let now = now_ms();
     let mut client = Client {
         id: uuid::Uuid::new_v4().to_string(),
         label: String::new(),
-        access: Level::Ask,
+        access: Level::Auto,
         scopes: vec![Scope::Threads],
         bots: vec!["*".into()],
         folders: Vec::new(),

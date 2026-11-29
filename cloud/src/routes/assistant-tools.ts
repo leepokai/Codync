@@ -102,7 +102,7 @@ const WORKER_TOOLS = [
     name: "worker_capabilities",
     title: "What you may do",
     description:
-      "What the user lets cloud assistants do on that computer (read only unless they raised it there): your level, the bots " +
+      "What the user lets cloud assistants do on that computer (Auto unless they changed it there): your level, the bots " +
       "and folders you may use, whether you may start threads without a bot, its coding agents, the approval levels and limits.",
     inputSchema: { type: "object", properties: { computer: COMPUTER } },
     annotations: READS,

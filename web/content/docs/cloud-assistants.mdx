@@ -28,7 +28,7 @@ The assistant opens Codync's sign-in page. Sign in with the account your compute
 - **List your bots**, with their names, descriptions, status and kind: a Codync bot, a Claude Code session, a Codex thread or a terminal. It can search them by name or description, or list only one kind.
 - **Message a bot**: it sends one bot a task, the way one bot asks another for help ([Teamwork](/docs/teamwork)). The bot works on it in its own chat.
 - **Read replies**: bots can take a few minutes, so the assistant comes back for the answer, for example when you ask it how the task went.
-- **Start and follow threads**, and run routines and workflows, at the level you allow for cloud assistants: Read only unless you change it ([MCP access](/docs/mcp-access)). It can't answer approvals.
+- **Start and follow threads**, and run routines and workflows, at the level you allow for cloud assistants: Auto unless you change it ([MCP access](/docs/mcp-access)). It can't answer approvals.
 
 If several of your computers are online, the assistant says which one a message is for. It reaches only the bots of computers where you turned cloud assistants on, and not hidden bots or groups.
 
@@ -48,4 +48,4 @@ In the bot's chat, the request shows as a row saying **Message from Cloud assist
 
 ## Privacy
 
-Unlike the encrypted connection between your devices and your computer, a cloud assistant's requests and the bots' replies pass through the Codync relay in readable form, over HTTPS. They also pass on what the assistant reads of your routines (their instructions and recent runs) and the list of your workflows, and, once you raise its level in MCP access (Read only by default), the threads it starts, step by step. The assistant's service (OpenAI, Anthropic or another) also sees them, as it does everything in that conversation. That's why it's off until you turn it on at the computer: the relay can't turn it on for you, and it only passes on requests from your own account. More in [Privacy](/docs/privacy).
+Unlike the encrypted connection between your devices and your computer, a cloud assistant's requests and the bots' replies pass through the Codync relay in readable form, over HTTPS. They also pass on what the assistant reads of your routines (their instructions and recent runs) and the list of your workflows, and, the threads it starts, step by step (its level in MCP access is Auto by default; Read only keeps it from starting any). The assistant's service (OpenAI, Anthropic or another) also sees them, as it does everything in that conversation. That's why it's off until you turn it on at the computer: the relay can't turn it on for you, and it only passes on requests from your own account. More in [Privacy](/docs/privacy).

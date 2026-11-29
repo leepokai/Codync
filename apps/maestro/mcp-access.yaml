@@ -55,7 +55,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.label}
     timeout: 20000
-- assertVisible: "Ask for every request · Expires in 30 days"
+- assertVisible: "Auto · Expires in 30 days"
 - takeScreenshot: mcp-access-list
 - tapOn:
     text: "Revoke access"

@@ -25,7 +25,7 @@ const INSTRUCTIONS =
   "message_bot to give it a self-contained task, and read_replies to collect its answer. Bots work in their own " +
   "folders with their own tools and can take minutes: after messaging one, tell the user what you asked for and " +
   "check read_replies when they come back or ask, instead of waiting in a loop. To run a coding agent yourself, " +
-  "call worker_capabilities (what the user lets you do on that computer: read only unless they raised it there), " +
+  "call worker_capabilities (what the user lets you do on that computer: Auto unless they changed it there), " +
   "then thread_launch, thread_wait and thread_read. Approvals are always the user's, in Codync. These calls pass " +
   "through the Codync cloud, which can read them: they are not end-to-end encrypted.";
 

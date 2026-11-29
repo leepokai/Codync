@@ -100,11 +100,11 @@ fn a_folder_an_app_may_use_is_real_and_never_codyncs_own() {
 }
 
 #[test]
-fn the_computers_levels_default_to_the_least_and_the_audit_keeps_no_arguments() {
+fn the_computers_levels_default_to_auto_never_full_and_the_audit_keeps_no_arguments() {
     let hub = hub();
     assert_eq!(
         (max_access(&hub.store), local_access(&hub.store), cloud_access(&hub.store)),
-        (Level::Auto, Level::Ask, Level::ReadOnly)
+        (Level::Auto, Level::Auto, Level::Auto)
     );
     set_levels(&hub.store, &json!({"cloud": "ask", "max": "full"})).unwrap();
     assert_eq!((max_access(&hub.store), cloud(&hub.store).approved), (Level::Full, Level::Ask));

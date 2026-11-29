@@ -18,11 +18,12 @@ Every call has a principal (`clients::Principal`):
 
 | Principal | How | Default level | Reaches |
 |---|---|---|---|
-| An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: Ask) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
-| A session on this computer | `codync-host mcp network` without a token | `mcpLocalAccess`, Ask | every bot; threads, routines, workflows |
-| The cloud assistant | the connector, after the account check | `mcpCloudAccess`, Read only | only bots with Reachable by cloud assistants on |
+| An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: Auto) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
+| A session on this computer | `codync-host mcp network` without a token | `mcpLocalAccess`, Auto | every bot; threads, routines, workflows |
+| The cloud assistant | the connector, after the account check | `mcpCloudAccess`, Auto | only bots with Reachable by cloud assistants on |
 
-Every principal is also held to the computer's maximum (`mcpMaxAccess`, Auto). A token lasts 30 days by default and
+Every principal is also held to the computer's maximum (`mcpMaxAccess`, Auto). Every default is Auto, never Full:
+Full is only ever given by hand. A token lasts 30 days by default and
 at most 90, and can be renewed or revoked. Revoked or expired tokens are refused with their own code. At most 50 apps.
 Any program the user runs can act as a session on this computer, which is why its level is a setting of its own.
 

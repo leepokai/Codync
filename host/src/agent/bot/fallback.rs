@@ -497,7 +497,7 @@ impl Actor {
         // A thread's offer to add a fallback is the user's to take, in its bot's chat; its own transcript keeps the
         // failure.
         // There it ends no turn of the bot's own: no `stopReason` (`codync-host send --wait` reads one as its end).
-        if self.cfg.is_thread()
+        if self.cfg.in_box()
             && let Some(offer) = data.as_object_mut().and_then(|d| d.remove("addFallback"))
         {
             self.add_for_user(

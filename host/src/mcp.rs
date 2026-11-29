@@ -92,8 +92,8 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync-workflows", crate::workflows::INSTRUCTIONS.to_owned(), crate::workflows::tool_list())
         }
         Server::Chat => {
-            let thread = crate::store::is_thread_id(&bot);
-            ("codync-chat", crate::chat::outbox::instructions(thread), chat_tools(thread))
+            let chat = ChatOf::of(&bot);
+            ("codync-chat", crate::chat::outbox::instructions(chat != ChatOf::Bot), chat_tools(chat))
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -165,9 +165,31 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     Ok(())
 }
 
-/// The `chat` server's tools, from each part of the host that answers them; a thread's (`thread`) without
-/// `work::chat_only`'s, with `ask_chat`.
-pub(crate) fn chat_tools(thread: bool) -> Value {
+/// Whose `chat` server it is, for what it lists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ChatOf {
+    Bot,
+    /// A thread of the bot's box.
+    Thread,
+    /// A group reply thread (`chat::group::thread`): a thread that answers a room, so it reacts there.
+    Room,
+}
+
+impl ChatOf {
+    pub(crate) fn of(bot: &str) -> Self {
+        if crate::store::is_room_id(bot) {
+            Self::Room
+        } else if crate::store::is_thread_id(bot) {
+            Self::Thread
+        } else {
+            Self::Bot
+        }
+    }
+}
+
+/// The `chat` server's tools, from each part of the host that answers them: a bot's all of them; a thread's only
+/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`.
+pub(crate) fn chat_tools(chat: ChatOf) -> Value {
     let mut tools = crate::chat::outbox::tools();
     if let Some(list) = tools.as_array_mut() {
         list.extend(crate::chat::artifacts::tools());
@@ -177,8 +199,8 @@ pub(crate) fn chat_tools(thread: bool) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
-        if thread {
-            list.retain(|tool| !crate::chat::work::chat_only(tool["name"].as_str().unwrap_or_default()));
+        list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
+        if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
         }
     }
@@ -363,11 +385,11 @@ mod tests {
 
     #[test]
     fn a_threads_chat_server_lists_only_what_a_thread_may_call() {
-        let names = |thread: bool| -> Vec<String> {
-            let tools = chat_tools(thread);
+        let names = |chat: ChatOf| -> Vec<String> {
+            let tools = chat_tools(chat);
             tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
         };
-        let (chat, thread) = (names(false), names(true));
+        let (chat, thread, room) = (names(ChatOf::Bot), names(ChatOf::Thread), names(ChatOf::Room));
         let kept =
             ["request_decision", "send_file", "publish_artifact", "list_artifacts", "start_dev_server", "ask_chat"];
         for kept in kept {
@@ -381,6 +403,9 @@ mod tests {
         }
         assert!(!told.contains("(pass)"), "{told}");
         assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
+        // A group reply thread reacts in its room, and has no task to ask its bot about.
+        assert!(room.iter().any(|n| n == "react") && !room.iter().any(|n| n == "ask_chat" || n == "send_message"));
+        assert_eq!(ChatOf::of("thread-room-g.b"), ChatOf::Room);
     }
 
     #[test]

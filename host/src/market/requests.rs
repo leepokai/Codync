@@ -52,6 +52,8 @@ pub fn tools() -> Value {
 
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
     hub.store.bot(bot)?.filter(|b| !b.deleted && !b.config.is_group()).ok_or_else(|| anyhow!("unknown bot"))?;
+    // A card a group reply thread raises in its room is its bot's: the bot's connectors change, and the room shows who.
+    let asker = if crate::store::is_room_id(bot) { crate::chat::work::owner(&hub.store, bot) } else { bot.to_owned() };
     match name {
         "search_connectors" => super::browse_connectors(&hub.store, text(args, "query")?, "").await,
         "list_connectors" => super::list_connectors(&hub.store),
@@ -67,8 +69,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .add_entry(
                     &lane,
                     EntryKind::Notice,
-                    hub.store.max_turn(bot),
-                    &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":bot}}),
+                    hub.store.max_turn(&asker),
+                    &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":asker}}),
                 )
                 .ok_or_else(|| anyhow!("Could not save login request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
@@ -87,8 +89,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .and_then(|v| v["items"].as_array()?.iter().find(|t| t["slug"] == toolkit.as_str()).cloned());
             let title = listed.as_ref().and_then(|t| t["name"].as_str()).unwrap_or(&toolkit).to_owned();
             let logo = listed.as_ref().map_or(Value::Null, |t| t["logo"].clone());
-            let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(bot),&json!({"text":reason,"connectionRequest":{
-                "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":bot,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
+            let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(&asker),&json!({"text":reason,"connectionRequest":{
+                "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":asker,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
             }})).ok_or_else(|| anyhow!("Could not save connection request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
         }
@@ -120,7 +122,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             }
             let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
             let request = json!({"kind":if secret {RequestKind::Secret} else {RequestKind::Connection}, "status":RequestStatus::Pending, "title":title,
-                "registryName":registry, "connectorId":installed, "botId":bot,
+                "registryName":registry, "connectorId":installed, "botId":asker,
                 "field":if secret {args["field"].clone()} else {Value::Null},
                 "location":if secret {args["location"].clone()} else {Value::Null}});
             let reason: String = text(args, "reason")?.chars().take(400).collect();
@@ -128,7 +130,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .add_entry(
                     &lane,
                     EntryKind::Notice,
-                    hub.store.max_turn(bot),
+                    hub.store.max_turn(&asker),
                     &json!({"text":reason,"connectionRequest":request}),
                 )
                 .ok_or_else(|| anyhow!("Could not save connection request"))?;
@@ -256,9 +258,23 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, note: String) -> Result<Value> 
         &json!({"text":note,"status":"queued","from":"host"}),
     )?;
     if added {
-        hub.send_cmd(&bot, Cmd::Send { lane, entry_id: ack.id, text: note })?;
+        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text: note })?;
     }
     Ok(json!({"entry":entry}))
+}
+
+/// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its reply thread there, which asked, set
+/// up as the bot is now (`chat::group::thread`).
+fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
+    if !hub.store.bot(&e.bot_id)?.is_some_and(|row| row.config.is_group()) {
+        return Ok(bot.to_owned());
+    }
+    let member = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("Unknown bot"))?.config;
+    let group = hub.store.bot(&e.bot_id)?.map(|row| row.config.members).unwrap_or_default();
+    if !group.iter().any(|m| m == bot) {
+        bail!("The requesting bot left the group");
+    }
+    Ok(crate::chat::group::thread::sync(hub, &e.bot_id, &member)?.0)
 }
 
 #[cfg(test)]
@@ -310,6 +326,38 @@ pub(super) mod tests {
         let history = hub.store.history("bot", i64::MAX, 100).unwrap();
         assert_eq!(history.iter().filter(|e| e.id == format!("connection-ack-{id}")).count(), 1);
         assert!(!serde_json::to_string(&history).unwrap().contains("test-private-key"));
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A request a member makes from its reply thread in a group is the member's, in the room.
+    #[tokio::test]
+    async fn a_request_from_a_group_reply_thread_is_its_bots_in_the_room() {
+        let (hub, dir) = fixture();
+        let group = hub
+            .create_bot(
+                serde_json::from_value(json!({"id":"","kind":"group","name":"Crew","members":["bot"]})).unwrap(),
+            )
+            .unwrap();
+        let group = group["id"].as_str().unwrap().to_owned();
+        let member = hub.store.bot("bot").unwrap().unwrap().config;
+        let (thread, ..) = crate::chat::group::thread::sync(&hub, &group, &member).unwrap();
+        hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
+        let r = call(
+            &hub,
+            &thread,
+            "request_secret",
+            &json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect the test service"}),
+        )
+        .await
+        .unwrap();
+        let id = r["requestId"].as_str().unwrap();
+        let card = hub.store.entry(id).unwrap();
+        assert_eq!((card.bot_id.as_str(), &card.data["connectionRequest"]["botId"]), (group.as_str(), &json!("bot")));
+        finish(&hub, &json!({"entryId":id,"value":"test-private-key"})).await.unwrap();
+        assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
+        let synced = hub.store.bot(&thread).unwrap().unwrap().config;
+        assert!(synced.connectors.contains(&"fixture".to_owned()), "its reply thread goes on with the connector");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

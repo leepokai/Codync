@@ -120,7 +120,7 @@ import kotlinx.coroutines.delay
                 if (loaded) Box(Modifier.padding(horizontal = 2.dp)) { TriggerNote(schedule.kind, routine, current, previewError) }
             }
             // The folder row only from a host that has it (its hello says).
-            RunSettings(draft.folder, state.routineFolders, draft.timeoutSeconds.toLongOrNull() ?: 3600L,
+            RunSettings(draft.folder, state.routineFolders, draft.timeoutSeconds.toLongOrNull() ?: 3600L, routine?.timeoutSeconds?.toLong(),
                 { draft = draft.copy(timeoutSeconds = it.toString()) }, { choosingFolder = true }) { draft = draft.copy(folder = null) }
         }
         }
@@ -213,14 +213,17 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
     }
 }
 
-/** How a run works: its folder (when `showsFolder`) and its time limit. */
-@Composable private fun RunSettings(folder: String?, showsFolder: Boolean, timeout: Long, changeTimeout: (Long) -> Unit, openFolder: () -> Unit,
+/**
+ * How a run works: its folder (when `showsFolder`) and its time limit. `saved` is the routine's own timeout, offered
+ * among the durations so picking another one can be undone.
+ */
+@Composable private fun RunSettings(folder: String?, showsFolder: Boolean, timeout: Long, saved: Long?, changeTimeout: (Long) -> Unit, openFolder: () -> Unit,
     clearFolder: () -> Unit) {
     CardSection("Run settings") {
         if (showsFolder) row(onClick = openFolder) { FolderRow(folder, clearFolder) }
         row {
             ValueRow("Timeout") {
-                ChoicePicker(timeout, routineTimeoutChoices(timeout).map { it to timeoutWords(it.toString(), appLocale()) }, changeTimeout, label = "Timeout")
+                ChoicePicker(timeout, routineTimeoutChoices(saved).map { it to timeoutWords(it.toString(), appLocale()) }, changeTimeout, label = "Timeout")
             }
         }
     }

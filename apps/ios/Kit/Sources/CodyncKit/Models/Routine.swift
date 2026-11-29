@@ -42,10 +42,11 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
 
     /// The timeouts the phones offer (seconds), 1 minute to the host's 24-hour limit; a routine's own other
     /// value (one typed on the desktop, or set by the bot) is kept among them, in order.
-    public static func timeoutChoices(current: Int?) -> [Int] {
+    /// `saved` is the routine's stored timeout, so picking another one can be undone in the same editor.
+    public static func timeoutChoices(saved: Int?) -> [Int] {
         let presets = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
-        guard let current, current > 0, !presets.contains(current) else { return presets }
-        return (presets + [current]).sorted()
+        guard let saved, saved > 0, !presets.contains(saved) else { return presets }
+        return (presets + [saved]).sorted()
     }
 }
 

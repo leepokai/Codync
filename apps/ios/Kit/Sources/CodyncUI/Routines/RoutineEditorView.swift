@@ -121,7 +121,7 @@ struct RoutineEditorView: View {
             CardSection("Run settings") {
                 if model.hello?.routineFolder == true { folderRow }
                 ValueRow("Timeout") {
-                    ChoicePicker(selection: $timeout, options: Routine.timeoutChoices(current: timeout).map {
+                    ChoicePicker(selection: $timeout, options: Routine.timeoutChoices(saved: routine?.timeoutSeconds).map {
                         (id: $0, label: Routine.timeoutText(String($0), locale: locale))
                     })
                 }

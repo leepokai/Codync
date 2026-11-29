@@ -34,7 +34,7 @@ When you send a message, the group runs a round of answers:
 2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
 3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
 4. **More rounds.** If anyone spoke, another round follows, so members can answer each other. A member that @-mentions another brings it into the next round.
-5. **The end.** The exchange stops after three rounds, ten replies in all, or a round where every member passes.
+5. **The end.** The exchange stops after three rounds, fifteen replies in all, or a round where every member passes. A group also pauses automatically at twelve replies in any minute, or when two bots keep answering each other with the same content. A pause shows a [Watchdog] notice; send a new message to resume. Replies from members that were busy or took longer than ten minutes count towards both limits too.
 
 Each member's reply is the one message the room sees. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. Open **Full conversation** to see its steps.
 

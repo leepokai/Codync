@@ -602,7 +602,7 @@ mod tests {
         let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
         let kept = [kept.id];
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "sessions, calls and rooms");
-        assert_eq!(ids(s.conversation_since("b1", 0, 10).unwrap()), kept, "dreaming");
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
         assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "the next side question's snapshot");
     }

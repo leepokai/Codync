@@ -8,6 +8,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.55.0
 ### zh-Hant
+- 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。
+- 在 thread 裡點輸入框旁的模型，就能替這個 thread 換模型和 effort，跟在 bot 的聊天裡一樣；下一輪起就用新模型。
 - 在 thread 裡，Claude Code 在背景執行的指令、workflow 和監看會顯示在輸入框上方的膠囊：「背景 ·」加上正在跑的項目（例如 workflow 的名稱和目前步驟）與時間。背景工作跑完前，這個工作會一直保持進行中，跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
 - 選擇模型的畫面上方改成 iOS 原生的標題列：左邊是關閉，中間是目前的 agent 和帳號（點一下可切換 agent 或登入設定檔），右邊是搜尋。
 - 選擇模型畫面底下的「推理強度」改用 iOS 原生的分段滑桿，每一段都有刻度和觸感回饋；右邊直接顯示目前的程度。「快速模式」改成開關。
@@ -23,8 +25,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
 - 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
 - 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
+- bot 設定的「同時幾個 thread」在 6 之後多了「不限」：工作一交給 thread 就馬上開始，接近用量上限時仍會一次只跑一個。
+- Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊：編號、狀態（審查中、草稿、已合併、已關閉）和檢查結果；點一下就在瀏覽器打開。Threads 清單長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
+- 設定或編輯 Routine 的畫面重新整理成三組卡片：名稱與指示、執行時間、執行設定。重複頻率和星期直接點選，下方以一句話顯示何時執行（例如「每個工作日 09:00 · Asia/Taipei」）和下次執行時間；逾時改成從 1 分鐘到 24 小時的選單。bot 詳細資訊裡的 Routine 清單也改成一張卡片。
 
 ### en-US
+- New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
+- In a thread, tap the model beside the message box to switch that thread's model and effort, as in a bot's chat; it uses the new model from its next turn.
 - In a thread, what Claude Code runs in the background (a command, a workflow, a monitor) shows in a capsule above the message box: Background · what runs, such as the workflow's name and its current step, with the time. The task stays in progress until that work finishes; then Claude Code picks it up by itself, and its last reply is the task's report.
 - The model picker's top bar is now iOS's own: Close on the left, the agent and its account in the middle (tap to switch agent or login profile), and Search on the right.
 - Effort in the model picker is now iOS's own stepped slider, with a tick and a tap at each level; the level it runs at shows beside its name. Fast mode is a switch.
@@ -40,3 +47,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
 - In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
 - With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
+- Threads at once in a bot's settings goes one step past 6 to Unlimited: every task starts as soon as the bot hands it over, still one at a time near the usage limit.
+- A thread's GitHub pull request shows at the top beside Details: its number, state (In review, Draft, Merged, Closed) and checks; tap it to open it in the browser. Touch and hold a thread on Threads for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
+- Setting up or editing a routine is now three groups: name and instruction, when to run, and run settings. Tap how often it repeats and the weekday, and a sentence under them says when it runs ("Every weekday at 09:00 · Asia/Taipei") with the next run; the timeout is a menu from 1 minute to 24 hours. A bot's routines in its details are now one card.

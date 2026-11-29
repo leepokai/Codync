@@ -36,8 +36,9 @@ pub const MAX_CARD_DETAIL: usize = 2000;
 pub const INSTRUCTIONS: &str = "You manage the user's team of Codync bots. list_team shows every bot's setup and \
 routines, yours and hidden bots included. create_bot adds a bot, which can manage the team too; update_bot changes a \
 bot's name, instructions, model and its settings (effort…), fallbacks, avatar, routines, visibility or pause, yours included \
-(a new model of your own takes effect after this turn; a field you leave out keeps its saved value, and what you \
-send is checked against the model it will run on). A paused bot answers nothing and spends nothing until it is \
+(a new model of your own takes effect after this turn; a field you leave out keeps its saved value, except the model's \
+settings: switching the model clears them, so send modelOptions in the same change to keep an \
+effort, and what you send is checked against the model it will run on). A paused bot answers nothing and spends nothing until it is \
 resumed, so pausing stops its credits. list_models shows the model ids an agent offers, each with its settings, for \
 picking a bot's model, its modelOptions or a fallback's model — pass botId to use a managed bot's agent, or query \
 to match by name. validateOnly checks a change and returns whether it is valid, without applying it or asking. Each \
@@ -106,7 +107,7 @@ pub fn tools() -> Value {
         "name": {"type": "string", "description": format!("At most {MAX_NAME_CHARS} characters.")},
         "instructions": {"type": "string", "description": format!("Standing instructions: what the bot is for and rules that always apply, at most {MAX_INSTRUCTIONS_CHARS} characters. When the user approves your changes, their card shows at most {MAX_CARD_DETAIL} characters of the whole change, routines included.")},
         "model": {"type": "string", "description": "The agent's model id, as list_models shows; empty for the agent's default."},
-        "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's settings by id, as list_team shows them (Claude's effort, Codex's reasoning_effort…), each one of the values the agent lists for that model. Replaces them all; empty for the model's defaults."},
+        "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's settings by id, as list_team shows them (Claude's effort, Codex's reasoning_effort…), each one of the values the agent lists for that model. Replaces them all; empty for the model's defaults. A change that switches the model and leaves them out clears them: they belong to the model."},
         "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string", "description": "A model id list_models shows for that agent; leave out for its default."}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); each a different agent, not the bot's own. Replaces the list; empty removes it."},
         "avatarColor": {"type": "string", "enum": AVATAR_COLORS},
         "avatarShape": {"type": "string", "enum": AVATAR_SHAPES},
@@ -150,7 +151,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "update_bot",
-            "description": "Change a bot's setup, yours included, or save routines for it. Only what you pass changes. Returns its setup.",
+            "description": "Change a bot's setup, yours included, or save routines for it. Only what you pass changes, except the model's settings, which a change of the model clears. Returns its setup.",
             "inputSchema": {"type": "object", "properties": setup, "required": ["botId"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": true},
         },
@@ -302,7 +303,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     fields.insert("backend".into(), cfg.backend.clone().into());
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
-    let detail = describe(&hub.store, &fields, &lines);
+    let detail = describe(&hub.store, &fields, &lines, false);
     approve(hub, &manager.caller, format!("Create bot {name}"), detail, deadline).await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let (created, saved) = {
@@ -343,9 +344,12 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
-    // The settings the change leaves, not only the ones it sends: a model change keeps the bot's saved settings
-    // (`hub::patch`), so they are the ones checked against the model it will run on.
-    let options = options_after(&fields, &target);
+    // The card says the settings go only when this change actually moves the model.
+    let model_moves = !fields.contains_key("modelOptions") && model != target.model.as_deref();
+    // The settings the change checks: the ones it sends, else none. A model change starts that model's settings
+    // afresh (`hub::patch` clears them), and one that leaves the model alone leaves settings that were checked when
+    // they were set, so a change that sends no settings never asks about the old model's.
+    let options = fields.get("modelOptions").and_then(Value::as_object);
     let fallbacks: Vec<Fallback> =
         serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
@@ -357,7 +361,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         checks::Models {
             set: fields.get("model").and_then(Value::as_str),
             effective: model,
-            options: options.as_ref(),
+            options,
             fallbacks: &fallbacks,
         },
         deadline,
@@ -389,7 +393,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     }
     checked?;
     let seen = writes::Seen::of(hub, &target);
-    let detail = describe(&hub.store, &fields, &lines);
+    let detail = describe(&hub.store, &fields, &lines, model_moves);
     approve(hub, &manager.caller, format!("Change bot {}", target.name), detail, deadline).await?;
     let audited_fields = fields.clone();
     let mut changed: Vec<String> =
@@ -425,7 +429,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         // or a refusal never reaches this point. Routines count here too: a manager that changed nothing but
         // routines made a change, so it is audited like one.
         if let Ok(after) = agent_bot(hub, &id) {
-            audit_change(hub, &manager.bot, &target, &after, &audited_fields, routines_saved);
+            audit_change(hub, &manager.bot, &target, &after, &audited_fields, routines_saved, model_moves);
         }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
@@ -445,6 +449,7 @@ fn audit_change(
     after: &BotConfig,
     fields: &Map<String, Value>,
     routines_saved: usize,
+    model_moves: bool,
 ) {
     let mode = if hub.ceilings.approves_by_itself(source) { "auto" } else { "approved" };
     let on = |m: &Option<String>| m.as_deref().unwrap_or("the agent's default").to_owned();
@@ -490,6 +495,18 @@ fn audit_change(
             }
             _ => moves.push((*key).to_owned()),
         }
+    }
+    // A model change clears the settings it left behind (`hub::patch`), though no field names them: without this
+    // line the target's timeline and the event would show a model move and no reset.
+    // Only a setting that says something is worth a line: an empty map (or one an older app left with an empty id)
+    // records no reset the user would notice.
+    let clearable = before.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
+    if model_moves && clearable {
+        let settings = |options: &std::collections::BTreeMap<String, String>| {
+            options.iter().map(|(id, value)| format!("{id}={value}")).collect::<Vec<_>>().join(", ")
+        };
+        names.push("modelOptions");
+        moves.push(format!("modelOptions: {} -> default (the model changed)", settings(&before.model_options)));
     }
     // A routines-only change has no config field in `fields`, and is a change all the same: the notice the target's
     // timeline gets waits below on `moves`, so without this line it had neither the audit entry nor the event.
@@ -612,21 +629,6 @@ fn model_after<'a>(fields: &'a Map<String, Value>, stored: Option<&'a str>) -> O
     fields.get("model").map_or(stored, Value::as_str)
 }
 
-/// The model settings a change leaves a bot on: the ones it sends, else, on a model change, the bot's saved ones
-/// (`hub::patch` keeps them). Nil when it touches neither the model nor its settings, so a change of a name or an
-/// avatar checks no list. The settings are checked against the model the change puts the bot on. A custom-command
-/// bot's list is its own to answer (`checks::change`): its saved settings aren't checked against a list that doesn't
-/// exist, and its model is taken as it comes.
-fn options_after(fields: &Map<String, Value>, target: &BotConfig) -> Option<Map<String, Value>> {
-    if let Some(sent) = fields.get("modelOptions") {
-        return sent.as_object().cloned();
-    }
-    // A setup change never carries a command (it isn't one of its fields), so only the bot's own says it runs one.
-    let custom = target.command.as_deref().is_some_and(|command| !command.trim().is_empty());
-    (fields.contains_key("model") && !custom && !target.model_options.is_empty())
-        .then(|| target.model_options.iter().map(|(id, value)| (id.clone(), Value::String(value.clone()))).collect())
-}
-
 /// `routines` for `bot` (empty for a new one), checked the way `save_routine` checks them, with a line for each on the
 /// approval card.
 fn routines(hub: &Hub, bot: &str, args: &Value) -> Result<(Vec<Value>, Vec<String>)> {
@@ -652,7 +654,12 @@ fn routines(hub: &Hub, bot: &str, args: &Value) -> Result<(Vec<Value>, Vec<Strin
 }
 
 /// What a change sets, for its approval card: a line per field, then the routines and the instructions in full.
-fn describe(store: &crate::store::Store, fields: &Map<String, Value>, routines: &[String]) -> String {
+fn describe(
+    store: &crate::store::Store,
+    fields: &Map<String, Value>,
+    routines: &[String],
+    model_moves: bool,
+) -> String {
     let mut lines: Vec<String> = FIELDS
         .iter()
         .filter(|(key, _)| *key != "description")
@@ -678,6 +685,11 @@ fn describe(store: &crate::store::Store, fields: &Map<String, Value>, routines: 
         .collect();
     if !routines.is_empty() {
         lines.push(format!("Routines:\n{}", routines.join("\n")));
+    }
+    // A model change clears the saved settings (`hub::patch`) though no field names them: the card says so, or the
+    // user approves a reset it never showed.
+    if model_moves {
+        lines.push("Model settings: default (a model change clears the saved ones)".to_owned());
     }
     if let Some(instructions) = fields.get("description").and_then(Value::as_str) {
         lines.push(format!("Instructions:\n{}", if instructions.is_empty() { "(none)" } else { instructions }));

@@ -309,6 +309,12 @@ internal fun AppState.withThreadKeepDays(days: Int): AppState {
 
 internal fun AppState.heardThreadKeepDays(days: Int): AppState = withThreadKeepDays(days).droppingOlderThreads()
 
+/** Whether the bot is paused (iOS `setPaused`): it answers nothing and spends nothing until it is resumed. Only the
+ *  flag goes, like the memory switches: a settings save carries the value its form loaded, which would overwrite a
+ *  pause set on another device. */
+internal fun AppStore.setPaused(bot: Bot, paused: Boolean) =
+    command("updateBot", buildJsonObject { put("id", bot.id); put("paused", paused) }, "pause:" + bot.id)
+
 /** Whether the bot's harness keeps its own memory on beside Codync's (iOS `setHarnessMemory`). */
 internal fun AppStore.setHarnessMemory(bot: Bot, on: Boolean) =
     command("updateBot", buildJsonObject { put("id", bot.id); put("harnessMemory", on) }, "memory:" + bot.id)

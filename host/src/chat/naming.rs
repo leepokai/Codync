@@ -46,7 +46,13 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     if turns.len() < NAME_AFTER {
         return Ok(());
     }
-    let raw = crate::chat::oneshot::one_shot(hub, &cfg, SYSTEM_PROMPT, &user_prompt(&turns)).await?;
+    let raw = match crate::chat::oneshot::one_shot(hub, &cfg, SYSTEM_PROMPT, &user_prompt(&turns)).await {
+        Ok(raw) => raw,
+        // A pause landed while the agent or its session was set up: nothing was spent, and the turns stay
+        // recorded; the next turn's naming picks them up.
+        Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => return Ok(()),
+        Err(error) => return Err(error),
+    };
     let Some(name) = parse(&raw) else {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());

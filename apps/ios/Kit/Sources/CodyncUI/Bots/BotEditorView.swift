@@ -257,10 +257,12 @@ struct BotSettingsForm: View {
             }
 
             CardSection("Activity", fold: "bot.activity") {
-                // Only from a host that has it (its bots say): an older one would take the switch and ignore it.
-                if model.bots.values.contains(where: { $0.paused != nil }) {
+                // Only from a host that has it (its bots say): an older one would take the switch and ignore it. Its
+                // own command, not a field of this draft: a save of another setting would carry the value the form
+                // loaded over a pause set on another device.
+                if let bot, bot.paused != nil {
                     SwitchRow("Paused", detail: "It answers nothing and spends nothing until you resume it: new messages are refused, and its queued routine runs are cancelled.",
-                              isOn: Binding(get: { draft.paused ?? false }, set: { draft.paused = $0 }))
+                              isOn: Binding(get: { bot.paused ?? false }, set: { model.setPaused(bot, $0) }))
                 }
                 SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
                           isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))

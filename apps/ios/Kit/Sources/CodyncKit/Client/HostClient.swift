@@ -283,6 +283,14 @@ public extension HostClient {
         return res.bot
     }
 
+    /// Pauses or resumes the bot: it answers nothing and spends nothing until it is resumed. Only the flag goes, so a
+    /// save of another setting (which carries the value its form loaded) can never put a pause back or take one away.
+    func pauseBot(_ botId: String, paused: Bool) async throws {
+        struct Pause: Encodable { let id: String; let paused: Bool }
+        struct Res: Decodable { var bot: Bot }
+        let _: Res = try await call("updateBot", Pause(id: botId, paused: paused))
+    }
+
     func updateBot(_ draft: BotDraft) async throws -> Bot {
         struct Res: Decodable { var bot: Bot }
         let res: Res = try await call("updateBot", BotUpdate(draft: draft))

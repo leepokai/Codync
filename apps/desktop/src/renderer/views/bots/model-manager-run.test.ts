@@ -132,6 +132,43 @@ test('a pause batch counts each row once, and a hidden row is left alone', async
   assert.equal(hidden.calls.length, 0, 'a bot the filter hides is never sent a write')
 })
 
+test('a pause whose computer never woke is an error for a row still shown', async () => {
+  const { item, calls } = row('b1', () => ({ bot: { paused: true } }), {
+    before: async () => {
+      throw new Error('Your computer is offline.')
+    },
+  })
+  const { run } = started()
+  const reported: Record<string, BatchOutcome> = {}
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 0, error: 1 })
+  assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
+  assert.deepEqual(calls, [])
+})
+
+test('a pause whose computer never woke for a row the filter has since hidden is left alone', async () => {
+  let shown = new Set(['mac/b1'])
+  const { item, calls } = row('b1', () => ({ bot: { paused: true } }), {
+    before: async () => {
+      // The filter hides the row while its link is still waking, then the wait fails.
+      shown = new Set()
+      throw new Error('Your computer is offline.')
+    },
+  })
+  const { run } = started()
+  const reported: Record<string, BatchOutcome> = {}
+  const tally = await pauseBatch([item], true, run, () => shown, words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 }, 'a hidden row is not a failure')
+  assert.deepEqual(reported, {}, 'a hidden row is not drawn')
+  assert.deepEqual(calls, [])
+})
+
 test('a pause whose run went stale while the link woke never writes, even though the host would answer', async () => {
   const { runs, run } = started()
   const { item, calls } = row('b1', () => ({ bot: { paused: true } }), { before: async () => runs.cancel() })
@@ -232,6 +269,65 @@ test('a bot the filter hides is never read or written by an apply', async () => 
 
   assert.equal(tally.applied, 1)
   assert.deepEqual(hidden.calls, [])
+})
+
+test('an apply whose computer never woke is a save error for a row still shown', async () => {
+  const { item, calls } = row('b1', () => ({ bot: {} }), {
+    before: async () => {
+      throw new Error('Your computer is offline.')
+    },
+  })
+  const { run } = started()
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, {
+    requested: 1,
+    applied: 0,
+    failed: 1,
+    modelMissing: 0,
+    catalogUnreadable: 0,
+    settingsRejected: 0,
+    hostGuard: 0,
+    saveError: 1,
+  })
+  assert.deepEqual(appliedKeys, [])
+  assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
+  assert.deepEqual(calls, [])
+})
+
+test('an apply whose computer never woke for a row the filter has since hidden is left alone', async () => {
+  let shown = new Set(['mac/b1'])
+  const { item, calls } = row('b1', () => ({ bot: {} }), {
+    before: async () => {
+      // The filter hides the row while its link is still waking, then the wait fails.
+      shown = new Set()
+      throw new Error('Your computer is offline.')
+    },
+  })
+  const { run } = started()
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, {
+    requested: 1,
+    applied: 0,
+    failed: 0,
+    modelMissing: 0,
+    catalogUnreadable: 0,
+    settingsRejected: 0,
+    hostGuard: 0,
+    saveError: 0,
+  }, 'a hidden row is not a failure')
+  assert.deepEqual(appliedKeys, [])
+  assert.deepEqual(reported, {}, 'a hidden row is not drawn')
+  assert.deepEqual(calls, [])
 })
 
 test('an apply that went stale while the link woke never writes, and its rows are the remainder', async () => {

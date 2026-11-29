@@ -107,11 +107,21 @@ export const pauseBatch = async (
     if (!run.live()) return tally
     const key = refKey(item.ref)
     if (remainingTargets([item], shownNow()).length === 0) continue
+    let client: Awaited<ReturnType<RosterItem['store']['ready']>>
     try {
-      const client = await item.store.ready()
-      // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
-      if (!run.live()) continue
+      client = await item.store.ready()
+    } catch (e) {
+      // The link never woke. A bot the filter hid while it was waking is left alone, like one hidden before the
+      // wait, so its failure is not counted. Nothing was sent, so this is the only place a wake failure lands.
       if (remainingTargets([item], shownNow()).length === 0) continue
+      countFailure(tally, 'error')
+      if (run.live()) report(key, { ok: false, text: words.error(e) })
+      continue
+    }
+    // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
+    if (!run.live()) continue
+    if (remainingTargets([item], shownNow()).length === 0) continue
+    try {
       const res = await client.call('updateBot', pausePatch(item.ref.botId, paused))
       // The host has already answered. Count that echo even if the sheet closed while it was in flight.
       const result = countedPause(pauseEcho(paused, res).applied, run.live())
@@ -189,24 +199,28 @@ export const applyBatch = async (
       report(key, { ok: false, text: words.guard(row.item.computer.name) })
       continue
     }
+    // The patch pins the login whose catalog was checked. The host requires that login to still be current under
+    // the save lock, so a change from another window or device is never overwritten.
+    const patch = applyPatch(row.item, plan)
+    let client: Awaited<ReturnType<RosterItem['store']['ready']>>
     try {
-      // The patch pins the login whose catalog was checked. The host requires that login to still be current under
-      // the save lock, so a change from another window or device is never overwritten.
-      const patch = applyPatch(row.item, plan)
-      await row.item.store
-        .ready()
-        .then((client) => {
-          // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
-          if (!run.live()) return 'skipped'
-          if (remainingTargets([row.item], shownNow()).length === 0) return 'skipped'
-          return client.call('updateBot', patch).then((): 'sent' | 'skipped' => 'sent')
-        })
-        .then((sent) => {
-          if (sent !== 'sent') return
-          countApplied(tally)
-          appliedKeys.push(key)
-          if (run.live()) report(key, { ok: true, text: words.applied })
-        })
+      client = await row.item.store.ready()
+    } catch (e) {
+      // The link never woke. A row the filter hid while it was waking is left alone, like one hidden before the
+      // wait, so its failure is not counted. Nothing was sent, so this is the only place a wake failure lands.
+      if (remainingTargets([row.item], shownNow()).length === 0) continue
+      countFailure(tally, 'saveError')
+      if (run.live()) report(key, { ok: false, text: words.error(e) })
+      continue
+    }
+    // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
+    if (!run.live()) continue
+    if (remainingTargets([row.item], shownNow()).length === 0) continue
+    try {
+      await client.call('updateBot', patch)
+      countApplied(tally)
+      appliedKeys.push(key)
+      if (run.live()) report(key, { ok: true, text: words.applied })
     } catch (e) {
       countFailure(tally, 'saveError')
       if (run.live()) report(key, { ok: false, text: words.error(e) })

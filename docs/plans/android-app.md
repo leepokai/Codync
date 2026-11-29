@@ -78,6 +78,10 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   (the card shows *Downloaded*); shared copies are deleted after a day (`AppStoreFiles.kt`,
   `AttachmentFiles.kt`).
 - **Pull to refresh** on the roster and in Computer management uses the chat's indicator; iOS uses the system one.
+- **Switches, page tabs and bot settings** keep the design module's look (the ink switch, pill tabs, outlined cards in
+  bot settings): the iPhone uses Apple's system controls there (the green
+  `Toggle`, the segmented control, an inset-grouped `List`, a navigation bar with Liquid Glass), which Android
+  has no counterpart for without Material ([UI conventions](../design/ui-conventions.md)).
 - **A task's thread** (`ThreadChat.kt`, the chat's form, as the iPhone's `ThreadChatView`): the same rules (`core/Work.kt`), no known gap.
 - **The saved conversation across updates**: the mirror is a database of every row paged in, stored as the
   computer sent it, so a new app or host version keeps all of it and takes the events again onto it, as the iPhone

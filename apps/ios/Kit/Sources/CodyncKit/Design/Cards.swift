@@ -47,14 +47,11 @@ public struct CardSection<Content: View, Accessory: View>: View {
         self.accessory = accessory()
     }
 
-    private var folded: Bool { fold.map { foldedKeys.split(separator: ",").contains(Substring($0)) } ?? false }
+    private var folded: Bool { FoldedSections.contains(fold, in: foldedKeys) }
 
     private func toggle() {
         guard let fold else { return }
-        let keys = foldedKeys.split(separator: ",").map(String.init)
-        withAnimation(Motion.layout) {
-            foldedKeys = (folded ? keys.filter { $0 != fold } : keys + [fold]).joined(separator: ",")
-        }
+        withAnimation(Motion.layout) { foldedKeys = FoldedSections.toggled(fold, in: foldedKeys) }
     }
 
     public var body: some View {
@@ -62,19 +59,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
             if let title {
                 HStack(spacing: 8) {
                     if fold != nil {
-                        // A section that folds: its title is the toggle, the chevron turns.
-                        Button(action: toggle) {
-                            HStack(spacing: 6) {
-                                heading(title)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(Palette.tertiary)
-                                    .rotationEffect(.degrees(folded ? -90 : 0))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
+                        FoldTitle(folded: folded, chevron: Palette.tertiary, toggle: toggle) { heading(title) }
                     } else {
                         heading(title)
                     }
@@ -89,7 +74,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
                     _VariadicView.Tree(HairlineRows()) { content }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardStyle == .filled ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(cardStyle == .outlined ? .clear : Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
                     if cardStyle == .outlined {
                         RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.border)
@@ -122,6 +107,80 @@ public extension CardSection where Accessory == EmptyView {
     }
 }
 
+/// The sections folded on this device (`foldedCardSections`), by key, comma-separated.
+enum FoldedSections {
+    static func contains(_ key: String?, in keys: String) -> Bool {
+        key.map { keys.split(separator: ",").contains(Substring($0)) } ?? false
+    }
+
+    static func toggled(_ key: String, in keys: String) -> String {
+        let all = keys.split(separator: ",").map(String.init)
+        return (contains(key, in: keys) ? all.filter { $0 != key } : all + [key]).joined(separator: ",")
+    }
+}
+
+/// A `CardSection` as a section of the system's grouped `List` (bot settings): its title over the rows, folding them
+/// when it has a `fold` key (the same keys, so a section folded before stays folded).
+public struct ListSection<Content: View>: View {
+    let title: String
+    let fold: String?
+    let content: Content
+    @AppStorage("foldedCardSections") private var foldedKeys = ""
+
+    public init(_ title: String, fold: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.fold = fold
+        self.content = content()
+    }
+
+    private var folded: Bool { FoldedSections.contains(fold, in: foldedKeys) }
+
+    public var body: some View {
+        Section {
+            if !folded { content }
+        } header: {
+            HStack(spacing: 8) {
+                if let fold {
+                    FoldTitle(folded: folded) {
+                        withAnimation(Motion.layout) { foldedKeys = FoldedSections.toggled(fold, in: foldedKeys) }
+                    } label: {
+                        Text(L10n.tr(title))
+                    }
+                } else {
+                    Text(L10n.tr(title))
+                }
+                Spacer(minLength: 0)
+            }
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// A folding section's title: the toggle, its chevron turning while folded.
+private struct FoldTitle<Label: View>: View {
+    let folded: Bool
+    /// The chevron's color; nil keeps the title's (a grouped list's header).
+    var chevron: Color?
+    let toggle: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                label
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(chevron.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
+    }
+}
+
 /// A 1-pixel separator line in the border color.
 public struct Hairline: View {
     @Environment(\.displayScale) private var scale
@@ -148,9 +207,10 @@ private struct HairlineRows: _VariadicView_MultiViewRoot {
 }
 
 /// How `CardSection` draws its group: filled (Settings style), or outlined on the page like Grok
-/// Bot's routine cards (the bot details sheet).
+/// Bot's routine cards (the bot details sheet). `grouped` is the rows of a system grouped `List` (bot settings):
+/// inputs plain, menus as the system's row value, icon buttons in glass; a `CardSection` there draws filled.
 public enum CardStyle: Sendable {
-    case filled, outlined
+    case filled, outlined, grouped
 }
 
 public extension EnvironmentValues {

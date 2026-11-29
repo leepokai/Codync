@@ -57,7 +57,8 @@ struct BotDetailsView: View {
     var body: some View {
         NavigationStack {
             pages
-                .hidesSystemNavigationBar()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { actions }
                 .navigationDestination(item: $thread) { ThreadChatView(botId: botId, task: $0, showsDetails: false) }
         }
         // What the computer refused here (a message to a thread, a row's action) shows over this sheet, not under it
@@ -67,23 +68,26 @@ struct BotDetailsView: View {
         ), message: model.lastError, cancel: "OK", inPlace: true) { [] }
     }
 
+    /// Settings is the system's grouped list, the bot and the tabs at its top; the other pages scroll on the page.
     private var pages: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if let bot { identity(bot) }
-                TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
-                    + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
-                    .padding(.top, 18)
-                page.padding(.top, 20)
-                    .environment(\.cardStyle, .outlined)
-                    .environment(\.noteLines, 2)
+        Group {
+            if tab == .settings, let draft = Binding($draft) {
+                BotSettingsForm(draft: draft, error: saveError, inDetails: true) { top.padding(.bottom, 4) }
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        top
+                        page.padding(.top, 20)
+                            .environment(\.cardStyle, .outlined)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 24)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .background(Palette.background)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Palette.background)
-        .overlay(alignment: .topTrailing) { actions }
+        .environment(\.noteLines, 2)
         .tracked(.screenViewed(.botDetails))
         .task(id: botId) { draft = bot.map(BotDraft.init) }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
@@ -96,31 +100,27 @@ struct BotDetailsView: View {
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
     }
 
-    private var actions: some View {
-        HStack(spacing: 8) {
-            if let bot {
-                cornerButton("Create template", "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
+    /// Share as a template and close, in the bar with the system's glass.
+    @ToolbarContentBuilder private var actions: some ToolbarContent {
+        if let bot {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("Create template"), systemImage: "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
             }
-            cornerButton("Close details", "xmark") { dismiss() }
         }
-        .padding(.top, 14)
-        .padding(.trailing, 14)
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(L10n.tr("Close details"), systemImage: "xmark") { dismiss() }
+        }
     }
 
-    /// Grok Bot's corner buttons: the page color, ringed by a soft shadow.
-    private func cornerButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.text)
-                .frame(width: 36, height: 36)
-                .background(Palette.background, in: Circle())
-                .shadow(color: .black.opacity(0.12), radius: 0.5)
-                .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
+    /// The bot, then the tabs.
+    private var top: some View {
+        VStack(spacing: 0) {
+            if let bot { identity(bot) }
+            TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
+                + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
+                .padding(.top, 18)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .help(title)
     }
 
     /// The bot's avatar and name, and what runs it.
@@ -140,7 +140,7 @@ struct BotDetailsView: View {
             .foregroundStyle(Palette.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .padding(.top, 8)
     }
 
     @ViewBuilder private var page: some View {
@@ -159,9 +159,7 @@ struct BotDetailsView: View {
         case .memory:
             MemoryCard(botId: botId)
         case .settings:
-            if let draft = Binding($draft) {
-                BotSettingsForm(draft: draft, error: saveError, scrolls: false, inDetails: true)
-            }
+            EmptyView() // Only while the draft loads: `pages` shows the settings list.
         }
     }
 

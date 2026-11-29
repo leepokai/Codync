@@ -90,7 +90,7 @@ struct MemoryCard: View {
             Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
                 Text(L10n.tr("Use what your bots share"))
             }
-                .toggleStyle(.codync)
+                .toggleStyle(.row)
         }
         // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
         if !shared, let bot, bot.harnessMemory != nil || bot.harnessMemoryShared == true {
@@ -101,12 +101,12 @@ struct MemoryCard: View {
                 IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
                     withAnimation(Motion.layout) { info = .harness }
                 }
+                Spacer(minLength: 8)
                 if let on = bot.harnessMemory {
-                    Toggle(isOn: Binding(get: { on }, set: { host.setHarnessMemory(bot, $0) })) { EmptyView() }
-                        .toggleStyle(.codync)
-                        .accessibilityLabel(own)
+                    Toggle(own, isOn: Binding(get: { on }, set: { host.setHarnessMemory(bot, $0) }))
+                        .toggleStyle(.row)
+                        .labelsHidden()
                 } else {
-                    Spacer(minLength: 8)
                     Text(L10n.tr("Shared")).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
             }

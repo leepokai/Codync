@@ -87,12 +87,15 @@ private struct CodyncItemSheet<Item: Identifiable, Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
     let sheet: () -> Sheet
     @State private var held = Held<() -> Sheet>()
+    @Environment(\.cardStyle) private var cardStyle
 
     func body(content: Content) -> some View {
         let _ = (held.value = sheet)
         content.quietPresentation(shown: isPresented) {
             $0.sheet(isPresented: $isPresented) {
                 HeldView { held.value?() }
+                    // A sheet from a grouped list's row (bot settings) is its own surface, not a row.
+                    .environment(\.cardStyle, cardStyle == .grouped ? .filled : cardStyle)
                     .environment(\.dismissModal, DismissModalAction { isPresented = false })
                     .presentationDragIndicator(.visible)
             }

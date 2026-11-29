@@ -71,6 +71,8 @@ cargo add codync-agent --features usage
   **`events`** types what the agent says (below);
   **`process`** owns the process tree each agent starts,
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).
+  Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS the
+  system proxy (which `urllib` would otherwise send even `localhost` to) is passed on as variables, as it is then.
 - **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to.
 - **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the

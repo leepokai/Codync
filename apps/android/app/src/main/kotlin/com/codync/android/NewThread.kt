@@ -43,6 +43,7 @@ import com.codync.android.core.Login
 import com.codync.android.core.ThreadSetup
 import com.codync.android.core.fill
 import com.codync.android.core.folderName
+import com.codync.android.core.threadsAgent
 import com.codync.android.design.*
 
 // A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
@@ -51,9 +52,9 @@ import com.codync.android.design.*
 // that starts one so, else on the lead bot. The folder chip lists the bot's projects (its default first) and its own
 // folder, or without a bot a folder of its own (an older host: the computer's home folder), then Browse other folders:
 // the folder picker, with the computer's recent folders and its folders to browse. With a bot the model chip picks the
-// thread's model and its settings on the bot's agent; the bot's own setup (approvals…) stays. Without a bot it runs on
-// the agent and model its chip picks (the model panel), asking before anything it does, in the agent's Auto mode. Text
-// only: the phones don't send files with a new thread.
+// thread's model and its settings on the agent the bot's threads start on (in Advisor mode its threads' agent); the
+// bot's own setup (approvals…) stays. Without a bot it runs on the agent and model its chip picks (the model panel),
+// asking before anything it does, in the agent's Auto mode. Text only: the phones don't send files with a new thread.
 
 /** The bots a thread can start with now (desktop `threadBots`): [roster]'s own bots, no group chats, on computers online that start threads. */
 internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.filter { of ->
@@ -90,7 +91,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // Another bot (or none), or another computer, starts from its own.
     var folder by remember(pick, plain?.computer?.id) { mutableStateOf<String?>(null) }
     var browsing by remember { mutableStateOf(false) }
-    // With a bot, the model it runs on in place of the bot's; null for the bot's own.
+    // With a bot, the model it runs on in place of the one its threads start on; null for that one.
     var botModel by remember(pick) { mutableStateOf<ThreadSetup.Model?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     // Null for no bot, or for one that went away with its computer.
@@ -104,7 +105,10 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // folder of its own the computer makes, or on an older host its home folder.
     val fallback = if (bot != null) bot.bot.projects.firstOrNull() ?: bot.bot.cwd.ifEmpty { null }
         else if (plain?.threadFolders == true) null else plain?.home?.ifEmpty { null }
-    val shownBotModel = bot?.let { botModel ?: ThreadSetup.Model.of(it.bot.model, it.bot.modelOptions) }
+    // With a bot, the agent its threads start on (in Advisor mode the threads' agent), its model, and the one picked.
+    val botAgent = bot?.bot?.threadsAgent
+    val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
+    val shownBotModel = botModel ?: botDefault
     // Nothing left to start a thread with.
     LaunchedEffect(shownStore == null) { if (shownStore == null) back() }
     if (shown == null || shownStore == null) return
@@ -128,14 +132,14 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, { folder = it.takeUnless { path -> path == fallback } }) { browsing = true }
                                 if (pick == null && plain != null)
                                     ModelChipLabel(agentRegistry(plain, login.backend), model) { choosingModel = true }
-                                else if (bot != null && shownBotModel != null)
-                                    ModelChipLabel(agentRegistry(bot.state, bot.bot.backend), shownBotModel.id) { choosingModel = true }
+                                else if (bot != null && botAgent != null && shownBotModel != null)
+                                    ModelChipLabel(agentRegistry(bot.state, botAgent.backend), shownBotModel.id) { choosingModel = true }
                             }
                         }) { message, _ ->
                         val starting = store ?: return@ThreadComposer
                         failure = null
                         val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options).body()
-                            else ThreadSetup.withBot(cwd = folder, model = botModel)?.body()
+                            else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault })?.body()
                         starting.startThread(bot?.bot?.id, message, setup, failed = { failure = it }) { ref ->
                             // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
                             if (starting.state.value.drafts[NEW_THREAD_DRAFT]?.text == message) starting.editDraft(NEW_THREAD_DRAFT, "")
@@ -156,9 +160,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                 ModelPanel(plain, plainStore, backend = login.backend, loginProfile = login.loginProfile, model = model, options = options,
                     choose = { m, o -> model = m; options = o }, fast = null, setFast = null, bot = null, seats = readySeats(plain, login),
                     pickSeat = { login = it; model = null; options = emptyMap() })
-        } else if (bot != null && store != null && shownBotModel != null) {
-            // With a bot: the thread's model on the bot's agent and login, which stay.
-            val botLogin = Login(bot.bot.backend, bot.bot.loginProfile?.ifEmpty { null })
+        } else if (bot != null && store != null && botAgent != null && shownBotModel != null) {
+            // With a bot: the thread's model on the agent and login its threads start on, which stay.
+            val botLogin = botAgent.login
             ModelPanel(bot.state, store, backend = botLogin.backend, loginProfile = botLogin.loginProfile, model = shownBotModel.id,
                 options = shownBotModel.options, choose = { m, o -> botModel = ThreadSetup.Model.of(m, o) }, fast = null, setFast = null,
                 bot = null, seats = readySeats(bot.state, botLogin).filter { it.login == botLogin }, pickSeat = {})

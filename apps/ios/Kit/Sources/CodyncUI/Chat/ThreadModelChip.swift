@@ -18,11 +18,14 @@ struct ThreadModelChip: View {
         self.botId = botId
         self.task = task
         self.agent = agent
-        _draft = State(initialValue: task.model ?? ThreadSetup.Model(id: nil))
+        _draft = State(initialValue: Self.saved(task))
     }
 
     private var login: AgentLogin { AgentLogin(backend: agent, loginProfile: task.loginProfile) }
-    private var saved: ThreadSetup.Model { task.model ?? ThreadSetup.Model(id: nil) }
+    private var saved: ThreadSetup.Model { Self.saved(task) }
+
+    /// The model `task`'s thread runs on as its row says.
+    private static func saved(_ task: WorkTask) -> ThreadSetup.Model { task.model ?? ThreadSetup.Model(id: nil) }
 
     var body: some View {
         Button { open = true } label: {
@@ -38,8 +41,7 @@ struct ThreadModelChip: View {
         .accessibilityIdentifier("thread-model")
         .codyncSheet(isPresented: $open) {
             ModelPanel(backend: agent, loginProfile: task.loginProfile,
-                       model: Binding(get: { draft.id }, set: { draft = ThreadSetup.Model(id: $0) }),
-                       options: $draft.options,
+                       model: $draft.id, options: $draft.options,
                        seats: store.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in },
                        notes: notes)
         }

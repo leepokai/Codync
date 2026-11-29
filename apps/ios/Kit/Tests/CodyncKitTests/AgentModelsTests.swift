@@ -156,6 +156,7 @@ import Testing
     #expect(unlisted.restingLevel(nil) == 2)
     let single = try option(#"{"id":"effort","name":"Effort","values":[{"id":"only","name":"Only"}]}"#)
     #expect(single.restingLevel(nil) == 0)
+}
 
 @Test func aThreadWithABotSendsOnlyTheFolderAndModelPicked() throws {
     #expect(ThreadSetup.withBot(cwd: nil, model: nil) == nil)
@@ -189,4 +190,13 @@ import Testing
     // Without a listed level of its own, every level is saved, the middle one too.
     let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]}"#)
     #expect(unlisted.selection(at: 1) == "b")
+}
+
+@Test func aBotsNewThreadStartsOnItsThreadsAgent() throws {
+    let json = #"{"id":"b","name":"Mika","backend":"claude","loginProfile":"work","model":"opus","modelOptions":{"effort":"high"}}"#
+    var bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
+    #expect(bot.threadsAgent == BotFallback(backend: "claude", loginProfile: "work", model: "opus", modelOptions: ["effort": "high"]))
+    bot.threadAgent = BotFallback(backend: "codex", model: "gpt-5")
+    #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Advisor mode: the threads' agent")
+    #expect(ThreadSetup.Model(of: bot.threadsAgent) == ThreadSetup.Model(id: "gpt-5"))
 }

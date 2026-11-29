@@ -382,7 +382,7 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         }
         if first {
             // As saved now: a change of its bot's since it was planned reached the row (`bot_changed`, which this
-            // lock orders with), not `thread`.
+            // lock orders with), not `thread`, and so did a model switched since (`setThreadModel`, under this lock).
             let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
             hub.spawn_bot(saved);
             sources::watch(hub, bot, &thread.id, task);

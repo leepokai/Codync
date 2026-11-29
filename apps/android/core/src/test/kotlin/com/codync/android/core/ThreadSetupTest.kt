@@ -67,4 +67,12 @@ class ThreadSetupTest {
             {"id":"u","status":"waiting","model":{"options":{}}}]}""").jsonObject)
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
     }
+
+    @Test fun `a bot's new thread starts on its threads' agent`() {
+        val bot = Bot("b", "Mika", backend = "claude", loginProfile = "work", model = "opus", modelOptions = mapOf("effort" to "high"))
+        assertEquals(Fallback("claude", model = "opus", modelOptions = mapOf("effort" to "high"), loginProfile = "work"), bot.threadsAgent)
+        val advisor = bot.copy(threadAgent = Fallback("codex", model = "gpt-5"))
+        assertEquals("Advisor mode: the threads' agent", Login("codex"), advisor.threadsAgent.login)
+        assertEquals(ThreadSetup.Model("gpt-5"), ThreadSetup.Model.of(advisor.threadsAgent))
+    }
 }

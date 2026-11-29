@@ -1,46 +1,54 @@
 //! The user switches the model a thread of theirs runs on (`setThreadModel`), as they switch a bot's in its chat: the
 //! task's setup takes it, so a thread still waiting starts on it, and a thread already there is reconfigured, which
 //! starts its agent again on that model (after a turn that runs) and keeps the conversation. Only that thread
-//! changes: its bot's setup stays as it is.
+//! changes: its bot's setup stays as it is. A thread on a fallback agent keeps that step's model, and its row names
+//! no model to switch until it is back on its own.
 
+use super::archive;
 use super::tasks::{self, Model};
-use super::thread::writable;
+use super::thread::{Refused, writable};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
-use anyhow::{Result, ensure};
-
-/// The longest model id or setting the host takes from a client.
-const MAX_MODEL_TEXT: usize = 200;
+use anyhow::Result;
 
 /// Puts `bot`'s task `id` on `model`; its thread, if it has one, runs on it from now on.
 pub fn set_model(hub: &Hub, bot: &str, id: &str, model: Model) -> Result<()> {
-    let long = |text: &str| text.len() > MAX_MODEL_TEXT;
-    ensure!(
-        !model.id.as_deref().is_some_and(long)
-            && !model.options.iter().any(|(k, v)| k.is_empty() || long(k) || long(v)),
-        "a model's id and settings are short words"
-    );
-    let thread = tasks::change(hub, bot, |tasks| {
+    model.check()?;
+    // A thread that ended a while ago comes back into the box first, as a message to it does.
+    archive::bring_back(hub, bot, id)?;
+    // Under the box's lock, which a thread starts under from its row as saved then (`dispatch::begin`): the switch
+    // reaches either that row or the actor it started.
+    tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         writable(task)?;
-        task.setup.model = Some(model.clone());
-        Ok(task.thread.clone())
-    })?;
-    if let Some(thread) = thread {
-        // Saved and sent under one lock, as `fallbacks_changed` does, so a later change reaches the thread after this one.
-        let _g = hub.emit_lock.locked();
-        if let Some(mut cfg) = hub.store.bot(&thread)?.filter(|row| !row.deleted).map(|row| row.config) {
-            cfg.model = model.id;
-            cfg.model_options = model.options;
-            hub.store.save_bot(&cfg)?;
-            if hub.has_actor(&cfg.id) {
-                let id = cfg.id.clone();
-                hub.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
-            }
+        if let Some(thread) = task.thread.as_deref() {
+            switch(hub, thread, &model, &task.title)?;
         }
-    }
+        task.setup.model = Some(model);
+        Ok(())
+    })?;
     hub.emit_bot(bot);
+    Ok(())
+}
+
+/// Puts the thread bot `thread` of the task `title` on `model`, and its actor while it runs. Refused while the thread
+/// is on a fallback: that step's agent keeps its own model.
+fn switch(hub: &Hub, thread: &str, model: &Model, title: &str) -> Result<()> {
+    // Saved and sent under one lock, as `fallbacks_changed` does, so a later change reaches the thread after this one.
+    let _g = hub.emit_lock.locked();
+    let Some(mut cfg) = hub.store.bot(thread)?.filter(|row| !row.deleted).map(|row| row.config) else { return Ok(()) };
+    if tasks::runs(&hub.store, &cfg).1.is_none() {
+        let why = format!("\"{title}\" runs on a fallback agent now, which keeps its own model");
+        return Err(Refused::error("on_fallback", why));
+    }
+    cfg.model.clone_from(&model.id);
+    cfg.model_options.clone_from(&model.options);
+    hub.store.save_bot(&cfg)?;
+    if hub.has_actor(&cfg.id) {
+        let id = cfg.id.clone();
+        hub.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+    }
     Ok(())
 }
 
@@ -97,6 +105,39 @@ mod tests {
         assert_eq!(model(1), (Some("sonnet"), Some("high")), "a thread still waiting will start on it");
     }
 
+    #[tokio::test]
+    async fn a_running_thread_is_reconfigured_and_one_on_a_fallback_keeps_its_model() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig {
+            thread_of: Some("b1".into()),
+            fallbacks: vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }],
+            ..bot("thread-1", "Mika", "/tmp")
+        };
+        hub.store.save_bot(&thread).expect("saved");
+        put(
+            &hub,
+            &json!({"id": "i1", "title": "Fix login", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1", "source": {"kind": "user"}}),
+        );
+        let mut actor = hub.attach_bot_for_test("thread-1");
+
+        set_model(&hub, "b1", "i1", sonnet()).expect("switched");
+        let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+        assert_eq!(
+            (cfg.model.as_deref(), cfg.model_options.get("effort").map(String::as_str)),
+            (Some("sonnet"), Some("high"))
+        );
+
+        hub.store.kv_set("fallback.on.thread-1", &crate::agent::fallback::login(&thread, 1)).expect("saved");
+        let other = Model { id: Some("haiku".into()), options: BTreeMap::new() };
+        let refused = set_model(&hub, "b1", "i1", other).expect_err("on a fallback");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("on_fallback"));
+        assert!(actor.try_recv().is_err(), "nothing sent");
+        let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "i1").expect("there");
+        assert_eq!(task.setup.model, Some(sonnet()), "its task keeps the model it had");
+    }
+
     #[test]
     fn another_bots_request_and_an_unknown_task_keep_their_model() {
         let hub = hub();
@@ -108,7 +149,7 @@ mod tests {
         );
         assert!(set_model(&hub, "b1", "r1", sonnet()).is_err(), "another bot's request is read only");
         assert!(set_model(&hub, "b1", "nope", sonnet()).is_err());
-        let long = Model { id: Some("x".repeat(MAX_MODEL_TEXT + 1)), options: BTreeMap::new() };
+        let long = Model { id: Some("x".repeat(tasks::MAX_MODEL_TEXT + 1)), options: BTreeMap::new() };
         assert!(set_model(&hub, "b1", "r1", long).is_err());
     }
 }

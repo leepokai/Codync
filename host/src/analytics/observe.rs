@@ -447,7 +447,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((event, p))
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
-        // `unsupported`: a quote or a call.
+        // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
         Event::WorkMessaged | Event::ThreadModelSwitched => {
             let category = error.downcast_ref::<crate::chat::work::ThreadRefused>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());

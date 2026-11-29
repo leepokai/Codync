@@ -8,7 +8,8 @@ import SwiftUI
 /// computer `plain` that starts one that way, else on the lead bot. The folder chip lists the bot's projects (its
 /// default first) and its own folder, or without a bot a folder of its own (an older host: the computer's home folder),
 /// then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
-/// bot the model chip picks the thread's model and its settings on the bot's agent; the bot's own setup stays. Without
+/// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (in Advisor
+/// mode its threads' agent); the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, asking before anything it does, in the agent's Auto mode.
 /// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
 /// has its thread, so Back goes to the list; with none within 10 seconds, the list, then the bot's details
@@ -30,7 +31,7 @@ public struct NewThreadView: View {
     /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
     @State private var folder: String?
     @State private var browsing = false
-    /// With a bot, the model it runs on: the bot's own until one is picked (`botModel`).
+    /// With a bot, the model it runs on: the one the bot's threads start on until one is picked (`botModel`).
     @State private var botDraft = ThreadSetup.Model(id: nil)
     @State private var error: String?
     /// The thread it started, shown in this page's place.
@@ -86,10 +87,10 @@ public struct NewThreadView: View {
                 options = [:]
                 folder = nil
             }
-            // Another bot (or none) starts from its own folder and model.
+            // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
                 folder = nil
-                botDraft = bot.map { ThreadSetup.Model(id: $0.bot.model, options: $0.bot.modelOptions) } ?? ThreadSetup.Model(id: nil)
+                botDraft = bot.map { ThreadSetup.Model(of: $0.bot.threadsAgent) } ?? ThreadSetup.Model(id: nil)
             }
     }
 
@@ -199,25 +200,26 @@ public struct NewThreadView: View {
         }
     }
 
-    /// With a bot, the model it runs on in place of the bot's own; nil while that is the bot's.
+    /// With a bot, the model it runs on in place of the one its threads start on; nil while it is that one.
     private var botModel: ThreadSetup.Model? {
-        bot.flatMap { botDraft == ThreadSetup.Model(id: $0.bot.model, options: $0.bot.modelOptions) ? nil : botDraft }
+        bot.flatMap { botDraft == ThreadSetup.Model(of: $0.bot.threadsAgent) ? nil : botDraft }
     }
 
-    /// With a bot, the model it runs on: the bot's until one is picked, on the bot's agent and login.
+    /// With a bot, the model it runs on: its threads' until one is picked, on the agent and login they start on (in
+    /// Advisor mode the threads' agent).
     private func botModelChip(_ bot: Bot, on box: BotStore) -> some View {
-        let login = AgentLogin(backend: bot.backend, loginProfile: bot.loginProfile)
+        let agent = bot.threadsAgent
         return Button { choosingModel = true } label: {
             ChipLabel {
-                AgentIcon(registry: box.agentRegistry(bot.backend), size: 16)
+                AgentIcon(registry: box.agentRegistry(agent.backend), size: 16)
                 Text(botDraft.id ?? L10n.tr("Default"))
             }
         }
         .buttonStyle(PressScale())
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
-            ModelPanel(backend: bot.backend, loginProfile: bot.loginProfile, model: $botDraft.id, options: $botDraft.options,
-                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
+            ModelPanel(backend: agent.backend, loginProfile: agent.loginProfile, model: $botDraft.id, options: $botDraft.options,
+                       seats: box.readySeats(on: agent.login).filter { $0.login == agent.login }, pickSeat: { _ in })
                 .environment(box)
         }
     }

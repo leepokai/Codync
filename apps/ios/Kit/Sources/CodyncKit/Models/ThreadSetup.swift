@@ -23,6 +23,10 @@ public struct ThreadSetup: Encodable, Hashable, Sendable {
                       options: (try? c.decodeIfPresent([String: String].self, forKey: .options)) ?? [:])
         }
 
+        /// The model `agent` runs on, with its settings.
+        public init(of agent: BotFallback) {
+            self.init(id: agent.model, options: agent.modelOptions)
+        }
     }
 
     public struct Approval: Encodable, Hashable, Sendable {
@@ -60,5 +64,13 @@ public struct ThreadSetup: Encodable, Hashable, Sendable {
     /// changes nothing.
     public static func withBot(cwd: String?, model: Model?) -> ThreadSetup? {
         cwd == nil && model == nil ? nil : ThreadSetup(cwd: cwd, model: model)
+    }
+}
+
+extension Bot {
+    /// What its threads start on, as the host starts them (`fallback::threads`): in Advisor mode its threads' agent,
+    /// else its own; with that agent's login and model.
+    public var threadsAgent: BotFallback {
+        threadAgent ?? BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)
     }
 }

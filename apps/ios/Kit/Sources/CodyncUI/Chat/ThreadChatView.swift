@@ -303,7 +303,8 @@ struct ThreadComposerChips: View {
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
         HStack(spacing: 8) {
-            if model.switchesThreadModels {
+            // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
+            if model.switchesThreadModels, task.model != nil {
                 ThreadModelChip(botId: bot.id, task: task, agent: agent)
             } else {
                 HStack(spacing: 6) {

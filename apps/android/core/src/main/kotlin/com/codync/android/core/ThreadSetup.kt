@@ -38,6 +38,9 @@ data class ThreadSetup(
             /** [id] with "" read as the agent's default. */
             fun of(id: String?, options: Map<String, String> = emptyMap()) = Model(id?.takeIf { it.isNotEmpty() }, options)
 
+            /** The model [agent] runs on, with its settings. */
+            fun of(agent: Fallback) = of(agent.model, agent.modelOptions)
+
             /** Lenient: a model with no settings, or settings this app can't read, reads as the model alone; anything else that isn't an object is none. */
             fun decode(value: JsonElement?): Model? {
                 val fields = value as? JsonObject ?: return null
@@ -80,3 +83,10 @@ data class ThreadSetup(
         fun withBot(cwd: String?, model: Model?): ThreadSetup? = if (cwd == null && model == null) null else ThreadSetup(cwd = cwd, model = model)
     }
 }
+
+/**
+ * What the bot's threads start on, as the host starts them (`fallback::threads`; iOS `Bot.threadsAgent`): in Advisor
+ * mode its threads' agent, else its own; with that agent's login and model.
+ */
+val Bot.threadsAgent: Fallback
+    get() = threadAgent ?: Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile?.ifEmpty { null })

@@ -278,7 +278,8 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 @Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.switchesThreadModels) ThreadModelChip(bot.id, task, agent, state, store)
+        // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
+        if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store)
         else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

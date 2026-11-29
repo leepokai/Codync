@@ -269,8 +269,14 @@ in the thread's message box (`setThreadModel {botId, taskId, model: {id, options
 a bot's chat switches the bot's. Only that thread changes: the task's `setup.model` takes it, so a thread still
 waiting starts on it, and a thread already there is saved and reconfigured, which starts its agent again on that model
 after a turn that runs (the conversation goes on, as in a chat). Its agent and login stay the ones it started on. A
-routine's run and another bot's request are refused (`read_only`), as their messages are. Each task's row names the
-model its thread runs on, or will (`model`, `loginProfile`); `hello.threadModel: true` on a host that takes the switch.
+routine's run and another bot's request are refused (`read_only`), as their messages are. A thread that ended over a
+week ago comes back from the archive first, as a message to it does. Each task's row names the model its thread runs
+on, or will (`model`, `loginProfile`), an older thread's row too (`olderThreads`); `hello.threadModel: true` on a host
+that takes the switch. A thread on a fallback agent keeps that step's model (`Cmd::Reconfigure`): its row names no
+`model` until it is back on its own, so the clients show only the agent, and a switch then is refused
+(`on_fallback`). The switch is saved under the box's lock, and a new thread starts from its row as saved under that
+lock (`dispatch::begin`), so a switch made while it starts reaches it. The terminal shows no model chip in a thread, as
+it shows none in a bot's chat: a bot's model is set in its setup form there, and a thread has none.
 Event: `thread_model_switched`.
 
 ## How a thread's session begins
@@ -799,7 +805,7 @@ only recalled, never listed.
   in the last 24 hours (newest first, at most 20). Task: `{id, title, status, activity, thread, wait, cutIn,
   createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
-  start on, and `loginProfile` its agent's login, left out for the default one ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::agent_of`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread; one waiting on the user lends its own, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread; one waiting on the user lends its own, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `worktree` is

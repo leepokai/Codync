@@ -156,8 +156,9 @@ cloud flag and #649's three levels. The network rules are its rows for other com
 
   The old kv keys stay until the cleanup phase. `access_migrated` reports the counts.
 - **Older apps**: the host keeps sending `assistants` (any `cloud:` row above `deny`), `reachableByAssistants` per
-  bot and each network's `rules`; an older desktop's `setAssistants on` sets `cloud:* → *` to `ask` (or keeps a higher
-  level), and `off` sets every `cloud:` row to `deny`, a client's own included (tested with an older desktop); an older phone's bot switch writes the bot's row. An older app shows `read` as Deny, never
+  bot and each network's `rules`; an older desktop's `setAssistants off` puts the `cloud:` rows aside (kv, a client's own
+  included) and leaves `cloud:* → * deny`, and `on` brings back the rows put aside, or `cloud:* → * ask` when there
+  are none, so off and on again restores what was there (tested with an older desktop); an older phone's bot switch writes the bot's row. An older app shows `read` as Deny, never
   wider (the rule that already holds for new levels). No `minApp` raise until the cleanup phase.
 
 ## 4. One principal model

@@ -175,3 +175,35 @@ async fn a_routine_run_cannot_add_task_to_the_bots_box() {
     assert_eq!(add().await.unwrap_err().to_string(), refusal);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A pause cancels the runs it captured, including one working in a box thread (the bot's Stop leaves those to
+/// the box's own Stop, but a pause must stop them too), and it does not touch a run admitted after the resume.
+#[test]
+fn a_pause_cancels_a_boxed_run_and_never_the_run_a_resume_started() {
+    let (store, routines) = seeded();
+    let mut boxed = new_run(&routine(), Value::Null, None);
+    boxed.boxed = true;
+    let boxed_id = boxed.id.clone();
+    routines.state.locked().runs.push(boxed);
+    // What the pause captures while it saves the flag.
+    let captured = routines.active_ids("bot");
+    assert_eq!(captured, vec![boxed_id.clone()], "the pause captures the boxed run");
+    // The resume commits, and its run is admitted, before the older pause's cancellation arrives.
+    let resumed = new_run(&routine(), Value::Null, None);
+    let resumed_id = resumed.id.clone();
+    routines
+        .change(&store, |s| {
+            s.runs.push(resumed);
+            Ok(())
+        })
+        .unwrap();
+    routines.cancel_ids_for_pause(&store, &captured).unwrap();
+
+    let runs = routines.state.locked();
+    let boxed = runs.runs.iter().find(|r| r.id == boxed_id).expect("the boxed run");
+    assert!(boxed.status == Status::Cancelled, "a pause stops a run working in a box");
+    assert!(
+        runs.runs.iter().any(|r| r.id == resumed_id && r.status.active()),
+        "the run the resume started was cancelled by the older pause"
+    );
+}

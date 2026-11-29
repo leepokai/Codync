@@ -257,6 +257,33 @@ impl Routines {
         })
     }
 
+    /// The runs of `bot` that are still active, for a caller that must name what it is about to cancel (a pause
+    /// captures them while it saves the flag, then cancels those ids outside its lock).
+    pub fn active_ids(&self, bot: &str) -> Vec<String> {
+        self.state.locked().runs.iter().filter(|r| r.bot_id == bot && r.status.active()).map(|r| r.id.clone()).collect()
+    }
+
+    /// A pause is not the bot's Stop: it ends the runs it names, including a run working in a box thread and a
+    /// webhook delivery whose sender was already acknowledged, and a run that came due while it is paused. The
+    /// routine's schedule keeps its next trigger, so resuming starts nothing from this pause.
+    pub fn cancel_ids_for_pause(&self, store: &Store, ids: &[String]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.change(store, |s| {
+            for run in s.runs.iter_mut().filter(|r| ids.contains(&r.id) && r.status.active()) {
+                let running = run.status != Status::Pending;
+                cancel_run(run);
+                run.not_before = None;
+                run.retry_at = None;
+                if running {
+                    run.detail = Some("the bot is paused".into());
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {
         self.change(store, |s| {
             for r in &mut s.routines {

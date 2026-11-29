@@ -30,20 +30,15 @@ struct RoutinesView: View {
                 .transition(.opacity)
             }
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    heading("Routines")
-                    Spacer(minLength: 0)
-                    IconButton("Set up a routine", systemImage: "plus") { open(nil) }
-                        .disabled(model.isOffline)
-                }
-                if let loadError { Text(loadError).font(.caption).foregroundStyle(Palette.danger) }
-                if let error { Text(L10n.tr(error)).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                 listing
+                if let loadError { Text(loadError).font(.caption).foregroundStyle(Palette.danger).padding(.horizontal, 2) }
+                if let error {
+                    Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).padding(.horizontal, 2)
+                }
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: followUps.isEmpty)
         .foregroundStyle(Palette.text)
-        .font(.system(size: 13))
         .onChange(of: initialId) { _, id in
             if let id { open(id) }
         }
@@ -60,7 +55,7 @@ struct RoutinesView: View {
                 if let i = routines.firstIndex(where: { $0.id == saved?.id }), let saved { routines[i] = saved }
                 else if let saved { routines.append(saved) }
                 // A new webhook routine stays open: its URL and key exist only now.
-                if target.routineId == nil, let saved, saved.triggers.contains(where: { $0.type == "webhook" }) {
+                if target.routineId == nil, let saved, saved.hasWebhook {
                     editing = EditorTarget(id: target.id, routineId: saved.id)
                 } else {
                     animate { editing = nil }
@@ -80,35 +75,34 @@ struct RoutinesView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private var listing: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if routines.isEmpty {
-                Text(L10n.tr(loaded ? "No routines yet. Ask the bot for one, or set it up yourself with +." : "Loading routines…"))
-                    .font(.system(size: 12))
-                    .lineSpacing(3)
-                    .foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .outlinedCard(vertical: 14)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(routines) { routine in
-                        row(routine).outlinedCard(vertical: 0)
-                    }
-                }
-            }
+    /// One group, like the page's other sections: a row per routine, or the one line that says how to get one.
+    @ViewBuilder private var listing: some View {
+        if routines.isEmpty {
+            CardSection("Routines", footer: loaded ? "No routines yet. Ask the bot for one, or set it up yourself with +." : "Loading routines…") {
+            } accessory: { addButton }
+        } else {
+            CardSection("Routines") {
+                ForEach(routines) { row($0) }
+            } accessory: { addButton }
         }
+    }
+
+    private var addButton: some View {
+        IconButton("Set up a routine", systemImage: "plus") { open(nil) }
+            .disabled(model.isOffline)
+            .padding(.vertical, -8)
     }
 
     private func row(_ routine: Routine) -> some View {
         HStack(spacing: 12) {
             Button { open(routine.id) } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(routine.name).foregroundStyle(Palette.text)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(routine.name).foregroundStyle(Palette.text).lineLimit(1)
                     Text(summary(routine))
                         .font(.caption)
-                        .foregroundStyle(routine.lastError == nil ? Palette.secondary : Palette.danger)
+                        .foregroundStyle(routine.lastError == nil ? Palette.tertiary : Palette.danger)
+                        .lineLimit(1)
                 }
-                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }

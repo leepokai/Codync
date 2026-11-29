@@ -354,6 +354,15 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     assert!(late["replayed"] == false && late["entryId"] != json!(first.id), "{late}");
     let again = call(&hub, &full, "thread_send", &retry).await.unwrap();
     assert_eq!((&again["entryId"], &again["replayed"]), (&late["entryId"], &json!(true)));
+    // Tried again on a new thread since: a retry of that message still gets it back, never a second one.
+    let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    all.iter_mut().find(|t| t["id"] == "ended").unwrap()["thread"] = json!("thread-n");
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    let mut fresh = bot_cfg("thread-n");
+    fresh.thread_of = Some("b1".into());
+    hub.store.save_bot(&fresh).unwrap();
+    let moved = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    assert_eq!((&moved["entryId"], &moved["replayed"]), (&late["entryId"], &json!(true)));
 }
 
 #[tokio::test]

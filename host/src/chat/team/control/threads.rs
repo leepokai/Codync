@@ -113,29 +113,42 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         return Err(invalid("clientRequestId is at most 200 characters"));
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
-    let (hub2, started, ceiling, bot) = (hub.clone(), by(me, me.ceiling()), me.ceiling(), cfg.id.clone());
-    let sent = tokio::task::spawn_blocking(move || {
+    let key = key.map(str::to_owned);
+    let (hub2, p, started, ceiling) = (hub.clone(), me.principal.clone(), by(me, me.ceiling()), me.ceiling());
+    let bot = cfg.id.clone();
+    let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
         let _g = calls::gate();
+        // Kept apart from the thread too, so a retry finds it after the task was tried again on a new thread.
+        if let Some(made) = key.as_deref().and_then(|k| calls::kept(&hub2.store, &p, "thread_send", k)) {
+            return Ok((made, true));
+        }
         // Again under the box's lock: the thread's level can't change between the check and the message, and one it
         // reopens counts among the app's.
-        external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
+        let sent = external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
             within(t.level, ceiling, "That thread")?;
             if t.status.ended() && t.started_by.as_ref().is_some_and(|b| b.client == started.client) {
                 room(&hub2, &started.client)?;
             }
             Ok(())
-        })
+        })?;
+        // A message the thread holds already under its nonce is answered as it was.
+        let replayed = key.is_some() && sent["reopened"].is_null();
+        let out = json!({"entryId": sent["entry"]["id"], "queued": sent["queued"], "reopened": sent["reopened"]});
+        // Kept once, when made: a nonce's answer keeps the age of the message it found.
+        if let Some(k) = key.as_deref().filter(|_| !replayed) {
+            calls::keep(&hub2.store, &p, "thread_send", k, &out)?;
+        }
+        Ok((out, replayed))
     })
     .await??;
-    let replayed = key.is_some() && sent["reopened"].is_null();
-    if steer && !replayed && sent["queued"] == true {
+    if steer && !replayed && out["queued"] == true {
         let thread = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).and_then(|t| t.thread);
-        if let (Some(thread), Some(entry)) = (thread, sent["entry"]["id"].as_str()) {
+        if let (Some(thread), Some(entry)) = (thread, out["entryId"].as_str()) {
             hub.send_cmd(&thread, Cmd::Steer { entry_id: entry.to_owned() })?;
         }
     }
-    Ok(json!({"entryId": sent["entry"]["id"], "queued": sent["queued"], "reopened": sent["reopened"],
-        "replayed": replayed}))
+    out["replayed"] = replayed.into();
+    Ok(out)
 }
 
 /// What waits on the user in `thread`: its open approval and choice cards, as an app may read them.

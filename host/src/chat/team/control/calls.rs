@@ -76,15 +76,26 @@ pub fn once(
     let _g = gate();
     let Some(key) = key.filter(|k| !k.is_empty()) else { return Ok((write()?, false)) };
     ensure!(key.len() <= 200, "clientRequestId is at most 200 characters");
-    let k = format!("{REQUESTS}{}", request_key(p, tool, key));
-    let now = now_ms();
-    // One kept past its days counts as never made, though no newer write has swept it away yet.
-    let kept = store.kv_get(&k).and_then(|v| serde_json::from_str::<Value>(&v).ok());
-    if let Some(done) = kept.filter(|d| d["at"].as_i64().is_some_and(|at| now - at <= KEPT_MS)) {
-        return Ok((done["made"].clone(), true));
+    if let Some(made) = kept(store, p, tool, key) {
+        return Ok((made, true));
     }
     let made = write()?;
-    store.kv_set(&k, &json!({"made": made, "at": now}).to_string())?;
+    keep(store, p, tool, key, &made)?;
+    Ok((made, false))
+}
+
+/// What `p`'s `tool` call with `key` made, while its days last: one kept past them counts as never made, though no
+/// newer write has swept it away yet. Read under the [`gate`].
+pub(super) fn kept(store: &Store, p: &Principal, tool: &str, key: &str) -> Option<Value> {
+    let k = format!("{REQUESTS}{}", request_key(p, tool, key));
+    let done = store.kv_get(&k).and_then(|v| serde_json::from_str::<Value>(&v).ok())?;
+    done["at"].as_i64().is_some_and(|at| now_ms() - at <= KEPT_MS).then(|| done["made"].clone())
+}
+
+/// Keeps what `p`'s `tool` call with `key` made, for [`kept`], and sweeps away those past their days.
+pub(super) fn keep(store: &Store, p: &Principal, tool: &str, key: &str, made: &Value) -> Result<()> {
+    let now = now_ms();
+    store.kv_set(&format!("{REQUESTS}{}", request_key(p, tool, key)), &json!({"made": made, "at": now}).to_string())?;
     // ponytail: scans every kept write on each new one; an index by time if apps write thousands a week.
     for old in store.kv_prefix(REQUESTS) {
         let at = store.kv_get(&old).and_then(|v| serde_json::from_str::<Value>(&v).ok()).and_then(|v| v["at"].as_i64());
@@ -94,7 +105,7 @@ pub fn once(
             tracing::warn!(key = old, error = format!("{error:#}"), "couldn't sweep a kept MCP request");
         }
     }
-    Ok((made, false))
+    Ok(())
 }
 
 /// [`once`] off the async runtime, with the call's `clientRequestId`.

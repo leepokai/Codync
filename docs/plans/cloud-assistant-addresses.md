@@ -129,7 +129,7 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   [ceilings](../features/codync-network.md#ceilings-auto-and-ask) already built; `allow` = as the bot is set),
   `thread_launch` and the other worker tools act at it. Routines, workflows and picking modes stay behind `allow`
   plus #649's per-app scopes. Each row kind offers only the levels it can take, sent with the rows (as `sessions::LEVELS`
-  does): computers `deny`/`ask`/`auto`/`allow`, session mailboxes `deny`/`allow` (a session can't be held to a
+  does): computers `deny`/`ask`/`auto`/`allow`, session mailboxes `deny`/delivered (a session can't be held to a
   ceiling), cloud and apps all five.
 - **A cloud letter through another computer** keeps `cloud-assistant` as its sender on the wire, so older computers
   still apply their switch, and adds `meta.cloud: {client, address}`. A newer receiving computer applies its

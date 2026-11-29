@@ -479,11 +479,14 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
         ("chatCall", "recall_task"),
         ("teamCall", "message_bot"),
         ("routineCall", "follow_up"),
-        ("manageCall", "create_bot"),
     ] {
         let refused = host.refused(method, json!({"botId": waits["thread"], "name": tool, "arguments": {}})).await;
         assert!(refused.contains(&format!("{tool} isn't available in a thread")), "{method} {tool}: {refused}");
     }
+    // A thread manages the team only as its bot does, and this one doesn't.
+    let refused =
+        host.refused("manageCall", json!({"botId": waits["thread"], "name": "create_bot", "arguments": {}})).await;
+    assert!(refused.contains("may not manage the team"), "{refused}");
 
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let relayed = reply(&host, &bot, "Relayed:").await;

@@ -19,11 +19,12 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 
-    // Fast mode first, then the bot's skill.
+    // Fast mode first, then Side question, then the bot's skill.
     await field.fill('/')
-    await expect(rows).toHaveCount(2)
+    await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText('Fast mode')
-    await expect(rows.nth(1)).toContainText('Checks the list')
+    await expect(rows.nth(1)).toContainText('Side question')
+    await expect(rows.nth(2)).toContainText('Checks the list')
     // The outline every floating layer has.
     expect(await page.locator('.composer-menu').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth)).toBe('1px')
 
@@ -32,14 +33,15 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.press('ArrowDown')
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowDown')
+    await field.press('ArrowDown')
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowUp')
-    await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
 
     // Off the end of the draft, they move the caret and leave the highlight.
     await field.press('Home')
     await field.press('ArrowDown')
-    await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
     await field.press('End')
 
     // Return fills in the skill and sends nothing.
@@ -54,15 +56,23 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.press('Tab')
     await expect(field).toHaveValue(`/${skill.id} `)
 
+    // Return on Side question fills in `/side ` for the question and sends nothing.
+    await field.fill('/side')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.nth(0)).toContainText('Side question')
+    await field.press('Enter')
+    await expect(field).toHaveValue('/side ')
+    expect(await sent()).toBe(0)
+
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.fill('/')
-    await expect(rows).toHaveCount(2)
+    await expect(rows).toHaveCount(3)
     await field.press('Escape')
     await expect(list).toHaveCount(0)
     await expect(field).toHaveValue('/')
     await field.fill('')
     await field.fill('/')
-    await expect(rows).toHaveCount(2)
+    await expect(rows).toHaveCount(3)
 
     // Return runs Fast mode here: the box empties and the row now offers the opposite.
     await field.fill('/fa')

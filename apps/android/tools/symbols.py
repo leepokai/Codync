@@ -173,6 +173,7 @@ MAP = {
     "power": "power_settings_new",
     "qrcode": "qr_code_2",
     "qrcode.viewfinder": "qr_code_scanner",
+    "questionmark.circle": "help",
     "rectangle.and.hand.point.up.left": "touch_app",
     "rectangle.portrait.and.arrow.right": "logout",
     "rectangle.stack.fill": "stacks+",

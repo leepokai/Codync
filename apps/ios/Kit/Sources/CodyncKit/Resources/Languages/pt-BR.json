@@ -437,6 +437,8 @@
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "Respostas mais rápidas, com maior consumo da cota de uso, nos modelos que oferecem essa opção (Claude Code, Codex)",
   "Turn on for faster replies and more usage": "Ativar para respostas mais rápidas e maior consumo da cota de uso",
   "Turn off and return to standard speed": "Desativar e voltar à velocidade padrão",
+  "Side question": "Pergunta à parte",
+  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Faça uma pergunta sobre a conversa até agora, sem ferramentas nem um novo turno (bots do Claude Code)",
   "Turn on for every bot here: faster replies and more usage": "Ativar para todos os bots aqui: respostas mais rápidas e maior consumo da cota de uso",
   "Turn off for every bot here and return to standard speed": "Desativar para todos os bots aqui e voltar à velocidade padrão",
   "Let the bot change its fallbacks": "Permitir que o bot altere seus agentes de reserva",

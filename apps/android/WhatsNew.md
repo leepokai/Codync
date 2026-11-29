@@ -16,6 +16,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
 - 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
+- 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 
 ### en-US
 - Background work in a thread shows in a capsule above the message box; Claude Code then replies with its report.
@@ -24,3 +25,4 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A bot-less thread in a folder Codync made shows Own folder, not an ID.
 - New replies no longer overlap the message box while you type.
 - Extensions has a Login profiles section; agent sign-in has Copy link and Paste.
+- `/side` and a question asks a busy bot about its progress (Claude Code bots).

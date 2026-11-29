@@ -187,3 +187,5 @@ network. A computer can be in several networks.
 2. Hellos that carry only what changed, lifting the roster's per-computer cap.
 3. Account networks; per-network lists of offered bots, for networks shared with other people.
 4. A control channel for the standalone daemon on Windows (named pipe).
+5. Cloud assistants with an address and mailbox each, and one access table per computer:
+   [plan](../plans/cloud-assistant-addresses.md).

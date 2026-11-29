@@ -179,7 +179,9 @@ fn stop_following(tasks: &mut [Task], id: &str) -> Result<()> {
 }
 
 /// The project task `id` works in when it names none: the one of the work it follows, down the chain
-/// (`dispatch::keep_setup` passes it on only as each one joins its thread). None: the bot's default.
+/// (`dispatch::keep_setup` passes it on only as each one joins its thread). The chain ends at a task that started (its
+/// project was settled then) and at one that failed or was stopped (what follows it starts on its own). None: the
+/// bot's default.
 fn project_of(tasks: &[Task], id: &str) -> Option<String> {
     let mut at = tasks.iter().find(|i| i.id == id);
     // A chain is as long as the box at most: a loop in it stops there.
@@ -188,7 +190,14 @@ fn project_of(tasks: &[Task], id: &str) -> Option<String> {
         if let Some(cwd) = &task.setup.cwd {
             return Some(cwd.clone());
         }
-        at = task.after.as_deref().and_then(|before| tasks.iter().find(|i| i.id == before));
+        if task.status != Status::Waiting {
+            return None;
+        }
+        at = task
+            .after
+            .as_deref()
+            .and_then(|before| tasks.iter().find(|i| i.id == before))
+            .filter(|before| !matches!(before.status, Status::Failed | Status::Stopped));
     }
     None
 }
@@ -380,6 +389,18 @@ mod tests {
         let mut tasks = [a, follow("b", "a"), follow("c", "b")];
         stop_following(&mut tasks, "c").expect("found");
         assert_eq!((tasks[2].after.as_deref(), tasks[2].setup.cwd.as_deref()), (None, Some("/projects/api")));
+        // B started on its own after A was stopped: in the bot's default project, which C takes too.
+        tasks[0].status = Status::Stopped;
+        tasks[1].status = Status::Working;
+        tasks[2].after = Some("b".into());
+        tasks[2].setup.cwd = None;
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!(tasks[2].setup.cwd, None);
+        // So does a chain through a task that was stopped before it started.
+        tasks[1].status = Status::Waiting;
+        tasks[2].after = Some("b".into());
+        stop_following(&mut tasks, "c").expect("found");
+        assert_eq!(tasks[2].setup.cwd, None);
         // A loop in the chain ends the look: the bot's default project.
         let mut looped = [follow("x", "y"), follow("y", "x"), follow("z", "x")];
         stop_following(&mut looped, "z").expect("found");

@@ -25,12 +25,20 @@ use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-/// How it shows in a bot's chat, and its id there (`sourceBotId`).
+/// How it shows in a bot's chat, and its id there (`sourceBotId`), when the cloud doesn't say which app it is.
 pub(super) const NAME: &str = "Cloud assistant";
 const ID: &str = "assistant";
 /// What it signs letters to the user's other computers with (`cloud-assistant@desk` there). No
 /// bot ever gets this address name.
 pub(crate) const HANDLE: &str = "cloud-assistant";
+
+/// An assistant app's id in a bot's chat (`sourceBotId`) and whose replies are whose: short, and without the URL its
+/// client id is.
+fn cloud_id(client: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hex = crate::chat::files::digest_hex(&Sha256::digest(client.as_bytes()));
+    format!("cloud:{}", &hex[..16])
+}
 /// kv: `on` lets the cloud assistant in.
 const KV: &str = "cloud_assistants";
 /// Requests still running at a time.
@@ -101,8 +109,9 @@ pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
 pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     let id = &call["id"];
     let tool = call["tool"].as_str().unwrap_or_default();
-    let (user, client) = (call["user"].as_str().unwrap_or_default(), call["client"].as_str());
-    match cloud_call(hub, user, client, tool, &call["args"]).await {
+    let user = call["user"].as_str().unwrap_or_default();
+    let app = App { client: call["client"].as_str(), label: call["label"].as_str() };
+    match cloud_call(hub, user, &app, tool, &call["args"]).await {
         Ok(result) => json!({"t": "assistant.result", "id": id, "ok": true, "result": result}),
         Err(e) => {
             tracing::info!(tool, error = format!("{e:#}"), "refused a cloud assistant call");
@@ -111,18 +120,38 @@ pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     }
 }
 
-/// `client`: the assistant app the cloud says the call came from (its OAuth client), for the record of calls.
-async fn cloud_call(hub: &Arc<Hub>, user: &str, client: Option<&str>, tool: &str, args: &Value) -> Result<Value> {
+/// Which assistant app a cloud call came from, as the cloud names it (docs/plans/cloud-assistant-addresses.md §1);
+/// `None`s from a cloud older than per-app addresses, which this computer answers as the one shared assistant.
+pub(super) struct App<'a> {
+    /// Its OAuth client (a Client ID Metadata Document's URL).
+    client: Option<&'a str>,
+    /// What the account shows it as ("ChatGPT"): from its domain, never from what it calls itself.
+    label: Option<&'a str>,
+}
+
+impl App<'_> {
+    fn label(&self) -> Option<String> {
+        self.label.map(str::trim).filter(|l| !l.is_empty()).map(|l| codync_agent::acp::truncate(l, LABEL_BYTES))
+    }
+}
+
+/// A label's longest, in bytes.
+const LABEL_BYTES: usize = 60;
+
+async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args: &Value) -> Result<Value> {
     switched_on(hub)?;
     // The cloud only routes the account's own calls here; this computer checks that too.
     if user.is_empty() || hub.cloud.status().owner.map(|o| o.user_id).as_deref() != Some(user) {
         bail!(NOT_IN_ACCOUNT);
     }
     if super::control::has(tool) {
-        let principal = super::control::clients::cloud_app(&hub.store, client);
+        let mut principal = super::control::clients::cloud_app(&hub.store, app.client);
+        if let Some(label) = app.label() {
+            principal.label = label;
+        }
         return super::control::call(hub, &principal, tool, args).await;
     }
-    run(hub, &Asker::cloud(), tool, args).await
+    run(hub, &Asker::cloud(app), tool, args).await
 }
 
 /// `agentCall`: a coding agent's session on this computer that isn't a Codync bot, through
@@ -169,11 +198,22 @@ struct Asker {
 }
 
 impl Asker {
-    fn cloud() -> Self {
+    /// The assistant app `app`, with replies of its own; the one shared assistant when the cloud doesn't say which.
+    fn cloud(app: &App<'_>) -> Self {
+        let (Some(client), Some(label)) = (app.client, app.label()) else {
+            return Self {
+                id: ID.into(),
+                name: NAME.into(),
+                who: "The user's cloud assistant (ChatGPT, Claude or another assistant they connected to Codync)"
+                    .into(),
+                handle: HANDLE.into(),
+                session: None,
+            };
+        };
         Self {
-            id: ID.into(),
-            name: NAME.into(),
-            who: "The user's cloud assistant (ChatGPT, Claude or another assistant they connected to Codync)".into(),
+            id: cloud_id(client),
+            who: format!("{label}, the user's cloud assistant they connected to Codync,"),
+            name: label,
             handle: HANDLE.into(),
             session: None,
         }

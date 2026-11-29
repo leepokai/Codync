@@ -161,7 +161,8 @@ mod tests {
             .split("name: \"")
             .skip(1)
             .filter_map(|rest| rest.split('"').next())
-            .filter(|name| *name != "list_computers")
+            // The cloud answers these itself.
+            .filter(|name| !matches!(*name, "list_computers" | "whoami"))
             .collect();
         let here: BTreeSet<String> =
             super::tools().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();

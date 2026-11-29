@@ -111,7 +111,7 @@ import kotlinx.serialization.json.put
     CodyncSheet(voiceState, { voice = null }) { state -> accounts.store(state.computer.id)?.let { VoiceChatSettings(state, it) } }
     val networkState = states.firstOrNull { it.computer.id == network }
     CodyncSheet(networkState?.network?.let { networkState to it }, { network = null }) { (state, view) ->
-        accounts.store(state.computer.id)?.let { NetworkSheet(view, it::refreshNetwork) }
+        accounts.store(state.computer.id)?.let { NetworkSheet(view, it) }
     }
     NameDialog(naming, "Name", { naming = null }, { it.take(CLOUD_NAME_LIMIT) }) { it.trim() }
     CodyncSheet(accounts.store(mcp), { mcp = null }) { McpAccessSheet(it) }

@@ -3,11 +3,14 @@
 
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf, handle, nameFor } from "../src/assistant-clients";
 import { HostCalls } from "../src/host-calls";
-import { clerkToken, env, hostSocket, newHost, ORIGIN, type Json, type Sock, type TestHost } from "./helpers";
+import { call, clerkToken, deliverClerk, env, hostSocket, newHost, ORIGIN, type Json, type Sock, type TestHost } from "./helpers";
 
-const oauthToken = (sub: string, aud = `${ORIGIN}/mcp`) =>
-  clerkToken(sub, { aud, client_id: "https://assistant.example/client.json", scope: "profile email", jti: "oat_test" }, "at+jwt");
+const oauthToken = (sub: string, aud = `${ORIGIN}/mcp`, client = "https://assistant.example/client.json") =>
+  clerkToken(sub, { aud, client_id: client, scope: "profile email", jti: "oat_test" }, "at+jwt");
+const CHATGPT = "https://chatgpt.com/oauth/abc/client.json";
+const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 
 let next = 0;
 async function rpc(token: string | null, method: string, params?: unknown) {
@@ -86,7 +89,7 @@ describe("discovery and sign-in", () => {
     expect((await rpc(token, "ping")).body.result.resultType).toBe("complete");
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
     expect(tools).toEqual([
-      "list_computers", "list_bots", "message_bot", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
+      "list_computers", "whoami", "list_bots", "message_bot", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
       "thread_send", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
       "routine_run", "workflow_list", "workflow_run",
     ]);
@@ -167,7 +170,7 @@ describe("tool calls", () => {
     }
     const listing = callTool(token, "thread_list");
     const call = await answers(desk, { ok: true, result: { threads: [] } });
-    expect(call).toMatchObject({ tool: "thread_list", client: "https://assistant.example/client.json" });
+    expect(call).toMatchObject({ tool: "thread_list", client: "https://assistant.example/client.json", address: "assistant", label: "assistant.example" });
     await answers(laptop, { ok: true, result: { threads: [] } });
     expect((await listing).result.computers).toHaveLength(2);
     const old = callTool(token, "thread_launch", { message: "fix it", agent: "codex", computer: "desk" });
@@ -184,6 +187,65 @@ describe("tool calls", () => {
     await ws.nextT("assistant.call");
     ws.ws.close();
     expect((await listing).error).toContain("desk is offline");
+  });
+});
+
+describe("assistant addresses", () => {
+  it("come from the client's domain, never its own name", () => {
+    expect(domainOf(CHATGPT)).toBe("chatgpt.com");
+    expect(domainOf("https://www.Example.org/c.json")).toBe("example.org");
+    expect(domainOf("zUoJne5kBCDVpzHb")).toBeNull();
+    expect(domainOf("http://evil.example/c.json")).toBeNull();
+    expect(nameFor("chatgpt.com")).toEqual({ base: "chatgpt", label: "ChatGPT" });
+    expect(nameFor("auth.openai.com")).toEqual({ base: "chatgpt", label: "ChatGPT" });
+    expect(nameFor("claude.ai")).toEqual({ base: "claude", label: "Claude" });
+    expect(nameFor("notchatgpt.com")).toEqual({ base: "notchatgpt", label: "notchatgpt.com" });
+    expect(nameFor(null)).toEqual({ base: "assistant", label: "Cloud assistant" });
+    expect(handle("  My GPT!! ")).toBe("my-gpt");
+    expect(handle("!!!")).toBe("assistant");
+  });
+
+  it("are the account's: one per app, numbered on a clash, renamed and forgotten without reuse", async () => {
+    const user = "user_names";
+    const host = await owned(user, "desk");
+    const gpt = await oauthToken(user, undefined, CHATGPT);
+    expect((await callTool(gpt, "whoami")).result).toMatchObject({ address: "chatgpt", label: "ChatGPT", domain: "chatgpt.com", shown: "chatgpt@cloud", family: "chatgpt" });
+    // Every conversation of one app is the same assistant; a second app from the same domain gets a number.
+    expect((await callTool(await oauthToken(user, undefined, CHATGPT), "whoami")).result.address).toBe("chatgpt");
+    const other = "https://chatgpt.com/oauth/def/client.json";
+    expect((await callTool(await oauthToken(user, undefined, other), "whoami")).result.address).toBe("chatgpt-2");
+    expect((await callTool(await oauthToken(user, undefined, CLAUDE), "whoami")).result.address).toBe("claude");
+    // Another account names its own.
+    expect((await callTool(await oauthToken("user_else", undefined, other), "whoami")).result.address).toBe("chatgpt");
+
+    const state = async () => (await call("GET", "/v1/host/state", { key: host.sign })).body.assistants;
+    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt", "chatgpt-2", "claude"]);
+
+    const rename = (clientId: string, name: string) => call("POST", "/v1/host/assistants/rename", { key: host.sign, body: { clientId, name } });
+    expect((await rename(other, "Work GPT")).body.assistant).toMatchObject({ address: "work-gpt", label: "ChatGPT" });
+    // A retired address never goes to another, nor one in use.
+    expect((await rename(CLAUDE, "chatgpt-2")).status).toBe(409);
+    expect((await rename(CLAUDE, "chatgpt")).status).toBe(409);
+    expect((await rename(CLAUDE, "!!")).status).toBe(409);
+    expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(200);
+    expect((await state()).map((a: Json) => a.address)).toEqual(["work-gpt", "claude"]);
+    // Forgotten, its next call registers it again, under an address never given before.
+    expect((await callTool(gpt, "whoami")).result.address).toBe("chatgpt-3");
+  });
+
+  it("go with a deleted account", async () => {
+    const user = "user_deleted_assistants";
+    await owned(user, "desk");
+    expect((await callTool(await oauthToken(user, undefined, CHATGPT), "whoami")).result.address).toBe("chatgpt");
+    expect((await deliverClerk(`msg_${crypto.randomUUID()}`, { type: "user.deleted", data: { id: user } })).status).toBe(200);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+
+  it("are refused to a computer outside an account", async () => {
+    const host = await newHost();
+    expect((await call("GET", "/v1/host/state", { key: host.sign })).body.assistants).toEqual([]);
+    expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(403);
   });
 });
 

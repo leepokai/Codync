@@ -2572,5 +2572,17 @@
   "Approved": "承認済み",
   "Changes requested": "変更をリクエスト済み",
   "Review required": "レビューが必要",
-  "p opens the PR": "p で PR を開く"
+  "p opens the PR": "p で PR を開く",
+  "Assistant apps you connected to your Codync account, each with its own address on every computer.": "Codync アカウントに接続したアシスタントアプリ。それぞれ、どのコンピュータでも同じ専用アドレスを持ちます。",
+  "Rename assistant": "アシスタントの名前を変更",
+  "Its new address is used on every computer. What it may do doesn't change.": "新しいアドレスはすべてのコンピュータで使われます。できることは変わりません。",
+  "Forget": "削除",
+  "Forget {name}?": "{name} を削除しますか？",
+  "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.": "すべてのコンピュータでアカウントから外れ、そのアドレスは二度と使われません。再び Codync を呼び出すと、新しいアドレスで戻ってきます。",
+  "g shows them": "g ですべて表示",
+  "Assistant renamed": "アシスタントの名前を変更しました",
+  "Assistant forgotten": "アシスタントを削除しました",
+  "n rename · x forget · esc back": "n 名前を変更 · x 削除 · esc 戻る",
+  "↵ save · esc back": "↵ 保存 · esc 戻る",
+  "↵ forget · esc cancel": "↵ 削除 · esc キャンセル"
 }

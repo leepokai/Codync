@@ -32,7 +32,16 @@ The assistant opens Codync's sign-in page. Sign in with the account your compute
 
 If several of your computers are online, the assistant says which one a message is for. It reaches only the bots of computers where you turned cloud assistants on, and not hidden bots or groups.
 
-In the bot's chat, the request shows as a row saying **Message from Cloud assistant**, like a message from another bot. Its reply goes back to the assistant, not to you in that chat. Your computer keeps the replies until the assistant reads them, and forgets them when Codync restarts.
+In the bot's chat, the request shows as a row saying who sent it, such as **Message from ChatGPT**, like a message from another bot. Its reply goes back to the assistant, not to you in that chat. Your computer keeps the replies until the assistant reads them, and forgets them when Codync restarts.
+
+## Each assistant's address
+
+Each assistant app you connect (ChatGPT, Claude or another) gets its own address in your Codync account, the same on every computer, such as `chatgpt@cloud`. The name comes from where the app is published (chatgpt.com, claude.ai), never from what the app calls itself; a second app from the same place gets a number (`chatgpt-2`). All your conversations in one app share its address, and each app reads only its own replies.
+
+The **Network** page on every Codync app, phones included, lists them under **Cloud assistants**, with each one's name, address and the domain it comes from. From its **⋯** you can:
+
+- **Rename** it: it gets a new address on every computer. What it may do doesn't change.
+- **Forget** it: it leaves your account, and its address is never used again. If the app calls Codync again, it comes back with a new address.
 
 ## Current limits
 

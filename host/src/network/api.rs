@@ -22,14 +22,15 @@ pub fn emit(hub: &Hub) {
 /// (`networks`, the default first), each with its `key` (the network's own id, the same on every
 /// computer in it), its computers as last heard, what this computer may do there (`canInvite`,
 /// `canRecover`) and to each (`canRemove`, `canPromote`), and its rules;
-/// plus the cloud assistants switch, and whether they can reach this computer at all
-/// (`assistantsAvailable`). Never an invite: phones read it too.
+/// plus the cloud assistants switch, whether they can reach this computer at all
+/// (`assistantsAvailable`) and the account's assistant apps (`cloudAssistants`). Never an invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
     let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
     json!({
         "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
         "assistants": crate::chat::team::assistant::enabled(&hub.store),
         "assistantsAvailable": crate::chat::team::assistant::available(hub),
+        "cloudAssistants": crate::remote::assistants::view(&hub.store),
     })
 }
 

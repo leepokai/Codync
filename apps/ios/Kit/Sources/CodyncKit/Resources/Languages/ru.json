@@ -2572,5 +2572,17 @@
   "Approved": "Одобрен",
   "Changes requested": "Запрошены изменения",
   "Review required": "Требуется проверка",
-  "p opens the PR": "p открывает PR"
+  "p opens the PR": "p открывает PR",
+  "Assistant apps you connected to your Codync account, each with its own address on every computer.": "Приложения-ассистенты, подключённые к вашему аккаунту Codync, у каждого свой адрес на всех компьютерах.",
+  "Rename assistant": "Переименовать ассистента",
+  "Its new address is used on every computer. What it may do doesn't change.": "Новый адрес действует на всех компьютерах. Что ему разрешено, не меняется.",
+  "Forget": "Забыть",
+  "Forget {name}?": "Забыть {name}?",
+  "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.": "Он покинет ваш аккаунт на всех компьютерах, а его адрес больше никогда не будет использован. Если он снова обратится к Codync, то вернётся с новым адресом.",
+  "g shows them": "g — показать все",
+  "Assistant renamed": "Ассистент переименован",
+  "Assistant forgotten": "Ассистент забыт",
+  "n rename · x forget · esc back": "n переименовать · x забыть · esc назад",
+  "↵ save · esc back": "↵ сохранить · esc назад",
+  "↵ forget · esc cancel": "↵ забыть · esc отмена"
 }

@@ -56,6 +56,36 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
 }
 
 #[tokio::test]
+async fn each_assistant_app_is_named_in_the_bot_s_chat_and_reads_only_its_own_replies() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    let ask = async |client: &str, label: &str| {
+        let v = answer(
+            hub,
+            &json!({"t": "assistant.call", "id": "c", "user": "user_1", "client": client, "label": label,
+            "tool": "message_bot", "args": {"botId": "b", "message": "review this"}}),
+        )
+        .await;
+        v["result"]["requestId"].as_str().unwrap().to_owned()
+    };
+    let gpt = ask("https://chatgpt.com/c.json", "ChatGPT").await;
+    let claude = ask("https://claude.ai/c.json", "Claude").await;
+    let (gpt_id, claude_id) = (cloud_id("https://chatgpt.com/c.json"), cloud_id("https://claude.ai/c.json"));
+    assert!(gpt_id.starts_with("cloud:") && gpt_id.len() == 22 && gpt_id != claude_id, "{gpt_id}");
+    f.until(|| hub.assistant.read(&gpt_id, Some(&gpt))["replies"][0]["status"] == "completed").await;
+    // Each app sees its own requests only.
+    assert_eq!(hub.assistant.read(&gpt_id, Some(&claude))["replies"], json!([]));
+    assert_eq!(hub.assistant.read(&claude_id, None)["replies"][0]["requestId"], *claude);
+    let history = hub.store.history("b", i64::MAX, 50).unwrap();
+    let notice = history.into_iter().find(|e| e.data["delegationId"] == *gpt).unwrap();
+    assert_eq!(notice.data["botMessage"]["peerName"], "ChatGPT");
+    assert_eq!(notice.data["sourceBotId"], *gpt_id);
+    f.shutdown().await;
+}
+
+#[tokio::test]
 async fn off_works_on_a_private_relay_too() {
     let f = Fixture::new();
     let hub = &f.hub;

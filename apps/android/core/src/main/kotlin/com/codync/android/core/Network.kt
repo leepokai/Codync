@@ -18,13 +18,33 @@ data class NetworkView(
     val assistantsAvailable: Boolean = false,
     /** This computer's coding agents' sessions with a Network address; hosts before them send none. */
     val sessions: List<NetworkSession> = emptyList(),
+    /** The account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer; hosts before them send none. */
+    val cloudAssistants: List<CloudAssistant> = emptyList(),
 ) {
-    /** Something to show: a network, cloud assistants that can reach this computer's bots, or coding agents' sessions. */
-    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty()
+    /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, or the
+     * account's cloud assistant apps. */
+    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty() || cloudAssistants.isNotEmpty()
 
     companion object {
         fun decode(value: JsonElement): NetworkView = WireJson.decodeFromJsonElement(value)
     }
+}
+
+/** One of the account's cloud assistant apps, with its address on the account (CodyncKit `NetworkView.CloudAssistant`). */
+@Serializable
+data class CloudAssistant(
+    /** Its OAuth client, as the cloud names it. */
+    val clientId: String,
+    /** Its address name: `chatgpt` is `chatgpt@cloud`. */
+    val address: String,
+    /** Its name, always shown beside its domain (the label is its own claim, the domain isn't). */
+    val label: String,
+    val domain: String? = null,
+    /** Its last call (Unix ms). */
+    val lastSeenAt: Long? = null,
+) {
+    /** Under its name: its address and the domain it comes from. */
+    val detail: String get() = listOfNotNull("$address@cloud", domain).joinToString(" · ")
 }
 
 /**

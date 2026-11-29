@@ -21,6 +21,7 @@ mod kofi;
 mod lead_agent;
 mod mcp_access;
 mod network;
+mod network_assistants;
 mod network_rules;
 mod new_bot;
 mod overlay;

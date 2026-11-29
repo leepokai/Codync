@@ -264,6 +264,8 @@ pub enum Event {
     ApprovalsSyncFailed,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
+    /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
+    AssistantClient,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
     /// Error tracking (`errors`): a panic or an uncaught error.
@@ -433,6 +435,7 @@ impl Event {
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
+            Self::AssistantClient => "assistant_client",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",
         }

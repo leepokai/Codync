@@ -473,9 +473,6 @@ pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) 
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),
-        // A thread is never paused itself: its owner's flag and gate decide (`Actor::paused`), and copying the
-        // owner's value into this row would let a save built before a pause write that value back afterwards.
-        paused: false,
         created_at,
         // Its alerts are its bot's (or its group's): the cards it raises in the chat, and the turn its report starts
         // there.

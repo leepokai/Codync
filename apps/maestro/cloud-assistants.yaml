@@ -72,6 +72,8 @@ tags:
 - assertVisible: "Rename assistant"
 - eraseText: 20
 - inputText: "Claude Phone"
+# The keyboard moves the dialog: let it go first, so the tap lands on Save.
+- hideKeyboard
 - tapOn: "Save"
 - extendedWaitUntil:
     visible: ".*claude-phone@cloud · claude.ai.*"

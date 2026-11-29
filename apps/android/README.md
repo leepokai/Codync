@@ -197,5 +197,6 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | WebRTC (webrtc-sdk) | 125.6422.07 | [webrtc-sdk/android](https://github.com/webrtc-sdk/webrtc), BSD-3-Clause; remote screen video and input channels, OpenAI Realtime voice |
 | Kyant backdrop / shapes | 2.0.1 / 1.2.1 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0; glass blur, lens and highlight (RenderEffect API 31+, RuntimeShader API 33+), continuous-corner shapes |
 | Inter | 4.x variable | [Inter](https://rsms.me/inter/), OFL-1.1; the app's type face in `design/src/main/res/font` |
+| Octicons (`pull_*` drawables) | upstream SVGs | [Octicons](https://github.com/primer/octicons), MIT; a thread's pull request glyphs (see NOTICE) |
 | Material Symbols Rounded | upstream SVGs | [Material Design Icons](https://github.com/google/material-design-icons), Apache-2.0; vector stand-ins for SF Symbols |
 | esbuild (asset regeneration only) | 0.28.2 | [esbuild](https://esbuild.github.io/api/#target), MIT; transforms newer syntax for older WebViews, never included as an APK binary |

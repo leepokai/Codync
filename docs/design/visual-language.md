@@ -29,7 +29,7 @@ module; this page says how to use them. Placement rules (which control, which me
 | Error, destructive | `danger` (red): error text and the destructive confirm button only |
 | Identity | the bot's own color, on its avatar only |
 
-No green or blue in UI chrome (diff `added`/`removed` excepted), no gradients, no status dots beside every row, no
+No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients, no status dots beside every row, no
 tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
 
 The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink

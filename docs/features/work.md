@@ -909,12 +909,17 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 - **What it holds.** Its number and link, its state (`open`, `draft`, `merged`, `closed`), its checks all told (one
   failing fails them, else one still running keeps them pending, else passing; none without checks) and GitHub's
   review decision.
-- **In the apps.** The desktop shows a chip after the thread's status in the window's bar (its state's symbol, `#n`,
-  its state word, a check mark, failing in `danger`); the iPhone and Android a glass chip before Details (symbol,
-  `#n`, check mark; the state and review in its accessibility label); the terminal adds `#n state ✓` to the thread's
-  heading, and `p` opens it. A click or tap opens the link in the browser (`link_opened`, `link: pull_request`), and
-  the thread's row menu on Threads has **Open pull request**. States read **In review**, **Draft**, **Merged** and
-  **Closed**, in the ink, not GitHub's colors ([visual language](../design/visual-language.md#color)).
+- **In the apps.** A pull request reads as its state's glyph alone, GitHub's Octicon for the state
+  (git-pull-request, git-pull-request-draft, git-merge, git-pull-request-closed; MIT, see `NOTICE`) in GitHub's
+  color for it (open green, merged purple, closed red, draft grey: `--pr-*` / `Palette.pull*`). The same paths are
+  the desktop's `pull-glyphs.ts`, iOS `PullIcons.xcassets` and Android's `pull_*` drawables. The desktop shows it as
+  a button after the thread's status in the window's bar; the iPhone and Android as a glass button before Details;
+  and every Threads row of a thread with one shows it before its mark. No number shows: on the desktop hovering the
+  glyph says `#n · State` (then its checks), and its accessibility label names the number, state, checks and review.
+  The terminal, which has no glyphs, adds `#n state ✓` to the thread's heading and `#n` before a row's time, the
+  number in the state's color, and `p` opens it. A click or tap on the glyph opens the link in the browser
+  (`link_opened`, `link: pull_request`), and the thread's row menu on Threads has **Open pull request** (the row's
+  glyph is hidden from screen readers, which use the menu).
 
 ## Stored data from before the rename
 

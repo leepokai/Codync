@@ -8,7 +8,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
-import type { ModelOption } from '@shared/agent-models'
+import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -53,8 +53,14 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
   const effort = modelOptions.find(isEffort) ?? null
   const rest = modelOptions.filter((o) => o !== effort)
   const modelName = options.find((o) => o.id === value)?.label ?? value
-  const effortName = effort?.values.find((v) => v.id === chosen(effort))?.name ?? null
+  const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
+  const effortName = effortShown?.name ?? null
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
+  const pickEffort = (o: ModelOption, id: string) => {
+    const others = Object.fromEntries(Object.entries(model.options).filter(([key]) => key !== o.id))
+    const level = effortSelection(o, id)
+    set({ id: model.id, options: level === undefined ? others : { ...others, [o.id]: level } })
+  }
   const choose = (id: string) => (id === value ? undefined : set({ id: id || null, options: {} }))
   const close = () => {
     setOpen(false)
@@ -150,7 +156,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
                   <Text size="caption" tone="secondary">{effort.name}</Text>
                   <Text size="caption" tone="text" weight="medium">{effortName}</Text>
                 </div>
-                <EffortTrack option={effort} chosen={chosen(effort)} onPick={(id) => pick(effort, id)} />
+                <EffortTrack option={effort} chosen={effortShown?.id} onPick={(id) => pickEffort(effort, id)} />
               </div>
             ) : null}
             {rest.map((o) => (

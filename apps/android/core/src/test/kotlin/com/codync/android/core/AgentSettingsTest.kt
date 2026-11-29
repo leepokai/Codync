@@ -12,7 +12,7 @@ class AgentSettingsTest {
         assertEquals(2, effort.restingLevel("high"))
         assertEquals(1, effort.defaultLevel)
         assertEquals(1, effort.restingLevel(null))
-        // A saved level the model no longer lists counts as Default.
+        // A saved level the model no longer lists counts as no override.
         assertNull(effort.level("xhigh"))
         assertEquals(1, effort.restingLevel("xhigh"))
         // A default the agent doesn't list: the knob rests on the middle level.
@@ -20,6 +20,17 @@ class AgentSettingsTest {
         assertNull(unlisted.defaultLevel)
         assertEquals(2, unlisted.restingLevel(null))
         assertEquals(0, ModelOption("effort", "Effort", levels(listOf("only"))).restingLevel(null))
+    }
+
+    @Test fun `picking the agent's own effort removes the override`() {
+        val levels = { ids: List<String> -> ids.map { ModelOptionValue(it, it.uppercase()) } }
+        val effort = ModelOption("effort", "Effort", levels(listOf("low", "medium", "high")), default = "medium")
+        assertEquals("low", effort.selection(0))
+        assertNull(effort.selection(1))
+        assertEquals("high", effort.selection(2))
+        assertNull(effort.selection(3))
+        // Without a listed level of its own, every level is saved, the middle one too.
+        assertEquals("b", ModelOption("effort", "Effort", levels(listOf("a", "b", "c")), default = "max").selection(1))
     }
 
     @Test fun `agent default folds into one choice while an unknown saved model survives`() {

@@ -2136,6 +2136,7 @@
   "Cut in": "插队",
   "Drop": "丢掉",
   "Threads at once": "同时几个 thread",
+  "Unlimited": "不限",
   "Let \"{title}\" cut in": "让“{title}”插队",
   "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.": "所有 thread 都在忙。选一个让位的 task：它的 thread 会关掉，task 之后重新开始。",
   "Decrease": "减少",

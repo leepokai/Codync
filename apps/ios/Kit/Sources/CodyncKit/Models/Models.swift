@@ -382,6 +382,8 @@ public struct Hello: Codable, Sendable {
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.
     public var threadFolders: Bool?
+    /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
+    public var unlimitedThreads: Bool?
     /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
     public var threadModel: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
@@ -478,7 +480,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
-    public var maxThreads: Int?
+    public var maxThreads: ThreadLimit?
     /// Nil where the host has no such setting, so it isn't sent.
     public var threadWorktrees: Bool?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.

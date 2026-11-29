@@ -266,6 +266,11 @@ export class BotStore extends BotSync {
     return this.hello?.threadPlace === true
   }
 
+  /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
+  get unlimitedThreads() {
+    return this.hello?.unlimitedThreads === true
+  }
+
   /** Bots have shared folders here, linked into each new worktree of a project. */
   get fillsWorktrees() {
     return this.hello?.worktreeFill === true

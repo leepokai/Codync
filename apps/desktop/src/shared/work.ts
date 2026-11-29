@@ -17,6 +17,13 @@ const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage'] satisfies 
 export const MAX_THREADS = 6
 /** How many a bot runs at once unless the user changed it: what a client counts with when the host names none. */
 export const DEFAULT_THREADS = 3
+/** A bot's `maxThreads`: 1 to 6, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
+ * before the box. */
+export type MaxThreads = number | 'unlimited' | null
+/** The editor's stepper runs 1 to 6, then Unlimited one step past (a draft's `null`) on a host that has it. */
+export const UNLIMITED_STEP = MAX_THREADS + 1
+export const threadsStep = (draft: number | null) => draft ?? UNLIMITED_STEP
+export const threadsOfStep = (step: number) => (step > MAX_THREADS ? null : step)
 
 /** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, or the agent's usage limit. */
 export interface WorkWait {
@@ -192,9 +199,12 @@ export function backgroundLabel(task: WorkTask): { text: string; since: number }
   return { text, since: first.startedAt }
 }
 
-/** `bot.maxThreads`, within 1 to 6; null from a host before the box. */
-export const normalizeMaxThreads = (raw: unknown): number | null =>
-  typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
+/** `bot.maxThreads`, within 1 to 6, or `unlimited` for `null`; null from a host before the box (no field). */
+export const normalizeMaxThreads = (raw: unknown): MaxThreads =>
+  raw === null ? 'unlimited' : typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
+
+/** `maxThreads` as the host sends it, which `normalizeMaxThreads` reads back: null for `unlimited`, no field for none. */
+export const wireMaxThreads = (maxThreads: MaxThreads) => (maxThreads === 'unlimited' ? null : (maxThreads ?? undefined))
 
 /** A thread has it: working, or waiting on the user's approval. */
 export const isLive = (task: WorkTask) => task.status === 'working' || task.status === 'needsYou'
@@ -323,8 +333,9 @@ export interface WorkSections {
   threads: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
-  /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered). */
-  atOnce: number
+  /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered); null with
+   * no ceiling (`2 / ∞`, no Free rows). */
+  atOnce: number | null
   /** The threads not in use, a `Free` row each. */
   free: number
   /** The event box, what waits for a thread: waiting tasks in the order they will be taken. */
@@ -333,16 +344,16 @@ export interface WorkSections {
   recent: WorkTask[]
 }
 
-export function workSections(work: WorkTask[], maxThreads: number | null): WorkSections {
+export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSections {
   const of = (status: WorkStatus) => work.filter((t) => t.status === status)
   const threads = [...of('needsYou'), ...of('working')]
-  const atOnce = maxThreads ?? DEFAULT_THREADS
+  const atOnce = maxThreads === 'unlimited' ? null : (maxThreads ?? DEFAULT_THREADS)
   const inUse = work.filter(takesSeat).length
   return {
     threads,
     inUse,
     atOnce,
-    free: Math.max(0, atOnce - inUse),
+    free: atOnce === null ? 0 : Math.max(0, atOnce - inUse),
     box: of('waiting'),
     recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
   }
@@ -463,10 +474,11 @@ export const givesWay = (task: WorkTask) => isLive(task) && task.source === null
 
 /** Every seat is taken, so the task first in line can only start now if a thread gives way, and one may. Not one that
  * follows unfinished work or waits for usage: a freed thread wouldn't start it. */
-export function canCutIn(work: WorkTask[], maxThreads: number | null): boolean {
+export function canCutIn(work: WorkTask[], maxThreads: MaxThreads): boolean {
   const first = work.find((t) => t.status === 'waiting')
   const held = first?.wait?.kind === 'after' || first?.wait?.kind === 'usage'
-  return !!first && !held && work.some(givesWay) && work.filter(takesSeat).length >= (maxThreads ?? DEFAULT_THREADS)
+  const full = maxThreads !== 'unlimited' && work.filter(takesSeat).length >= (maxThreads ?? DEFAULT_THREADS)
+  return !!first && !held && work.some(givesWay) && full
 }
 
 /** A card of a thread's waiting in the chat for the user: an approval, a choice, or a sign-in its agent needs. */

@@ -116,6 +116,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "worktreeFill": true,
                 // A thread without a bot and no folder picked works in a folder of its own: the app sends no `cwd`.
                 "threadFolders": true,
+                // A bot's `maxThreads` may be `null`: no limit on its threads at once (`updateBot`).
+                "unlimitedThreads": true,
                 // A thread's work row names its `model` (and `loginProfile`), which `setThreadModel` switches.
                 "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).

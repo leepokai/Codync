@@ -156,7 +156,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | task | One piece of work, handled on its own: `title`, `brief`, where it came from, a status (`waiting`, `working`, `needsYou`, `done`, `failed`, `stopped`) and, once done, its report. It exists from the moment it is put in the event box | item, job; task for a turn of the chat |
 | thread | Where the bot does tasks away from the chat, started for them. Like the chat, it has its own agent process, session and transcript. It does one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet | task (the old code name), agent, session |
 | event box | Where a bot's tasks wait until a thread takes them | box alone on screen, queue |
-| threads at once | How many threads one bot runs at the same time (`maxThreads`) | place, slot, agents at once |
+| threads at once | How many threads one bot runs at the same time (`maxThreads`, 1 to 6 or Unlimited) | place, slot, agents at once |
 | brief | What a task's thread is told to do; written by the bot, a routine or another bot | prompt |
 | report | What a thread hands back when its task ends; the bot turns it into a message in the chat | result (the field inside a report keeps the name) |
 | reply | A user message answering an earlier message of its chat, with that message's quote | |

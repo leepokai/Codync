@@ -400,11 +400,11 @@ mod tests {
         let thread = s.bot("task-1").unwrap().expect("the thread bot").config;
         assert_eq!(
             (thread.thread_of.as_deref(), thread.max_threads, thread.worktree_mode),
-            (Some("b"), 5, WorktreeMode::Off)
+            (Some("b"), Some(5), WorktreeMode::Off)
         );
         assert!(s.thread_bots().unwrap().iter().any(|row| row.config.id == "task-1"), "known by the id it had");
         let own = s.bot("b").unwrap().expect("the bot").config;
-        assert_eq!((own.thread_of, own.max_threads, own.worktree_mode), (None, 2, WorktreeMode::SideBySide));
+        assert_eq!((own.thread_of, own.max_threads, own.worktree_mode), (None, Some(2), WorktreeMode::SideBySide));
         let stored: String =
             s.db.lock().unwrap().query_row("SELECT config FROM bots WHERE id = 'task-1'", [], |r| r.get(0)).unwrap();
         assert!(

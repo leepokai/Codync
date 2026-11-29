@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import { HostError } from '../../client/host-client'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { HostError, type HostClient } from '../../client/host-client'
 import { CardSection, ChoicePicker, IconButton, ValueRow } from '../../components/Controls'
 import { Dialog, DialogField } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { activeClients, clientDetail, mcpLevels, mcpRuns, readMcpAccess, type McpAccess, type McpClient, type McpLevel } from '../../lib/mcp-access'
+import { newestRead } from '../../lib/latest-only'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
@@ -22,17 +23,20 @@ export function McpAccessSection({ store }: { store: BotStore }) {
   const [confirmRevoke, setConfirmRevoke] = useState<McpClient | null>(null)
   const online = store.connection.kind === 'online'
 
+  // Only the newest read shows: a refresh from before a revoke that answers after it never brings the app back.
+  const read = useMemo(() => newestRead((client: HostClient) => client.call('mcpClients')), [])
   const load = useCallback(async () => {
     const client = liveClient(store)
     if (!client) return
     try {
-      setAccess(readMcpAccess(await client.call('mcpClients')))
+      const raw = await read(client)
+      if (raw !== undefined) setAccess(readMcpAccess(raw))
     } catch (e) {
       // A host from before MCP access shows nothing; any other failure keeps what showed and says why.
       if (e instanceof HostError && e.message === 'unknown method') setAccess(null)
       else store.setError(errorText(e))
     }
-  }, [store])
+  }, [store, read])
   useEffect(() => void load(), [load, online])
 
   const run = async (method: string, body: Record<string, unknown>) => {

@@ -42,7 +42,7 @@ fn list_now(hub: &Arc<Hub>, p: &Principal, args: &Value) -> Result<Value> {
         all.extend(hub.store.bots()?.into_iter().filter(|r| !r.deleted && r.config.plain).map(|r| r.config));
         all
     };
-    boxes.retain(|cfg| if cfg.plain { p.plain_threads } else { p.reaches(cfg) });
+    boxes.retain(|cfg| if cfg.plain { p.plain_threads } else { p.uses(cfg) });
     let seen = |row: &Value| {
         let cfg = boxes.iter().find(|cfg| row["botId"] == cfg.id.as_str())?;
         let wanted = sees(p, cfg, external::client_of(row)) && status.is_none_or(|s| row["status"] == s);

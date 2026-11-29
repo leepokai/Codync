@@ -83,6 +83,14 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     let mut cloud = clients::cloud(&hub.store);
     cloud.scopes.push(Scope::AllThreads);
     assert_eq!(titles(&call(&hub, &cloud, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
+    // A bot hidden since takes its threads along, even for an app that has their ids.
+    hub.store.save_bot(&BotConfig { hidden: true, ..closed }).unwrap();
+    assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({})).await.unwrap()), ["plain-mine"]);
+    assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({"botId": "b1"})).await.unwrap()), Vec::<String>::new());
+    let mine = json!({"botId": "b1", "taskId": "mine"});
+    assert_eq!(refused(&hub, &a, "thread_read", mine.clone()).await, Code::NotFound);
+    let send = json!({"botId": "b1", "taskId": "mine", "message": "go on"});
+    assert_eq!(refused(&hub, &a, "thread_send", send).await, Code::NotFound);
 }
 
 #[tokio::test]

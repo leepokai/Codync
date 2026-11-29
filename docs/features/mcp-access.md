@@ -65,7 +65,7 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
 - **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `not_found` (also for a thread the
-  caller can't see), `invalid_request`, `rate_limited`, `revoked`, `expired`.
+  caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
 - **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).

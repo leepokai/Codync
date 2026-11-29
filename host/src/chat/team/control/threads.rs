@@ -48,7 +48,8 @@ fn sees(p: &Principal, cfg: &BotConfig, client: Option<&str>) -> bool {
     if cfg.plain {
         return client == Some(p.id.as_str()) && p.plain_threads;
     }
-    p.reaches(cfg) && (client == Some(p.id.as_str()) || p.may(Scope::AllThreads))
+    // A bot it may no longer use (hidden since, or left out of its bots) takes its threads along.
+    p.uses(cfg) && (client == Some(p.id.as_str()) || p.may(Scope::AllThreads))
 }
 
 /// The thread `{botId, taskId}` names, if the caller sees it.

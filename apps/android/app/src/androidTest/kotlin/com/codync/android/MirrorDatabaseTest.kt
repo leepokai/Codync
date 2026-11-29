@@ -765,6 +765,25 @@ class MirrorDatabaseTest {
         assertEquals("a quoted group reply still names the bot that wrote it", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
     }
 
+    @Test fun aQuotedUserMessageNamesTheQuotedBotNowhere() {
+        // A user's quote carries the quoted bot in `replyTo.author` and no `author` of its own (api/bots.rs:373-388).
+        // The quote sits past the tail here, so only the projection could name it: it must not name the quoted bot as
+        // the row's writer, or the user's message would read as the bot's.
+        val quoted = Entry("asked", 4, "group", rev = 1, kind = "user", data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS))
+            put("clientNonce", "")
+            putJsonObject("replyTo") {
+                put("id", "e-1")
+                put("author", "bot-a")
+                put("text", "Q".repeat(600))
+            }
+        })
+        mirror.receive(listOf(quoted))
+        val kept = mirror.snapshot(Residency(setOf("group"), window = 10)).entries.single()
+        assertTrue(kept.isStoredStub)
+        assertFalse("the quoted bot is not the writer of the user's message", kept.data.containsKey("author"))
+    }
+
     @Test fun anOversizedApprovalComesBackWholeSoItsAnswersStayOnThePhone() {
         val filler = "D".repeat(PER_MESSAGE_CHARS + 1)
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {

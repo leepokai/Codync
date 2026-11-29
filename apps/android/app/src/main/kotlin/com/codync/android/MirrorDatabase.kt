@@ -397,8 +397,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 } +
                 // Who wrote the row sits after its body in the host's order, and a quoted reply's own `author` follows
                 // it: read from where the row holds it, bounded, as the flags are, so a quoted group reply still names
-                // the bot that wrote it.
-                ", substr(payload, max(instr(payload, '\"author\"'), 1), $AUTHOR_FRAGMENT_CHARS) " +
+                // the bot that wrote it. A name that comes after the row's `replyTo` is the quote's, not the row's: a
+                // user's message carries no `author` of its own, and the bot it answers must not become its writer.
+                ", CASE WHEN instr(payload, '\"author\"') > 0 " +
+                "AND (instr(payload, '\"replyTo\"') = 0 OR instr(payload, '\"author\"') < instr(payload, '\"replyTo\"')) " +
+                "THEN substr(payload, instr(payload, '\"author\"'), $AUTHOR_FRAGMENT_CHARS) END " +
                 " FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit",
             arrayOf(bot),
         ).use { cursor ->

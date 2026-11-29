@@ -20,6 +20,7 @@ import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -630,6 +631,48 @@ class HistoryPagingTest {
         val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
         assertTrue(kept.isStoredStub)
         assertEquals("a group reply still names the bot that wrote it", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `a user's quote is not the row's author`() {
+        // The host writes a user's quote as `replyTo` on data that carries no `author` of its own (api/bots.rs:373-388),
+        // so the first `"author"` in the row is the quoted bot's. It must not become the row's: a message the user sent
+        // would name the bot it answers.
+        val quoted = row(3, "user").copy(data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS))
+            put("clientNonce", "")
+            putJsonObject("replyTo") {
+                put("id", "e-1")
+                put("author", "bot-a")
+                put("text", "Q".repeat(600))
+            }
+        })
+        val payload = WireJson.encodeToString(quoted)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertNull("the quoted bot is not the row's author", authorOf(payload))
+        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        assertTrue(kept.isStoredStub)
+        assertFalse("the stub names no author for a message the user sent", kept.data.containsKey("author"))
+    }
+
+    @Test fun `a short quote's author stays out of the row's author`() {
+        // A quote short enough to sit inside the row's 128-character tail puts the quoted bot's `author` there. The
+        // backward walk over the tail finds that key, but neither the head nor the tail can tell it from the row's own,
+        // so neither is a source for it.
+        val quoted = row(3, "user").copy(data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS))
+            put("clientNonce", "")
+            put("attachments", buildJsonArray {})
+            putJsonObject("replyTo") {
+                put("id", "e-1")
+                put("author", "bot-a")
+                put("text", "ok")
+            }
+        })
+        val payload = WireJson.encodeToString(quoted)
+        assertTrue("the tail holds the quoted bot's author", "\"author\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        assertTrue(kept.isStoredStub)
+        assertFalse("the stub names no author for a message the user sent", kept.data.containsKey("author"))
     }
 
     @Test fun `an approval over the window budget is not read`() {

@@ -366,11 +366,16 @@ internal fun stubAuthor(text: String): String? {
 /**
  * The author a whole [payload] holds, wherever it holds it: the host writes who wrote a reply after its body, and a
  * quoted reply's own `author` follows it, so a bounded head or tail can miss it. A name only appears outside a string
- * in a JSON payload (a body that mentions one has its quotes escaped), so the first mention is the field's.
+ * in a JSON payload (a body that mentions one has its quotes escaped), so the first mention is the field's — unless it
+ * sits inside the row's `replyTo`. A quote names the bot that wrote the message being answered, and a user's message
+ * carries no `author` of its own (api/bots.rs), so there the first name is the quoted bot's. That row names no author.
  */
 internal fun authorOf(payload: String): String? {
     val at = payload.indexOf("\"author\"")
-    return if (at < 0) null else stubAuthor(payload.substring(at, minOf(payload.length, at + AUTHOR_FRAGMENT_CHARS)))
+    if (at < 0) return null
+    val quote = payload.indexOf("\"replyTo\"")
+    if (quote in 0 until at) return null
+    return stubAuthor(payload.substring(at, minOf(payload.length, at + AUTHOR_FRAGMENT_CHARS)))
 }
 
 /** Characters of a payload a control field's name and value use, read from where the row holds it. */
@@ -414,16 +419,20 @@ private fun retainedThreadIdChars(data: JsonObject): Int {
  */
 private fun stubData(head: String, tail: String, fullLength: Long, thread: String?, offerAnswers: Boolean,
     controlFlags: Map<String, Boolean>, author: String? = null): JsonObject {
-    val fromHead = if (offerAnswers) STUB_KEPT_KEYS else STUB_KEPT_KEYS - ANSWER_KEYS
+    // `author` is left to the row's projection ([authorOf], and the same bound in the mirror's query): a head or a tail
+    // cannot tell the row's own name from the one inside its `replyTo`, and a user's message carries only the quote's.
+    val copyable = STUB_KEPT_KEYS - "author"
+    val fromHead = if (offerAnswers) copyable else copyable - ANSWER_KEYS
     // Answers sit with the card's fields. A value that only finishes in the tail is not copied: an unproven route's
     // options often land there, and offering them would answer under a thread nothing checked.
-    val fromTail = STUB_KEPT_KEYS - ANSWER_KEYS - HEAD_ONLY_KEYS
+    val fromTail = copyable - ANSWER_KEYS - HEAD_ONLY_KEYS
     val kept = LinkedHashMap<String, JsonElement>()
     for ((key, value) in completeDataFields(head)) if (key in fromHead) kept[key] = value
     for ((key, value) in trailingDataFields(tail)) if (key in fromTail && key !in kept) kept[key] = value
     for ((key, flag) in controlFlags) if (key in STUB_KEPT_KEYS) kept[key] = JsonPrimitive(flag)
     // Who wrote the row is read from wherever it sits (see [stubAuthor]): the host writes it after the body, and a
-    // quoted reply's own `author` follows it, so neither the head nor the tail can be trusted to hold it.
+    // quoted reply's own `author` follows it, so neither the head nor the tail can be trusted to hold it. This is the
+    // only source for it: a name found inside `replyTo` is the quoted bot's.
     author?.let { kept["author"] = JsonPrimitive(it) }
     return buildJsonObject {
         for ((key, value) in kept) put(key, value)

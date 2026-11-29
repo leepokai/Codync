@@ -1,0 +1,62 @@
+# The effort and Fast mode in a bot's model panel (docs/design/ui-conventions.md): the effort row names the level in use,
+# never "Default"; a level picked on its slider is saved to the bot, and the Fast mode switch turns it on. Claude Code's
+# catalog lists Effort (its own level is none of the listed ones, so the row shows the middle one, where the knob rests)
+# and Fast mode, so every level it saves stays an override: clearing on the agent's own level is covered by the unit
+# tests and the desktop's Playwright spec. Signed in and paired as for `model-chip`:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-effort \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - model-effort
+onFlowComplete:
+  - runScript:
+      file: model-effort.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: model-effort.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# The relaunched app may take a while to reach the host again before the new bot shows.
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
+- tapOn: ${output.bot.name}
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- scrollUntilVisible:
+    element: "Fast mode"
+# No override: a level's name, not "Default" (the model list's "Default (recommended)" doesn't match the exact text).
+- assertNotVisible: "Default"
+- assertVisible:
+    id: effort-slider
+# The knob rests in the middle: a drag from there to the start picks the lowest level.
+- swipe:
+    from:
+      id: effort-slider
+    direction: LEFT
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: effort
+      EFFORT: low
+- assertVisible: "Low"
+- tapOn: "Fast mode"
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: fast
+- takeScreenshot: model-effort
+- runFlow: subflows/model-panel-close.yaml

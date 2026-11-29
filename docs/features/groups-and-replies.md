@@ -17,7 +17,8 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `workingChat` (where the running turn talks). A group's
+  same computer; no nested groups), `workingChat` (where the running turn talks; a member's room turns run in its reply thread, so they
+  show on the group, not on the member). A group's
   `status` / `activity` are its busy member's (`"Alice: Writing a reply…"`); its `lastMessage`
   names who spoke (`"Alice: …"`).
 - Entry: `data.author` (the bot that wrote it; every agent-made entry has one); on a reply,
@@ -63,35 +64,51 @@ quotes itself.
   (one that passed after seeing the mention isn't asked again). Nobody named,
   and the room turn ends after the round: a member brings a teammate in by naming it, and a
   `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
-- `message_bot` is refused in a room turn (its reply would go to the member's own chat); members
-  @-mention each other instead ([bot collaboration](bot-collaboration.md)).
-- `follow_up` is refused in a room turn for the same reason (its line and its later turn would go to
-  the member's own chat): the member says it can't check back there ([follow-ups](follow-ups.md)).
+- A room turn has no `message_bot` (its reply would go to the member's own chat): members
+  @-mention each other instead ([bot collaboration](bot-collaboration.md)). Nor `follow_up`, for the
+  same reason (its line and its later turn would go to the member's own chat): the member says it
+  can't check back there ([follow-ups](follow-ups.md)). Both are refused as they were before; the
+  member's reply thread simply gets a thread's tools, which leave them out, plus `react`.
 - A group's `description` ("About") tells its members what the room is for.
-- A member runs the turn in its **own main session** (its history is unified across chats),
-  told who's in the room and what was said since it last spoke there, framed as
+- A member answers in its **reply thread** for the group (`host/src/chat/group/thread.rs`), never in its
+  own chat: a thread bot (`thread-room-<group>.<member>`, `BotConfig::is_room`) with its own actor, agent
+  process and session, outside the bot's box (no task, no seat under `maxThreads`, no report, never
+  ended by the dispatcher). So the room never waits for the member's own chat, and the member's own
+  chat (and its threads, routines and watchdog) never waits for the room. One thread per (member,
+  group); its session goes on across room turns so it remembers the room, and starts over after 60
+  room turns, between them (never under an overdue reply still running). A turn whose session is
+  new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it.
+  It carries the bot's instructions (`context::render_room`: who the bot is, its memory and folders,
+  the room it answers) and runs on the bot's own agent and settings, copied from the bot before each
+  room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once); like any thread it gets computer use and Manage the team when the bot has them, under the
+  computer lock and the team lock ([work](work.md)). Since it can't see the bot's
+  chat, each prompt opens with what was said there since the member last spoke in the room (the
+  newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
+  The prompt goes on with who's in the room and what was said since it last spoke there, framed as
   `[Group chat: "<name>" - with …]`. Its final reply is the one message the room sees; replying
   `(pass)` says nothing. A round where nobody speaks ends the room turn. A member can also
   react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
   Room lines carry their reactions: `Ann: Shipped. (reactions: User 👍, Ben 🎉)`, and a reply
   its quote: `User: [Codync: this replies to Ann's message: "…"] text`.
-- A member busy with a turn outside the room isn't waited for: the room shows "<name> is busy
-  in another chat and will answer here when it's done.", moves on, and the member answers in
-  the room once its other turn ends (with its own "done" push), on a prompt built then, so it
-  sees what the room said meanwhile. It isn't asked again in later rounds of that room turn.
-  Newer messages in the group, and Stop in the member's own chat, don't drop that late answer;
-  the group's Stop or removing the member from the group does, and a newer room turn that asks
-  the member again replaces it.
-- A late answer (a busy member's, or one from a member the room stopped waiting for after 10
-  minutes) that @-mentions teammates gets a *late room turn*: it asks the members named from that
-  answer on who haven't spoken or been asked since, then goes on like any room turn. It starts
-  right away when no room turn runs, or as the running one ends (a newer message of the user's
-  drops it). Up to 3 late room turns follow one user message, and none after the group's Stop
-  until the user writes again.
+- A member that runs longer than 10 minutes counts as a pass and the room moves on; its answer
+  still lands in the room when it's done. Such a late answer that @-mentions teammates gets a
+  *late room turn*: it asks the members named from that answer on who haven't spoken or been asked
+  since, then goes on like any room turn. It starts right away when no room turn runs, or as the
+  running one ends (a newer message of the user's drops it). Up to 3 late room turns follow one
+  user message, and none after the group's Stop until the user writes again.
+- Stop in the member's own chat stops only that chat; the group's Stop ends the room turn and
+  whatever the members' reply threads there do (the work a card they raised goes on with too).
 - A new message in the group, or Stop, ends a running room turn before its next speaker.
 - Tool calls, thoughts and permission cards of a member's group turn are written to the
-  group (with `author`), not to the member's own chat. One "done" push per room turn, plus
-  one per late answer from a busy member.
+  group (`author`: the member, never its thread), not to the member's own chat. A card's answer
+  reaches the reply thread that asked: `work::card_actor` maps a group card's author to its thread.
+  A group's `status` / `activity` are its members' reply threads'. One "done" push per room turn.
+- What the user says in a group reaches the member's dreaming as the user's words, with what the user says on its calls
+  and the member's own replies there (`Store::conversation_since` reads the groups it is in), add-only as
+  before: dreaming drops a removal that cites a group's message, so a room can add to memory but not
+  take a line out. The member's own chat no longer holds what was
+  said in the room: it knows only what dreaming has recorded in memory by then.
 - Files sent to a group are kept in the group's data folder (`~/.codync/bots/<group>/uploads`);
   each member's prompt lists their paths under the user's line.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's

@@ -128,7 +128,7 @@ async fn a_follow_up_is_refused_in_a_room_and_taken_in_the_bots_own_chat() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The room would see neither the line nor the later turn: the member is told why, to say so there.
+    // The room would see neither the line nor the later turn: the member's reply thread there has no follow_up.
     host.send(&room, "FOLLOW_UP_HERE[Check CI]").await;
     host.wait_event("member", "follow_up_refused", "only in your own chat").await;
     assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"], json!([]));

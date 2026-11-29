@@ -20,8 +20,8 @@ use serde_json::json;
 use std::sync::Arc;
 
 /// Whether `cfg`'s routine runs and the requests other bots send it are tasks in its box. A bot that uses the
-/// computer or manages the team keeps them as turns in its chat: a thread has neither (one screen and one team stay
-/// with the chat), so a run or a request that needs them would stop working.
+/// computer or manages the team still keeps them as turns in its chat, as before its threads got both (under the
+/// computer and team locks); moving them to the box, and deleting the chat's run and request turns, is its own change.
 pub fn boxed(cfg: &BotConfig) -> bool {
     !(cfg.is_thread() || cfg.is_group() || cfg.computer || cfg.manage_team)
 }

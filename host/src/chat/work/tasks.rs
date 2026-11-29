@@ -161,6 +161,7 @@ impl Setup {
         let mut cfg = cfg.clone();
         // Another agent runs on its own login, without the bot's fallbacks, command or Fast mode.
         if let Some(backend) = self.backend.as_ref().filter(|b| **b != cfg.backend) {
+            cfg.mode = crate::agent::fallback::mode_on(&cfg, backend);
             backend.clone_into(&mut cfg.backend);
             cfg.login_profile = None;
             cfg.command = None;
@@ -188,6 +189,18 @@ impl Setup {
         }
         cfg
     }
+}
+
+/// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
+/// with approvals of its own (a task that went on there after it has none), else as its bot is (`permission`, and its
+/// mode on the agent the thread runs on). Every thread follows its bot's Approvals, set before it started or since
+/// (`work::bot_changed`).
+pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
+    let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
+    own.unwrap_or_else(|| Approval {
+        permission: cfg.permission,
+        mode: crate::agent::fallback::mode_on(cfg, &thread.backend),
+    })
 }
 
 /// One piece of work in a bot's box.
@@ -429,6 +442,45 @@ pub(super) fn working(tasks: &[Task]) -> usize {
     tasks.iter().filter(|i| i.status == Status::Working).count()
 }
 
+/// Why more of a bot's work than its `maxThreads` takes seats (`work_over_ceiling`'s `cause`).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum OverCeiling {
+    /// The user wrote to a thread that had ended: it works again at once.
+    Reopened,
+    /// The dispatcher started work past the ceiling: a bug.
+    Dispatch,
+}
+
+impl OverCeiling {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Reopened => "reopened",
+            Self::Dispatch => "dispatch",
+        }
+    }
+}
+
+/// How many more than `most` work in `in_seats` seats, if more do.
+pub(super) fn over_ceiling(in_seats: usize, most: u8) -> Option<usize> {
+    in_seats.checked_sub(usize::from(most)).filter(|over| *over > 0)
+}
+
+/// Counts `work_over_ceiling`: `over` more of a bot's work than its `maxThreads` takes seats, for `cause`.
+pub(super) fn note_over_ceiling(hub: &Hub, over: usize, cause: OverCeiling) {
+    let properties = json!({"cause": cause.as_str(), "over": over});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::WorkOverCeiling,
+        properties.as_object().cloned().unwrap_or_default(),
+    );
+}
+
+/// The working tasks of `tasks` that take one of the bot's seats under `maxThreads`: all but threads the user started.
+/// One whose thread waits on the user (a card, a sign-in) keeps its seat.
+pub(super) fn in_seats(tasks: &[Task]) -> usize {
+    tasks.iter().filter(|i| i.status == Status::Working && i.source.seated()).count()
+}
+
 /// The task `id`.
 pub(super) fn find<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
     tasks.iter_mut().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))
@@ -506,17 +558,15 @@ pub(super) fn seen_by_bot(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     shown(hub, cfg).into_iter().filter(|s| !s.task.source.is_user()).collect()
 }
 
-/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that had nothing in it and went.
+/// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that went (removed, or its folder gone).
 fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
-    let gone = |worktree: &Worktree| worktree.left == Left::Removed && cwd == Some(&worktree.cwd);
-    cwd.filter(|_| !task.worktree.as_ref().is_some_and(gone))
+    let went = |worktree: &Worktree| !worktree.left.there() && cwd == Some(&worktree.cwd);
+    cwd.filter(|_| !task.worktree.as_ref().is_some_and(went))
 }
 
 /// The bot's `work` on the wire.
 pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let shown = shown(hub, cfg);
-    // The one seat a thread waiting on the user lends: past it, one more waiting gives nothing (`dispatch::free_seats`).
-    let mut lent = false;
     // Each thread: where it works (a worktree's folder, or the bot's as it was when the thread began) and on what agent.
     let threads: HashMap<String, BotConfig> = if shown.is_empty() {
         HashMap::new()
@@ -527,13 +577,8 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         shown
             .into_iter()
             .map(|Shown { task, status, activity, wait, background }| {
-                // It takes one of the bot's seats.
-                let seat = task.source.seated()
-                    && match status {
-                        Status::Working => true,
-                        Status::NeedsYou => std::mem::replace(&mut lent, true),
-                        _ => false,
-                    };
+                // It takes one of the bot's seats, waiting on the user too.
+                let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
                 // A task waiting for its thread already knows the agent that thread will start on.
                 let runs_on = thread.map_or_else(
@@ -582,6 +627,10 @@ pub(super) fn row(
     });
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
+        // The folder Codync made for a thread without a bot: clients name it "Own folder" and list such threads together.
+        if super::plain::is_own_folder(folder) {
+            row["ownFolder"] = true.into();
+        }
     }
     if let Some(runs_on) = runs_on {
         row["runsOn"] = runs_on.into();
@@ -633,8 +682,7 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them, and lends its seat
-/// (`dispatch::free_seats`).
+/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     task.status == Status::Working
         && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsInput)
@@ -698,11 +746,19 @@ fn summary(live: &[(Status, &str, &str)], most: u8, whose: &str) -> Option<Strin
         return None;
     }
     let count = |wanted: fn(Status) -> bool| live.iter().filter(|(status, ..)| wanted(*status)).count();
+    let working = count(|s| s != Status::Waiting);
     let mut text = format!(
-        "{whose} work in the background: {} working, {} waiting; at most {most} run at once, the rest wait their turn.",
-        count(|s| s != Status::Waiting),
+        "{whose} work in the background: {working} working, {} waiting; at most {most} run at once, the rest wait their turn.",
         count(|s| s == Status::Waiting)
     );
+    // Nothing new starts past the ceiling, but the user may write to a thread that ended, or lower the ceiling.
+    if let Some(over) = over_ceiling(working, most) {
+        let _ = write!(
+            text,
+            " {over} more than that work now (the user wrote to a thread that had ended, or lowered the ceiling); \
+             nothing new starts until fewer than {most} work."
+        );
+    }
     for (status, title, id) in live {
         let word = match status {
             Status::Waiting => "waiting",
@@ -762,6 +818,16 @@ mod tests {
     }
 
     #[test]
+    fn a_row_says_when_its_thread_works_in_a_folder_codync_made_for_it() {
+        let task = || Task::waiting("t", "b", None, None, 0);
+        let own = super::super::plain::own_folder(&uuid::Uuid::new_v4().to_string()).expect("an own folder");
+        let own = own.to_string_lossy().into_owned();
+        let row = |cwd: &String| row(task(), Status::Done, "", None, false, Some(cwd), None);
+        assert_eq!((row(&own)["folder"].as_str(), row(&own)["ownFolder"].as_bool()), (Some(own.as_str()), Some(true)));
+        assert!(row(&"/p/app".to_owned()).get("ownFolder").is_none(), "a folder the user picked is named as it is");
+    }
+
+    #[test]
     fn a_threads_setup_changes_only_what_it_names() {
         let bot: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/bot",
             "model": "m1", "modelOptions": {"effort": "low"}, "permission": "auto", "createdAt": 0}))
@@ -789,6 +855,36 @@ mod tests {
         let codex = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&chained);
         assert!(!codex.fast_mode && codex.fallbacks.is_empty());
         assert_eq!(serde_json::to_value(Setup::default().over(&bot)).ok(), serde_json::to_value(&bot).ok());
+    }
+
+    #[test]
+    fn a_thread_is_approved_as_its_bot_is_now_unless_the_user_gave_it_approvals_of_its_own() {
+        let bot: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/bot",
+            "mode": "bypassPermissions", "createdAt": 0}))
+        .expect("a bot");
+        let thread = |id: &str, backend: &str| BotConfig { id: id.into(), backend: backend.into(), ..bot.clone() };
+        let task = |id: &str, thread: &str, setup: Value| -> Task {
+            serde_json::from_value(json!({"id": id, "title": "t", "brief": "x", "status": "working", "order": 0,
+                "createdAt": id.len(), "thread": thread, "setup": setup}))
+            .expect("a task")
+        };
+        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
+        let tasks = [
+            task("t1", "t1", json!({})),
+            task("t2", "t2", own),
+            // A task that went on in the user's thread (`after`) carries no setup of its own.
+            task("t2-next", "t2", json!({})),
+            task("t3", "t3", json!({"backend": "codex"})),
+        ];
+        let of = |id: &str, backend: &str| approval_of(&bot, &tasks, &thread(id, backend));
+        let bypass = Approval { permission: Permission::Ask, mode: Some("bypassPermissions".into()) };
+        assert_eq!(of("t1", "claude"), bypass, "a thread of the bot's own work");
+        assert_eq!(of("t2", "claude"), Approval { permission: Permission::Auto, mode: Some("plan".into()) });
+        // Another agent's mode ids are its own: Bypass Permissions there is its Auto, never its freest mode.
+        assert_eq!(of("t3", "codex").mode.as_deref(), Some("auto"));
+        assert_eq!(of("gone", "claude"), bypass, "a thread whose task left the box");
+        let started = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&bot);
+        assert_eq!(started.mode.as_deref(), Some("auto"), "it starts the way it goes on");
     }
 
     #[test]
@@ -824,6 +920,15 @@ mod tests {
                  - needs the user (its card in the chat): \"Run the suite\" (i2)\n- waiting: \"Docs\" (i3)"
             )
         );
+        // Over the ceiling (a thread the user wrote to after it ended, or a lowered ceiling): the line says so.
+        let over = summary(&live, 1, "Your").expect("lines");
+        assert!(
+            over.starts_with(
+                "Your work in the background: 2 working, 1 waiting; at most 1 run at once, the rest wait their turn. 1 \
+                 more than that work now (the user wrote to a thread that had ended, or lowered the ceiling)"
+            ),
+            "{over}"
+        );
         let about = summary(&live[..1], 1, "Its").expect("lines");
         assert!(
             about.starts_with("Its work in the background: 1 working, 0 waiting; at most 1 run at once"),
@@ -842,6 +947,9 @@ mod tests {
         assert_eq!(folder_of(&task, Some(&worktree)), Some(&worktree), "kept: it is there to go to");
         task.worktree.as_mut().expect("a worktree").left = Left::Removed;
         assert_eq!(folder_of(&task, Some(&worktree)), None, "it went with its branch");
+        task.worktree.as_mut().expect("a worktree").left = Left::Gone;
+        assert_eq!(folder_of(&task, Some(&worktree)), None, "its folder is gone");
+        task.worktree.as_mut().expect("a worktree").left = Left::Removed;
         assert_eq!(folder_of(&task, Some(&workspace)), Some(&workspace), "reopened: its thread is in the bot's folder");
         assert_eq!(folder_of(&task, None), None);
     }
@@ -981,7 +1089,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_thread_waiting_on_the_user_lends_its_seat() {
+    fn a_thread_waiting_on_the_user_keeps_its_seat_on_the_wire() {
         let hub = crate::chat::calls::context::tests::hub();
         let cfg = crate::chat::calls::context::tests::bot("b-seat", "Mika", "/tmp");
         hub.store.save_bot(&cfg).expect("saved");
@@ -989,21 +1097,15 @@ mod tests {
             json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": at,
                 "startedAt": at, "thread": format!("thread-{id}")})
         };
-        let tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        let mut tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        tasks[2]["source"] = json!({"kind": "user"});
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         let seats =
             || -> Vec<Value> { wire(&hub, &cfg).as_array().expect("rows").iter().map(|r| r["seat"].clone()).collect() };
-        assert_eq!(seats(), [true, true, true]);
         hub.set_runtime("thread-a", |r| r.status = BotStatus::NeedsInput);
         hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsInput);
-        assert_eq!(seats(), [false, true, true], "one seat is lent, as the dispatcher counts it");
-
-        let mut tasks = tasks;
-        tasks[2]["source"] = json!({"kind": "user"});
-        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsInput);
-        hub.set_runtime("thread-a", |r| r.status = BotStatus::Working);
-        assert_eq!(seats(), [true, false, false], "the user's thread takes no seat and leaves the lent one to b");
+        assert_eq!(seats(), [true, true, false], "as the dispatcher counts them; the user's thread takes none");
     }
 
     #[test]

@@ -12,9 +12,9 @@
 //! its dreaming (`memory`), messages sent while it works are folded into
 //! its next turn, and a turn cut off by a host restart is resumed.
 //!
-//! Lanes: besides its own chat, a bot talks in group chats (turns in its main session,
-//! written to the group's transcript; see `group`). A routine run talks in its chat
-//! from a session of its own (see `session`).
+//! Lanes: besides its own chat, a bot talks in group chats, from its reply thread for each
+//! group (an actor of its own, writing to the group's transcript; see `group::thread`). A
+//! routine run talks in its chat from a session of its own (see `session`).
 
 mod background_tasks;
 mod background_work;
@@ -308,7 +308,7 @@ struct Actor {
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
     cfg: BotConfig,
     conn: Option<Conn>,
-    /// The main session: the bot's own chat and its group turns.
+    /// The main session: the bot's own chat (a group reply thread's: that group's room turns).
     session_id: Option<String>,
     /// Routine run slot -> the run's session (loaded from kv on first use).
     run_sessions: HashMap<String, String>,
@@ -473,8 +473,9 @@ impl Actor {
             return self.next_in_queue(done_tx).await;
         }
         match session {
-            // A thread's session is spent like a run's; a task that follows reopens it.
-            Some(sid) if routine || self.cfg.is_thread() => self.release_spent(&sid).await,
+            // A thread's session is spent like a run's; a task that follows reopens it. A group reply thread keeps its
+            // agent for the room's next turn, as a bot does for its chat.
+            Some(sid) if routine || self.cfg.in_box() => self.release_spent(&sid).await,
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
@@ -570,7 +571,7 @@ impl Actor {
             }
         }
         self.files.cancel();
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         self.complete_request(Err(anyhow!("recipient shut down")), true);
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
@@ -586,6 +587,11 @@ impl Actor {
 
     fn id(&self) -> String {
         self.cfg.id.clone()
+    }
+
+    /// Who the entries it writes are by: the bot itself, or a group reply thread's bot (the room shows who spoke).
+    fn author(&self) -> &str {
+        if self.cfg.is_room() { self.cfg.owner() } else { &self.cfg.id }
     }
 
     fn set_activity(&self, a: &str) {
@@ -607,9 +613,10 @@ impl Actor {
         }
     }
 
-    /// Adds an entry to the current lane, signed by this bot (a group shows who said it).
+    /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a reply thread signs as
+    /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
-        data["author"] = self.cfg.id.clone().into();
+        data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }

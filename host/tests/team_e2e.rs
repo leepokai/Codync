@@ -10,6 +10,9 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
 
+/// How long a team flow may take: a chain of 8 handoffs each way runs close to 20 s on Windows CI.
+const FLOW: Duration = Duration::from_mins(1);
+
 struct Host {
     child: Child,
     home: PathBuf,
@@ -67,7 +70,7 @@ impl Host {
     // A chain runs in the bots' boxes, and each hop there starts a fresh agent process: a whole chain needs a minute
     // on a loaded Windows runner, not the 20 s the chat queue took.
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        match tokio::time::timeout(Duration::from_secs(60), async {
+        match tokio::time::timeout(FLOW, async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
                 if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
@@ -84,7 +87,7 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        match tokio::time::timeout(Duration::from_secs(60), async {
+        match tokio::time::timeout(FLOW, async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 let mut notices =

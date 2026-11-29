@@ -3,13 +3,13 @@
 //! each other: `~/.codync/worktrees/<bot>/<task>`, on a branch `codync/<title>` from the folder's HEAD. When its task
 //! is over, a worktree with no changes and no commits of its own goes, with its branch; anything else stays, and the
 //! task's report says where, until the user has merged its commits (looked at again at each host start and in the
-//! hourly look at a box). Codync never merges, rebases or resets, and forces nothing that held work (only a worktree
-//! it made a moment ago and can't use is taken back): work on a branch is the user's to take.
+//! hourly look at a box) or its folder is gone. Codync never merges, rebases or resets, and forces nothing that held
+//! work (only a worktree it made a moment ago and can't use is taken back): work on a branch is the user's to take.
 
 use super::tasks::{Status, Task};
 use crate::hub::Hub;
 use crate::store::{BotConfig, WorktreeMode};
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -61,6 +61,16 @@ pub enum Left {
     Kept,
     /// It had no changes, and no commits the repository's own checkout doesn't have: it and its branch are gone.
     Removed,
+    /// Its folder was gone when it was looked over: its thread (as the project's rules asked) or the user removed it.
+    /// Its branch, if any, is the repository's.
+    Gone,
+}
+
+impl Left {
+    /// Whether there is a worktree left to go to.
+    pub(super) fn there(self) -> bool {
+        !matches!(self, Self::Removed | Self::Gone)
+    }
 }
 
 /// A task's worktree (`work[].worktree` carries `branch` and `path`).
@@ -81,7 +91,7 @@ pub struct Worktree {
 impl Worktree {
     /// `work[].worktree`, while there is one to go to.
     pub fn wire(&self) -> Option<serde_json::Value> {
-        (self.left != Left::Removed).then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
+        self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
     }
 
     /// What its task's report says of it, for the bot to tell the user.
@@ -91,11 +101,16 @@ impl Worktree {
             Left::Removed => "[Codync: it worked in a git worktree of its own, which had no changes and no commits \
                               your folder doesn't have, and was removed with its branch.]"
                 .to_owned(),
+            Left::Gone => format!(
+                "[Codync: it worked in a git worktree of its own on branch {branch}, whose folder is gone now: \
+                 commits it made are still on that branch unless it was deleted, and its report says what, if \
+                 anything, was merged.]"
+            ),
             Left::Kept | Left::Settling => format!(
                 "[Codync: it worked in a git worktree of its own, away from the user's checkout: branch {branch}, \
                  in {path}, started from the project's last commit (without the user's uncommitted changes). Its \
-                 changes are there, not in the project folder, and nothing was merged: tell the user the branch, and \
-                 merge it when they ask.]"
+                 changes are there, not in the project folder, unless its report says it merged them as the project's \
+                 own rules ask: tell the user the branch, and merge it when they ask.]"
             ),
             Left::InUse => format!(
                 "[Codync: it worked in a git worktree of its own: branch {branch}, in {path}, started from the \
@@ -110,8 +125,12 @@ impl Worktree {
         format!(
             "[Codync: you work in a git worktree of your own, away from the user's checkout: {}, on branch {}, \
              started from the project's last commit: the user's uncommitted changes aren't here. Commit \
-             what you want kept, but never the shared folders linked in from the main folder (like node_modules); \
-             don't merge, and don't change the main folder's branch: your report tells where the work is.]",
+             what you want kept, but never the shared folders linked in from the main folder (like node_modules). \
+             By default don't merge, and leave this worktree and its branch in place (Codync removes them once \
+             their commits are merged), unless the project's own rules or the user say otherwise. Whatever they \
+             say, never merge in the main folder, move the branch it has checked out or change its branch: a step \
+             that needs that waits for the user, so report it as one that couldn't run. Your report tells where the \
+             work is and what, if anything, was merged.]",
             self.cwd, self.branch
         )
     }
@@ -207,7 +226,28 @@ fn ours(worktree: &Worktree) -> bool {
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
 /// is done).
 pub fn usable(worktree: &Worktree) -> bool {
-    worktree.left != Left::Removed && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+}
+
+/// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
+/// project's rules asked, or by the user): it is marked gone then. Only its root counts: one whose working subfolder
+/// went still holds its changes, and is handed on.
+pub(super) fn gone_meanwhile(worktree: &mut Worktree) -> bool {
+    let gone = worktree.left == Left::InUse && ours(worktree) && !Path::new(&worktree.path).exists();
+    if gone {
+        worktree.left = Left::Gone;
+    }
+    gone
+}
+
+/// The worktree of the task a joining one follows in its thread (`from`): handed on while it is in use there, none
+/// when there is none or it is gone ([`gone_meanwhile`]), and the task goes on in its folder.
+pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
+    let worktree = from.as_mut().filter(|w| w.left == Left::InUse)?;
+    if gone_meanwhile(worktree) {
+        return None;
+    }
+    from.take()
 }
 
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
@@ -279,8 +319,11 @@ pub async fn settle(worktree: &Worktree) -> Left {
 async fn remove_if_done(worktree: &Worktree) -> Result<Left> {
     ensure!(ours(worktree), "not a worktree Codync made");
     let dir = Path::new(&worktree.path);
-    if !dir.is_dir() {
-        bail!("its folder is gone");
+    // Removed by its thread or the user: nothing is left here to keep. Git prunes its record of it by itself.
+    match tokio::fs::metadata(dir).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Left::Gone),
+        Err(e) => return Err(e).context("can't tell whether its folder is there"),
+        Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
     // Untracked files count whatever the user's `status.showUntrackedFiles` says, which git's own check on
@@ -542,14 +585,14 @@ mod tests {
         assert_eq!(claim(&mut tasks, "i1").map(|w| w.left), Some(Left::Settling));
         assert!(claim(&mut tasks, "i1").is_none(), "once");
         assert_eq!(recheck(&mut tasks).len(), 1, "a look the last process didn't finish");
-        for (then, again) in [(Left::Kept, 1), (Left::Removed, 0), (Left::InUse, 0)] {
+        for (then, again) in [(Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0), (Left::InUse, 0)] {
             tasks[0].worktree.as_mut().expect("a worktree").left = then;
             assert_eq!(recheck(&mut tasks).len(), again, "{then:?}");
         }
         assert_eq!(left(&tasks), Some(Left::InUse), "one in use is left as it is");
 
         // The hourly look takes a kept one again, and leaves one being looked over to that look.
-        for (then, again) in [(Left::Settling, 0), (Left::Kept, 1), (Left::Removed, 0)] {
+        for (then, again) in [(Left::Settling, 0), (Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0)] {
             tasks[0].worktree.as_mut().expect("a worktree").left = then;
             assert_eq!((any_kept(&tasks), kept(&mut tasks).len()), (then == Left::Kept, again), "{then:?}");
         }
@@ -570,6 +613,58 @@ mod tests {
         assert_eq!(slug("  ../../etc  "), "etc");
         assert_eq!(slug("修正登入"), "work");
         assert!(slug(&"long word ".repeat(20)).len() <= SLUG_MOST);
+    }
+
+    #[test]
+    fn a_thread_merges_only_where_asked_and_its_report_says_what_was_merged() {
+        let path = folder(BOT, &task()).expect("a folder").to_string_lossy().into_owned();
+        let worktree =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::Kept };
+        let brief = worktree.brief();
+        assert!(brief.contains("By default don't merge, and leave this worktree and its branch in place"), "{brief}");
+        assert!(brief.contains("unless the project's own rules or the user say otherwise"), "{brief}");
+        assert!(brief.contains("never merge in the main folder, move the branch it has checked out"), "{brief}");
+        assert!(brief.contains("report it as one that couldn't run"), "{brief}");
+        let kept = worktree.line();
+        assert!(kept.contains("unless its report says it merged them") && !kept.contains("nothing was merged"));
+        assert!(worktree.wire().is_some());
+        let gone = Worktree { left: Left::Gone, ..worktree };
+        assert!(gone.line().contains("whose folder is gone now: commits it made are still on that branch"));
+        assert!(gone.wire().is_none() && !usable(&gone), "nothing is left to go to");
+    }
+
+    #[test]
+    fn work_that_follows_goes_on_in_a_worktree_only_while_it_is_there() {
+        let dir = folder(BOT, &task()).expect("a folder");
+        let path = dir.to_string_lossy().into_owned();
+        let in_use =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::InUse };
+        // Its thread removed it: the work that follows goes on in the folder, and its report says it is gone.
+        let mut held = Some(in_use.clone());
+        assert!(hand_on(&mut held).is_none());
+        assert_eq!(held.as_ref().map(|w| w.left), Some(Left::Gone));
+        assert!(!gone_meanwhile(held.as_mut().expect("kept")), "once");
+        let mut kept = Some(Worktree { left: Left::Kept, ..in_use.clone() });
+        assert!(hand_on(&mut kept).is_none() && kept.is_some_and(|w| w.left == Left::Kept), "only one in use");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let mut there = Some(in_use.clone());
+        assert_eq!(hand_on(&mut there).map(|w| w.left), Some(Left::InUse));
+        assert!(there.is_none(), "handed on");
+        // Only its working subfolder went: its root and changes are there, so it is handed on.
+        let sub = dir.join("web").to_string_lossy().into_owned();
+        let mut moved = Some(Worktree { cwd: sub, ..in_use });
+        assert_eq!(hand_on(&mut moved).map(|w| w.left), Some(Left::InUse));
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[tokio::test]
+    async fn a_worktree_its_thread_removed_is_gone_not_kept() {
+        let Some(repo) = repo().await else { return };
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let made = create(&web, BOT, &task(), "Merged and removed").await.expect("a worktree");
+        crate::git::run(&repo, &["worktree", "remove", &made.path], LIMIT).await.expect("removed by its thread");
+        assert_eq!(settle(&made).await, Left::Gone);
+        let _ = std::fs::remove_dir_all(repo);
     }
 
     #[test]

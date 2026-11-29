@@ -62,14 +62,18 @@ struct ComputerSection: View {
             if store.connection == .online {
                 RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
             }
-            Image(systemName: "chevron.down")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.tertiary)
-                .rotationEffect(.degrees(collapsed ? -90 : 0))
-                // A finger-sized target: the heading's tap folds, and this spot is where it's aimed.
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
-                .accessibilityHidden(true)
+            // A button of its own, not only the heading's tap: beside the Workflows button, a plain tap gesture loses
+            // to that button's touch area, which reaches past its frame, so a tap on the chevron's right half opened Workflows.
+            Button(action: toggle) {
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.tertiary)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHidden(true)
             if let workflows {
                 Button(action: workflows) {
                     Image("workflow")

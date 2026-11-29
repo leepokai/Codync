@@ -273,13 +273,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut x = vx;
                 for (j, o) in offered.iter().enumerate() {
                     let picked = f.model_options().and_then(|p| p.get(&o.id));
-                    let chosen = picked.or(o.default.as_ref());
-                    let name = chosen
-                        .map(|v| o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str()));
-                    let value = match (picked, name) {
-                        (None, Some(name)) => format!("default · {name}"),
-                        (_, Some(name)) => name.to_owned(),
-                        _ => "default".to_owned(),
+                    let value = if o.reasoning && !o.values.is_empty() {
+                        // The effort names the level in use, never "default".
+                        o.values[o.shown_level(picked.map(String::as_str))].1.clone()
+                    } else {
+                        let chosen = picked.or(o.default.as_ref());
+                        let name = chosen.map(|v| {
+                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
+                        });
+                        match (picked, name) {
+                            (None, Some(name)) => format!("default · {name}"),
+                            (_, Some(name)) => name.to_owned(),
+                            _ => "default".to_owned(),
+                        }
                     };
                     let item = format!("{} ‹{value}›", o.name);
                     let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };

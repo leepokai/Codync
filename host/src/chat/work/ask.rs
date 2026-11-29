@@ -59,6 +59,8 @@ pub(super) async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value
     let (h, b, a) = (hub.clone(), bot.to_owned(), args.clone());
     let put = tokio::task::spawn_blocking(move || put(&h, &b, &a)).await?;
     let (task, thread, answer) = put.inspect_err(|_| counted(hub, Outcome::Refused))?;
+    // The thread's answer may need the computer: it is given back meanwhile, as while waiting on the user.
+    hub.screen.release(bot);
     let answer = wait(hub, &thread, answer).await;
     counted(hub, if answer.is_some() { Outcome::Answered } else { Outcome::Late });
     Ok(match answer {

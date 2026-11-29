@@ -77,10 +77,6 @@ Codync turns the coding agents on your computer — Claude Code, Codex, Cursor, 
 
 The host (`codync-host`, Rust) runs on macOS, Windows and Linux; every client talks to it, so all your bots and chats are the same everywhere.
 
-**Looking for the former native Mac app (SwiftUI + AppKit)?** Version 2.7.0 moved Mac and
-Linux to one Electron desktop app. The native implementation is preserved in Git history at
-`1055636`; see the [archived AppKit chat implementation notes](docs/archive/macos-chat-swiftui-2026-10-05.md).
-
 ## How it works
 
 ```text

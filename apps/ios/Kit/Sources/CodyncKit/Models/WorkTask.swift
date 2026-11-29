@@ -155,6 +155,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host,
     /// and for an agent that doesn't say.
     public var background: [BackgroundTask]
+    /// The pull request its thread is tied to, as its host last looked it up; nil for none, and from an older host.
+    public var pr: PullRequest?
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
     /// of threads without a bot).
@@ -166,7 +168,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                background: [BackgroundTask] = []) {
+                background: [BackgroundTask] = [], pr: PullRequest? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -188,6 +190,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.agent = agent
         self.runsOn = runsOn
         self.background = background
+        self.pr = pr
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -216,6 +219,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
+        pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,

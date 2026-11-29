@@ -3,6 +3,7 @@
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
 import { fill } from './fill.ts'
+import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import type { Entry } from './models'
 import { isTold } from './threads.ts'
 
@@ -70,6 +71,8 @@ export interface WorkTask {
   /** What its thread's agent runs in the background (a command, a workflow, a monitor), oldest first: the task waits
    * on it. Empty from an older host, and for an agent that doesn't say. */
   background: BackgroundTask[]
+  /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
+  pr: PullRequest | null
 }
 
 /** A piece of work a thread's agent reports running in the background. */
@@ -106,7 +109,7 @@ export interface ThreadSetup {
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'background'>> & { background?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'background' | 'pr'>> & { background?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -137,6 +140,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           seat: typeof t.seat === 'boolean' ? t.seat : null,
           runsOn: typeof t.runsOn === 'string' && t.runsOn ? t.runsOn : null,
           background: normalizeBackground(t.background),
+          pr: normalizePullRequest(t.pr),
         }]
       : [],
   )

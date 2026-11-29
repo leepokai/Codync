@@ -24,6 +24,7 @@ public struct ThreadList: View {
     /// The thread pushed over the list (one just started there too).
     @Binding var thread: ThreadTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
 
     private static let shownRecent = 8
 
@@ -195,7 +196,7 @@ public struct ThreadList: View {
         }
     }
 
-    /// Where it goes (its thread, its bot's chat), what its bot's box does with it (as its bot's details offer), what
+    /// Where it goes (its thread, its pull request in the browser, its bot's chat), what its bot's box does with it (as its bot's details offer), what
     /// can be copied, and Drop last.
     private func menu(_ item: ThreadSections<RosterItem>.Item) -> [MenuItem] {
         let (task, bot) = (item.task, item.of.bot)
@@ -205,6 +206,12 @@ public struct ThreadList: View {
         let act = { (action: WorkAction) in store.run(action, on: task, of: bot) { question = $0 } }
         var go: [MenuItem] = []
         if task.thread != nil { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch") { thread = ThreadTarget(of: item.of, task: task) }) }
+        if let pr = task.pr {
+            go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") {
+                Analytics.shared.capture(.linkOpened(.pullRequest))
+                openURL(pr.url)
+            })
+        }
         // The box of threads without a bot has no chat of its own.
         if !bot.plain {
             go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left") { openChat(item.of, task) })

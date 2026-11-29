@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
@@ -12,7 +13,10 @@ use serde_json::{Value, json};
 use super::super::app::{After, App, Editor, Entry, Focus, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
-use super::{Reply, ctrl};
+use super::{Reply, ctrl, open_browser};
+use crate::analytics::reported::{Link, Reported};
+use crate::chat::work::pull::Pull;
+use serde::Deserialize as _;
 
 /// Each thread's transcript by thread id, apart from every chat: its entries by `seq`, with the `rev` they came at.
 #[derive(Default)]
@@ -46,6 +50,9 @@ impl ThreadEntries {
     }
 }
 
+/// How often the pull request of the thread on screen is looked up again, as the other apps do.
+const PR_REFRESH: Duration = Duration::from_mins(2);
+
 /// How the transcript `threadEntries` answers with stands.
 pub enum Fetched {
     Loading,
@@ -78,6 +85,17 @@ pub struct ThreadSheet {
     pub sending: Option<(String, Vec<std::path::PathBuf>)>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
     pub pick: Option<String>,
+    /// When its pull request was last looked up again (`refreshThreadPr`).
+    pub pr_asked: Instant,
+    /// What the last look answered, with its task's `pr` when it was asked.
+    pub pr_answer: Option<PrAnswer>,
+}
+
+/// `refreshThreadPr`'s answer for a thread page: its pull request, and its task's `pr` when it was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrAnswer {
+    pub asked: Option<Pull>,
+    pub pr: Option<Pull>,
 }
 
 impl ThreadSheet {
@@ -96,6 +114,18 @@ impl ThreadSheet {
             files: Vec::new(),
             sending: None,
             pick: None,
+            pr_asked: Instant::now(),
+            pr_answer: None,
+        }
+    }
+
+    /// Its pull request: what the last look answered while its task's own `pr` is still what it was when asked (an
+    /// older thread, past the bot's `work`, gets it only so), else its task's.
+    pub fn pr<'a>(&'a self, task: Option<&'a WorkTask>) -> Option<&'a Pull> {
+        let carried = task.and_then(|task| task.pr.as_ref());
+        match &self.pr_answer {
+            Some(answer) if answer.asked.as_ref() == carried => answer.pr.as_ref(),
+            _ => carried,
         }
     }
 
@@ -177,7 +207,39 @@ impl App {
     pub(in crate::tui) fn open_thread(&mut self, bot: &str, task: &WorkTask) {
         let Some(thread) = task.thread.clone() else { return };
         self.fetch_thread(bot, &thread);
+        self.refresh_thread_pr(bot, &thread, task.pr.clone());
         self.overlays.push(Overlay::Thread(ThreadSheet::new(bot.to_owned(), task.id.clone(), thread)));
+    }
+
+    /// Thread `thread` of `bot` shows, its task's `pr` `asked`: its pull request is looked up again.
+    fn refresh_thread_pr(&mut self, bot: &str, thread: &str, asked: Option<Pull>) {
+        let after = After::ThreadPr { thread: thread.to_owned(), asked };
+        self.call("refreshThreadPr", json!({"botId": bot, "threadId": thread}), after);
+    }
+
+    /// `refreshThreadPr` answered `v` for `thread`: its open page keeps the answer.
+    pub(in crate::tui) fn thread_pr_answered(&mut self, thread: &str, asked: Option<Pull>, v: &Value) {
+        let pr = Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://"));
+        let answer = PrAnswer { asked, pr };
+        for o in &mut self.overlays {
+            if let Overlay::Thread(s) = o
+                && s.thread == thread
+            {
+                s.pr_answer = Some(answer.clone());
+            }
+        }
+    }
+
+    /// The thread on top has shown for `PR_REFRESH` since its pull request was last looked up: it is again.
+    pub(in crate::tui) fn refresh_shown_thread_pr(&mut self) {
+        let Some(Overlay::Thread(s)) = self.overlays.last_mut() else { return };
+        if s.pr_asked.elapsed() < PR_REFRESH {
+            return;
+        }
+        s.pr_asked = Instant::now();
+        let (bot, thread, task) = (s.bot.clone(), s.thread.clone(), s.task.clone());
+        let carried = self.bots.get(&bot).and_then(|b| b.work.iter().find(|i| i.id == task)).and_then(|i| i.pr.clone());
+        self.refresh_thread_pr(&bot, &thread, carried);
     }
 
     fn fetch_thread(&self, bot: &str, thread: &str) {
@@ -347,7 +409,7 @@ impl App {
             self.thread_typing(&mut s, k);
             return Some(Overlay::Thread(s));
         }
-        let live = task.filter(|i| i.status.live());
+        let live = task.clone().filter(|i| i.status.live());
         if self.thread_card_key(&mut s, k, talks) {
             return Some(Overlay::Thread(s));
         }
@@ -375,6 +437,14 @@ impl App {
                 return None;
             }
             KeyCode::Char('T') => s.full = !s.full,
+            // `p`: its pull request, in the browser.
+            KeyCode::Char('p') => {
+                if let Some(pr) = s.pr(task.as_ref())
+                    && open_browser(&pr.url, &self.url)
+                {
+                    self.track(Reported::LinkOpened { link: Link::PullRequest });
+                }
+            }
             KeyCode::Char('X') => {
                 if let Some(task) = live {
                     let bot = s.bot.clone();
@@ -402,6 +472,27 @@ mod tests {
     use super::super::super::app::{Msg, test_app};
     use super::super::work::tests::{bot_with, key};
     use super::*;
+
+    #[test]
+    fn a_thread_page_shows_the_answer_while_its_tasks_pr_is_what_it_was_asked_with() {
+        let pull = |n: u64| -> Pull {
+            serde_json::from_value(
+                json!({"number": n, "url": format!("https://github.com/o/r/pull/{n}"), "state": "open"}),
+            )
+            .expect("a pull request")
+        };
+        let mut s = ThreadSheet::new("b".into(), "t".into(), "thread-1".into());
+        let mut task = WorkTask::parse(&json!({"id": "t", "status": "done"})).expect("a task");
+        assert_eq!(s.pr(Some(&task)), None);
+        task.pr = Some(pull(1));
+        assert_eq!(s.pr(Some(&task)).map(|p| p.number), Some(1), "no answer yet: the task's");
+        s.pr_answer = Some(PrAnswer { asked: Some(pull(1)), pr: Some(pull(2)) });
+        assert_eq!(s.pr(Some(&task)).map(|p| p.number), Some(2), "the answer, asked with what the task still has");
+        task.pr = Some(pull(3));
+        assert_eq!(s.pr(Some(&task)).map(|p| p.number), Some(3), "the task's changed since: a late answer is stale");
+        s.pr_answer = Some(PrAnswer { asked: None, pr: Some(pull(4)) });
+        assert_eq!(s.pr(None).map(|p| p.number), Some(4), "an older thread, past `work`: only the answer");
+    }
 
     fn thread_entry(seq: i64, rev: i64, text: &str) -> Value {
         json!({"id": format!("t{seq}"), "botId": "thread-1", "seq": seq, "rev": rev, "kind": "agent", "turn": 1,

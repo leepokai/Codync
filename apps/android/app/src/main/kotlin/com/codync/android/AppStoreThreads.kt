@@ -31,6 +31,14 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     }
 }
 
+/** Asks the computer to look a shown thread's pull request up again (it keeps to once a minute): it comes in the bot's
+ *  `work[].pr` and in the answer, which an older thread (past `work`) shows. Null without an answer: offline, or a
+ *  computer from before pull requests, which doesn't know the call. */
+internal suspend fun AppStore.refreshThreadPr(botId: String, threadId: String): ShownPull? =
+    try { shownPull(hostCall("refreshThreadPr", body("botId" to botId, "threadId" to threadId), 60_000)) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
+
 /** One more thread chat shows [threadId] (the same thread can show under its bot's details over it). */
 internal fun AppStore.watchThread(threadId: String) { threadViews.merge(threadId, 1, Int::plus) }
 

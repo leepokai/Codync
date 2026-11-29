@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
-import { agentOf, OWN_FOLDER_GROUP, taskLine, threadSections, type WorkTask } from '@shared/work'
+import { agentOf, NO_BOT_GROUP, OWN_FOLDER_GROUP, taskLine, threadSections, type WorkTask } from '@shared/work'
 import { AgentIcon } from '../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../components/Avatar'
 import { IconButton } from '../components/Controls'
@@ -98,18 +98,22 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
               const isFolded = folded.includes(group.key)
               const of = group.rows[0]!.of
               // The box of threads without a bot is no bot: its group says so.
-              const title = of.bot.plain && group.kind === 'bot' ? tr('No bot') : group.key === OWN_FOLDER_GROUP ? tr(group.title) : group.title
+              const plain = group.key === NO_BOT_GROUP
+              const title = plain || group.key === OWN_FOLDER_GROUP ? tr(group.title) : group.title
+              // Its `+` starts a thread with its bot; the No bot group's, which spans computers, with no bot on the first that can.
+              const plainOn = plain ? plainStores(roster)[0] : undefined
+              const starter = group.kind !== 'bot' ? undefined : plain ? plainOn && { computerId: plainOn.ref.computerId, botId: '' } : threadBots([of])[0]?.ref
               // Folded, its heading still says that something in it went wrong or works.
               const loud = isFolded ? (group.rows.find((r) => r.task.status === 'failed') ?? group.rows.find((r) => r.task.status === 'working')) : undefined
               return (
                 <div key={group.key} className="thread-group" role="group" aria-label={title}>
                   <ListSectionHeading
-                    leading={group.kind === 'bot' ? (of.bot.plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
+                    leading={group.kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
                     title={title}
                     mark={loud ? <StatusMark status={loud.task.status} /> : null}
                     folded={isFolded}
                     onFold={() => setFolded(toggled(folded, group.key))}
-                    add={group.kind === 'bot' && (threadBots([of]).length || plainStores([of]).length) ? { title: 'New thread', action: () => start(of.ref) } : null}
+                    add={starter ? { title: 'New thread', action: () => start(starter) } : null}
                   />
                   <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
                     {/* A routine's runs are told apart by when they started. */}

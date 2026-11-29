@@ -56,7 +56,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   // A host without networks shows its page empty, with what they are for when it is the only computer.
   if (!view) return heading ? null : <Text size="callout" tone="secondary">{tr('Connect your computers so bots on one can message bots on another.')}</Text>
   const nets = master ? view.networks.filter((net) => !copyOf(net, master)) : view.networks
-  if (master && nets.length === 0) return null
+  // The account's assistants are the same on each of its computers: a managed one shows them only when this one can't.
+  const assistants = !master || !master.network?.cloudAssistants?.length ? (view.cloudAssistants ?? []) : []
+  if (master && nets.length === 0 && assistants.length === 0) return null
 
   const run = (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -106,9 +108,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
         />
       ))}
       {!master && view.sessions?.length ? <SessionsCard sessions={view.sessions} /> : null}
-      {!master && view.cloudAssistants?.length ? (
+      {assistants.length ? (
         <CloudAssistantsCard
-          assistants={view.cloudAssistants}
+          assistants={assistants}
           disabled={busy || store.connection.kind !== 'online'}
           rename={(a, name) => run(() => network.renameAssistant(store, a.clientId, name))}
           forget={(a) => run(() => network.forgetAssistant(store, a.clientId))}

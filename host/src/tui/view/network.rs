@@ -40,7 +40,7 @@ pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
         Step::NewRule(form) => rule_form(buf, body, n, form),
         Step::Assistants(at) => network_assistants::assistants(buf, body, n, *at),
         Step::RenameAssistant { name, .. } => network_assistants::rename(buf, body, name),
-        Step::ForgetAssistant(at) => network_assistants::forget(buf, body, n, *at),
+        Step::ForgetAssistant { client, .. } => network_assistants::forget(buf, body, n, client),
     };
     if let Some(e) = &n.error {
         put(buf, inner.x, inner.bottom() - 3, inner.width, e, t.red.patch(t.panel));

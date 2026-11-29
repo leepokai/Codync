@@ -122,6 +122,7 @@ export async function register(env: Env, user: string, clientId: string, now: nu
       `INSERT INTO assistant_clients(owner_user_id, client_id, address, label, domain, created_at, last_seen_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6
        WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ?1 AND status = 'deleted')
+         AND NOT EXISTS (SELECT 1 FROM assistant_retired WHERE owner_user_id = ?1 AND address = ?3)
        ON CONFLICT DO NOTHING`,
     )
       .bind(user, clientId, address, label, domain, now)
@@ -157,8 +158,22 @@ export async function rename(
   if (!address) return { ok: false, error: "Give it a name with letters or digits." };
   if (address === current.address) return { ok: true, assistant: current };
   if ((await taken(env, user)).has(address)) return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };
+  // The retired check sits inside the write too: between the read above and this batch, another rename may have
+  // taken the name and then given it up. Neither statement runs when the new address is retired by then.
+  const unretired = "NOT EXISTS (SELECT 1 FROM assistant_retired WHERE owner_user_id = ?1 AND address = ?3)";
   try {
-    await env.DB.batch([retireCurrent(env, user, clientId), env.DB.prepare("UPDATE assistant_clients SET address = ? WHERE owner_user_id = ? AND client_id = ?").bind(address, user, clientId)]);
+    const [, moved] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO assistant_retired(owner_user_id, address)
+         SELECT owner_user_id, address FROM assistant_clients WHERE owner_user_id = ?1 AND client_id = ?2 AND ${unretired}`,
+      ).bind(user, clientId, address),
+      env.DB.prepare(`UPDATE assistant_clients SET address = ?3 WHERE owner_user_id = ?1 AND client_id = ?2 AND ${unretired}`).bind(
+        user,
+        clientId,
+        address,
+      ),
+    ]);
+    if (!moved?.meta.changes) return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };
   } catch {
     // Another rename took the name first (the address is unique per account).
     return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };

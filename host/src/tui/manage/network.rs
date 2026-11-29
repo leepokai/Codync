@@ -47,11 +47,16 @@ pub enum Step {
     NewRule(RuleForm),
     /// The account's cloud assistant apps, and the one picked.
     Assistants(usize),
+    /// `client`: the one picked, by its client id: the list may change under the dialog.
     RenameAssistant {
         at: usize,
+        client: String,
         name: Editor,
     },
-    ForgetAssistant(usize),
+    ForgetAssistant {
+        at: usize,
+        client: String,
+    },
 }
 
 /// A new network's recovery code, and whose it is (named from the host's answer: the sheet may
@@ -235,8 +240,8 @@ impl App {
             Step::Rules(at) => self.rules_key(&mut n, at, k),
             Step::NewRule(form) => self.rule_form_key(&mut n, form, k),
             Step::Assistants(at) => super::network_assistants::assistants_key(&n, at, k),
-            Step::RenameAssistant { at, name } => self.rename_assistant_key(&mut n, at, name, k),
-            Step::ForgetAssistant(at) => self.forget_assistant_key(&mut n, at, k),
+            Step::RenameAssistant { at, client, name } => self.rename_assistant_key(&mut n, at, client, name, k),
+            Step::ForgetAssistant { at, client } => self.forget_assistant_key(&mut n, at, client, k),
         };
         Some(Overlay::Network(n))
     }

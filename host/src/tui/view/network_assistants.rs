@@ -59,10 +59,10 @@ pub(super) fn rename(buf: &mut Buffer, body: Rect, name: &Editor) -> &'static st
     "↵ save · esc back"
 }
 
-pub(super) fn forget(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> &'static str {
+pub(super) fn forget(buf: &mut Buffer, body: Rect, n: &NetworkSheet, client: &str) -> &'static str {
     let t = theme();
     let mut y = body.y;
-    let label = n.cloud_assistants().get(at).and_then(|a| a["label"].as_str()).unwrap_or_default();
+    let label = n.assistant(client).and_then(|a| a["label"].as_str()).unwrap_or_default();
     line(buf, body, &mut y, &fill(&tr("Forget {name}?"), &[("name", label)]), t.red);
     let note = tr(
         "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.",

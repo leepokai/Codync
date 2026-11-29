@@ -22,10 +22,9 @@ test("the Network page groups the access rules, a session's level changes there,
 
     await openPage(page, 'Network')
     const settings = appPage(page)
-    await expect(settings.getByText('Cloud assistants', { exact: true }).first()).toBeVisible()
-    await expect(settings.getByText('Sessions on this computer', { exact: true })).toBeVisible()
+    await expect(settings.getByText('Who may do what here', { exact: true })).toBeVisible()
     // The bot editor's switch is one row of the cloud group.
-    await expect(settings.locator('.settings-row', { hasText: 'Any assistant → Access e2e' })).toContainText('Deny')
+    await expect(settings.locator('.settings-row', { hasText: `Any assistant → ${name}` })).toContainText('Deny')
 
     const sessions = settings.locator('.settings-row', { hasText: 'Any session → any bot' })
     await sessions.locator('.choice-picker').click()
@@ -34,8 +33,10 @@ test("the Network page groups the access rules, a session's level changes there,
     await expect.poll(async () => group(await api<View>(page, 'networkView', {}), 'session')?.rows.at(-1)?.access).toBe('ask')
 
     // A rule for one bot, added in its sheet, comes before the catch-all; then it's deleted.
-    await settings.locator('section', { hasText: 'Sessions on this computer' }).getByRole('button', { name: 'Add rule' }).click()
+    await settings.locator('section', { hasText: 'Who may do what here' }).getByRole('button', { name: 'Add rule' }).click()
     const sheet = page.locator('.network-sheet')
+    await sheet.locator('.value-row', { hasText: 'From' }).locator('.choice-picker').click()
+    await page.getByRole('menuitemradio', { name: 'Any session', exact: true }).click()
     await sheet.locator('.choice-row', { hasText: 'Read only' }).click()
     await sheet.locator('.value-row', { hasText: 'To bot' }).locator('.choice-picker').click()
     await page.getByRole('menuitemradio', { name, exact: true }).click()

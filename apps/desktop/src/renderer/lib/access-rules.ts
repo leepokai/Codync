@@ -14,12 +14,8 @@ export const accessLevels: { id: AccessLevel; label: string; detail: string }[] 
   { id: 'allow', label: 'Allow', detail: 'As the bot is set to work.' },
 ]
 
-/** The groups this app shows on the Network page, with their titles. Each network's computers stay in its own card. */
-export const accessGroupTitles: Record<string, string> = {
-  cloud: 'Cloud assistants',
-  session: 'Sessions on this computer',
-  app: 'Apps',
-}
+/** The groups the Network page's "Who may do what here" card lists, in order. Each network's computers stay in its own card. */
+export const ownGroups = ['cloud', 'session', 'app']
 
 /** A level's name; a row to a session's mailbox (deny or allow only) says Delivered for allow. */
 export function levelLabel(level: AccessLevel, row?: AccessRow): string {

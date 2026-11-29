@@ -200,7 +200,10 @@ impl Store {
     pub fn live_turn(&self, bot_id: &str) -> i64 {
         let c = self.db.locked();
         let n = c.query_row(
-            "SELECT COALESCE(MAX(turn), 0) FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued'",
+            &format!(
+                "SELECT COALESCE(MAX(turn), 0) FROM entries
+                 WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued' AND {NOT_REMOVED}"
+            ),
             [bot_id],
             |r| r.get(0),
         );

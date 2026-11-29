@@ -98,9 +98,11 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     let cfg = bot(&dir.join("a"), "a");
     let hub = hub(&dir, &cfg);
     assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "");
-    let p = prompt("", "what's done?");
+    let p = prompt("", "what's done?", None);
     assert!(p.contains("No messages yet."));
     assert!(p.ends_with("Question: what's done?"));
+    let p = prompt("", "why this one?", Some("we picked sqlite"));
+    assert!(p.ends_with("The question replies to this message:\nwe picked sqlite\n\nQuestion: why this one?"));
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -244,6 +246,9 @@ async fn a_side_question_during_a_turn_leaves_the_queue_and_the_running_turn() {
     hub.add_entry(&main, EntryKind::Agent, 5, &json!({"text": "running it now", "final": false})).unwrap();
     let queued =
         hub.add_entry(&main, EntryKind::User, 6, &json!({"text": "then the docs", "status": "queued"})).unwrap();
+    // A message the user took back while it waited: removed, so no client shows its turn.
+    let gone = json!({"text": "never mind", "status": "cancelled", "removed": true});
+    hub.add_entry(&main, EntryKind::User, 7, &gone).unwrap();
 
     let sent = crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side what's done?"}))
         .await

@@ -40,7 +40,8 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     } else if question.is_empty() {
         notice(hub, cfg, "Write a question after `/side`.", NoticeStyle::Info);
     } else {
-        start(hub, cfg, question);
+        // A reply's quote may be older than the snapshot: the side agent needs it to know what "this" is.
+        start(hub, cfg, question, e.data["replyTo"]["text"].as_str());
     }
 }
 
@@ -65,32 +66,36 @@ const SYSTEM: &str = "\
 Answer from the conversation so far, based on progress up to this snapshot. Do not call any tool. If the answer \
 needs information that is not in the conversation, say so. Never claim to have done anything.";
 
-/// The side agent's one message: the snapshot, then the question.
-fn prompt(snapshot: &str, question: &str) -> String {
+/// The side agent's one message: the snapshot, the message the question replies to (if any), then the question.
+fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     let conversation = if snapshot.trim().is_empty() { "No messages yet." } else { snapshot.trim() };
-    format!("Conversation so far, oldest first:\n\n{conversation}\n\nQuestion: {question}")
+    let quote = quote.map(str::trim).filter(|q| !q.is_empty()).map_or_else(String::new, |q| {
+        format!("The question replies to this message:\n{}\n\n", codync_agent::acp::truncate(q, LINE_CHARS))
+    });
+    format!("Conversation so far, oldest first:\n\n{conversation}\n\n{quote}Question: {question}")
 }
 
 /// Asks the throwaway agent `question` about the chat's snapshot and returns its answer.
-async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str) -> Result<String> {
+async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) -> Result<String> {
     let snapshot = snapshot(&hub.store, &cfg.id, SNAPSHOT_LINES)?;
     let tools = crate::chat::oneshot::Tools::Off;
-    crate::chat::oneshot::one_shot_with(hub, cfg, SYSTEM, &prompt(&snapshot, question), tools).await
+    crate::chat::oneshot::one_shot_with(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), tools).await
 }
 
 /// What the user is told when the bot's harness can't open a session without tools.
 const NEEDS_CLAUDE: &str =
     "Side questions need a bot on Claude Code: it is the only agent Codync can open without tools.";
 
-/// Answers `question` in the background, as a notice in `cfg`'s chat: the bot's own turn never sees it.
-fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str) {
+/// Answers `question` (a reply to `quote`) in the background, as a notice in `cfg`'s chat: the bot's own turn never sees it.
+fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     let hub = hub.clone();
     let cfg = cfg.clone();
     let question = question.to_owned();
+    let quote = quote.map(str::to_owned);
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let (text, style, outcome) = match ask(&hub, &cfg, &question).await {
+        let (text, style, outcome) = match ask(&hub, &cfg, &question, quote.as_deref()).await {
             Ok(answer) if !answer.trim().is_empty() => {
                 (answer.trim().to_owned(), NoticeStyle::Info, crate::analytics::SideOutcome::Answered)
             }

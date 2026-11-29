@@ -248,11 +248,18 @@ private class ComputerRoster(private val context: Context, val key: String, priv
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
         // Not synced while it needs an update: "No bots yet" wouldn't be true.
-        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale, toggle = toggle,
-            move = { reorder.move(id, it) }, extensions = extensions.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
+        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale,
+            toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
+            extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
             drag = reorder.handle(id))
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
     }
+}
+
+/** Reports which of a computer's heading's spots took a tap or accessibility action (`computer_heading_tapped`), then does it. */
+private fun headingTapped(target: ComputerHeadingTarget, action: () -> Unit) {
+    Analytics.capture(AnalyticsEvent.ComputerHeadingTapped(target))
+    action()
 }
 
 /** What a computer's rows and section headings ask of the roster. */

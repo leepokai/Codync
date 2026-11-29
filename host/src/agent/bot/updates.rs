@@ -160,7 +160,7 @@ impl Actor {
                 }
             }
             Event::Plan { entries } => {
-                let data = json!({"entries": entries, "author": self.cfg.id});
+                let data = json!({"entries": entries, "author": self.author()});
                 match &self.plan_entry {
                     Some(id) => {
                         self.hub.set_entry(id, &data);
@@ -269,7 +269,8 @@ impl Actor {
         push::notify(
             &self.hub,
             &target,
-            (!self.cfg.is_thread()).then_some(self.cfg.id.as_str()),
+            // A group reply thread's card is its bot's, who asks in the room.
+            (!self.cfg.in_box()).then_some(self.author()),
             &format!("{} needs you", self.cfg.name),
             title,
             AlertKind::NeedsInput,
@@ -365,12 +366,12 @@ impl Actor {
             anyhow::bail!("no turn is running");
         }
         let target = match (&self.active_group, self.turn_entries.last()) {
-            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, &self.cfg.id, to, g.shown)?,
+            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.cfg.owner(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
             (None, None) => anyhow::bail!("react works only on a message you're answering in a chat or a group chat"),
         };
         let in_chat = self.active_group.is_none();
-        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, &self.cfg.id, &target)? {
+        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.cfg.owner(), &target)? {
             if in_chat {
                 self.reacted = Reacted::Refused;
                 self.last_text = None;
@@ -380,7 +381,7 @@ impl Actor {
                  needs no words, end your turn by replying exactly \"(pass)\"; don't tell the user about this."
             );
         }
-        self.hub.bot_react(&target, &self.cfg.id, emoji)?;
+        self.hub.bot_react(&target, self.author(), emoji)?;
         if in_chat {
             self.reacted = Reacted::With(emoji.trim().to_owned());
             self.last_text = None;
@@ -418,13 +419,14 @@ impl Actor {
 
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
+        let author = self.author().to_owned();
         if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
             let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": self.cfg.id}),
-                SegKind::Thought => json!({"text": buf, "author": self.cfg.id}),
+                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
+                SegKind::Thought => json!({"text": buf, "author": author}),
             };
             self.hub.set_entry(entry_id, &data);
             *flushed = Instant::now();

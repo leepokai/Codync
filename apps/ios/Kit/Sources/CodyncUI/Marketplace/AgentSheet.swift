@@ -86,6 +86,8 @@ struct AgentSheet: View {
             }
         }
         .frame(minWidth: 0, minHeight: 0)
+        // One surface under every page, also while one slides in over another.
+        .background(Palette.background)
         // A known "signed in" needs no agent start; one set up asks the agent (which can't start
         // without its Node.js). Opening never downloads one: that waits for Set up.
         .task {
@@ -132,7 +134,6 @@ struct AgentSheet: View {
                 }
                 CardForm { AgentLogins(backend: backend, openSetup: back) }
             }
-            .background(Palette.background)
         case .profileKeys(let id):
             if let profile = backend.loginProfiles?.first(where: { $0.id == id }) {
                 LoginProfileKeysForm(backend: backend, profile: profile, back: back)

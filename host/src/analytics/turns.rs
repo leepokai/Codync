@@ -75,7 +75,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["ceiling"] = access.word().into();
     }
     // A thread's turn: where the task it works came from, so the work a bot gave away is told from its chat.
-    if bot.is_thread() {
+    if bot.in_box() {
         p["work"] = work.into();
     }
     if let Some((kind, rpc)) = failure {

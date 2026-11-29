@@ -303,8 +303,13 @@ fn end_when(
     }
     let entry = hub.add_entry(&Lane::main(&bot), EntryKind::Notice, hub.store.max_turn(&bot), &data);
     // Replies from here on show in the chat again, and dreaming reads the call (its line is in the store by now)
-    // soon. A group's members answer it.
-    let actors = if cfg.is_group() { cfg.members.clone() } else { vec![cfg.id.clone()] };
+    // soon. A group's members answer it from their reply threads there, and dream as themselves.
+    let actors = if cfg.is_group() {
+        let threads = cfg.members.iter().map(|m| crate::chat::group::thread::id(&cfg.id, m));
+        cfg.members.iter().cloned().chain(threads).collect()
+    } else {
+        vec![cfg.id.clone()]
+    };
     for actor in actors {
         if let Err(e) = hub.send_cmd(&actor, Cmd::CallEnded { call: call.to_owned() }) {
             tracing::debug!(bot = actor, error = format!("{e:#}"), "no bot actor to tell the call ended");

@@ -141,6 +141,8 @@ pub struct Hub {
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
+    /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
+    stopping: AtomicBool,
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
@@ -223,6 +225,7 @@ impl Hub {
             pairing_requests: crate::remote::pairing_requests::PairingRequests::default(),
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
             terms,
@@ -260,16 +263,28 @@ impl Hub {
     }
 
     pub(crate) fn spawn_bot(self: &Arc<Self>, cfg: BotConfig) {
+        if self.stopping.load(Ordering::SeqCst) {
+            return;
+        }
         let id = cfg.id.clone();
         self.runtime.locked().insert(id.clone(), Runtime::default());
         let handle = bot::spawn(self.clone(), cfg);
-        self.bots.locked().insert(id, handle);
+        let mut bots = self.bots.locked();
+        if self.stopping.load(Ordering::SeqCst) {
+            let _ = handle.tx.send(Cmd::Shutdown);
+            return;
+        }
+        bots.insert(id, handle);
     }
 
     /// Stops every bot actor (and so every agent process), waiting briefly for them to exit.
     pub async fn shutdown(&self) {
         self.routines.stop().await;
-        let handles: Vec<BotHandle> = self.bots.locked().drain().map(|(_, h)| h).collect();
+        let handles: Vec<BotHandle> = {
+            let mut bots = self.bots.locked();
+            self.stopping.store(true, Ordering::SeqCst);
+            bots.drain().map(|(_, h)| h).collect()
+        };
         let tasks: Vec<_> = handles
             .into_iter()
             .map(|h| {
@@ -415,7 +430,14 @@ impl Hub {
         if before.status != after.status && after.status == BotStatus::NeedsInput {
             self.screen.release(id);
         }
-        if before.status != after.status && crate::store::is_thread_id(id) {
+        if before.status != after.status && crate::store::is_room_id(id) {
+            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+            for lane in [&before.lane, &after.lane].into_iter().flatten() {
+                if let Ok(Some(group)) = self.store.bot(&lane.chat) {
+                    push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
+                }
+            }
+        } else if before.status != after.status && crate::store::is_thread_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);

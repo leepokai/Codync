@@ -107,6 +107,9 @@ def run(rid, prompt):
 def steer(message):
     wake = turn["wake"]
     time.sleep(ANSWER_DELAY)
+    # The turn `session/prompt` started publishes its event in its own thread, after the request is logged: a host that
+    # steers as soon as it sent the prompt finds none here. The event published meanwhile is the running turn's.
+    wake = wake or turn["wake"]
     if MODE == "refuse":
         send({"id": message["id"], "error": {"code": -32603, "message": "Can't take that now"}})
         return

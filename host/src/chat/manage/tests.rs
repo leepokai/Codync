@@ -243,5 +243,18 @@ async fn the_team_lock_refuses_a_change_whose_card_went_stale_and_names_who_chan
     assert!(writing.check_roster(&writes::roster(&hub.store).unwrap(), &roster, "lead").is_ok());
     assert!(writing.check(&hub, &agent_bot(&hub, "dev").unwrap(), "Named", &after, "lead").is_ok());
     drop(writing);
+
+    // But an exempt change made after someone else's doesn't hide theirs: the card is stale to the user's edit.
+    let card = writes::Seen::of(&hub, &agent_bot(&hub, "dev").unwrap());
+    let roster = writes::roster(&hub.store).unwrap();
+    hub.update_bot(&json!({"id": "dev", "description": "Edited", "name": "Mine"})).unwrap();
+    hub.team_writes.host_update(&hub, &json!({"id": "dev", "name": "Named again"})).unwrap();
+    let now = agent_bot(&hub, "dev").unwrap();
+    let writing = hub.team_writes.lock();
+    let stale = writing.check(&hub, &now, "Named", &card, "lead").unwrap_err();
+    assert!(stale.to_string().starts_with("The user or another bot changed Named"), "{stale}");
+    assert!(writing.check_fields(&now, "Named", &card, "lead").is_err());
+    assert!(writing.check_roster(&writes::roster(&hub.store).unwrap(), &roster, "lead").is_err());
+    drop(writing);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -242,7 +242,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
             })?;
             let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
             let saved = save_routines(&hub, &id, &routines);
-            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, None);
             Ok((id, saved))
         })
         .await??
@@ -278,7 +278,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
-            writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
+            let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
             if !fields.is_empty() {
                 let mut patch = Value::Object(fields);
                 patch["id"] = id.clone().into();
@@ -288,7 +288,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
             // ponytail: routines are checked under the team lock, not the routines' own, so a routine the user saves
             // for this bot in the same instant as this write isn't seen; check inside `Routines::change` if it matters.
             let saved = save_routines(&hub, &id, &routines);
-            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, Some(from));
             Ok(saved)
         })
         .await??

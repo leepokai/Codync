@@ -21,6 +21,9 @@ struct Write {
     who: String,
     /// The manager's bot (its own, or its thread's); none for the host's own change (auto-naming), stale to no one.
     bot: Option<String>,
+    /// What it found, none for a bot it created: it accounts only for a card built on this, so an edit someone made
+    /// before it isn't taken for its.
+    from: Option<Seen>,
     /// What it left.
     left: Seen,
 }
@@ -45,16 +48,18 @@ impl Writes {
     /// Applies the host's own change to a bot (auto-naming) under the team lock: no manager's card goes stale for it.
     pub fn host_update(&self, hub: &Hub, patch: &Value) -> Result<Value> {
         let mut writing = self.lock();
+        let id = patch["id"].as_str().unwrap_or_default();
+        let from = hub.store.bot(id)?.map(|row| Seen::of(hub, &row.config));
         let updated = hub.update_bot(patch)?;
-        if let Some(row) = hub.store.bot(patch["id"].as_str().unwrap_or_default())? {
-            writing.record(hub, &row.config, "Codync", None);
+        if let Some(row) = hub.store.bot(id)? {
+            writing.record(hub, &row.config, "Codync", None, from);
         }
         Ok(updated)
     }
 }
 
 /// What a change's approval card was built on, of one bot: its setup and its routines, as `list_team` shows them.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Seen {
     fields: Value,
     routines: Value,
@@ -88,17 +93,20 @@ pub(super) struct Writing<'a>(MutexGuard<'a, HashMap<String, Write>>);
 
 impl Writing<'_> {
     /// Refuses a change to `cfg` (named `name` on its card) whose card was built on `seen`, when it is no longer
-    /// that bot through anyone but the manager `bot` itself (its chat, or any of its threads).
-    pub(super) fn check(&self, hub: &Hub, cfg: &BotConfig, name: &str, seen: &Seen, bot: &str) -> Result<()> {
+    /// that bot through anyone but the manager `bot` itself (its chat, or any of its threads). What it is now: what
+    /// the change found, for [`Self::wrote`].
+    pub(super) fn check(&self, hub: &Hub, cfg: &BotConfig, name: &str, seen: &Seen, bot: &str) -> Result<Seen> {
         let now = Seen::of(hub, cfg);
-        self.unchanged(&cfg.id, name, now == *seen, |left| *left == now, bot)
+        self.unchanged(&cfg.id, name, now == *seen, |w| w.left == now && w.from.as_ref() == Some(seen), bot)?;
+        Ok(now)
     }
 
     /// [`Self::check`] on `cfg`'s setup alone, under the save's own lock (`Hub::update_bot_if`), where its routines
     /// can't be read.
     pub(super) fn check_fields(&self, cfg: &BotConfig, name: &str, seen: &Seen, bot: &str) -> Result<()> {
         let now = fields(cfg);
-        self.unchanged(&cfg.id, name, now == seen.fields, |left| left.fields == now, bot)
+        let accounts = |w: &Write| w.left.fields == now && w.from.as_ref().is_some_and(|f| f.fields == seen.fields);
+        self.unchanged(&cfg.id, name, now == seen.fields, accounts, bot)
     }
 
     /// Refuses a new bot when the team's bots, or their names, changed since its card was built on `seen`, by
@@ -106,7 +114,12 @@ impl Writing<'_> {
     pub(super) fn check_roster(&self, now: &Roster, seen: &Roster, bot: &str) -> Result<()> {
         let changed = now.iter().filter(|(id, name)| seen.get(*id) != Some(name));
         let by_another = changed
-            .map(|(id, name)| self.writer(id, |left| left.fields["name"] == **name))
+            .map(|(id, name)| {
+                self.writer(id, |w| {
+                    let found = w.from.as_ref().and_then(|f| f.fields["name"].as_str());
+                    w.left.fields["name"] == **name && found == seen.get(id).map(String::as_str)
+                })
+            })
             .find(|write| write.is_none_or(|w| w.stales(bot)));
         let removed = seen.keys().any(|id| !now.contains_key(id));
         match by_another {
@@ -119,24 +132,24 @@ impl Writing<'_> {
         }
     }
 
-    /// `who`, managing as `bot`, wrote a change that left `cfg` as it is now.
-    pub(super) fn wrote(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: &str) {
-        self.record(hub, cfg, who, Some(bot.to_owned()));
+    /// `who`, managing as `bot`, wrote a change that found `from` (none: it created `cfg`) and left `cfg` as it is now.
+    pub(super) fn wrote(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: &str, from: Option<Seen>) {
+        self.record(hub, cfg, who, Some(bot.to_owned()), from);
     }
 
-    fn record(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: Option<String>) {
-        self.0.insert(cfg.id.clone(), Write { who: who.to_owned(), bot, left: Seen::of(hub, cfg) });
+    fn record(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: Option<String>, from: Option<Seen>) {
+        self.0.insert(cfg.id.clone(), Write { who: who.to_owned(), bot, from, left: Seen::of(hub, cfg) });
     }
 
-    /// The manager's change that left bot `id` as it is now, by what it `left`.
-    fn writer(&self, id: &str, left: impl Fn(&Seen) -> bool) -> Option<&Write> {
-        self.0.get(id).filter(|w| left(&w.left))
+    /// The last change written to bot `id`, when it `accounts` for how the bot changed since a card.
+    fn writer(&self, id: &str, accounts: impl Fn(&Write) -> bool) -> Option<&Write> {
+        self.0.get(id).filter(|w| accounts(w))
     }
 
     /// Refuses a change by the manager `bot` to bot `id` (named `name` on its card) unless it is the `same` as
-    /// its card showed, or what changed it since was `bot`'s own change.
-    fn unchanged(&self, id: &str, name: &str, same: bool, left: impl Fn(&Seen) -> bool, bot: &str) -> Result<()> {
-        let write = self.writer(id, left);
+    /// its card showed, or the one change since was `bot`'s own (or the host's).
+    fn unchanged(&self, id: &str, name: &str, same: bool, accounts: impl Fn(&Write) -> bool, bot: &str) -> Result<()> {
+        let write = self.writer(id, accounts);
         if same || write.is_some_and(|w| !w.stales(bot)) {
             return Ok(());
         }

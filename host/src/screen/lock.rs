@@ -131,11 +131,14 @@ fn holder(hub: &Hub, cfg: &BotConfig) -> Holder {
 /// says who it waits for meanwhile.
 pub(super) async fn take(hub: &Arc<Hub>, cfg: &BotConfig, read_only: bool) -> Result<()> {
     let mut waited = None;
+    // The turn this call is part of: once it ends (Stop), the call waits no more and never takes the computer.
+    let turn = hub.runtime(&cfg.id).started_at;
     let claim = wait_for(
         &hub.screen,
         &holder(hub, cfg),
         read_only,
         |s| live(hub, s),
+        || live(hub, &cfg.id) && hub.runtime(&cfg.id).started_at == turn,
         |name| {
             let waiting = format!("Waiting: {name} is using this computer");
             waited = Some((hub.runtime(&cfg.id).activity, waiting.clone()));
@@ -167,23 +170,28 @@ pub(super) async fn take(hub: &Arc<Hub>, cfg: &BotConfig, read_only: bool) -> Re
 }
 
 /// Claims the computer for `me`, again every [`RECHECK`] while another session holds it, for up to [`WAIT`] and
-/// while `me`'s own turn is `live`; `waiting` hears who holds it when it first has to wait.
+/// while `me`'s own turn (`mine`) still runs: one that ended meanwhile is refused, and never takes the computer.
+/// `live` says whether another session's turn runs; `waiting` hears who holds it when it first has to wait.
 async fn wait_for(
     screen: &Screen,
     me: &Holder,
     read_only: bool,
     live: impl Fn(&str) -> bool,
+    mine: impl Fn() -> bool,
     waiting: impl FnOnce(&str),
 ) -> Result<Claim> {
     let deadline = Instant::now() + WAIT;
     let mut waiting = Some(waiting);
     loop {
         match screen.claim(Holder { at: Instant::now(), ..me.clone() }, read_only, &live) {
-            Ok(Claim::Busy(name)) if Instant::now() < deadline && live(&me.session) => {
+            Ok(Claim::Busy(name)) if Instant::now() < deadline && mine() => {
                 if let Some(waiting) = waiting.take() {
                     waiting(&name);
                 }
                 tokio::time::sleep(RECHECK).await;
+                if !mine() {
+                    bail!("Your turn ended while this call waited for the computer, so it wasn't made.");
+                }
             }
             claim => return claim,
         }
@@ -281,12 +289,28 @@ mod tests {
             s.release("chat");
         };
         let (claim, ()) =
-            tokio::join!(wait_for(&s, &thread, false, live, |name| heard = Some(name.to_owned())), release);
+            tokio::join!(wait_for(&s, &thread, false, live, || true, |name| heard = Some(name.to_owned())), release);
         assert_eq!(claim.unwrap(), Claim::Fresh, "it waited for the chat's turn to end");
         assert_eq!(heard.as_deref(), Some("Bot chat"), "and said whom it waited for");
         // A caller whose own turn isn't live doesn't wait: it hears who holds the computer at once.
-        let claim = wait_for(&s, &me("other"), false, |session: &str| session == "thread", |_| {}).await;
+        let claim = wait_for(&s, &me("other"), false, |session: &str| session == "thread", || false, |_| {}).await;
         assert_eq!(claim.unwrap(), Claim::Busy("Bot thread".into()));
+    }
+
+    #[tokio::test]
+    async fn a_call_whose_turn_stops_while_it_waits_never_takes_the_computer() {
+        let s = screen();
+        assert_eq!(s.claim(me("chat"), false, |_| true).unwrap(), Claim::Fresh);
+        let stopped = std::sync::atomic::AtomicBool::new(false);
+        let stop_then_release = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+            s.release("chat");
+        };
+        let (mine, thread) = (|| !stopped.load(std::sync::atomic::Ordering::SeqCst), me("thread"));
+        let (claim, ()) = tokio::join!(wait_for(&s, &thread, false, |_| true, mine, |_| {}), stop_then_release);
+        assert!(claim.is_err(), "refused once its turn stopped, though the computer came free");
+        assert!(s.state()["agentBot"].is_null(), "and it didn't take it");
     }
 
     #[tokio::test]

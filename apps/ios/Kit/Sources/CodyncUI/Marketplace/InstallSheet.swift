@@ -162,7 +162,7 @@ struct InstallSheet: View {
             }
             if phase.isLive {
                 Button(L10n.tr("Stop")) {
-                    if let term = session.term { Task { await model.stopSetup(term) } }
+                    session.stop()
                     back()
                 }
                 .buttonStyle(.secondary)

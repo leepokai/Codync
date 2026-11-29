@@ -133,7 +133,7 @@ extension BotStore {
             screen = newScreen
             network = newNetwork
             // A run that ended while this app was away is no news: only changes seen live are.
-            agentSetups = setups ?? []
+            resyncAgentSetups(setups ?? [])
             runsSetups = setups != nil
             let hostRewound = hostRev < rev
             if hostRewound { rev = 0 }

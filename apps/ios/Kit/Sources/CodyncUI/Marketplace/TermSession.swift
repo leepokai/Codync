@@ -24,6 +24,7 @@ final class TermSession {
     @ObservationIgnored private let keys: AsyncStream<Data>.Continuation
     @ObservationIgnored private let keyStream: AsyncStream<Data>
     @ObservationIgnored private var typing: Task<Void, Never>?
+    @ObservationIgnored private var stopRequested = false
 
     init() {
         (keyStream, keys) = AsyncStream.makeStream()
@@ -38,7 +39,9 @@ final class TermSession {
             if let attach {
                 term = attach
             } else {
-                term = try await client.agentSetup(backend: backend, step: step, method: method, loginProfile: loginProfile, cols: size.cols, rows: size.rows)
+                let size = size
+                // Not cancelled with the screen: a Stop pressed meanwhile still needs the run it started.
+                term = try await Task { try await client.agentSetup(backend: backend, step: step, method: method, loginProfile: loginProfile, cols: size.cols, rows: size.rows) }.value
             }
         } catch {
             self.error = error.localizedDescription
@@ -46,6 +49,10 @@ final class TermSession {
             return
         }
         self.term = term
+        if stopRequested {
+            try? await client.termClose(term)
+            return
+        }
         sentSize = size
         syncSize()
         let keyStream = keyStream
@@ -141,6 +148,14 @@ final class TermSession {
     func close() {
         leave()
         guard exitCode == nil, let client = store?.client, let term else { return }
+        Task { try? await client.termClose(term) }
+    }
+
+    /// Stop: ends the run, now or as soon as the computer says which it is.
+    func stop() {
+        stopRequested = true
+        leave()
+        guard let client = store?.client, let term else { return }
         Task { try? await client.termClose(term) }
     }
 

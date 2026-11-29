@@ -40,10 +40,16 @@ export function InstallSheet({ backend, step, back }: {
   const [copied, copy] = useCopied()
   // A host before background installs ends an install when its terminal closes: there it is watched to the end.
   const runsOn = store.runsSetups
+  // Stop pressed before the computer answered with the run: it ends once the answer comes.
+  const stopped = useRef(false)
   const terminal = useHostTerminal(surface, [backend?.id, step, attempt].join('/'), {
     // The run going on, or the one that failed so its log shows; Try again (or no such run) starts one.
-    open: async (client, cols, rows) => (attempt === 0 ? runToOpen(setupFor(store.agentSetups, backend?.id ?? '', step))?.term : undefined)
-      ?? market.agentSetup(client, backend?.id ?? '', step, null, cols, rows),
+    open: async (client, cols, rows) => {
+      const term = (attempt === 0 ? runToOpen(setupFor(store.agentSetups, backend?.id ?? '', step))?.term : undefined)
+        ?? await market.agentSetup(client, backend?.id ?? '', step, null, cols, rows)
+      if (stopped.current) void client.call('termClose', { term }).catch(() => {})
+      return term
+    },
     // It belongs to the computer now: leaving lets it run on.
     closeOnLeave: !runsOn,
     autoFocus: false,
@@ -80,6 +86,7 @@ export function InstallSheet({ backend, step, back }: {
     if (!details && isLivePhase(phase)) terminal.focus()
   }
   const stop = () => {
+    stopped.current = true
     const client = store.client
     if (client && terminal.termId) void client.call('termClose', { term: terminal.termId }).catch(() => {})
     back()

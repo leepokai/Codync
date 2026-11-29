@@ -480,6 +480,12 @@ export class BotMirror extends Observable {
     return noticed.some((s) => s.state === 'done' || s.state === 'failed')
   }
 
+  /** The installs as a new stream finds them: no news, and a notice whose run moved on while away goes. */
+  protected resyncAgentSetups(next: AgentSetup[]) {
+    this.setupNotices = this.setupNotices.filter((n) => next.some((s) => s.term === n.term && s.state === n.state))
+    this.agentSetups = next
+  }
+
   /** An install ended: what is on the computer changed. */
   protected setupFinished() {}
 

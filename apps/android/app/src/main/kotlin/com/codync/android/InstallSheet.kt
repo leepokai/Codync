@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -27,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,17 +150,21 @@ import kotlinx.coroutines.delay
                 .padding(horizontal = 10.dp, vertical = if (details) 10.dp else 0.dp)) {
                 if (renderError) Text(tr("The terminal couldn't load. Update Android System WebView, then try again."),
                     style = Type.footnote, color = Palette.danger)
-                else TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
-                    { renderError = true; renderer = null },
-                    openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
-                    copy = { clipboard.setSensitiveText("Install log", it) }, created = { renderer = it }, focusOnReady = false)
+                // A new view for each run (Try again), so it attaches to that run; full size even folded, since the
+                // terminal is only ready (and reads output) once it fits its rows.
+                else key(key) {
+                    TerminalSurface(Modifier.fillMaxWidth().requiredHeight(280.dp), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
+                        { renderError = true; renderer = null },
+                        openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                        copy = { clipboard.setSensitiveText("Install log", it) }, created = { renderer = it }, focusOnReady = false)
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (phase == InstallPhase.Failed) SecondaryButton(if (copied) "Copied" else "Copy log") { copyLog() }
             if (phase.isLive) SecondaryButton("Stop") {
-                status.term?.let { store.stopSetup(it) }
+                session.stop()
                 leave()
             }
             Spacer(Modifier.weight(1f))

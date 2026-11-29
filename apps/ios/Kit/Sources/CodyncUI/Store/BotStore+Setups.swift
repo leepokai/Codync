@@ -16,13 +16,14 @@ extension BotStore {
         }
     }
 
+    /// The installs as a new stream finds them: no news, and a notice whose run moved on while away goes.
+    func resyncAgentSetups(_ next: [AgentSetup]) {
+        setupNotices.removeAll { n in !next.contains { $0.term == n.term && $0.state == n.state } }
+        agentSetups = next
+    }
+
     /// The user saw how install `term` went (opened it, or put the notice away).
     public func dismissSetupNotice(_ term: String) {
         Motion.animate { setupNotices.removeAll { $0.term == term } }
-    }
-
-    /// Ends install `term` on the computer: the only way one stops, since closing its sheet leaves it running.
-    func stopSetup(_ term: String) async {
-        try? await client?.termClose(term)
     }
 }

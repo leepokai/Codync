@@ -129,6 +129,8 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
     private var size = 80 to 24
     private var sentSize = size
     private var closed = false
+    /** Stop was asked for: the run ends even when it is an install, which otherwise runs on. */
+    private var stopRequested = false
     private var inputFailed = false
     private var queuedBytes = 0
     private val commands = Channel<ByteArray?>(64) // null asks the one ordered sender to synchronize size.
@@ -174,7 +176,7 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
             job.cancel()
             commands.close()
             while (true) { val remaining = commands.tryReceive(); if (remaining.isFailure) break; remaining.getOrNull()?.fill(0) }
-            if (!keepsRunning) term?.let { closeRemote(it) }
+            if (!keepsRunning || stopRequested) term?.let { closeRemote(it) }
         }
     }
 
@@ -248,6 +250,11 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
         mutableState.update { it.copy(connected = false) }
         // A setup reply can arrive after Back. Keep waiting for its ID so we can close that PTY.
         if (term != null) startJob.cancel()
+    }
+    /** Stop: ends the run, now or as soon as the computer says which it is. */
+    fun stop() {
+        stopRequested = true
+        close()
     }
     suspend fun closeAndJoin() { close(); startJob.cancelAndJoin(); job.cancelAndJoin() }
     private suspend fun closeRemote(id: String) = withContext(NonCancellable) {

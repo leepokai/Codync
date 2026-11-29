@@ -1,9 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 // The computer's installs as Extensions shows them (iOS `BotStore+Setups`): beside each agent, and as a notice once one
 // ends or asks something.
@@ -11,7 +9,12 @@ import kotlinx.coroutines.launch
 /** The stream's hello says where they stand (a run that ended while this app was away is no news); `agentSetups` events change it. */
 internal fun AppStore.receiveSetups(events: List<MirrorEvent>) {
     for (event in events) when (event) {
-        is MirrorEvent.Hello -> mutableState.update { it.copy(agentSetups = event.agentSetups.orEmpty(), runsSetups = event.agentSetups != null) }
+        // A run that ended while away is no news; a notice whose run moved on meanwhile goes.
+        is MirrorEvent.Hello -> mutableState.update { current ->
+            val next = event.agentSetups.orEmpty()
+            current.copy(agentSetups = next, runsSetups = event.agentSetups != null,
+                setupNotices = current.setupNotices.filter { n -> next.any { it.term == n.term && it.state == n.state } })
+        }
         is MirrorEvent.AgentSetups -> applyAgentSetups(event.setups)
         else -> {}
     }
@@ -33,11 +36,3 @@ private fun AppStore.applyAgentSetups(next: List<AgentSetup>) {
 internal fun AppStore.dismissSetupNotice(term: String) =
     mutableState.update { state -> state.copy(setupNotices = state.setupNotices.filterNot { it.term == term }) }
 
-/** Ends install [term] on the computer: the only way one stops, since closing its sheet leaves it running. */
-internal fun AppStore.stopSetup(term: String) {
-    contextScope.launch {
-        try { hostQuery("termClose", body("term" to term), 10_000) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { }
-    }
-}

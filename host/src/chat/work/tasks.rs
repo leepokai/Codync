@@ -442,6 +442,45 @@ pub(super) fn working(tasks: &[Task]) -> usize {
     tasks.iter().filter(|i| i.status == Status::Working).count()
 }
 
+/// Why more of a bot's work than its `maxThreads` takes seats (`work_over_ceiling`'s `cause`).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum OverCeiling {
+    /// The user wrote to a thread that had ended: it works again at once.
+    Reopened,
+    /// The dispatcher started work past the ceiling: a bug.
+    Dispatch,
+}
+
+impl OverCeiling {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Reopened => "reopened",
+            Self::Dispatch => "dispatch",
+        }
+    }
+}
+
+/// How many more than `most` work in `in_seats` seats, if more do.
+pub(super) fn over_ceiling(in_seats: usize, most: u8) -> Option<usize> {
+    in_seats.checked_sub(usize::from(most)).filter(|over| *over > 0)
+}
+
+/// Counts `work_over_ceiling`: `over` more of a bot's work than its `maxThreads` takes seats, for `cause`.
+pub(super) fn note_over_ceiling(hub: &Hub, over: usize, cause: OverCeiling) {
+    let properties = json!({"cause": cause.as_str(), "over": over});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::WorkOverCeiling,
+        properties.as_object().cloned().unwrap_or_default(),
+    );
+}
+
+/// The working tasks of `tasks` that take one of the bot's seats under `maxThreads`: all but threads the user started.
+/// One whose thread waits on the user (a card, a sign-in) keeps its seat.
+pub(super) fn in_seats(tasks: &[Task]) -> usize {
+    tasks.iter().filter(|i| i.status == Status::Working && i.source.seated()).count()
+}
+
 /// The task `id`.
 pub(super) fn find<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
     tasks.iter_mut().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))
@@ -528,8 +567,6 @@ fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
 /// The bot's `work` on the wire.
 pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let shown = shown(hub, cfg);
-    // The one seat a thread waiting on the user lends: past it, one more waiting gives nothing (`dispatch::free_seats`).
-    let mut lent = false;
     // Each thread: where it works (a worktree's folder, or the bot's as it was when the thread began) and on what agent.
     let threads: HashMap<String, BotConfig> = if shown.is_empty() {
         HashMap::new()
@@ -540,13 +577,8 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         shown
             .into_iter()
             .map(|Shown { task, status, activity, wait, background }| {
-                // It takes one of the bot's seats.
-                let seat = task.source.seated()
-                    && match status {
-                        Status::Working => true,
-                        Status::NeedsYou => std::mem::replace(&mut lent, true),
-                        _ => false,
-                    };
+                // It takes one of the bot's seats, waiting on the user too.
+                let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
                 // A task waiting for its thread already knows the agent that thread will start on.
                 let runs_on = thread.map_or_else(
@@ -650,8 +682,7 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them, and lends its seat
-/// (`dispatch::free_seats`).
+/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     task.status == Status::Working
         && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsInput)
@@ -715,11 +746,19 @@ fn summary(live: &[(Status, &str, &str)], most: u8, whose: &str) -> Option<Strin
         return None;
     }
     let count = |wanted: fn(Status) -> bool| live.iter().filter(|(status, ..)| wanted(*status)).count();
+    let working = count(|s| s != Status::Waiting);
     let mut text = format!(
-        "{whose} work in the background: {} working, {} waiting; at most {most} run at once, the rest wait their turn.",
-        count(|s| s != Status::Waiting),
+        "{whose} work in the background: {working} working, {} waiting; at most {most} run at once, the rest wait their turn.",
         count(|s| s == Status::Waiting)
     );
+    // Nothing new starts past the ceiling, but the user may write to a thread that ended, or lower the ceiling.
+    if let Some(over) = over_ceiling(working, most) {
+        let _ = write!(
+            text,
+            " {over} more than that work now (the user wrote to a thread that had ended, or lowered the ceiling); \
+             nothing new starts until fewer than {most} work."
+        );
+    }
     for (status, title, id) in live {
         let word = match status {
             Status::Waiting => "waiting",
@@ -881,6 +920,15 @@ mod tests {
                  - needs the user (its card in the chat): \"Run the suite\" (i2)\n- waiting: \"Docs\" (i3)"
             )
         );
+        // Over the ceiling (a thread the user wrote to after it ended, or a lowered ceiling): the line says so.
+        let over = summary(&live, 1, "Your").expect("lines");
+        assert!(
+            over.starts_with(
+                "Your work in the background: 2 working, 1 waiting; at most 1 run at once, the rest wait their turn. 1 \
+                 more than that work now (the user wrote to a thread that had ended, or lowered the ceiling)"
+            ),
+            "{over}"
+        );
         let about = summary(&live[..1], 1, "Its").expect("lines");
         assert!(
             about.starts_with("Its work in the background: 1 working, 0 waiting; at most 1 run at once"),
@@ -1041,7 +1089,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_thread_waiting_on_the_user_lends_its_seat() {
+    fn a_thread_waiting_on_the_user_keeps_its_seat_on_the_wire() {
         let hub = crate::chat::calls::context::tests::hub();
         let cfg = crate::chat::calls::context::tests::bot("b-seat", "Mika", "/tmp");
         hub.store.save_bot(&cfg).expect("saved");
@@ -1049,21 +1097,15 @@ mod tests {
             json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": at,
                 "startedAt": at, "thread": format!("thread-{id}")})
         };
-        let tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        let mut tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        tasks[2]["source"] = json!({"kind": "user"});
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         let seats =
             || -> Vec<Value> { wire(&hub, &cfg).as_array().expect("rows").iter().map(|r| r["seat"].clone()).collect() };
-        assert_eq!(seats(), [true, true, true]);
         hub.set_runtime("thread-a", |r| r.status = BotStatus::NeedsInput);
         hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsInput);
-        assert_eq!(seats(), [false, true, true], "one seat is lent, as the dispatcher counts it");
-
-        let mut tasks = tasks;
-        tasks[2]["source"] = json!({"kind": "user"});
-        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsInput);
-        hub.set_runtime("thread-a", |r| r.status = BotStatus::Working);
-        assert_eq!(seats(), [true, false, false], "the user's thread takes no seat and leaves the lent one to b");
+        assert_eq!(seats(), [true, true, false], "as the dispatcher counts them; the user's thread takes none");
     }
 
     #[test]

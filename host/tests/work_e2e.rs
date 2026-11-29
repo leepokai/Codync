@@ -503,7 +503,7 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
 }
 
 #[tokio::test]
-async fn a_thread_waiting_on_the_user_gives_its_seat_to_the_next_task_and_both_report() {
+async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_both_report() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
@@ -512,21 +512,24 @@ async fn a_thread_waiting_on_the_user_gives_its_seat_to_the_next_task_and_both_r
     host.reply(&bot, "ADD Next|HOLD:next").await;
     task(&host, &bot, "Next", "waiting").await;
 
-    // Its card raised, the thread lends its seat and the next task starts beside it.
+    // Its card raised, the thread keeps its seat: the next task waits, so the user's answer never takes the bot past
+    // its ceiling.
     release(&host, &bot, "asks");
     let card = wait("the thread's card", async || {
         history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
     })
     .await;
-    task(&host, &bot, "Next", "working").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(task(&host, &bot, "Next", "waiting").await["wait"], json!({"kind": "next"}));
     let seats: Vec<(Value, Value)> =
         work(&host, &bot).await.iter().map(|i| (i["title"].clone(), i["seat"].clone())).collect();
-    assert_eq!(seats, [(json!("Asks"), json!(false)), (json!("Next"), json!(true))], "one seat in use");
+    assert_eq!(seats, [(json!("Asks"), json!(true)), (json!("Next"), json!(false))], "one seat, the asking thread's");
 
-    // Answered, it goes on past the ceiling, and each task reports once.
+    // Answered, it finishes; then the next takes the seat, and each task reports once.
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
-    release(&host, &bot, "next");
     task(&host, &bot, "Asks", "done").await;
+    task(&host, &bot, "Next", "working").await;
+    release(&host, &bot, "next");
     task(&host, &bot, "Next", "done").await;
     let reports = wait("both reports", async || {
         let relayed = relayed(&host, &bot).await.join(" | ");
@@ -669,9 +672,14 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     let more = task(&host, &bot, "More", "waiting").await;
     assert_eq!(more["wait"], json!({"kind": "after"}));
 
-    // It follows what works: closing that session would only make both start over.
-    host.call("workCutIn", json!({"botId": bot, "taskId": id(&more), "insteadOf": id(&slow)})).await;
+    // It follows what works, which never gives way to it: closing that session would only make both start over.
+    let refused = host.refused("workCutIn", json!({"botId": bot, "taskId": id(&more), "insteadOf": id(&slow)})).await;
+    assert_eq!(refused, "\"Slow\" is the work it follows: it starts beside it, so name another to give way");
     host.call("workCutIn", json!({"botId": bot, "taskId": id(&more)})).await;
+    // The bot asked for it: it hears why it still waits.
+    host.reply(&bot, "STEER now|More").await;
+    let steered = reply(&host, &bot, "Steered:").await;
+    assert!(steered.contains("\"status\":\"waiting\"") && steered.contains("It still follows"), "{steered}");
     let listed = work(&host, &bot).await;
     let still = listed.iter().find(|i| i["title"] == "Slow").unwrap();
     assert!(still["status"] == "working" && still["thread"] == slow["thread"] && still["cutIn"] == false, "{still}");
@@ -680,6 +688,27 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     release(&host, &bot, "slow");
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
+    release(&host, &bot, "more");
+    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_task_that_follows_unfinished_work_cuts_in_beside_it_in_a_thread_of_its_own() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "ADD Slow|HOLD:slow").await;
+    let slow = task(&host, &bot, "Slow", "working").await;
+    host.reply(&bot, "ADD More|HOLD:more|after=Slow").await;
+    assert_eq!(task(&host, &bot, "More", "waiting").await["wait"], json!({"kind": "after"}));
+
+    // A seat is free: it stops following Slow and starts now, beside it.
+    host.reply(&bot, "STEER now|More").await;
+    let steered = reply(&host, &bot, "Steered:").await;
+    assert!(steered.contains("\"taskId\""), "{steered}");
+    let more = task(&host, &bot, "More", "working").await;
+    assert_ne!(more["thread"], slow["thread"], "in a thread of its own");
+    assert_eq!(task(&host, &bot, "Slow", "working").await["thread"], slow["thread"], "nothing gave way");
+    release(&host, &bot, "slow");
     release(&host, &bot, "more");
     wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
 }
@@ -860,6 +889,39 @@ async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     host.reply(&bot, "ADD Third|more|after=First").await;
     let refused = reply(&host, &bot, "Refused:").await;
     assert_eq!(refused, "Refused: after names no task that is working or waiting: see work_status");
+}
+
+#[tokio::test]
+async fn a_follow_up_waits_for_a_seat_in_its_kept_thread_and_cuts_in_there() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Quick|look around").await;
+    let quick = task(&host, &bot, "Quick", "done").await;
+    host.reply(&bot, "ADD First|HOLD:first").await;
+    let first = task(&host, &bot, "First", "working").await;
+    host.reply(&bot, "ADD Second|HOLD:second|after=First").await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "after"}));
+    // The user writes to the ended task: it works again past the ceiling, so no seat is free when First is done.
+    assert_eq!(tell(&host, &bot, &quick, "once more HOLD:again").await["reopened"], true);
+    task(&host, &bot, "Quick", "working").await;
+
+    release(&host, &bot, "first");
+    task(&host, &bot, "First", "done").await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "next"}), "first in line");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "next"}), "still");
+
+    // Cut in, the reopened task gives way, and Second goes on in First's thread and session, kept for it.
+    host.call("workCutIn", json!({"botId": bot, "taskId": id(&task(&host, &bot, "Second", "waiting").await)})).await;
+    let second = task(&host, &bot, "Second", "working").await;
+    assert_eq!(second["thread"], first["thread"]);
+    let (first, second) = (&task_prompts(&host, &bot, "First")[0], &task_prompts(&host, &bot, "Second")[0]);
+    assert_eq!(first["session"], second["session"]);
+    assert_eq!(task(&host, &bot, "Quick", "waiting").await["cutIn"], true, "it gave way");
+    release(&host, &bot, "second");
+    release(&host, &bot, "again");
+    task(&host, &bot, "Second", "done").await;
+    task(&host, &bot, "Quick", "done").await;
 }
 
 #[tokio::test]

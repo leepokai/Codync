@@ -7,7 +7,8 @@ works until a `release-<name>` file is in its folder, `PERMISSION` asks for an a
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
+one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host to wait for what it left running, it waits for `detached-done`
 and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` (to a host that asked for
@@ -48,6 +49,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -275,6 +277,9 @@ def work(text, session):
     if "FORGET" in brief:
         arguments = {"file": "MEMORY.md", "old": "- Has two cats\n", "new": ""}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Forgot: ")[:60])
+    if "REMOVE" in brief:
+        # Its process stays in the folder that went, as an agent's does after its shell removes the worktree.
+        shutil.rmtree(os.getcwd())
     if joined:
         notes.append("joined " + " + ".join(joined))
     if AGENT:

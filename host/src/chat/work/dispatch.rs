@@ -261,6 +261,14 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     super::sweep::arm(hub, bot);
 }
 
+/// A task that goes on in a thread works in the `project` of the work before it there, unless it was given one: work
+/// that follows it keeps it too.
+fn keep_project(task: &mut Task, project: Option<String>) {
+    if task.setup.cwd.is_none() {
+        task.setup.cwd = project;
+    }
+}
+
 fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -> Result<Plan> {
     let mut plan = Plan::default();
     // A run whose routine was paused or deleted while it waited, a request the last host process took with it.
@@ -292,9 +300,13 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             }
         }
         // It goes on where the thread it joins works: a worktree that thread is in is this task's from here.
+        // One its thread removed (as the project's rules asked) is gone: the task goes on in its folder.
         let inherited = before
             .filter(|_| matches!(standing, Standing::Join(_)))
-            .and_then(|before| tasks[before].worktree.take_if(|w| w.left == worktree::Left::InUse));
+            .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
+        // The project the work it follows was in: a task that goes on doesn't carry one of its own.
+        let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
+        let project = before.and_then(|b| tasks[b].setup.cwd.clone());
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());
@@ -302,6 +314,12 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.began = began;
             task.thread = Some(thread.clone());
             task.worktree = inherited.or(task.worktree.take());
+            keep_project(task, project);
+            // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
+            if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
+                let folder = folder.unwrap_or_else(|| task.folder(cfg));
+                super::thread::back_to_folder(hub, folder, &mut row)?;
+            }
             plan.join.push((thread, task.clone()));
         } else {
             let thread = thread_bot(cfg, task);
@@ -656,6 +674,27 @@ mod tests {
         let asking = [on("thread-1", task("a", Status::Working, 0)), task("b", Status::Waiting, 1)];
         let p = super::capacity(&hub, &cfg, &asking, None);
         assert_eq!((p.free, p.running), (1, 1), "the next may start; near the usage limit it waits");
+    }
+
+    #[test]
+    fn work_that_goes_on_in_a_thread_keeps_the_project_of_the_work_before_it() {
+        use super::tasks::Setup;
+        let cfg = bot("b1", "Mika", "/tmp");
+        let first = Task {
+            setup: Setup { cwd: Some("/projects/api".into()), ..Setup::default() },
+            ..task("a", Status::Done, 0)
+        };
+        let mut second = task("b", Status::Waiting, 1);
+        keep_project(&mut second, first.setup.cwd.clone());
+        let mut third = task("c", Status::Waiting, 2);
+        keep_project(&mut third, second.setup.cwd.clone());
+        assert_eq!(third.folder(&cfg), "/projects/api", "down a chain of work that follows");
+        let mut own = Task {
+            setup: Setup { cwd: Some("/projects/web".into()), ..Setup::default() },
+            ..task("d", Status::Waiting, 3)
+        };
+        keep_project(&mut own, first.setup.cwd.clone());
+        assert_eq!(own.folder(&cfg), "/projects/web", "one it was given stays");
     }
 
     #[test]

@@ -13,7 +13,6 @@ test('the details panel docks beside the chat when it fits and covers it when it
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
   await setPref(page, 'macAccountOnboardingCompleted', true)
-  await setPref(page, 'withoutAccount', true)
   if (await page.locator('.welcome').count()) await page.reload()
   await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
@@ -31,10 +30,13 @@ test('the details panel docks beside the chat when it fits and covers it when it
     await expect(panel).toBeVisible()
     await expect(page.locator('.modal-content > .details-panel')).toHaveCount(0)
     expect(await conversation.evaluate((el) => el.hasAttribute('inert'))).toBe(false)
-    const side = await page.locator('.side-panel').boundingBox()
-    const chat = await conversation.boundingBox()
-    expect(chat!.x + chat!.width).toBeLessThanOrEqual(side!.x + 1)
-    expect(chat!.width).toBeGreaterThanOrEqual(340)
+    // Measured once the panel's slide (`right` and `width` transitions) has settled: mid-slide it can still overlap.
+    await expect(async () => {
+      const side = await page.locator('.side-panel').boundingBox()
+      const chat = await conversation.boundingBox()
+      expect(chat!.x + chat!.width).toBeLessThanOrEqual(side!.x + 1)
+      expect(chat!.width).toBeGreaterThanOrEqual(340)
+    }).toPass()
 
     // Too narrow for both: the panel covers the chat, which leaves the keyboard's reach.
     await setViewport(cdp, 700, 500)

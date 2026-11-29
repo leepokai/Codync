@@ -1431,7 +1431,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     let done = task(&host, &bot, "Second thread", "done").await;
     // On Windows a folder a process is still in can't be removed: the worktree stays and the report says where.
     if cfg!(windows) {
-        assert!(report.contains("branch codync/second-thread") && report.contains("nothing was merged"), "{report}");
+        assert!(
+            report.contains("branch codync/second-thread") && report.contains("unless its report says it merged them"),
+            "{report}"
+        );
     } else {
         let removed = "had no changes and no commits your folder doesn't have, and was removed with its branch";
         assert!(report.contains(removed), "{report}");
@@ -1443,10 +1446,38 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     std::fs::write(folder(&third).join("release-third"), "").unwrap();
     let report = relayed_for(&host, &bot, "Third").await;
     let place = format!("branch codync/third, in {}", folder(&third).display());
-    assert!(report.contains(&place) && report.contains("nothing was merged"), "{report}");
+    assert!(report.contains(&place) && report.contains("unless its report says it merged them"), "{report}");
     assert_eq!(task(&host, &bot, "Third", "done").await["worktree"], third["worktree"]);
     assert!(folder(&third).join("made.txt").exists() && branches().contains("codync/third"));
     assert!(!dir.join("made.txt").exists(), "not in the bot's folder");
+
+    // A thread that removed its worktree, as a project's rules may ask once its work is merged (Windows can't remove
+    // a folder its process is in): the report says the folder is gone, and nothing points at it any more.
+    if !cfg!(windows) {
+        host.reply(&bot, "ADD Fourth|HOLD:fourth REMOVE").await;
+        let fourth = in_worktree(&host, &bot, "Fourth").await;
+        std::fs::write(folder(&fourth).join("release-fourth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fourth").await;
+        assert!(report.contains("on branch codync/fourth, whose folder is gone now"), "{report}");
+        assert!(task(&host, &bot, "Fourth", "done").await["worktree"].is_null());
+
+        // A task that follows one whose thread did so goes on in that session, its agent started again in the
+        // folder a thread without a worktree works in.
+        host.reply(&bot, "ADD Fifth|HOLD:fifth REMOVE").await;
+        let fifth = in_worktree(&host, &bot, "Fifth").await;
+        host.reply(&bot, "ADD Sixth|TOUCH|after=Fifth").await;
+        std::fs::write(folder(&fifth).join("release-fifth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fifth").await;
+        assert!(report.contains("on branch codync/fifth, whose folder is gone now"), "{report}");
+        let report = relayed_for(&host, &bot, "Sixth").await;
+        assert!(report.contains("Report Sixth: next"), "{report}");
+        let sixth = task(&host, &bot, "Sixth", "done").await;
+        assert_eq!(sixth["thread"], fifth["thread"]);
+        assert!(sixth["worktree"].is_null() && task(&host, &bot, "Fifth", "done").await["worktree"].is_null());
+        assert!(dir.join("made.txt").exists() && task_prompts_in(&dir, "Sixth").len() == 1);
+        assert_eq!(sixth["folder"], json!(dir), "its thread works there now");
+        std::fs::remove_file(dir.join("made.txt")).unwrap();
+    }
 
     // With the switch off, a thread beside another works in the bot's folder as before.
     host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;

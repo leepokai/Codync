@@ -65,6 +65,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(owner.work[1].agent(of: plain) == nil, "the box of threads without a bot has no agent of its own")
     }
 
+    @Test func aTaskSaysWhetherItWorksInItsOwnFolder() throws {
+        let owner = try bot(#","work":[{"id":"o","status":"working","folder":"/h/.codync/threads/1","ownFolder":true},{"id":"p","status":"working","folder":"/h/p"}]"#)
+        #expect(owner.work.map(\.ownFolder) == [true, false], "an older host sends no flag")
+    }
+
     @Test func aHostFromBeforeTheBoxHasNoWorkAndNoSetting() throws {
         let old = try bot(#","tasks":[{"id":"task-1","title":"Fix login","status":"working"}]"#)
         #expect(old.work.isEmpty)
@@ -210,9 +215,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a", .waiting)).free(maxThreads: nil) == 3)
     }
 
-    @Test func aThreadWaitingOnTheUserGivesItsSeatUpAsTheHostSays() throws {
+    @Test func theSeatsInUseAreWhatTheHostSays() throws {
         var working = task("a"), asking = task("b", .needsYou)
         working.seat = true
+        // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+        asking.seat = true
+        let full = sections(working, asking, task("c", .waiting))
+        #expect(full.threadsCount(maxThreads: 2) == "2 / 2")
+        #expect(full.free(maxThreads: 2) == 0)
+        #expect(full.canCutIn(maxThreads: 2))
+        // An older host that lent the asking thread's seat says so, and is believed.
         asking.seat = false
         let work = sections(working, asking, task("c", .waiting))
         #expect(work.threadsCount(maxThreads: 2) == "1 / 2")
@@ -266,6 +278,19 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         c.work = [WorkTask(id: "late", title: "late", status: .done, createdAt: 5), WorkTask(id: "early", title: "early", status: .done, createdAt: 1, endedAt: 9)]
         let moved = ThreadSections([(key: "c", bot: c)], grouping: .none, byActivity: true, key: \.key, computer: { _ in "Mac" }, bot: \.bot)
         #expect(moved.recent.map(\.task.id) == ["early", "late"])
+        // Every thread in a folder Codync made for it, in one "Own folder" group, not one per folder.
+        var box = try bot(#","cwd":"/home","plain":true"#)
+        box.work = [WorkTask(id: "x", title: "x", status: .done, createdAt: 1, folder: "/home/.codync/threads/1", ownFolder: true),
+                    WorkTask(id: "y", title: "y", status: .done, createdAt: 2, folder: "/home/.codync/threads/2", ownFolder: true)]
+        let alone = ThreadSections([(key: "box", bot: box)], grouping: .folder, key: \.key, computer: { _ in "Mac" }, bot: \.bot)
+        #expect(alone.groups.map { "\($0.key)=\($0.title):" + $0.rows.map(\.task.id).joined() } == ["folder:own=Own folder:yx"])
+        // By bot, every computer's threads without a bot in one "No bot" group, newest first, where the first box comes.
+        var other = box
+        other.work = [WorkTask(id: "z", title: "z", status: .working, createdAt: 3)]
+        let boxes = ThreadSections([(key: "mac/a", bot: a), (key: "mac/box", bot: box), (key: "mini/box", bot: other)],
+                                   grouping: .bot, key: \.key, computer: { _ in "Mac" }, bot: \.bot)
+        #expect(boxes.groups.map { "\($0.key)=\($0.title):" + $0.rows.map(\.task.id).joined() }
+                == ["bot:mac/a=\(a.name):431", "\(ThreadGrouping.noBotGroup)=No bot:zyx"])
         // An empty folder names no place: the worktree's, if any.
         #expect(WorkTask(id: "x", title: "x", status: .done, folder: "").wherePath == nil)
         #expect(ThreadSections.working(in: roster, bot: \.bot) == 1)

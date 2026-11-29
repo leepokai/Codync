@@ -276,6 +276,8 @@ impl Acp {
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
         let mut process = crate::shell::exec(command).tokio();
         crate::shell::apply_env(process.as_std_mut(), env);
+        // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
+        crate::proxy::apply(process.as_std_mut());
         process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         // So `kill` can stop everything it started.
         super::process::own_tree(&mut process);

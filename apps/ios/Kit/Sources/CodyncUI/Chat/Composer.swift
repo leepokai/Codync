@@ -69,6 +69,12 @@ struct Composer: View {
         return threadTask?.talkFiles == true
     }
 
+    /// Where the field's own Paste puts images: the attachments, where the box takes files.
+    private var pasteTarget: (([NSItemProvider]) -> Void)? {
+        guard canAttach else { return nil }
+        return { attachPasted($0, from: .field) }
+    }
+
     private var placeholder: String {
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
@@ -92,7 +98,8 @@ struct Composer: View {
     /// The bot's `/` commands while the draft is `/partial`.
     private var commands: [SlashCommand] {
         guard thread == nil, start == nil, let query = SlashCommands.query(draft) else { return [] }
-        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills)
+        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills,
+                                   hostVersion: model.hostVersion?.version)
     }
 
     var body: some View {
@@ -262,6 +269,8 @@ struct Composer: View {
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                .pastesImages(pasteTarget)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -320,7 +329,9 @@ struct Composer: View {
                 var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
                              MenuItem("Files", icon: "folder") { pickingFiles = true }]
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
-                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") { pasteFiles() })
+                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
+                        attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+                    })
                 }
                 return items
             } label: { addLabel }
@@ -361,21 +372,29 @@ struct Composer: View {
         })
     }
 
-    private func append(_ new: [OutgoingFile]) {
-        guard canAttach else { return }
+    /// Adds what fits; returns how many were added.
+    @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
+        guard canAttach else { return 0 }
+        var added = 0
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
             files.append(file)
+            added += 1
         }
+        return added
     }
 
-    /// Images (or files) on the clipboard become attachments.
-    private func pasteFiles() {
-        let providers = UIPasteboard.general.itemProviders
-        Task { append(await PickedFile.load(providers)) }
+    /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
+    private func attachPasted(_ providers: [NSItemProvider], from: AnalyticsEvent.PasteFrom) {
+        Task {
+            let pasted = await PickedFile.load(providers)
+            let added = append(pasted)
+            let failure: AnalyticsEvent.PasteFailure? = pasted.isEmpty ? .unreadable : added == 0 ? .tooLarge : nil
+            Analytics.shared.capture(.composerFilesPasted(from, files: added, failure: failure))
+        }
     }
 
         /// Photos go out as JPEG: HEIC isn't something every agent can read.
@@ -402,6 +421,8 @@ struct Composer: View {
         case .fast:
             model.toggleFastMode(bot)
             draft = ""
+        case .side:
+            draft = "/side "
         case .skill(let id), .agent(let id, _):
             draft = "/\(id) "
         }
@@ -420,7 +441,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

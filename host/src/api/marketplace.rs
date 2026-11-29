@@ -226,6 +226,14 @@ fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
             return;
         }
     };
+    // A bot's group reply threads have its connectors too; one without an actor takes them at its next room turn.
+    let rooms = crate::chat::group::thread::all(&hub.store);
+    let rooms = rooms
+        .into_iter()
+        .filter(|room| bots.iter().any(|row| Some(row.config.id.as_str()) == room.thread_of.as_deref()));
+    for room in rooms {
+        let _ = hub.send_cmd(&room.id, Cmd::RefreshTools);
+    }
     for row in bots {
         if let Err(error) = hub.send_cmd(&row.config.id, Cmd::RefreshTools) {
             tracing::warn!(bot = %row.config.id, error = format!("{error:#}"), "couldn't refresh a bot's tools");

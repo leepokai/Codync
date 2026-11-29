@@ -89,6 +89,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "device": crate::remote::managed::computer_device(&hub.store).await?,
                 "home": dirs::home_dir().map(|p| p.to_string_lossy().into_owned()),
                 "backends": agents(hub),
+                // Installs running on their own (or just ended), so the agent list shows them.
+                "agentSetups": hub.terms.setups(),
                 "icons": icons.icons,
                 "iconsRevision": icons.icons_revision,
                 "rev": hub.store.current_rev(),

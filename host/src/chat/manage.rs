@@ -152,7 +152,7 @@ pub fn tools() -> Value {
         {
             "name": "update_bot",
             "description": "Change a bot's setup, yours included, or save routines for it. Only what you pass changes, except the model's settings, which a change of the model clears. Returns its setup.",
-            "inputSchema": {"type": "object", "properties": setup, "required": ["botId"]},
+            "inputSchema": {"type": "object", "properties": update_setup, "required": ["botId"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": true},
         },
     ])

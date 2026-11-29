@@ -43,6 +43,8 @@ pub struct McpSheet {
     writes: std::collections::VecDeque<(&'static str, Value)>,
     /// A change is on its way to the host.
     writing: bool,
+    /// A new app is being made: its reply carries the token, shown only once.
+    creating: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -95,7 +97,7 @@ impl McpSheet {
 
     /// A change is on its way to the host, or waits to go.
     pub fn saving(&self) -> bool {
-        self.writing
+        self.writing || self.creating
     }
 
     /// The change to send once the host answered the last one, if one waits.
@@ -149,6 +151,9 @@ impl App {
                 None => self.call("mcpClients", json!({}), After::Mcp(McpReply::View)),
             };
         }
+        if let McpReply::Created = r {
+            s.creating = false;
+        }
         match (r, res) {
             (_, Err(e)) => s.error = Some(e),
             (McpReply::View, Ok(v)) => {
@@ -167,7 +172,7 @@ impl App {
     pub(in crate::tui) fn mcp_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
         s.step = match std::mem::take(&mut s.step) {
             McpStep::List => return self.mcp_list_key(s, k),
-            McpStep::Name(name) => self.mcp_name_key(name, k),
+            McpStep::Name(name) => self.mcp_name_key(&mut s, name, k),
             McpStep::Token(command) => self.mcp_token_key(command, k),
             McpStep::Revoke(id) => {
                 if k.code == KeyCode::Char('x') {
@@ -179,12 +184,14 @@ impl App {
         Some(Overlay::Mcp(s))
     }
 
-    fn mcp_name_key(&mut self, mut name: Editor, k: KeyEvent) -> McpStep {
+    fn mcp_name_key(&mut self, s: &mut McpSheet, mut name: Editor, k: KeyEvent) -> McpStep {
         match k.code {
             KeyCode::Esc => McpStep::List,
             KeyCode::Enter if !name.text.trim().is_empty() => {
                 // What a new app may do is the host's default.
                 self.call("mcpClientCreate", json!({"label": name.text.trim()}), After::Mcp(McpReply::Created));
+                // Open until the token comes, or it would be lost with the sheet.
+                s.creating = true;
                 McpStep::List
             }
             _ => {
@@ -302,6 +309,8 @@ mod tests {
         assert_eq!(sheet.next_write(), Some(("setMcpAccess", down)), "and goes once it landed");
         assert_eq!(sheet.next_write(), None);
         assert!(!sheet.saving());
+        let making = McpSheet { creating: true, ..McpSheet::default() };
+        assert!(making.saving(), "a new app's token is on its way: the sheet stays open for it");
         assert_eq!(sheet.write("mcpClientRevoke", json!({"id": "a"})).map(|(m, _)| m), Some("mcpClientRevoke"));
     }
 }

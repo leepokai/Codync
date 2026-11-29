@@ -1,0 +1,56 @@
+# The effort and Fast mode in a bot's model panel (docs/design/ui-conventions.md): a level picked from the effort's menu
+# is saved to the bot, Default removes the override, and the Fast mode switch turns it on. Claude Code's catalog lists
+# Effort (its own level is none of the listed ones, so Default reads plain "Default") and Fast mode. Signed in and
+# paired as for `model-chip`:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-effort \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - model-effort
+onFlowComplete:
+  - runScript:
+      file: model-effort.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: model-effort.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- scrollUntilVisible:
+    element: "Fast mode"
+# The effort's menu, left at Default (exactly "Default": the model list's "Default (recommended)" doesn't match).
+- tapOn: "Default"
+- tapOn: "Low"
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: effort
+      EFFORT: low
+- tapOn: "Low"
+- tapOn: "Default"
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: effort
+- tapOn: "Fast mode"
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: fast
+- takeScreenshot: model-effort
+- runFlow: subflows/model-panel-close.yaml

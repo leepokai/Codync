@@ -1,15 +1,12 @@
 package com.codync.android
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -23,32 +20,32 @@ import com.codync.android.core.ModelOption
 import com.codync.android.design.*
 import kotlin.math.roundToInt
 
-/** Discrete reasoning levels from the harness; other model options retain their own controls. */
+/**
+ * The model's effort, with stops from the harness (iOS `ReasoningSlider`): its name and a menu of the levels (Default
+ * first: no override, the agent's own level) over a stepped track. Left at Default, the knob rests on the agent's own
+ * level (else the middle one) with the track unfilled.
+ */
 @Composable internal fun ReasoningSlider(option: ModelOption, value: String?, choose: (String?) -> Unit) {
-    val index = option.values.indexOfFirst { it.id == (value ?: option.default) }
+    val chosen = option.level(value)
     val last = (option.values.size - 1).coerceAtLeast(1)
-    val name = option.values.getOrNull(index)?.name.orEmpty()
+    val index = option.restingLevel(value)
+    val defaultName = tr("Default") + (option.defaultLevel?.let { " · " + tr(option.values[it].name) } ?: "")
+    val name = chosen?.let { tr(option.values[it].name) } ?: defaultName
     val chooseCurrent by rememberUpdatedState(choose)
-    val position by animateFloatAsState(index.coerceAtLeast(0).toFloat() / last, Motion.hover(), label = "Reasoning position")
-    val track = Palette.surface
+    val position by animateFloatAsState(index.toFloat() / last, Motion.hover(), label = "Reasoning position")
+    val track = Palette.background
     val ink = Palette.text
     val dots = Palette.secondary
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(option.name, style = Type.caption, color = Palette.secondary)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Crossfade(name, animationSpec = Motion.fade(), label = "Reasoning level") { text ->
-                    Text(text, style = Type.subheadline, color = Palette.text)
-                }
-            }
-            LinkButton("Default", style = Type.caption) { choose(null) }
-            Symbol(if (value == null) "checkmark" else "arrow.counterclockwise", size = 10.dp, tint = Palette.secondary)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SettingLine(option.name) {
+            ChoicePicker<String?>(chosen?.let { option.values[it].id }, listOf<Pair<String?, String>>(null to defaultName) +
+                option.values.map { it.id to it.name }, choose, label = option.name)
         }
-        Canvas(Modifier.fillMaxWidth().height(36.dp)
+        if (option.values.size > 1) Canvas(Modifier.fillMaxWidth().height(36.dp)
             .semantics {
                 contentDescription = option.name
-                stateDescription = name.ifEmpty { "Default" }
-                progressBarRangeInfo = ProgressBarRangeInfo(index.coerceAtLeast(0).toFloat(), 0f..last.toFloat(), (last - 1).coerceAtLeast(0))
+                stateDescription = name
+                progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), (last - 1).coerceAtLeast(0))
                 setProgress { progress ->
                     option.values.getOrNull(progress.roundToInt().coerceIn(0, last))?.let { chooseCurrent(it.id) }
                     true
@@ -72,7 +69,7 @@ import kotlin.math.roundToInt
             val center = size.height / 2
             val thumbX = edge + position * travel
             drawRoundRect(track, cornerRadius = CornerRadius(edge))
-            if (index >= 0) clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, thumbX + edge, size.height, edge, edge)) }) {
+            if (chosen != null) clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, thumbX + edge, size.height, edge, edge)) }) {
                 val spacing = 6.dp.toPx()
                 val columns = (size.width / spacing).toInt().coerceAtLeast(1)
                 for (column in 0..columns) {
@@ -83,7 +80,7 @@ import kotlin.math.roundToInt
                 }
             }
             option.values.indices.forEach { stop -> drawCircle(dots, 2.dp.toPx(), Offset(edge + stop.toFloat() / last * travel, center)) }
-            if (index >= 0) drawCircle(ink, 15.dp.toPx(), Offset(thumbX, center))
+            drawCircle(if (chosen != null) ink else dots, 15.dp.toPx(), Offset(thumbX, center))
         }
     }
 }

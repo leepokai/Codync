@@ -76,6 +76,11 @@ class AppStoreHistoryPagingTest {
         // Reopening the thread has to load from the first window again and page back to the card.
         opened.watchThread("bot", "thread-1")
         opened.refresh()
+        // The card is already in the first window the reopened thread reads, before any page runs for the task.
+        val again = opened.state.value.entries.singleOrNull { it.id == "ask" }
+        assertNotNull("the reopened first window holds the card before the page", again)
+        assertEquals("the reserve reads its whole row, so it is still pending here", "pending", again!!.status)
+        assertFalse("a card that fits the reserve is read whole, so it can be answered", again.isStoredStub)
         val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1")
         opened.holdChat("bot", task)
         opened.actions[historyKey("bot")]?.join()
@@ -135,6 +140,7 @@ class AppStoreHistoryPagingTest {
         assertNotNull("the reopened first window keeps the thread's pending card", reopened)
         assertEquals("the reserve reads its whole row, so it is still pending here", "pending", reopened!!.status)
         assertTrue("the card is marked as kept past the window's edge", reopened.isBeyondWindow)
+        assertFalse("a card that fits the reserve is read whole, so it can be answered", reopened.isStoredStub)
         opened.holdChat("bot", task)
         opened.actions[historyKey("bot")]?.join()
         assertTrue("the reopened thread still holds its old approval", opened.state.value.entries.any { it.id == "ask" })

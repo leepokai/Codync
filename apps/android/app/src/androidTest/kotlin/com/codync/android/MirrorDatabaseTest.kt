@@ -353,6 +353,7 @@ class MirrorDatabaseTest {
         val held = first.entries.single { it.id == "ask" }
         assertTrue("a pending card more than a window of rows behind is kept past the edge", held.isBeyondWindow)
         assertEquals("the reserve reads its whole row, so it is still pending here", "pending", held.status)
+        assertFalse("a card that fits the reserve is read whole, so it is not a stub", held.isStoredStub)
         assertEquals("its answers are on the phone", listOf("allow", "deny"),
             (held.data["options"] as JsonArray).map { (it as JsonObject).text("optionId") })
         val residents = ResidentBots()
@@ -449,7 +450,8 @@ class MirrorDatabaseTest {
 
     @Test fun anUnreadableThreadApprovalStaysInItsThreadAsANonActionableWarning() {
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
-            // The host writes the body first and marks the thread after it: neither the stored head nor the tail names it.
+            // The host writes the body first and marks the thread after it: the head never reaches it, and the thread
+            // member sits 101 characters from the end, inside the stored tail.
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
             // Over one message's characters, so it is a stub, and under the window's budget, so the read the warning

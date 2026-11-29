@@ -915,8 +915,8 @@ async fn a_follow_up_waits_for_a_seat_in_its_kept_thread_and_cuts_in_there() {
     host.call("workCutIn", json!({"botId": bot, "taskId": id(&task(&host, &bot, "Second", "waiting").await)})).await;
     let second = task(&host, &bot, "Second", "working").await;
     assert_eq!(second["thread"], first["thread"]);
-    let (first, second) = (&task_prompts(&host, &bot, "First")[0], &task_prompts(&host, &bot, "Second")[0]);
-    assert_eq!(first["session"], second["session"]);
+    let second = wait("Second's prompt", async || task_prompts(&host, &bot, "Second").into_iter().next()).await;
+    assert_eq!(task_prompts(&host, &bot, "First")[0]["session"], second["session"]);
     assert_eq!(task(&host, &bot, "Quick", "waiting").await["cutIn"], true, "it gave way");
     release(&host, &bot, "second");
     release(&host, &bot, "again");

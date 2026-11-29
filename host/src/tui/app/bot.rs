@@ -164,7 +164,8 @@ pub struct ModelOption {
     pub name: String,
     pub values: Vec<(String, String)>,
     pub default: Option<String>,
-    /// The effort (`kind: "reasoning"`): it always names a level, as on the phones and the desktop.
+    /// The effort (`kind: "reasoning"` or a conventional effort id): it always names a level, as on the phones and the
+    /// desktop.
     pub reasoning: bool,
 }
 
@@ -197,7 +198,10 @@ impl AgentModel {
             let (name, id) = pair(o)?;
             let values = o["values"].as_array()?.iter().filter_map(|v| pair(v).map(|(n, i)| (i, n))).collect();
             let default = o["default"].as_str().map(str::to_owned);
-            Some(ModelOption { id, name, values, default, reasoning: o["kind"] == "reasoning" })
+            // As the phones' `isReasoning`: Cursor's effort options carry no `kind`, only a conventional id.
+            let reasoning = o["kind"] == "reasoning"
+                || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
+            Some(ModelOption { id, name, values, default, reasoning })
         });
         Some(Self {
             id,

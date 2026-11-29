@@ -41,6 +41,14 @@ data class ThreadSetup(
             /** The model [agent] runs on, with its settings. */
             fun of(agent: Fallback) = of(agent.model, agent.modelOptions)
 
+            /**
+             * The pick a thread's model chip sends next (iOS `ThreadModelChip.autosave`), or null: none while the
+             * computer is away or the last save is still out ([saving]: saves reach the host in the order picked), nor
+             * the one the last save sent ([sent], or the thread's row, [saved]), nor one the host refused ([failed]).
+             */
+            fun toSend(draft: Model, saved: Model, sent: Model?, failed: Model?, saving: Boolean, online: Boolean): Model? =
+                draft.takeIf { online && !saving && it != (sent ?: saved) && it != failed }
+
             /** Lenient: a model with no settings, or settings this app can't read, reads as the model alone; anything else that isn't an object is none. */
             fun decode(value: JsonElement?): Model? {
                 val fields = value as? JsonObject ?: return null

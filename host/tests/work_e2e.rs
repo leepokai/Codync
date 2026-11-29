@@ -2298,6 +2298,63 @@ async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
 }
 
 #[tokio::test]
+async fn a_thread_without_a_bot_keeps_its_conversation_on_another_model() {
+    let host = Host::start().await;
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let setup = json!({"backend": "custom", "cwd": folder});
+    // The computer's box of threads without a bot, made by the first one, here on the scripted agent.
+    let gone = json!({"backend": "claude", "cwd": std::env::temp_dir().join("codync-no-such-folder")});
+    host.refused("startThread", json!({"text": "Hello", "setup": gone})).await;
+    let snapshot = host.snapshot().await;
+    let boxed = snapshot["bots"].as_array().unwrap().iter().find(|b| b["plain"] == true).unwrap();
+    let owner = boxed["id"].as_str().unwrap().to_owned();
+    let agent = common::fixture_command("work_agent.py", "");
+    host.call("updateBot", json!({"id": owner, "backend": "custom", "command": agent})).await;
+    let started = host.call("startThread", json!({"text": "Look around PAUSE:look", "setup": setup})).await;
+    let working = task(&host, &owner, "Look around PAUSE:look", "working").await;
+    assert_eq!(working["id"], started["taskId"]);
+
+    // Switched mid-turn, the agent starts again on the new model once the turn ends, in a new session that hears the
+    // conversation so far before the user's words.
+    let model = json!({"id": "other-model", "options": {}});
+    host.call("setThreadModel", json!({"botId": owner, "taskId": working["id"], "model": model})).await;
+    std::fs::write(folder.join("release-look"), "").unwrap();
+    let done = task(&host, &owner, "Look around PAUSE:look", "done").await;
+    tell(&host, &owner, &done, "and the docs").await;
+    let heard = wait("the message on the new model", async || {
+        heard_in(&folder).into_iter().find(|t| t.as_str().is_some_and(|t| t.ends_with("and the docs")))
+    })
+    .await;
+    let heard = heard.as_str().unwrap();
+    assert!(heard.starts_with("<handoff>\nThis chat has been going on with you on another model"), "{heard}");
+    assert!(heard.contains("Look around") && !heard.contains("search_history"), "{heard}");
+}
+
+#[tokio::test]
+async fn a_bots_thread_keeps_its_conversation_on_another_model() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("startThread", json!({"botId": bot, "text": "Look around HOLD:look"})).await;
+    let working = task(&host, &bot, "Look around HOLD:look", "working").await;
+
+    // Switched mid-turn: the next message, in a new session, hears the thread so far and where to read further back.
+    let model = json!({"id": "other-model", "options": {}});
+    host.call("setThreadModel", json!({"botId": bot, "taskId": working["id"], "model": model})).await;
+    release(&host, &bot, "look");
+    let done = task(&host, &bot, "Look around HOLD:look", "done").await;
+    tell(&host, &bot, &done, "and the docs").await;
+    let heard = wait("the message on the new model", async || {
+        heard_in(&host.workspace(&bot)).into_iter().find(|t| t.as_str().is_some_and(|t| t.contains("and the docs")))
+    })
+    .await;
+    let heard = heard.as_str().unwrap();
+    assert!(heard.contains("<handoff>\nThis chat has been going on with you on another model"), "{heard}");
+    assert!(heard.contains("Look around") && heard.contains("search_history"), "{heard}");
+    assert!(!heard.contains("another agent"), "{heard}");
+}
+
+#[tokio::test]
 async fn the_bot_asks_a_working_task_and_gets_its_answer_apart_from_its_report() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;

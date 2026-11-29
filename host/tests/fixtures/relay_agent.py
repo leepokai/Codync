@@ -8,8 +8,8 @@ replaced). While `<name>.refusal` exists, every prompt answers `refusal` with th
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
-agent's `/review` command. Every request goes to `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits
-as it starts, saying it needs signing in."""
+agent's `/review` command. It takes any model but `missing` (`session/set_model`). Every request goes to
+`<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in."""
 
 import json
 import os
@@ -56,7 +56,7 @@ for line in sys.stdin:
             update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
     elif method == "session/load" and os.path.exists(f"{NAME}.noload"):
         send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: session not found"}})
-    elif method == "session/load":
+    elif method == "session/load" or (method == "session/set_model" and params.get("modelId") != "missing"):
         send({"id": message["id"], "result": {}})
     elif method == "session/prompt":
         sid = params["sessionId"]

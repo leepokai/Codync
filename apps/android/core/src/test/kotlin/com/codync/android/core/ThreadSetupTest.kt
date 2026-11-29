@@ -75,4 +75,23 @@ class ThreadSetupTest {
         assertEquals("Advisor mode: the threads' agent", Login("codex"), advisor.threadsAgent.login)
         assertEquals(ThreadSetup.Model("gpt-5"), ThreadSetup.Model.of(advisor.threadsAgent))
     }
+
+    @Test fun `a thread's model pick waits for the save still out and isn't resent once refused`() {
+        val saved = ThreadSetup.Model("sonnet")
+        val first = ThreadSetup.Model("opus")
+        val second = ThreadSetup.Model("haiku")
+        fun toSend(
+            draft: ThreadSetup.Model, sent: ThreadSetup.Model? = null, failed: ThreadSetup.Model? = null,
+            saving: Boolean = false, online: Boolean = true,
+        ) = ThreadSetup.Model.toSend(draft, saved, sent, failed, saving, online)
+        assertEquals(first, toSend(first))
+        assertNull("the row names it", toSend(saved))
+        assertNull("offline", toSend(first, online = false))
+        assertNull("the first pick is still out", toSend(second, sent = first, saving = true))
+        assertEquals("sent once the first is back", second, toSend(second, sent = first))
+        assertNull("already sent", toSend(first, sent = first))
+        assertEquals("going back to the row's model is sent too", saved, toSend(saved, sent = first))
+        assertNull("refused: not resent on its own", toSend(first, failed = first))
+        assertEquals(second, toSend(second, failed = first))
+    }
 }

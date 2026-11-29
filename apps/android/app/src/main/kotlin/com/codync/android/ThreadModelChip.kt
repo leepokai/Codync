@@ -33,25 +33,32 @@ import java.io.IOException
     // The pick sent last, until the thread's row shows it: what the next pick is weighed against, so going back to the
     // model the row still names is sent too.
     var sent by remember(botId, task.id) { mutableStateOf<ThreadSetup.Model?>(null) }
+    // The pick the host refused, until the user picks again: not sent again on its own.
+    var failed by remember(botId, task.id) { mutableStateOf<ThreadSetup.Model?>(null) }
     val login = Login(agent, task.loginProfile)
     // A switch made elsewhere (another device) shows here unless one is being picked.
     LaunchedEffect(saved) {
         if (saved == sent) sent = null
         if (!open && sent == null) draft = saved
     }
-    // Keyed on the saved row too (as `ModelChip`): an edit made while the previous switch was still out is sent once it lands.
-    LaunchedEffect(draft, online, saved) {
-        if (!online || draft == (sent ?: saved)) return@LaunchedEffect
+    // The save sent last, still out: the next pick waits for it, so saves reach the host in the order picked (iOS
+    // awaits it the same way). Keyed on it and the saved row too (as `ModelChip`): a pick made meanwhile is sent once
+    // that save is back.
+    val saving = threadModelKey(botId, task.id) in state.busy
+    LaunchedEffect(draft, online, saved, saving) {
+        val pick = ThreadSetup.Model.toSend(draft, saved, sent, failed, saving, online) ?: return@LaunchedEffect
         delay(600)
-        val pick = draft
         sent = pick
-        store.setThreadModel(botId, task.id, pick) { error ->
+        val started = store.setThreadModel(botId, task.id, pick) { error ->
             if (error == null) saveError = null
             else {
                 if (sent == pick) sent = null
+                failed = pick
                 if (open) saveError = error else store.showError(IOException(error))
             }
         }
+        // Another save took the key in the meantime: this pick is weighed again once it's back.
+        if (!started && sent == pick) sent = null
     }
     // Switching needs the computer, as a bot's model chip does.
     ModelChipLabel(agentRegistry(state, agent), saved.id, Modifier.testTag("thread-model"), enabled = online) { open = true }
@@ -61,7 +68,7 @@ import java.io.IOException
             saveError?.let { add(tr(it) to Palette.danger) }
         }
         ModelPanel(state, store, backend = agent, loginProfile = task.loginProfile, model = draft.id, options = draft.options,
-            choose = { model, options -> draft = ThreadSetup.Model.of(model, options) }, fast = null, setFast = null, bot = null,
+            choose = { model, options -> draft = ThreadSetup.Model.of(model, options); failed = null }, fast = null, setFast = null, bot = null,
             seats = readySeats(state, login).filter { it.login == login }, pickSeat = {}, notes = notes)
     }
 }

@@ -226,12 +226,29 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     threads
 }
 
-/// `cfg`'s fallbacks, computer use or Manage the team changed: its threads fall back the same way from their next
-/// agent on, as the bot does, and use the computer and manage the team only while it does. Read, saved and sent under
-/// one lock, so nothing a thread saves meanwhile is lost and a later change reaches it after this one.
+/// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
+/// bot has them, and its Approvals (`tasks::approval_of`; `tasks`: the bot's box).
+fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
+    thread.computer = cfg.computer;
+    thread.manage_team = cfg.manage_team;
+    let approval = tasks::approval_of(cfg, tasks, thread);
+    (thread.permission, thread.mode) = (approval.permission, approval.mode);
+}
+
+/// `cfg`'s fallbacks, computer use, Manage the team or Approvals changed: its threads fall back the same way from
+/// their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right away
+/// where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
+/// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
+/// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
+    let _boxes = hub.work.boxes.locked();
     let _g = hub.emit_lock.locked();
+    // The bot as saved now, not as this caller saved it: two changes at once reach the threads in the order they
+    // were saved, the later one last.
+    let saved = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+    let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
+    let tasks = tasks::load(&hub.store, &cfg.id);
     // A thread keeps the agent it started on: it gets the chain that starts there (the threads' own in Advisor mode,
     // else the chat's), and one that started on another keeps its own.
     let chains = [crate::agent::fallback::threads(cfg), cfg.clone()];
@@ -240,11 +257,11 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
         if let Some(chain) = chains.iter().find(|chain| login(chain) == login(thread)) {
             thread.fallbacks.clone_from(&chain.fallbacks);
         }
-        thread.computer = cfg.computer;
-        thread.manage_team = cfg.manage_team;
+        follow(cfg, &tasks, thread);
     }
     if let Err(error) = hub.store.save_bots(&threads) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
         return;
     }
     for thread in threads.into_iter().filter(|thread| hub.has_actor(&thread.id)) {
@@ -255,20 +272,45 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     }
 }
 
-/// At host start, before threads resume: each uses the computer and manages the team as its bot does, which
-/// `bot_changed` keeps so from then on (a row saved before that, or one a failed save left behind).
+/// Thread `thread` of `bot`'s, saved as it follows its bot now (`follow`; `tasks`: the box, held under its lock): a
+/// thread back from the archive missed every change while it was parked.
+fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
+    let _g = hub.emit_lock.locked();
+    let (Ok(Some(cfg)), Ok(Some(mut row))) = (hub.store.bot(bot), hub.store.bot(thread)) else { return };
+    follow(&cfg.config, tasks, &mut row.config);
+    if let Err(error) = hub.store.save_bot(&row.config) {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+    }
+}
+
+/// At host start, before threads resume: each takes from its bot what `bot_changed` keeps so from then on (a row
+/// saved before that, or one a failed save left behind).
 fn align_threads(hub: &Hub) {
     let _g = hub.emit_lock.locked();
+    // Each bot and its box, read once for all its threads.
+    let mut bots: HashMap<String, Option<(BotConfig, Vec<Task>)>> = HashMap::new();
     let aligned: Vec<BotConfig> = hub
         .store
         .thread_bots()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|row| {
-            let bot = hub.store.bot(row.config.owner()).ok().flatten()?.config;
-            let (computer, manage_team) = (bot.computer, bot.manage_team);
-            let differs = (row.config.computer, row.config.manage_team) != (computer, manage_team);
-            differs.then_some(BotConfig { computer, manage_team, ..row.config })
+            let was = row.config;
+            let bot = bots.entry(was.owner().to_owned()).or_insert_with_key(|owner| {
+                let cfg = hub.store.bot(owner).ok().flatten()?.config;
+                let tasks = tasks::load(&hub.store, owner);
+                Some((cfg, tasks))
+            });
+            let (cfg, tasks) = bot.as_ref()?;
+            let mut aligned = was.clone();
+            follow(cfg, tasks, &mut aligned);
+            let approvals = |c: &BotConfig| (c.permission, c.mode.clone());
+            let stale = approvals(&was) != approvals(&aligned);
+            if stale {
+                analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale);
+            }
+            (stale || (was.computer, was.manage_team) != (aligned.computer, aligned.manage_team)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
@@ -759,6 +801,39 @@ mod tests {
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
+    }
+
+    #[test]
+    fn a_threads_approvals_follow_its_bots_when_they_change_and_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let box_ = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+            "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &box_.to_string()).expect("saved");
+        let approvals = || {
+            let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+            (row.permission, row.mode)
+        };
+
+        let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..cfg.clone() };
+        hub.store.save_bot(&bypass).expect("saved");
+        bot_changed(&hub, &bypass);
+        assert_eq!(approvals(), (crate::store::Permission::Ask, Some("bypassPermissions".into())));
+
+        // Two changes at once: the one saved last reaches the threads, whichever caller gets here last.
+        hub.store.save_bot(&cfg).expect("saved");
+        bot_changed(&hub, &bypass);
+        assert_eq!(approvals(), (crate::store::Permission::Ask, None), "the bot as saved, not the caller's copy");
+
+        // A change the last host process didn't pass on reaches the thread before it resumes.
+        let automatic = BotConfig { permission: crate::store::Permission::Auto, mode: None, ..cfg };
+        hub.store.save_bot(&automatic).expect("saved");
+        align_threads(&hub);
+        assert_eq!(approvals(), (crate::store::Permission::Auto, None));
     }
 
     fn working(id: &str, thread: &str) -> Task {

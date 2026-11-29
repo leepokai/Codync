@@ -536,6 +536,55 @@ async fn a_thread_waiting_on_the_user_gives_its_seat_to_the_next_task_and_both_r
     assert!(reports.contains("Report Asks:") && reports.contains("Report Next:"), "{reports}");
 }
 
+/// The modes the agent of `bot`'s thread on `title` was switched to, with whether a turn was running then.
+fn thread_modes(host: &Host, bot: &str, title: &str) -> Vec<(String, bool)> {
+    let Some(session) = task_prompts(host, bot, title).first().map(|p| p["session"].clone()) else { return Vec::new() };
+    let switches = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["session"] == session);
+    switches.map(|m| (m["mode"].as_str().unwrap().to_owned(), m["inTurn"] == true)).collect()
+}
+
+async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)]) {
+    let to: Vec<(String, bool)> = to.iter().map(|(m, t)| ((*m).to_owned(), *t)).collect();
+    wait(&format!("{title}'s thread to switch to {to:?}"), async || {
+        (thread_modes(host, bot, title) == to).then_some(())
+    })
+    .await;
+}
+
+/// A thread works in its bot's Approvals as they are now, not as they were when it started: switched while its turn
+/// runs, it switches there and then (so a request after it follows the new mode), both to and away from Bypass
+/// Permissions, and a thread that starts later opens in the new mode.
+#[tokio::test]
+async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default", "permission": "ask"})).await;
+    let card = async || {
+        history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+    };
+
+    // Started in the asking mode, switched to Bypass Permissions before it runs its command: it asks nothing.
+    host.reply(&bot, "ADD Quiet|PERMISSION:quiet").await;
+    thread_switched(&host, &bot, "Quiet", &[("default", false)]).await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    thread_switched(&host, &bot, "Quiet", &[("default", false), ("bypassPermissions", true)]).await;
+    release(&host, &bot, "quiet");
+    let quiet = task(&host, &bot, "Quiet", "done").await;
+    assert!(quiet["result"].as_str().unwrap().ends_with("bypassed"), "{quiet}");
+    assert!(card().await.is_none(), "no card while the bot bypasses permissions");
+
+    // A thread started after opens in Bypass Permissions; switched back to asking, its command asks the user.
+    host.reply(&bot, "ADD Asks|PERMISSION:asks").await;
+    thread_switched(&host, &bot, "Asks", &[("bypassPermissions", false)]).await;
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    thread_switched(&host, &bot, "Asks", &[("bypassPermissions", false), ("default", true)]).await;
+    release(&host, &bot, "asks");
+    let asked = wait("the thread's card", card).await;
+    host.call("respondPermission", json!({"entryId": asked["id"], "optionId": "allow"})).await;
+    let asks = task(&host, &bot, "Asks", "done").await;
+    assert!(asks["result"].as_str().unwrap().ends_with("approved"), "{asks}");
+}
+
 /// A follow-up set while one of the bot's tasks works is still set (the user may have asked for it), and its answer
 /// says the task's report comes by itself; once the task has reported, a follow-up's answer says nothing of it.
 #[tokio::test]

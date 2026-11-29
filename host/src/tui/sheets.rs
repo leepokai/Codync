@@ -317,6 +317,7 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         Some(SetupRow::LoginProfile(_)) => {
             format!("{keys} · r {} · x {}", tr("Rename login profile"), tr("Remove login profile"))
         }
+        row if app.failed_setup(&a.backend, row).is_some() => format!("{keys} · t {}", tr("Try again")),
         _ => keys.into_owned(),
     };
     footer(buf, inner, a.error.as_deref(), &keys);

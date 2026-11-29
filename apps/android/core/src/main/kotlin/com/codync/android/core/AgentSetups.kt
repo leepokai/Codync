@@ -19,6 +19,20 @@ data class AgentSetup(val backend: String, val step: String, val term: String, v
     /** Still going: running, or stopped at a question. */
     val isLive: Boolean get() = state == State.Running || state == State.NeedsInput
 
+    /** Its state as the agent's card and step rows say it; null once it is neither going nor failed. */
+    val statusPhrase: String? get() = when (state) {
+        State.Running -> "Installing…"
+        State.NeedsInput -> "Needs your input"
+        State.Failed -> "Couldn't install"
+        State.Done -> null
+    }
+
+    /**
+     * An install sheet opens on it: it still goes, or it failed (its log and Try again). A finished run makes way for a new
+     * one, since the agent was opened to install it again.
+     */
+    val opensSheet: Boolean get() = isLive || state == State.Failed
+
     companion object {
         /** The steps an install sheet follows; a sign-in has its own terminal. */
         private val STEPS = setOf("install", "node")

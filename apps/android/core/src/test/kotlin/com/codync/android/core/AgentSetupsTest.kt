@@ -35,9 +35,10 @@ class AgentSetupsTest {
     @Test fun `hello carries the installs and their event never rewinds the stream`() {
         val hello = MirrorEvent.decode(json("""{"type": "hello", "hostId": "h", "rev": 4,
             "agentSetups": [{"backend": "dsh", "step": "install", "term": "a", "state": "needsInput"}, {"backend": "dsh", "step": "install", "term": "b", "state": "?"}]}""").jsonObject)
-        assertEquals(listOf("a"), (hello as MirrorEvent.Hello).agentSetups.map { it.term })
+        assertEquals(listOf("a"), (hello as MirrorEvent.Hello).agentSetups?.map { it.term })
         val older = MirrorEvent.decode(json("""{"type": "hello", "hostId": "h", "rev": 4}""").jsonObject)
-        assertEquals(emptyList<AgentSetup>(), (older as MirrorEvent.Hello).agentSetups)
+        // A host before background installs: the apps keep watching an install to its end there.
+        assertNull((older as MirrorEvent.Hello).agentSetups)
         val event = MirrorEvent.decode(json("""{"type": "agentSetups", "setups": [{"backend": "dsh", "step": "install", "term": "a", "state": "done", "code": 0},
             {"backend": "dsh", "step": "upgrade", "term": "z", "state": "running"}]}""").jsonObject)
         assertEquals(MirrorEvent.AgentSetups(listOf(AgentSetup("dsh", "install", "a", "", AgentSetup.State.Done, 0))), event)
@@ -50,6 +51,16 @@ class AgentSetupsTest {
         assertEquals("node", setups.latest("node", "claude")?.term)
         assertNull(setups.latest("install", "claude"))
         assertTrue(item("x", AgentSetup.State.NeedsInput).isLive && !item("x", AgentSetup.State.Done).isLive)
+    }
+
+    @Test fun `a row says how a run stands and the sheet opens on no finished run`() {
+        assertEquals("Installing…", item("a", AgentSetup.State.Running).statusPhrase)
+        assertEquals("Needs your input", item("a", AgentSetup.State.NeedsInput).statusPhrase)
+        assertEquals("Couldn't install", item("a", AgentSetup.State.Failed).statusPhrase)
+        assertNull(item("a", AgentSetup.State.Done).statusPhrase)
+        assertTrue(item("a", AgentSetup.State.Running).opensSheet && item("a", AgentSetup.State.Failed).opensSheet)
+        // A finished run makes way for a new one.
+        assertFalse(item("a", AgentSetup.State.Done).opensSheet)
     }
 
     @Test fun `a notice comes once a run ends or asks something, not again for the same state`() {

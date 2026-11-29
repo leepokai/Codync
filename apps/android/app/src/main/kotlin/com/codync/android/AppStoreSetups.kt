@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 /** The stream's hello says where they stand (a run that ended while this app was away is no news); `agentSetups` events change it. */
 internal fun AppStore.receiveSetups(events: List<MirrorEvent>) {
     for (event in events) when (event) {
-        is MirrorEvent.Hello -> mutableState.update { it.copy(agentSetups = event.agentSetups) }
+        is MirrorEvent.Hello -> mutableState.update { it.copy(agentSetups = event.agentSetups.orEmpty(), runsSetups = event.agentSetups != null) }
         is MirrorEvent.AgentSetups -> applyAgentSetups(event.setups)
         else -> {}
     }

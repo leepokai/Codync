@@ -49,10 +49,10 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
             ),
             Row::Agent(b) => {
                 let install = app.setup_of(s(b, "id"), "install");
+                // A failed run says so until the agent is there after all; a finished one says nothing more.
+                let setup = setup_status(install).filter(|_| setup_live(install) || b["installed"] != true);
                 let status = match (b["installed"] == true, b["signedIn"].as_bool()) {
-                    _ if setup_live(install) || (install.is_some() && b["installed"] != true) => {
-                        setup_status(install).unwrap_or("installing…")
-                    }
+                    _ if let Some(status) = setup => status,
                     (false, _) if b["curated"] == true => "not installed",
                     _ if b["node"] == "missing" => "needs Node.js",
                     (_, Some(true)) => "signed in",

@@ -274,7 +274,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.terms.resize(str_arg(&b, "term")?, cols, rows)?;
             json!({})
         }
-        "agentSetups" => json!({"setups": hub.terms.setups()}),
         "termClose" => {
             hub.terms.close(str_arg(&b, "term")?);
             json!({})

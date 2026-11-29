@@ -2,9 +2,9 @@ import Foundation
 
 public enum HostEvent: Sendable {
     case icons([String: CustomIcon], revision: Int64)
-    /// The stream's first event; `network` is nil from hosts before the network view. `catchUp` events follow
-    /// before the live ones (nil from hosts before 2.32.0).
-    case hello(hostId: String, rev: Int64, usage: Usage, screen: ScreenState?, network: NetworkView?, agentSetups: [AgentSetup], catchUp: Int?)
+    /// The stream's first event; `network` is nil from hosts before the network view, `agentSetups` from hosts
+    /// before background installs. `catchUp` events follow before the live ones (nil from hosts before 2.32.0).
+    case hello(hostId: String, rev: Int64, usage: Usage, screen: ScreenState?, network: NetworkView?, agentSetups: [AgentSetup]?, catchUp: Int?)
     case bot(Bot)
     case botDeleted(id: String, rev: Int64)
     case entry(Entry)
@@ -176,7 +176,7 @@ public struct HostClient: Sendable {
             return (try? d.decode(NetworkWrap.self, from: data)).map { .network($0.network) }
         case "agentSetups":
             // Not worth a rewind: the next stream's hello carries them again.
-            return .agentSetups(AgentSetup.list(in: data, event: true, decoder: d))
+            return .agentSetups(AgentSetup.list(in: data, event: true, decoder: d) ?? [])
         case "name":
             struct NameWrap: Decodable { var name: String }
             return (try? d.decode(NameWrap.self, from: data)).map { .name($0.name) }

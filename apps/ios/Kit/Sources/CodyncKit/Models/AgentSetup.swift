@@ -24,6 +24,20 @@ public struct AgentSetup: Decodable, Hashable, Sendable {
     /// Still going: running, or stopped at a question.
     public var isLive: Bool { state == .running || state == .needsInput }
 
+    /// Its state as the agent's card and step rows say it; nil once it is neither going nor failed.
+    public var statusPhrase: String? {
+        switch state {
+        case .running: "Installing…"
+        case .needsInput: "Needs your input"
+        case .failed: "Couldn't install"
+        case .done: nil
+        }
+    }
+
+    /// An install sheet opens on it: it still goes, or it failed (its log and Try again). A finished run makes way for
+    /// a new one, since the agent was opened to install it again.
+    public var opensSheet: Bool { isLive || state == .failed }
+
     private enum CodingKeys: String, CodingKey { case backend, step, term, command, state, code }
 
     public init(from decoder: Decoder) throws {
@@ -37,16 +51,16 @@ public struct AgentSetup: Decodable, Hashable, Sendable {
     }
 
     /// The `agentSetups` of a hello, or the `setups` of an `agentSetups` event; what this app can't read (a newer step
-    /// or state) is left out.
-    public static func list(in data: Data, event: Bool, decoder: JSONDecoder) -> [AgentSetup] {
+    /// or state) is left out. Nil from a hello of a host before background installs.
+    public static func list(in data: Data, event: Bool, decoder: JSONDecoder) -> [AgentSetup]? {
         struct Lossy: Decodable {
             var value: AgentSetup?
             init(from d: Decoder) throws { value = try? AgentSetup(from: d) }
         }
         struct Hello: Decodable { var agentSetups: [Lossy]? }
         struct Event: Decodable { var setups: [Lossy]? }
-        let lossy = event ? (try? decoder.decode(Event.self, from: data))?.setups : (try? decoder.decode(Hello.self, from: data))?.agentSetups
-        return (lossy ?? []).compactMap(\.value).filter { $0.step != .login }
+        let lossy = event ? (try? decoder.decode(Event.self, from: data))?.setups ?? [] : (try? decoder.decode(Hello.self, from: data))?.agentSetups
+        return lossy?.compactMap(\.value).filter { $0.step != .login }
     }
 }
 

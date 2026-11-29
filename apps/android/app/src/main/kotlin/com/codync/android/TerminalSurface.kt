@@ -1,6 +1,11 @@
 package com.codync.android
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.net.Uri
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
@@ -176,4 +181,11 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
         }
     }
     AndroidView(factory = { view }, modifier = modifier)
+}
+
+/** Copies terminal output [text], which can hold a sign-in code or a key, with the clipboard's preview of it hidden. */
+internal fun ClipboardManager.setSensitiveText(label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text)
+    if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    setPrimaryClip(clip)
 }

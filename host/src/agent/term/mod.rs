@@ -14,7 +14,7 @@ use codync_agent::backends;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtyPair, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use setups::{Finished, Setup, SetupState};
+use setups::Finished;
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -113,24 +113,6 @@ impl Term {
         true
     }
 
-    /// Whether it runs on its own: an install, which keeps going without a client.
-    fn is_setup(&self) -> bool {
-        matches!(self.key.step, Step::Install | Step::Node)
-    }
-
-    fn setup(&self, id: &str) -> Setup {
-        let out = self.output.locked();
-        Setup {
-            backend: self.key.agent.clone(),
-            step: self.key.step,
-            term: id.to_owned(),
-            command: self.banner.as_deref().map(setups::shown_command).unwrap_or_default(),
-            state: SetupState::of(out.exit, out.waiting),
-            code: out.exit,
-            elapsed: self.started.elapsed().as_secs(),
-        }
-    }
-
     fn finish(&self, code: i32) {
         self.output.locked().exit = Some(code);
         let _ = self.events.send(json!({"type": "exit", "code": code}));
@@ -158,24 +140,6 @@ impl Terms {
 
     fn locked_open(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Term>>> {
         self.open.locked()
-    }
-
-    /// Every install running or recently ended, oldest first: what `agentSetups` carries.
-    pub fn setups(&self) -> Vec<Setup> {
-        let mut setups: Vec<(Instant, Setup)> =
-            self.locked_open().iter().filter(|(_, t)| t.is_setup()).map(|(id, t)| (t.started, t.setup(id))).collect();
-        setups.sort_by_key(|(started, _)| *started);
-        setups.into_iter().map(|(_, setup)| setup).collect()
-    }
-
-    /// Installs as they end, for analytics.
-    pub fn subscribe_finished(&self) -> broadcast::Receiver<Finished> {
-        self.finished.subscribe()
-    }
-
-    /// Tells every client where the installs stand.
-    fn emit_setups(&self) {
-        let _ = self.events.send(json!({"type": "agentSetups", "setups": self.setups()}));
     }
 
     /// A setup still running: a bot's shell stays open as long as its tab does, and holds nothing up.
@@ -349,29 +313,6 @@ impl Terms {
     }
 }
 
-/// Reports each install as it ends (`agent_setup_finished`), for as long as the host runs.
-pub fn report_finished(hub: &Arc<crate::hub::Hub>) {
-    let mut finished = hub.terms.subscribe_finished();
-    let hub = hub.clone();
-    tokio::spawn(async move {
-        loop {
-            match finished.recv().await {
-                Ok(f) => {
-                    let mut props = serde_json::Map::new();
-                    props.insert("step".into(), json!(f.step));
-                    props.insert("outcome".into(), f.state.analytics_outcome().into());
-                    if !f.backend.is_empty() {
-                        props.insert("agent".into(), f.backend.into());
-                    }
-                    crate::analytics::capture(&hub, crate::analytics::Event::AgentSetupFinished, props);
-                }
-                Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-}
-
 /// Windows' pseudo console asks where the cursor is (`ESC[6n`) before the program starts,
 /// and waits for the answer. The host answers it (the line under the `$ command` header) and
 /// keeps the question from clients, which would answer it a second time into the program.
@@ -500,11 +441,11 @@ async fn run(
     if term.key.step == Step::Login && code == 0 {
         backends::clear_prompt_refused(term.key.profile.as_deref().unwrap_or(&term.key.agent));
     }
+    // `close` took it off the list: the user stopped it.
+    let stopped = terms.get(&id).is_none();
     term.finish(code);
     if term.is_setup() {
-        let state = SetupState::of(Some(code), false);
-        let _ = terms.finished.send(Finished { backend: term.key.agent.clone(), step: term.key.step, state });
-        terms.emit_setups();
+        terms.setup_ended(&term, code, stopped);
     }
     tokio::time::sleep(LINGER).await;
     // Unless a new run of the same step took its place already.
@@ -516,6 +457,7 @@ async fn run(
 
 #[cfg(test)]
 mod tests {
+    use super::setups::{Outcome, SetupState};
     use super::*;
 
     #[test]
@@ -631,7 +573,8 @@ mod tests {
         assert_eq!(terms.setups().len(), 1);
     }
 
-    /// An install that stops at a question needs the user, until it prints again; stopping it takes it off the list.
+    /// An install that stops at a question needs the user, until it prints again; stopping it takes it off the list, and
+    /// it ended as stopped.
     #[cfg(unix)]
     #[tokio::test]
     async fn an_install_waiting_on_a_question_needs_input() {
@@ -640,9 +583,12 @@ mod tests {
         until("the question", || state(&terms, "c") == Some(SetupState::NeedsInput)).await;
         terms.write(&id, &B64.encode("y\n")).unwrap();
         until("the answer", || state(&terms, "c") == Some(SetupState::Running)).await;
+        let mut finished = terms.finished.subscribe();
         terms.close(&id);
         assert_eq!(state(&terms, "c"), None);
         assert!(!terms.busy());
+        let ended = tokio::time::timeout(Duration::from_secs(10), finished.recv()).await.unwrap().unwrap();
+        assert_eq!(ended.outcome, Outcome::Stopped, "stopping it is no failed install");
     }
 
     /// A bot's shell opens in its folder, a second open for the same tab while it runs is the same terminal, another tab

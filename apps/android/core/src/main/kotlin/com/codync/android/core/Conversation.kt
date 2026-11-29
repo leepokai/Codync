@@ -193,8 +193,8 @@ sealed interface MirrorEvent {
     data class Icons(val icons: Map<String, CustomIcon>, val revision: Long = 0) : MirrorEvent
     /**
      * The stream's first event. `network` is null from hosts before the network view.
-     * `workflows` defaults to false when the host does not offer them. `agentSetups`: the computer's installs (none from
-     * hosts before them).
+     * `workflows` defaults to false when the host does not offer them. `agentSetups`: the computer's installs (null from
+     * hosts before background installs).
      */
     data class Hello(
         val hostId: String,
@@ -203,7 +203,7 @@ sealed interface MirrorEvent {
         val screen: JsonObject?,
         val network: NetworkView? = null,
         val workflows: Boolean = false,
-        val agentSetups: List<AgentSetup> = emptyList(),
+        val agentSetups: List<AgentSetup>? = null,
     ) : MirrorEvent
     data class BotChanged(val bot: Bot) : MirrorEvent
     data class EntryChanged(val entry: Entry) : MirrorEvent
@@ -240,7 +240,7 @@ sealed interface MirrorEvent {
                 value["usage"]?.jsonObject ?: JsonObject(emptyMap()), value["screen"]?.takeUnless { it == JsonNull }?.jsonObject,
                 value["network"]?.takeUnless { it == JsonNull }?.let { runCatching { NetworkView.decode(it) }.getOrNull() },
                 runCatching { value["workflows"]?.jsonPrimitive?.booleanOrNull }.getOrNull() == true,
-                AgentSetup.list(value["agentSetups"]))
+                value["agentSetups"]?.let { AgentSetup.list(it) })
             "bot" -> BotChanged(HostClient.decode(value.getValue("bot").jsonObject))
             "entry" -> EntryChanged(Entry.decode(value.getValue("entry").jsonObject))
             // One this app can't read is passed over: the catch-up carries none, and the thread's page fetches them again.

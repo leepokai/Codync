@@ -58,8 +58,8 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
             }
             override suspend fun close(term: String) { last?.takeIf { it.state.value is LinkState.Ready }?.call("termClose", body("term" to term), 2_000) }
         }
-        // An install runs on the computer on its own: leaving its sheet leaves it running.
-        SetupTerminalSession(contextScope, transport, keepsRunning = step != "login")
+        // An install runs on the computer on its own: leaving its sheet leaves it running (not on a computer before that).
+        SetupTerminalSession(contextScope, transport, keepsRunning = step != "login" && state.value.runsSetups)
     }
 }
 internal fun AppStore.closeSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close(); refreshBackends() }

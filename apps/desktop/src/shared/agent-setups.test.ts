@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changedToNotice, isLive, parseAgentSetups, setupFor, type AgentSetup } from './agent-setups.ts'
-import { installPhase, installTexts } from './install-phase.ts'
+import { changedToNotice, isLive, parseAgentSetups, runToOpen, setupFor, setupStatus, type AgentSetup } from './agent-setups.ts'
+import { installPhase, installTexts, isLivePhase } from './install-phase.ts'
 
 const run = (term: string, state: AgentSetup['state'], backend = 'dsh', step: AgentSetup['step'] = 'install'): AgentSetup =>
   ({ backend, step, term, command: 'npm install -g x', state, code: state === 'failed' ? 1 : state === 'done' ? 0 : null, elapsed: 3 })
@@ -38,4 +38,16 @@ test('the sheet says preparing, installing, needs your input, installed or could
   assert.equal(phase({ error: 'that terminal is gone' }), 'failed')
   assert.equal(installTexts('failed', { code: 3 }).detail, 'It stopped with error {code}. The log is in Details.')
   assert.equal(installTexts('failed', { code: null, error: 'gone' }).raw, 'gone')
+})
+
+test('a row says how a run stands while it goes or after it failed, and the sheet opens on no finished run', () => {
+  assert.equal(setupStatus(run('a', 'running')), 'Installing…')
+  assert.equal(setupStatus(run('a', 'needsInput')), 'Needs your input')
+  assert.equal(setupStatus(run('a', 'failed')), "Couldn't install")
+  assert.equal(setupStatus(run('a', 'done')), null)
+  assert.equal(setupStatus(null), null)
+  assert.equal(runToOpen(run('a', 'running'))?.term, 'a')
+  assert.equal(runToOpen(run('a', 'failed'))?.term, 'a')
+  assert.equal(runToOpen(run('a', 'done')), null, 'a finished run makes way for a new one')
+  assert.ok(isLivePhase('preparing') && isLivePhase('needsInput') && !isLivePhase('failed') && !isLivePhase('done'))
 })

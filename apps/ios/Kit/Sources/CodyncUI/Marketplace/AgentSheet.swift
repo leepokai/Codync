@@ -73,9 +73,6 @@ struct AgentSheet: View {
     private var installing: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
     private var addingNode: AgentSetup? { model.agentSetups.latest(.node, for: backend.id) }
 
-    /// An install step's line while it runs on its own.
-    private func progress(_ setup: AgentSetup?) -> String { setup?.state == .needsInput ? "Needs your input" : "Installing…" }
-
     var body: some View {
         ZStack {
             if let route {
@@ -98,7 +95,7 @@ struct AgentSheet: View {
             default: break
             }
             if opensLogins, backend.loginProfiles != nil { go(.logins) }
-            if opensInstall { go(backend.needsNode && model.agentSetups.latest(.install, for: backend.id) == nil ? .node : .install) }
+            if opensInstall { go(backend.needsNode && installing == nil ? .node : .install) }
             if recheck || (setUp && backend.signedIn != true), !backend.needsNode { await check() }
         }
         .onChange(of: route) { old, new in
@@ -170,9 +167,8 @@ struct AgentSheet: View {
                         title: "Install",
                         detail: installed
                             ? "Installed on \(model.hostName)."
-                            : installing?.isLive == true ? progress(installing)
-                            : installing?.state == .failed ? "Couldn't install"
-                            : backend.canInstall == true ? "Runs the official installer on \(model.hostName)." : backend.installHint,
+                            : installing?.statusPhrase
+                            ?? (backend.canInstall == true ? "Runs the official installer on \(model.hostName)." : backend.installHint),
                         done: installed,
                         action: installed || backend.canInstall != true ? nil
                             : (installing?.isLive == true ? "Show" : installing?.state == .failed ? "Details" : "Install", { go(.install) })
@@ -185,8 +181,7 @@ struct AgentSheet: View {
                         number: curated ? 2 : 1,
                         title: "Node.js",
                         detail: !backend.needsNode ? "Added on \(model.hostName)."
-                            : addingNode?.isLive == true ? progress(addingNode)
-                            : "\(backend.name) runs on Node.js. Codync adds its own copy.",
+                            : (addingNode?.isLive == true ? addingNode?.statusPhrase : nil) ?? "\(backend.name) runs on Node.js. Codync adds its own copy.",
                         done: !backend.needsNode,
                         action: backend.needsNode ? (addingNode?.isLive == true ? "Show" : "Add", { go(.node) }) : nil
                     )
@@ -535,20 +530,20 @@ private struct SetupStepRow: View {
         HStack(spacing: 12) {
             // The step reads as one element; its action stays a button of its own.
             HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
-                if done {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
-                } else {
-                    Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
+                ZStack {
+                    Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
+                    if done {
+                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
+                    } else {
+                        Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
+                    }
                 }
-            }
-            .frame(width: 26, height: 26)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
-                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
-            }
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                    Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityValue(done ? "Done" : "")

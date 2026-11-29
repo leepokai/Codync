@@ -82,9 +82,7 @@ import kotlinx.coroutines.launch
     var addingConnector by remember { mutableStateOf(false) }
     var writingSkill by remember { mutableStateOf(false) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
-    var agent by remember { mutableStateOf<AgentBackend?>(null) }
-    // The agent sheet opens on its install's progress (from a notice).
-    var agentInstall by remember { mutableStateOf(false) }
+    var agent by remember { mutableStateOf<AgentTarget?>(null) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(ExtensionSection.Agents) }
@@ -110,7 +108,7 @@ import kotlinx.coroutines.launch
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
         if (section == ExtensionSection.Agents) SetupNotices(state, store) { b ->
-            if (b != null) { agentInstall = true; agent = b } else { addingNode = true }
+            if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
         }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
         if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
@@ -125,10 +123,7 @@ import kotlinx.coroutines.launch
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) {
-                        agentInstall = false
-                        agent = backend
-                    }
+                    for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) { agent = AgentTarget(backend) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
@@ -139,7 +134,7 @@ import kotlinx.coroutines.launch
                     style = Type.body, color = Palette.secondary)
                 else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     Text(tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."), style = Type.footnote, color = Palette.secondary)
-                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store) { agent = backend } }
+                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store) { agent = AgentTarget(backend) } }
                 }
             }
             ExtensionSection.Connectors -> when {
@@ -218,9 +213,12 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(writingSkill, { writingSkill = false }) { NewSkillSheet(store) }
-    CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store, opensInstall = agentInstall) }
+    CodyncSheet(agent, { agent = null }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
     CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
+
+/** The agent sheet Extensions shows; [opensInstall]: on its install's progress (a notice). */
+private data class AgentTarget(val backend: AgentBackend, val opensInstall: Boolean = false)
 
 /** The computer it all lives on, credentials beside the title, and the way to what's installed. */
 @Composable private fun Header(state: AppState, modifier: Modifier, showInstalled: () -> Unit, showCredentials: () -> Unit) {

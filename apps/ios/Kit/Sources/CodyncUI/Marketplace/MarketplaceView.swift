@@ -18,9 +18,7 @@ public struct MarketplaceView: View {
     @State var addingConnector = false
     @State var writingSkill = false
     @State var viewingSkill: SkillRef?
-    @State var agent: Backend?
-    /// The agent sheet opens on its install's progress (from a notice).
-    @State var agentInstall = false
+    @State var agent: AgentTarget?
     @State var addingNode = false
     @State var section = ExtensionSection.agents
     @State var showInstalled = false
@@ -76,7 +74,7 @@ public struct MarketplaceView: View {
         .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
         .codyncSheet(isPresented: $writingSkill) { NewSkillSheet() }
-        .codyncSheet(item: $agent) { b in AgentSheet(initial: b, opensInstall: agentInstall) }
+        .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
         .codyncSheet(isPresented: $addingNode) { InstallSheet(backend: nil, step: .node) { addingNode = false } }
     }
 
@@ -199,10 +197,7 @@ public struct MarketplaceView: View {
     }
 
     func agentCard(_ b: Backend) -> some View {
-        AgentCard(backend: b) {
-            agentInstall = false
-            agent = b
-        }
+        AgentCard(backend: b) { agent = AgentTarget(backend: b) }
     }
 
     private func loadConnectors() async {
@@ -251,4 +246,11 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
         case .skills: "Skills come from Anthropic and install on {name}."
         }
     }
+}
+
+/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
+struct AgentTarget: Identifiable {
+    let backend: Backend
+    var opensInstall = false
+    var id: String { backend.id }
 }

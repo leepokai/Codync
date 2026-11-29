@@ -11,8 +11,8 @@ import { useCopied } from '../../lib/use-copied'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import type { Backend } from '@shared/models'
-import { installPhase, installTexts, type InstallPhase } from '@shared/install-phase'
-import { setupFor } from '@shared/agent-setups'
+import { installPhase, installTexts, isLivePhase, type InstallPhase } from '@shared/install-phase'
+import { runToOpen, setupFor } from '@shared/agent-setups'
 import { market } from './market-models'
 import { ScreenHeader } from './pieces'
 import { AgentTile } from './AgentSheet'
@@ -22,6 +22,9 @@ import { AgentTile } from './AgentSheet'
  * it. Closing it (Continue in background) leaves it running; opening it again attaches to the same run. The agent,
  * where it installs and how it stands come first; the installer's own output is folded under Details.
  */
+/** How long an install is Preparing before it reads Installing, printed or not. */
+const UNDERWAY_MS = 3000
+
 export function InstallSheet({ backend, step, back }: {
   /** Null only for the `node` step, which belongs to the computer. */
   backend: Backend | null
@@ -35,17 +38,27 @@ export function InstallSheet({ backend, step, back }: {
   const [attempt, setAttempt] = useState(0)
   const [details, setDetails] = useState(false)
   const [copied, copy] = useCopied()
+  // A host before background installs ends an install when its terminal closes: there it is watched to the end.
+  const runsOn = store.runsSetups
   const terminal = useHostTerminal(surface, [backend?.id, step, attempt].join('/'), {
-    // The run the computer has, ended or not, so its log shows; only Try again (or none at all) starts one.
-    open: async (client, cols, rows) => (attempt === 0 ? setupFor(store.agentSetups, backend?.id ?? '', step)?.term : undefined)
+    // The run going on, or the one that failed so its log shows; Try again (or no such run) starts one.
+    open: async (client, cols, rows) => (attempt === 0 ? runToOpen(setupFor(store.agentSetups, backend?.id ?? '', step))?.term : undefined)
       ?? market.agentSetup(client, backend?.id ?? '', step, null, cols, rows),
     // It belongs to the computer now: leaving lets it run on.
-    closeOnLeave: false,
+    closeOnLeave: !runsOn,
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
   })
   const setup = store.agentSetups.find((s) => s.term === terminal.termId) ?? null
-  const phase = installPhase({ error: terminal.error, exitCode: terminal.exitCode, state: setup?.state ?? null, printed: terminal.latest !== '' })
+  // npm prints nothing readable until it ends: a few seconds in, it is installing all the same.
+  const [underway, setUnderway] = useState(false)
+  useEffect(() => {
+    setUnderway(false)
+    if (!terminal.termId) return
+    const timer = setTimeout(() => setUnderway(true), UNDERWAY_MS)
+    return () => clearTimeout(timer)
+  }, [terminal.termId])
+  const phase = installPhase({ error: terminal.error, exitCode: terminal.exitCode, state: setup?.state ?? null, printed: terminal.latest !== '' || underway })
   const name = step === 'node' ? 'Node.js' : (backend?.name ?? tr('the agent'))
   const texts = installTexts(phase, { code: terminal.exitCode, error: terminal.error })
   const detail = texts.raw ?? fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
@@ -64,7 +77,7 @@ export function InstallSheet({ backend, step, back }: {
   const toggleDetails = () => {
     setDetails(!details)
     // Keys only go somewhere while it runs.
-    if (!details && (phase === 'preparing' || phase === 'installing' || phase === 'needsInput')) terminal.focus()
+    if (!details && isLivePhase(phase)) terminal.focus()
   }
   const stop = () => {
     const client = store.client
@@ -114,11 +127,12 @@ export function InstallSheet({ backend, step, back }: {
       </div>
       <HStack gap={8} className="install-actions">
         {phase === 'failed' ? <Button kind="secondary" onClick={() => copy(terminal.text())}>{copied ? 'Copied' : 'Copy log'}</Button> : null}
-        {phase === 'preparing' || phase === 'installing' || phase === 'needsInput' ? <Button kind="secondary" onClick={stop}>Stop</Button> : null}
+        {isLivePhase(phase) ? <Button kind="secondary" onClick={stop}>Stop</Button> : null}
         <Spacer />
         {phase === 'done' ? <Button onClick={back}>Done</Button>
           : phase === 'failed' ? <Button onClick={() => setAttempt(attempt + 1)}>Try again</Button>
-          : <Button onClick={back}>Continue in background</Button>}
+          : runsOn ? <Button onClick={back}>Continue in background</Button>
+          : null}
       </HStack>
     </SheetPage>
   )

@@ -18,7 +18,7 @@ import { AgentBrings } from './AgentBrings'
 import { AgentSource } from './AgentSource'
 import { SetupTerminalView } from './SetupTerminal'
 import { InstallSheet } from './InstallSheet'
-import { isLive, setupFor } from '@shared/agent-setups'
+import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
 import { OpenExtensions } from '../NavRail'
 
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
@@ -220,7 +220,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
             <SetupStepRow
               number={1}
               title="Install"
-              detail={installed ? `Installed on ${host}.` : isLive(installing) ? stepProgress(installing?.state) : installing?.state === 'failed' ? "Couldn't install" : backend.canInstall ? `Runs the official installer on ${host}.` : backend.installHint}
+              detail={installed ? `Installed on ${host}.` : setupStatus(installing) ?? (backend.canInstall ? `Runs the official installer on ${host}.` : backend.installHint)}
               done={installed}
               action={installed || !backend.canInstall ? null : { label: isLive(installing) ? 'Show' : installing?.state === 'failed' ? 'Details' : 'Install', run: () => setRoute({ kind: 'install' }) }}
             />
@@ -232,7 +232,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
             <SetupStepRow
               number={curated ? 2 : 1}
               title="Node.js"
-              detail={!nodeMissing ? `Added on ${host}.` : isLive(addingNode) ? stepProgress(addingNode?.state) : `${backend.name} runs on Node.js. Codync adds its own copy.`}
+              detail={!nodeMissing ? `Added on ${host}.` : (isLive(addingNode) ? setupStatus(addingNode) : null) ?? `${backend.name} runs on Node.js. Codync adds its own copy.`}
               done={!nodeMissing}
               action={nodeMissing ? { label: isLive(addingNode) ? 'Show' : 'Add', run: () => setRoute({ kind: 'node' }) } : null}
             />
@@ -353,9 +353,6 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
     </SheetPage>
   )
 }
-
-/** An install step's line while it runs on its own. */
-const stepProgress = (state: string | undefined) => (state === 'needsInput' ? 'Needs your input' : 'Installing…')
 
 function SetupStepRow({ number, title, detail, done, action }: {
   number: number

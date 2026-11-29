@@ -3,8 +3,15 @@
 //! `agentSetups` event on every change), show it beside the agent, and attach to its terminal again whenever they
 //! open it.
 
+use super::{Step, Term, Terms};
+use crate::LockExt;
+use crate::hub::Hub;
+use codync_agent::backends;
 use serde::Serialize;
+use serde_json::json;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
 
 /// Output this long quiet, ending in what reads as a question, is a command waiting for the user.
 pub(super) const PROMPT_IDLE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 6 });
@@ -31,15 +38,6 @@ impl SetupState {
             Some(_) => Self::Failed,
         }
     }
-
-    pub fn analytics_outcome(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::NeedsInput => "needs_input",
-            Self::Done => "done",
-            Self::Failed => "failed",
-        }
-    }
 }
 
 /// One install, for the apps: `backend` is empty for Codync's Node.js, which belongs to the computer.
@@ -47,7 +45,7 @@ impl SetupState {
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
     pub backend: String,
-    pub step: super::Step,
+    pub step: Step,
     /// The terminal to attach to (`/term/<id>`).
     pub term: String,
     /// What it runs, for the user to read: `npm install -g <package>`, the vendor's script, `codync-host node`.
@@ -59,12 +57,108 @@ pub struct Setup {
     pub elapsed: u64,
 }
 
-/// An install that ended, for analytics.
+/// How an install ended, for analytics (`agent_setup_finished`'s `outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    Failed,
+    /// The user stopped it (`termClose`).
+    Stopped,
+}
+
+impl Outcome {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// An install that ended.
 #[derive(Clone, Debug)]
 pub struct Finished {
-    pub backend: String,
-    pub step: super::Step,
-    pub state: SetupState,
+    backend: String,
+    step: Step,
+    pub(super) outcome: Outcome,
+}
+
+impl Term {
+    /// Whether it runs on its own: an install, which keeps going without a client.
+    pub(super) fn is_setup(&self) -> bool {
+        matches!(self.key.step, Step::Install | Step::Node)
+    }
+
+    fn setup(&self, id: &str) -> Setup {
+        let out = self.output.locked();
+        Setup {
+            backend: self.key.agent.clone(),
+            step: self.key.step,
+            term: id.to_owned(),
+            command: self.banner.as_deref().map(shown_command).unwrap_or_default(),
+            state: SetupState::of(out.exit, out.waiting),
+            code: out.exit,
+            elapsed: self.started.elapsed().as_secs(),
+        }
+    }
+}
+
+impl Terms {
+    /// Every install running or recently ended, oldest first: what `agentSetups` carries.
+    pub fn setups(&self) -> Vec<Setup> {
+        let mut setups: Vec<(Instant, Setup)> =
+            self.locked_open().iter().filter(|(_, t)| t.is_setup()).map(|(id, t)| (t.started, t.setup(id))).collect();
+        setups.sort_by_key(|(started, _)| *started);
+        setups.into_iter().map(|(_, setup)| setup).collect()
+    }
+
+    /// Tells every client where the installs stand.
+    pub(super) fn emit_setups(&self) {
+        let _ = self.events.send(json!({"type": "agentSetups", "setups": self.setups()}));
+    }
+
+    /// Install `term` ended with `code`; `stopped`: the user stopped it.
+    pub(super) fn setup_ended(&self, term: &Term, code: i32, stopped: bool) {
+        let outcome = if stopped {
+            Outcome::Stopped
+        } else if code == 0 {
+            Outcome::Done
+        } else {
+            Outcome::Failed
+        };
+        let _ = self.finished.send(Finished { backend: term.key.agent.clone(), step: term.key.step, outcome });
+        self.emit_setups();
+    }
+}
+
+/// Follows each install as it ends, for as long as the host runs: an installer can add a folder to the PATH a login
+/// shell gets, so the agents are found there whether or not an app was watching, and it is `agent_setup_finished`.
+pub fn start(hub: &Arc<Hub>) {
+    let mut finished = hub.terms.finished.subscribe();
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        loop {
+            match finished.recv().await {
+                Ok(f) => {
+                    if f.outcome == Outcome::Done
+                        && let Err(e) = tokio::task::spawn_blocking(backends::hydrate_path).await
+                    {
+                        tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
+                    }
+                    let mut props = serde_json::Map::new();
+                    props.insert("step".into(), json!(f.step));
+                    props.insert("outcome".into(), f.outcome.as_str().into());
+                    if !f.backend.is_empty() {
+                        props.insert("agent".into(), f.backend.into());
+                    }
+                    crate::analytics::capture(&hub, crate::analytics::Event::AgentSetupFinished, props);
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 /// `banner` (the command line as run) without the path to Codync's own executable, which says nothing to the user:
@@ -101,7 +195,25 @@ fn asks(scrollback: &[u8]) -> bool {
     ["(y/n)", "[y/n]", "y/n", "password", "passphrase", "press enter", "press any key", "continue?"]
         .iter()
         .any(|cue| lower.contains(cue))
-        || line.ends_with(['?', ':', '>', '›', ')', ']'])
+        || offers_answer(line)
+        || (line.ends_with(['?', ':', '>', '›']) && !is_progress(line))
+}
+
+/// A question with its answer in brackets after it: npm's `Ok to proceed? (y)`, `Overwrite? [Y]`.
+fn offers_answer(line: &str) -> bool {
+    let Some((_, answer)) = line.rsplit_once('?') else { return false };
+    let answer = answer.trim();
+    let bracketed =
+        (answer.starts_with('(') && answer.ends_with(')')) || (answer.starts_with('[') && answer.ends_with(']'));
+    bracketed && answer.chars().count() <= 12
+}
+
+/// A line that reports progress, not a question: a percentage, a size, or a bar.
+fn is_progress(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    line.contains('%')
+        || line.contains(['#', '█', '▓', '░', '='])
+        || [" kb", " mb", " gb", "kb/s", "mb/s"].iter().any(|unit| lower.contains(unit))
 }
 
 /// `text` without its terminal escapes (colors, cursor moves, titles).
@@ -155,6 +267,10 @@ mod tests {
         // A spinner drawn over itself with carriage returns.
         assert!(!asks("\r⠋ Downloading\r⠙ Downloading".as_bytes()));
         assert!(!asks(b""));
+        // Progress drawn without a newline, then a slow stretch.
+        assert!(!asks(b"Downloading foo (45 MB)"));
+        assert!(!asks(b"[#####     ]"));
+        assert!(!asks(b"Fetching: 45% [=====>    ]"));
     }
 
     #[test]

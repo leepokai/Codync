@@ -187,24 +187,16 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         }
         if (curated) CardSection {
             row {
-                val detail = when {
-                    backend.installed -> "Installed on $host."
-                    installing?.isLive == true -> progress(installing)
-                    installing?.state == AgentSetup.State.Failed -> "Couldn't install"
-                    backend.canInstall -> "Runs the official installer on $host."
-                    else -> backend.installHint
-                }
+                val detail = if (backend.installed) "Installed on $host."
+                    else installing?.statusPhrase ?: if (backend.canInstall) "Runs the official installer on $host." else backend.installHint
                 val label = if (installing?.isLive == true) "Show" else if (installing?.state == AgentSetup.State.Failed) "Details" else "Install"
                 SetupStepRow(1, "Install", detail, backend.installed, (label to { go(SetupRoute.Install) }).takeIf { !backend.installed && backend.canInstall })
             }
         }
         if (backend.node != null) CardSection {
             row {
-                val detail = when {
-                    !backend.needsNode -> "Added on $host."
-                    addingNode?.isLive == true -> progress(addingNode)
-                    else -> "${backend.name} runs on Node.js. Codync adds its own copy."
-                }
+                val detail = if (!backend.needsNode) "Added on $host."
+                    else addingNode?.takeIf { it.isLive }?.statusPhrase ?: "${backend.name} runs on Node.js. Codync adds its own copy."
                 SetupStepRow(if (curated) 2 else 1, "Node.js", detail, !backend.needsNode,
                     ((if (addingNode?.isLive == true) "Show" else "Add") to { go(SetupRoute.Node) }).takeIf { backend.needsNode })
             }
@@ -268,9 +260,6 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         error?.let { CardSection { row { SelectionContainer { ErrorRow(it) } } } }
     }
 }
-
-/** An install step's line while it runs on its own. */
-private fun progress(setup: AgentSetup?): String = if (setup?.state == AgentSetup.State.NeedsInput) "Needs your input" else "Installing…"
 
 /** It has run on this computer: its CLI is there, or an earlier check started it. Until then, a check can download it. */
 private fun setUp(backend: AgentBackend, auth: AgentAuth?) = backend.installed || backend.signedIn != null || auth != null

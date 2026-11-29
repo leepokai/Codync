@@ -4,7 +4,7 @@ import SwiftUI
 /// Installing an agent, or Codync's Node.js: the install runs on the computer on its own, so this sheet only watches
 /// it. Closing it (Continue in background) leaves it running; opening it again attaches to the same run. The agent,
 /// where it installs and how it stands come first; the installer's own output is folded under Details. The desktop
-/// (InstallSheet.tsx), Android (InstallSheet.kt) and terminal draw the same.
+/// (InstallSheet.tsx) and Android (InstallSheet.kt) draw the same; the terminal app shows a row status and a toast.
 struct InstallSheet: View {
     /// Nil only for the `node` step, which belongs to the computer.
     let backend: Backend?
@@ -16,12 +16,14 @@ struct InstallSheet: View {
     /// A new attempt is a new run on the computer (the one that failed makes way for it).
     @State private var attempt = 0
     @State private var details = false
+    /// A few seconds in, it is installing whether or not it printed (npm prints nothing readable until it ends).
+    @State private var underway = false
     @State private var copied = false
 
     private var name: String { step == .node ? "Node.js" : backend?.name ?? L10n.tr("the agent") }
     private var setup: AgentSetup? { session.term.flatMap { term in model.agentSetups.first { $0.term == term } } }
     private var phase: InstallPhase {
-        InstallPhase(error: session.error, exitCode: session.exitCode, state: setup?.state, printed: !session.latest.isEmpty)
+        InstallPhase(error: session.error, exitCode: session.exitCode, state: setup?.state, printed: !session.latest.isEmpty || underway)
     }
 
     var body: some View {
@@ -67,12 +69,19 @@ struct InstallSheet: View {
         }
         .background(Palette.background)
         .task(id: attempt) {
-            // The run the computer has, ended or not, so its log shows; only Try again (or none at all) starts one.
-            let existing = attempt == 0 ? model.agentSetups.latest(step, for: backend?.id ?? "")?.term : nil
+            // The run going on, or the one that failed so its log shows; Try again (or no such run) starts one.
+            let existing = attempt == 0 ? model.agentSetups.latest(step, for: backend?.id ?? "").flatMap { $0.opensSheet ? $0.term : nil } : nil
             await session.run(model, backend: backend?.id ?? "", step: step, method: nil, attach: existing)
             await model.refreshBackends()
         }
-        .onDisappear { session.leave() }
+        // A computer before background installs ends an install when its terminal closes: there it is watched to the end.
+        .task(id: session.term) {
+            underway = false
+            guard session.term != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            underway = !Task.isCancelled
+        }
+        .onDisappear { model.runsSetups ? session.leave() : session.close() }
         // Watching it is seeing how it went: no notice for it in Extensions.
         .onChange(of: [session.term ?? "", model.setupNotices.map(\.term).joined()]) {
             if let term = session.term, model.setupNotices.contains(where: { $0.term == term }) { model.dismissSetupNotice(term) }
@@ -167,7 +176,8 @@ struct InstallSheet: View {
                     attempt += 1
                 }
                 .buttonStyle(.primary)
-            default: Button(L10n.tr("Continue in background"), action: back).buttonStyle(.primary)
+            default:
+                if model.runsSetups { Button(L10n.tr("Continue in background"), action: back).buttonStyle(.primary) }
             }
         }
         .padding(.horizontal, 16)

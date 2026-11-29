@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react'
 import type { Backend } from '@shared/models'
-import { VStack } from '../../components/Stack'
+import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AgentTile, NodeNotice } from './AgentSheet'
 import { SetupNotices } from './SetupNotices'
-import { setupFor } from '@shared/agent-setups'
+import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
 import { useStore } from '../../store/context'
-import { HStack } from '../../components/Stack'
 import { Icon } from '../../components/Icon'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import type { ConnectorCatalog } from './connector-catalog'
@@ -151,14 +150,13 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
   const tr = useTr()
   const store = useStore()
   const install = setupFor(store.agentSetups, backend.id, 'install')
-  const status = install?.state === 'needsInput' ? 'Needs your input'
-    : install?.state === 'running' ? 'Installing…'
-    : install?.state === 'failed' && backend.installed !== true ? "Couldn't install"
-    : backend.installed !== true && backend.curated === true ? 'Not installed'
+  // A failed run says so until the agent is there after all.
+  const status = (isLive(install) || backend.installed !== true ? setupStatus(install) : null)
+    ?? (backend.installed !== true && backend.curated === true ? 'Not installed'
     : backend.node === 'missing' ? 'Needs Node.js'
     : backend.installed !== true ? 'Sets up on first use'
     : backend.signedIn === false ? 'Not signed in'
-    : 'Installed'
+    : 'Installed')
   return (
     <button className="agent-card" title={backend.name} onClick={onClick}>
       <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />

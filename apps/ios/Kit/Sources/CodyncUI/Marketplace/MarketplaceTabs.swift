@@ -46,12 +46,7 @@ extension MarketplaceView {
 
     @ViewBuilder private var agentsTab: some View {
         SetupNotices { b in
-            if let b {
-                agentInstall = true
-                agent = b
-            } else {
-                addingNode = true
-            }
+            if let b { agent = AgentTarget(backend: b, opensInstall: true) } else { addingNode = true }
         }
         if model.hello?.backends.contains(where: \.needsNode) == true {
             NodeNotice { addingNode = true }
@@ -77,7 +72,7 @@ extension MarketplaceView {
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
             ForEach(shown) { b in
-                AgentLogins(backend: b) { agent = b }
+                AgentLogins(backend: b) { agent = AgentTarget(backend: b) }
             }
         }
     }

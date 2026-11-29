@@ -255,7 +255,7 @@ impl Hub {
         crate::routines::start(self);
         crate::workflows::start(self);
         crate::analytics::start(self);
-        crate::agent::term::report_finished(self);
+        crate::agent::term::setups::start(self);
         Ok(())
     }
 

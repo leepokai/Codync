@@ -74,10 +74,10 @@ import com.kyant.shapes.RoundedRectangle
 
 /** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer. */
 @Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, action: () -> Unit) {
+    // A failed run says so until the agent is there after all.
+    val setup = install?.takeIf { it.isLive || !backend.installed }?.statusPhrase
     val status = when {
-        install?.state == AgentSetup.State.NeedsInput -> "Needs your input"
-        install?.state == AgentSetup.State.Running -> "Installing…"
-        install?.state == AgentSetup.State.Failed && !backend.installed -> "Couldn't install"
+        setup != null -> setup
         !backend.installed && backend.curated -> "Not installed"
         backend.needsNode -> "Needs Node.js"
         !backend.installed -> "Sets up on first use"

@@ -1,6 +1,6 @@
 // What the install sheet says (views/marketplace/InstallSheet.tsx): one phase from what the host and the terminal
-// told this app, and its words. The iPhone, Android and terminal apps say the same (InstallSheet.swift, InstallSheet.kt,
-// tui/manage/install.rs).
+// told this app, and its words. The iPhone and Android apps say the same (InstallSheet.swift, InstallSheet.kt); the
+// terminal app shows only a row status and a toast (host/src/tui/app/setups.rs).
 
 import type { AgentSetupState } from './agent-setups'
 
@@ -23,6 +23,9 @@ export function installPhase({ error, exitCode, state, printed }: { error: strin
  * The status line's title and the sentence under it, as phrases of the shared catalogs (`{name}` the agent,
  * `{computer}` the computer, `{code}` the exit code): translate each, then fill it. `error` is the host's own words.
  */
+/** Still going: keys reach the installer, and it can be stopped. */
+export const isLivePhase = (phase: InstallPhase) => phase === 'preparing' || phase === 'installing' || phase === 'needsInput'
+
 export function installTexts(phase: InstallPhase, { code, error }: { code: number | null; error?: string | null }): { title: string; detail: string; raw?: string } {
   switch (phase) {
     case 'preparing':

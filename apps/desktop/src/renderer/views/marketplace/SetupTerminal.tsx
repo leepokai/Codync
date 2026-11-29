@@ -28,7 +28,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
   const tr = useTr()
   const store = useStore()
   const surface = useRef<HTMLDivElement>(null)
-  const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id].join('/'), {
+  const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id, loginProfile].join('/'), {
     open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,

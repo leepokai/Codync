@@ -97,6 +97,9 @@ public final class BotStore {
     public internal(set) var network: NetworkView?
     /// The computer's installs, running on their own or just ended (`agentSetups`).
     public internal(set) var agentSetups: [AgentSetup] = []
+    /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one
+    /// ends it when its terminal closes.
+    var runsSetups = false
     /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
     /// put away.
     public internal(set) var setupNotices: [AgentSetup] = []

@@ -92,7 +92,11 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     term.open(el)
     drawn.current = term
     fit.fit()
-    if (autoFocus) term.focus()
+    if (autoFocus) {
+      term.focus()
+      // A sheet opened again while it still fades out keeps this terminal, so only the sheet moves the focus in.
+      term.textarea?.setAttribute('data-autofocus', '')
+    }
 
     let cancelled = false
     let exited: number | null = null

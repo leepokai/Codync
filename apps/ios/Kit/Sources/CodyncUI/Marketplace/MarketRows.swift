@@ -19,9 +19,8 @@ struct AgentCard: View {
     private var install: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
 
     private var status: String {
-        if install?.state == .needsInput { return "Needs your input" }
-        if install?.state == .running { return "Installing…" }
-        if install?.state == .failed, backend.installed != true { return "Couldn't install" }
+        // A failed run says so until the agent is there after all.
+        if let phrase = install?.statusPhrase, install?.isLive == true || backend.installed != true { return phrase }
         if backend.installed != true, backend.curated == true { return "Not installed" }
         if backend.needsNode { return "Needs Node.js" }
         if backend.installed != true { return "Sets up on first use" }

@@ -38,6 +38,24 @@ export function setupFor(setups: readonly AgentSetup[], backend: string, step: '
 /** Still going: running, or stopped at a question. */
 export const isLive = (setup: AgentSetup | null | undefined) => setup?.state === 'running' || setup?.state === 'needsInput'
 
+/** An install's state as the agent's card and step rows say it; null once it is neither going nor failed. */
+export function setupStatus(setup: AgentSetup | null | undefined): string | null {
+  switch (setup?.state) {
+    case 'running':
+      return 'Installing…'
+    case 'needsInput':
+      return 'Needs your input'
+    case 'failed':
+      return "Couldn't install"
+    default:
+      return null
+  }
+}
+
+/** The run an install sheet opens on: one still going, or one that failed (its log and Try again). A finished run
+ *  makes way for a new one, since the agent was opened to install it again. */
+export const runToOpen = (setup: AgentSetup | null | undefined) => (isLive(setup) || setup?.state === 'failed' ? setup ?? null : null)
+
 /** Runs that just ended or wait for the user: each `prev` run that changed into one of them. */
 export function changedToNotice(prev: readonly AgentSetup[], next: readonly AgentSetup[]): AgentSetup[] {
   return next.filter((s) => s.state !== 'running' && prev.find((p) => p.term === s.term)?.state !== s.state)

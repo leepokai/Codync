@@ -1,11 +1,7 @@
 package com.codync.android
 
-import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
-import android.os.Build
-import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
@@ -66,8 +62,8 @@ import kotlinx.coroutines.delay
     var attempt by rememberSaveable { mutableIntStateOf(0) }
     val key = "$owner/$attempt"
     val session = remember(key) {
-        // The run the computer has, ended or not, so its log shows; only Try again (or none at all) starts one.
-        val existing = if (attempt == 0) state.agentSetups.latest(step, backend?.id.orEmpty())?.term else null
+        // The run going on, or the one that failed so its log shows; Try again (or no such run) starts one.
+        val existing = if (attempt == 0) state.agentSetups.latest(step, backend?.id.orEmpty())?.takeIf { it.opensSheet }?.term else null
         store.setupTerminal(key, backend?.id.orEmpty(), step, null, attach = existing)
     }
     val status by session.state.collectAsState()
@@ -94,7 +90,10 @@ import kotlinx.coroutines.delay
     val host = state.hostName
     val name = if (step == "node") "Node.js" else backend?.name ?: tr("the agent")
     val setup = status.term?.let { term -> state.agentSetups.firstOrNull { it.term == term } }
-    val phase = InstallPhase.of(status.error, status.exitCode, setup?.state, status.latest.isNotEmpty())
+    // A few seconds in, it is installing whether or not it printed (npm prints nothing readable until it ends).
+    var underway by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(status.term) { underway = false; if (status.term != null) { delay(3_000); underway = true } }
+    val phase = InstallPhase.of(status.error, status.exitCode, setup?.state, status.latest.isNotEmpty() || underway)
     // Watching it is seeing how it went: no notice for it in Extensions.
     LaunchedEffect(status.term, state.setupNotices) {
         val term = status.term ?: return@LaunchedEffect
@@ -105,9 +104,7 @@ import kotlinx.coroutines.delay
         if (phase == InstallPhase.NeedsInput) { details = true; renderer?.focus(showKeyboard = true) }
     }
     fun copyLog() {
-        val clip = ClipData.newPlainText("Install log", session.plainLog())
-        if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        clipboard.setPrimaryClip(clip)
+        clipboard.setSensitiveText("Install log", session.plainLog())
         copied = true
     }
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
@@ -154,11 +151,7 @@ import kotlinx.coroutines.delay
                 else TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                     { renderError = true; renderer = null },
                     openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
-                    copy = { text ->
-                        val clip = ClipData.newPlainText("Install log", text)
-                        if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                        clipboard.setPrimaryClip(clip)
-                    }, created = { renderer = it }, focusOnReady = false)
+                    copy = { clipboard.setSensitiveText("Install log", it) }, created = { renderer = it }, focusOnReady = false)
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +168,8 @@ import kotlinx.coroutines.delay
                     store.leaveSetupTerminal(key)
                     attempt += 1
                 }
-                else -> PrimaryButton("Continue in background", action = leave)
+                // A computer before background installs ends an install when its terminal closes: there it is watched to the end.
+                else -> if (state.runsSetups) PrimaryButton("Continue in background", action = leave)
             }
         }
     }

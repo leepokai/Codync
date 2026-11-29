@@ -107,4 +107,17 @@ mod tests {
         assert_eq!(setup_status(app.setup_of("dsh", "install")), None);
         assert_eq!(app.setup_of("other", "install"), None);
     }
+
+    /// A failed run's row opens its log (and `t` tries again); one still going or finished starts `agentSetup`.
+    #[tokio::test]
+    async fn only_a_failed_run_opens_its_log() {
+        use crate::tui::manage::SetupRow;
+        let mut app = test_app();
+        app.setups_changed(&json!([setup("t", "failed")]), false);
+        assert_eq!(app.failed_setup("dsh", Some(&SetupRow::Install)), Some(("install", "t".to_owned())));
+        assert_eq!(app.failed_setup("dsh", Some(&SetupRow::Node)), None);
+        assert_eq!(app.failed_setup("dsh", Some(&SetupRow::Login)), None);
+        app.setups_changed(&json!([setup("u", "done")]), false);
+        assert_eq!(app.failed_setup("dsh", Some(&SetupRow::Install)), None);
+    }
 }

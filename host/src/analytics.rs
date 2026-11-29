@@ -77,6 +77,27 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
+/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+#[derive(Clone, Copy, Debug)]
+pub enum ApprovalsStage {
+    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
+    Stale,
+    /// A change of the bot's couldn't be saved to its threads.
+    Save,
+    /// A running turn's agent didn't switch to the new mode; it is switched again before its next turn.
+    Switch,
+}
+
+/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
+    let stage = match stage {
+        ApprovalsStage::Stale => "stale",
+        ApprovalsStage::Save => "save",
+        ApprovalsStage::Switch => "switch",
+    };
+    capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
 /// What a coding agent's session did with its Network mailbox.
 #[derive(Clone, Copy)]
 pub enum SessionAction {

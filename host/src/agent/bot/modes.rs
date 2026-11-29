@@ -153,10 +153,17 @@ impl Actor {
             .map_err(|e| e.context(format!("Couldn't switch the agent to {}, so this turn didn't start", mode.name)))
     }
 
-    /// The user picked another mode: every live session switches before its next turn.
-    pub(super) fn mode_changed(&mut self) {
-        if let Some(conn) = self.conn.as_mut() {
-            conn.mode_set.clear();
+    /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
+    /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
+    /// turn ends), and every other live session before its next turn. A switch that fails here is tried again, and
+    /// reported, as the next turn starts.
+    pub(super) async fn mode_changed(&mut self) {
+        let Some(conn) = self.conn.as_mut() else { return };
+        conn.mode_set.clear();
+        let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
+        if let Err(error) = self.sync_mode(&sid).await {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
+            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
     }
 }

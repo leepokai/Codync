@@ -1,7 +1,7 @@
 # Cloud assistants on the Network: addresses, mailboxes, one access model
 
 Status (2026-11-29): approved with the owner's answers below (Decisions); built in the rollout order A → B → C → D, one
-PR each into `dev`. **A (identity) is built.** The owner decided that cloud assistants (ChatGPT, Claude on the web,
+PR each into `dev`. **A (identity) and B (mailboxes) are built**; B's deviations are listed under its rollout item. The owner decided that cloud assistants (ChatGPT, Claude on the web,
 Grok, any hosted MCP client on `mcp.codync.dev`) get a Network address and a mailbox, like coding agents' sessions
 already do. This page is phase 1: the design and the order to build it in. Read first: [cloud
 assistants](../features/cloud-assistants.md), [codync-network](../features/codync-network.md) (sections "Coding agents'
@@ -252,8 +252,18 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
 1. **A: identity.** Worker client and D1, `client` on calls and in the state pull, a reply list per client on the
    host (`Asker` per client instead of the shared `assistant`, "Message from ChatGPT" in bots' chats), `whoami`,
    the Cloud assistants card with rename and Forget on every client.
-2. **B: mailboxes.** `AgentKind::Cloud`, `x@cloud`, cloud mailboxes, `check_inbox` fan-out with the cursor (and
+2. **B: mailboxes. Built** (codync-network 0.5.0; [mailboxes](../features/cloud-assistants.md#mailboxes)).
+   `AgentKind::Cloud`, `x@cloud`, cloud mailboxes, `check_inbox` fan-out with the cursor (and
    the cursor for sessions), unread hints, replies as letters for assistants and sessions, `read_replies` as an alias.
+   Where it differs from §2 and §7: a cursor is taken by `check_inbox` and `read_replies` only (`list_bots`,
+   `thread_list` and `thread_wait` already page with `cursor`); a session's reads are acknowledged only by its MCP
+   server (`ack_inbox`), so a session whose MCP server is from before B sees each letter twice, the second marked
+   `again`; the 30 days apply to cloud mailboxes only (session mail keeps its rules); the gate stand-in for `deny`
+   is the computer's Cloud assistants switch (C replaces it), and `list_bots` lists the assistants only while it is
+   on; the assistant answers into a session's inbox only a session that wrote to it (a link kept in memory, the
+   newest 256); a call from a Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
+   Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
+   `failed`, not PostHog (its PostHog path is for Codync Cloud machines only).
 3. **C: one table.** `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
    [package 4](network-request-trust.md) is done by it. Best landed before #649 reaches `main`, so its three levels
    never ship as settings of their own; otherwise C migrates them as above.

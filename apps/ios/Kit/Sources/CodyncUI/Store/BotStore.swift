@@ -95,6 +95,11 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    public internal(set) var agentSetups: [AgentSetup] = []
+    /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
+    /// put away.
+    public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
     public internal(set) var installedSkills: [InstalledSkill] = []

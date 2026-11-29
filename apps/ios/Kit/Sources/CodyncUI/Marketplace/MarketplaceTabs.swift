@@ -45,6 +45,14 @@ extension MarketplaceView {
     }
 
     @ViewBuilder private var agentsTab: some View {
+        SetupNotices { b in
+            if let b {
+                agentInstall = true
+                agent = b
+            } else {
+                addingNode = true
+            }
+        }
         if model.hello?.backends.contains(where: \.needsNode) == true {
             NodeNotice { addingNode = true }
         }

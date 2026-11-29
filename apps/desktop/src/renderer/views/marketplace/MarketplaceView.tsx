@@ -12,7 +12,7 @@ import { ComputerBadge } from '../ComputerBadge'
 import { AgentSheet } from './AgentSheet'
 import { CredentialsView } from './CredentialsView'
 import { CustomConnectorSheet, InstallConnectorSheet, NewSkillSheet } from './ConnectorSheets'
-import { SetupTerminalView } from './SetupTerminal'
+import { InstallSheet } from './InstallSheet'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
 import { ConnectorCatalog } from './connector-catalog'
@@ -54,6 +54,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const [writingSkill, setWritingSkill] = useState(false)
   const [viewingSkill, setViewingSkill] = useState<SkillRef | null>(null)
   const [agent, setAgent] = useState<Backend | null>(null)
+  /** The agent sheet opens on its install's progress (from a notice). */
+  const [agentInstall, setAgentInstall] = useState(false)
   const [addingNode, setAddingNode] = useState(false)
   const [section, setSection] = useState<ExtensionSection>(focus?.section ?? 'agents')
   // Sent here from elsewhere (a bot's Add login profile…): that tab, over whatever sheet was open.
@@ -188,7 +190,10 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               query={query}
               needsNode={allAgents.some((b) => b.node === 'missing')}
               onAddNode={() => setAddingNode(true)}
-              onAgent={setAgent}
+              onAgent={(b, install = false) => {
+                setAgentInstall(install)
+                setAgent(b)
+              }}
             />
           ) : section === 'logins' ? (
             <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} onAgent={setAgent} />
@@ -236,10 +241,10 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
         {viewingSkill ? <SkillSheet key={viewingSkill.name} skill={viewingSkill} /> : null}
       </FormSheet>
       <FormSheet open={addingNode} onClose={() => setAddingNode(false)} width={560} height={560} fixed>
-        {addingNode ? <SetupTerminalView backend={null} step="node" back={() => setAddingNode(false)} /> : null}
+        {addingNode ? <InstallSheet backend={null} step="node" back={() => setAddingNode(false)} /> : null}
       </FormSheet>
       <FormSheet open={agent !== null} onClose={() => setAgent(null)} width={560} height={560} fixed>
-        {agent ? <AgentSheet key={agent.id} initial={agent} /> : null}
+        {agent ? <AgentSheet key={agent.id} initial={agent} showInstall={agentInstall} /> : null}
       </FormSheet>
     </>
   )

@@ -1,7 +1,10 @@
 //! Terminals: installing an agent's CLI or signing in to it runs in a real PTY on
-//! this computer, streamed to the client that started it; the host picks the
-//! command (from `backends::HARNESSES`) and clients only type. A bot's own
-//! terminal is the user's login shell in the bot's folder.
+//! this computer, streamed to the clients that attach to it; the host picks the
+//! command (from `backends::HARNESSES`) and clients only type. An install keeps
+//! running when its client leaves ([`setups`]). A bot's own terminal is the user's
+//! login shell in the bot's folder.
+
+pub mod setups;
 
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
@@ -9,13 +12,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use codync_agent::backends;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtyPair, PtySize, native_pty_system};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use setups::{Finished, Setup, SetupState};
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
 /// Output kept for a client that (re)attaches mid-run.
@@ -23,7 +27,7 @@ const SCROLLBACK: usize = 256 * 1024;
 /// A finished terminal stays readable this long.
 const LINGER: Duration = Duration::from_mins(10);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
     Install,
@@ -44,6 +48,9 @@ enum Input {
 struct Output {
     scrollback: Vec<u8>,
     exit: Option<i32>,
+    printed_at: Instant,
+    /// It stopped at a question ([`setups::waits_for_input`]) and nothing came since.
+    waiting: bool,
 }
 
 /// What a terminal is for: an agent (a bot, for its shell), the step, the account login profile a sign-in is for, and
@@ -58,6 +65,9 @@ struct Key {
 
 pub struct Term {
     key: Key,
+    started: Instant,
+    /// The command it runs, as shown to the user.
+    banner: Option<String>,
     input: mpsc::UnboundedSender<Input>,
     output: Mutex<Output>,
     /// `{"type":"output","data":<base64>}` and `{"type":"exit","code":n}`.
@@ -79,14 +89,46 @@ impl Term {
         (head, rx)
     }
 
-    fn push(&self, bytes: &[u8]) {
+    /// Adds `bytes` to the output; answers whether that ended a wait for input.
+    fn push(&self, bytes: &[u8]) -> bool {
         let mut out = self.output.locked();
+        out.printed_at = Instant::now();
+        let answered = std::mem::take(&mut out.waiting);
         out.scrollback.extend_from_slice(bytes);
         if out.scrollback.len() > SCROLLBACK {
             let cut = out.scrollback.len() - SCROLLBACK;
             out.scrollback.drain(..cut);
         }
         let _ = self.events.send(json!({"type": "output", "data": B64.encode(bytes)}));
+        answered
+    }
+
+    /// Notes that the output has stopped at a question; answers whether that is new.
+    fn check_waiting(&self, now: Instant) -> bool {
+        let mut out = self.output.locked();
+        if out.exit.is_some() || out.waiting || !setups::waits_for_input(&out.scrollback, out.printed_at, now) {
+            return false;
+        }
+        out.waiting = true;
+        true
+    }
+
+    /// Whether it runs on its own: an install, which keeps going without a client.
+    fn is_setup(&self) -> bool {
+        matches!(self.key.step, Step::Install | Step::Node)
+    }
+
+    fn setup(&self, id: &str) -> Setup {
+        let out = self.output.locked();
+        Setup {
+            backend: self.key.agent.clone(),
+            step: self.key.step,
+            term: id.to_owned(),
+            command: self.banner.as_deref().map(setups::shown_command).unwrap_or_default(),
+            state: SetupState::of(out.exit, out.waiting),
+            code: out.exit,
+            elapsed: self.started.elapsed().as_secs(),
+        }
     }
 
     fn finish(&self, code: i32) {
@@ -95,23 +137,60 @@ impl Term {
     }
 }
 
-#[derive(Default)]
-pub struct Terms(Mutex<HashMap<String, Arc<Term>>>);
+pub struct Terms {
+    open: Mutex<HashMap<String, Arc<Term>>>,
+    /// The hub's event stream, for `agentSetups`.
+    events: broadcast::Sender<Value>,
+    /// Each install as it ends.
+    finished: broadcast::Sender<Finished>,
+}
+
+impl Default for Terms {
+    fn default() -> Self {
+        Self::new(broadcast::channel(16).0)
+    }
+}
 
 impl Terms {
+    pub fn new(events: broadcast::Sender<Value>) -> Self {
+        Self { open: Mutex::default(), events, finished: broadcast::channel(16).0 }
+    }
+
+    fn locked_open(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Term>>> {
+        self.open.locked()
+    }
+
+    /// Every install running or recently ended, oldest first: what `agentSetups` carries.
+    pub fn setups(&self) -> Vec<Setup> {
+        let mut setups: Vec<(Instant, Setup)> =
+            self.locked_open().iter().filter(|(_, t)| t.is_setup()).map(|(id, t)| (t.started, t.setup(id))).collect();
+        setups.sort_by_key(|(started, _)| *started);
+        setups.into_iter().map(|(_, setup)| setup).collect()
+    }
+
+    /// Installs as they end, for analytics.
+    pub fn subscribe_finished(&self) -> broadcast::Receiver<Finished> {
+        self.finished.subscribe()
+    }
+
+    /// Tells every client where the installs stand.
+    fn emit_setups(&self) {
+        let _ = self.events.send(json!({"type": "agentSetups", "setups": self.setups()}));
+    }
+
     /// A setup still running: a bot's shell stays open as long as its tab does, and holds nothing up.
     pub fn busy(&self) -> bool {
-        self.0.locked().values().any(|term| term.key.step != Step::Shell && term.output.locked().exit.is_none())
+        self.locked_open().values().any(|term| term.key.step != Step::Shell && term.output.locked().exit.is_none())
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<Term>> {
-        self.0.locked().get(id).cloned()
+        self.locked_open().get(id).cloned()
     }
 
     /// Whether a sign-in to login profile `id` is open.
     pub fn signing_in(&self, id: &str) -> bool {
         let open = |term: &Arc<Term>| term.key.profile.as_deref() == Some(id) && term.output.locked().exit.is_none();
-        self.0.locked().values().any(open)
+        self.locked_open().values().any(open)
     }
 
     /// Runs `command`, which signs `backend`'s account login profile `id` in, or returns the one already running.
@@ -193,10 +272,13 @@ impl Terms {
         cols: u16,
         rows: u16,
     ) -> Result<String> {
-        let mut map = self.0.locked();
+        let mut map = self.locked_open();
+        // One at a time: a second ask, from this client or another, gets the one already running.
         if let Some((id, _)) = map.iter().find(|(_, t)| t.key == key && t.output.locked().exit.is_none()) {
             return Ok(id.clone());
         }
+        // Trying again takes the place of the run that ended.
+        map.retain(|_, t| t.key != key);
         let PtyPair { master, slave } = native_pty_system().openpty(size(cols, rows))?;
         builder.env("TERM", "xterm-256color");
         builder.env("COLORTERM", "truecolor");
@@ -207,8 +289,10 @@ impl Terms {
         let (tx, rx) = mpsc::unbounded_channel();
         let term = Arc::new(Term {
             key,
+            started: Instant::now(),
+            banner: banner.map(str::to_owned),
             input: tx,
-            output: Mutex::new(Output { scrollback: vec![], exit: None }),
+            output: Mutex::new(Output { scrollback: vec![], exit: None, printed_at: Instant::now(), waiting: false }),
             events: broadcast::channel(256).0,
         });
         if let Some(command) = banner {
@@ -217,7 +301,12 @@ impl Terms {
         let id = uuid::Uuid::new_v4().to_string();
         map.insert(id.clone(), term.clone());
         tracing::info!(backend = term.key.agent, step = ?term.key.step, term = %id, "setup terminal started");
+        let setup = term.is_setup();
         tokio::spawn(run(self.clone(), id.clone(), term, master, child, rx));
+        drop(map);
+        if setup {
+            self.emit_setups();
+        }
         Ok(id)
     }
 
@@ -230,15 +319,20 @@ impl Terms {
         self.send(id, Input::Resize(cols, rows))
     }
 
+    /// Ends terminal `id`: an install only when the user stops it, never because a client left.
     pub fn close(&self, id: &str) {
-        if let Some(t) = self.0.locked().remove(id) {
+        let removed = self.locked_open().remove(id);
+        if let Some(t) = removed {
             let _ = t.input.send(Input::Kill);
+            if t.is_setup() {
+                self.emit_setups();
+            }
         }
     }
 
     /// Ends the shells drawn in the app's tab `tab`, one for each bot it was shown for.
     pub fn close_shells(&self, tab: &str) {
-        self.0.locked().retain(|_, t| {
+        self.locked_open().retain(|_, t| {
             let shell = t.key.step == Step::Shell && t.key.tab.as_deref() == Some(tab);
             if shell {
                 let _ = t.input.send(Input::Kill);
@@ -253,6 +347,29 @@ impl Terms {
         let _ = t.input.send(input);
         Ok(())
     }
+}
+
+/// Reports each install as it ends (`agent_setup_finished`), for as long as the host runs.
+pub fn report_finished(hub: &Arc<crate::hub::Hub>) {
+    let mut finished = hub.terms.subscribe_finished();
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        loop {
+            match finished.recv().await {
+                Ok(f) => {
+                    let mut props = serde_json::Map::new();
+                    props.insert("step".into(), json!(f.step));
+                    props.insert("outcome".into(), f.state.analytics_outcome().into());
+                    if !f.backend.is_empty() {
+                        props.insert("agent".into(), f.backend.into());
+                    }
+                    crate::analytics::capture(&hub, crate::analytics::Event::AgentSetupFinished, props);
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 /// Windows' pseudo console asks where the cursor is (`ESC[6n`) before the program starts,
@@ -321,26 +438,38 @@ async fn run(
     };
     let mut pump = {
         let term = term.clone();
+        let terms = terms.clone();
         tokio::task::spawn_blocking(move || {
             let mut buf = vec![0u8; 16 * 1024];
             let mut answered = !cfg!(windows);
             // EOF or an error once the child and its children are gone.
             while let Ok(n @ 1..) = reader.read(&mut buf) {
-                match without_cursor_query(&buf[..n]).filter(|_| !answered) {
+                let answered_wait = match without_cursor_query(&buf[..n]).filter(|_| !answered) {
                     Some(rest) => {
                         answered = true;
                         let _ = term.input.send(Input::Data(CURSOR_REPLY.to_vec()));
-                        term.push(&rest);
+                        term.push(&rest)
                     }
                     None => term.push(&buf[..n]),
+                };
+                if answered_wait && term.is_setup() {
+                    terms.emit_setups();
                 }
             }
         })
     };
     let mut wait = tokio::task::spawn_blocking(move || child.wait());
+    // An install that stopped at a question is told to the apps, so someone comes to answer it.
+    let mut look = tokio::time::interval(Duration::from_secs(1));
     let status = loop {
         tokio::select! {
             status = &mut wait => break status,
+            _ = look.tick(), if term.is_setup() => {
+                if term.check_waiting(Instant::now()) {
+                    tracing::info!(term = %id, "setup terminal waits for input");
+                    terms.emit_setups();
+                }
+            }
             input = rx.recv() => match input {
                 // Keystrokes are small; a PTY takes them without blocking.
                 Some(Input::Data(bytes)) => {
@@ -372,8 +501,17 @@ async fn run(
         backends::clear_prompt_refused(term.key.profile.as_deref().unwrap_or(&term.key.agent));
     }
     term.finish(code);
+    if term.is_setup() {
+        let state = SetupState::of(Some(code), false);
+        let _ = terms.finished.send(Finished { backend: term.key.agent.clone(), step: term.key.step, state });
+        terms.emit_setups();
+    }
     tokio::time::sleep(LINGER).await;
-    terms.0.locked().remove(&id);
+    // Unless a new run of the same step took its place already.
+    let ended = terms.locked_open().remove(&id).is_some();
+    if ended && term.is_setup() {
+        terms.emit_setups();
+    }
 }
 
 #[cfg(test)]
@@ -422,6 +560,89 @@ mod tests {
         let (head, _) = term.attach();
         let text = String::from_utf8(B64.decode(head[0]["data"].as_str().unwrap()).unwrap()).unwrap();
         assert!(text.contains("tty") && text.contains("got-hi"), "{text}");
+    }
+
+    /// An install with `command`, as `start` runs one.
+    #[cfg(unix)]
+    fn install(terms: &Arc<Terms>, agent: &str, command: &str) -> String {
+        let key = Key { agent: agent.into(), step: Step::Install, profile: None, tab: None };
+        terms.spawn(key, command_line(command), Some(command), home(), 80, 24).unwrap()
+    }
+
+    #[cfg(unix)]
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    #[cfg(unix)]
+    fn state(terms: &Terms, agent: &str) -> Option<SetupState> {
+        terms.setups().into_iter().find(|s| s.backend == agent).map(|s| s.state)
+    }
+
+    /// An install keeps going with nobody attached, a second start while it runs is the same one, and attaching again
+    /// shows everything it printed; the apps hear each change.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_install_runs_on_without_its_client() {
+        let (events, mut emitted) = broadcast::channel(64);
+        let terms = Arc::new(Terms::new(events));
+        let id = install(&terms, "a", "echo first; sleep 1; echo second");
+        assert_eq!(install(&terms, "a", "echo another"), id, "no second install while one runs");
+        assert_eq!(state(&terms, "a"), Some(SetupState::Running));
+        // The sheet attaches, then closes: its receiver goes, the install doesn't.
+        drop(terms.get(&id).unwrap().attach());
+        until("the install to end", || state(&terms, "a") == Some(SetupState::Done)).await;
+        let (head, _) = terms.get(&id).unwrap().attach();
+        let text = String::from_utf8(B64.decode(head[0]["data"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(text.contains("first") && text.contains("second"), "{text}");
+        assert_eq!(head[1], json!({"type": "exit", "code": 0}));
+        let mut states = vec![];
+        while let Ok(v) = emitted.try_recv() {
+            states.push(v["setups"][0]["state"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(states.first().map(String::as_str), Some("running"));
+        assert_eq!(states.last().map(String::as_str), Some("done"));
+    }
+
+    /// A failed install says so with its code and keeps its log; trying again takes its place.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_install_keeps_its_log_until_tried_again() {
+        let terms = Arc::new(Terms::default());
+        let id = install(&terms, "b", "echo npm error 404; exit 3");
+        until("the install to fail", || state(&terms, "b") == Some(SetupState::Failed)).await;
+        let failed = terms.setups().into_iter().find(|s| s.backend == "b").unwrap();
+        assert_eq!((failed.term.as_str(), failed.code), (id.as_str(), Some(3)));
+        let (head, _) = terms.get(&id).unwrap().attach();
+        assert!(
+            String::from_utf8(B64.decode(head[0]["data"].as_str().unwrap()).unwrap())
+                .unwrap()
+                .contains("npm error 404")
+        );
+        let again = install(&terms, "b", "exit 0");
+        assert_ne!(again, id);
+        assert!(terms.get(&id).is_none(), "the failed run makes way");
+        assert_eq!(terms.setups().len(), 1);
+    }
+
+    /// An install that stops at a question needs the user, until it prints again; stopping it takes it off the list.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_install_waiting_on_a_question_needs_input() {
+        let terms = Arc::new(Terms::default());
+        let id = install(&terms, "c", "printf 'Ok to proceed? (y) '; read x; echo got-$x; sleep 2");
+        until("the question", || state(&terms, "c") == Some(SetupState::NeedsInput)).await;
+        terms.write(&id, &B64.encode("y\n")).unwrap();
+        until("the answer", || state(&terms, "c") == Some(SetupState::Running)).await;
+        terms.close(&id);
+        assert_eq!(state(&terms, "c"), None);
+        assert!(!terms.busy());
     }
 
     /// A bot's shell opens in its folder, a second open for the same tab while it runs is the same terminal, another tab

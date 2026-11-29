@@ -194,7 +194,8 @@ impl App {
         if let Some(m) = method {
             body["method"] = m.into();
         }
-        self.sheet("agentSetup", body, Reply::Setup(None));
+        let install = matches!(step, "install" | "node");
+        self.sheet("agentSetup", body, Reply::Setup { login_profile: None, install });
         self.flash("Opening the terminal…");
     }
 
@@ -229,7 +230,7 @@ impl App {
         let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
         let body =
             json!({"backend": backend, "step": "login", "loginProfile": login_profile, "cols": cols, "rows": rows});
-        self.sheet("agentSetup", body, Reply::Setup(Some(login_profile.to_owned())));
+        self.sheet("agentSetup", body, Reply::Setup { login_profile: Some(login_profile.to_owned()), install: false });
         self.flash("Opening the terminal…");
     }
 
@@ -258,7 +259,12 @@ impl App {
             return;
         }
         if ctrl(k) && matches!(k.code, KeyCode::Char(']' | '5')) {
-            self.call("termClose", json!({"term": id}), After::Nothing);
+            // An install runs on without the screen (its row says how it goes); a sign-in ends with it.
+            if sh.install {
+                self.flash("Still installing on this computer. Its row says when it's done.");
+            } else {
+                self.call("termClose", json!({"term": id}), After::Nothing);
+            }
             self.close_shell();
             return;
         }
@@ -306,6 +312,10 @@ impl App {
     fn close_shell(&mut self) {
         let Some(sh) = self.shell.take() else { return };
         self.call("refreshBackends", json!({}), After::Backends);
+        // An install still running has changed nothing yet; its end reads the agents again.
+        if sh.install && sh.exited.is_none() {
+            return;
+        }
         if let Some(Overlay::Agent(a)) = self.overlays.last_mut() {
             a.busy = true;
             match sh.login_profile {

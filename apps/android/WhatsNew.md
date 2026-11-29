@@ -17,12 +17,14 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
 - 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
+- 安裝代理時可以關掉畫面，會在電腦上繼續安裝；安裝畫面更清楚，失敗可以重試。
 
 ### en-US
-- Background work in a thread shows in a capsule above the message box; Claude Code then replies with its report.
-- The folder picker groups recent folders in one card and has Cancel.
-- Effort in the model picker has a menu of its levels and Default; Fast mode is a switch.
+- A thread's background work shows in a capsule above the message box.
+- The folder picker keeps recent folders in one card.
+- Model picker: an Effort menu, and Fast mode is a switch.
 - A bot-less thread in a folder Codync made shows Own folder, not an ID.
-- New replies no longer overlap the message box while you type.
-- Extensions has a Login profiles section; agent sign-in has Copy link and Paste.
-- `/side` and a question asks a busy bot about its progress (Claude Code bots).
+- New replies no longer overlap the message box.
+- Extensions has Login profiles; agent sign-in has Copy link and Paste.
+- `/side` asks a busy Claude Code bot about its progress.
+- Agent installs keep going with their screen closed.

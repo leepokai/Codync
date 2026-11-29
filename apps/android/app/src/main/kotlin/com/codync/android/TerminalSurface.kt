@@ -70,10 +70,11 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
     }
 }
 
+/** [focusOnReady]: it takes the keys once loaded (a sign-in); an install's log, folded at first, doesn't. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable internal fun TerminalSurface(modifier: Modifier, ready: (TerminalRenderer) -> Unit,
     input: (ByteArray) -> Unit, resized: (Int, Int) -> Unit, failure: () -> Unit,
-    openLink: (Uri) -> Unit = {}, copy: (String) -> Unit = {}, created: (TerminalRenderer) -> Unit = {}) {
+    openLink: (Uri) -> Unit = {}, copy: (String) -> Unit = {}, created: (TerminalRenderer) -> Unit = {}, focusOnReady: Boolean = true) {
     val context = LocalContext.current
     val accessibility = context.getSystemService(AccessibilityManager::class.java)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -106,7 +107,7 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
         fun main(block: () -> Unit) { view.post { if (!closed.get()) block() } }
         val bridge = object {
             @JavascriptInterface fun screenReaderEnabled(): Boolean = screenReader.get()
-            @JavascriptInterface fun ready() = main { renderer.focus(); onReady(renderer) }
+            @JavascriptInterface fun ready() = main { if (focusOnReady) renderer.focus(); onReady(renderer) }
             @JavascriptInterface fun failed() = main { onFailure() }
             @JavascriptInterface fun resized(cols: Int, rows: Int) = main { if (cols in 20..500 && rows in 4..500) onResize(cols, rows) }
             @JavascriptInterface fun written(id: Int) = main { renderer.written(id) }

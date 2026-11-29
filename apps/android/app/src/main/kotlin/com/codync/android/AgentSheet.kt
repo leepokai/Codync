@@ -36,10 +36,12 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentAuth
 import com.codync.android.core.AgentAuthMethod
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.AgentSetup
 import com.codync.android.core.LinkState
 import com.codync.android.core.LoginProfile
 import com.codync.android.core.LoginProfileKind
 import com.codync.android.core.WireJson
+import com.codync.android.core.latest
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -71,10 +73,10 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
  * on Node and the computer has none, then sign in. `recheck` (a chat's sign-in request) asks the
  * agent again however signed in it looked. `openLoginProfile`: the request is for that login profile, so its
  * sign-in opens (a terminal, or the agent's own browser sign-in) or, for an API key one, its key form, not a check of the
- * computer's own login.
+ * computer's own login. `opensInstall`: it opens on its install's progress (a notice in Extensions).
  */
 @Composable internal fun AgentSheet(initial: AgentBackend, state: AppState, store: AppStore, recheck: Boolean = false, openLoginProfile: String? = null,
-    opensLogins: Boolean = false) {
+    opensLogins: Boolean = false, opensInstall: Boolean = false) {
     val scope = rememberCoroutineScope()
     val backend = agentBackends(state).firstOrNull { it.id == initial.id } ?: initial
     // One this app hasn't heard of yet (added from another app) opens nothing: its kind isn't known.
@@ -82,8 +84,12 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
     val opensKeys = asked?.kind == LoginProfileKind.ApiKey
     var route by remember {
         mutableStateOf<SetupRoute?>(asked?.let { if (opensKeys) SetupRoute.ProfileKeys(it) else if (initial.signsInBrowser) null else SetupRoute.Login(loginProfile = it.id) }
-            ?: SetupRoute.Logins.takeIf { opensLogins && initial.loginProfiles != null })
+            ?: SetupRoute.Logins.takeIf { opensLogins && initial.loginProfiles != null }
+            ?: (if (initial.needsNode && state.agentSetups.latest("install", initial.id) == null) SetupRoute.Node else SetupRoute.Install)
+                .takeIf { opensInstall })
     }
+    val installing = state.agentSetups.latest("install", backend.id)
+    val addingNode = state.agentSetups.latest("node", backend.id)
     // The login profile whose browser sign-in this sheet was opened for, until that has started.
     var signInNow by remember { mutableStateOf(asked?.id?.takeIf { initial.signsInBrowser && !opensKeys }) }
     var auth by remember { mutableStateOf<AgentAuth?>(null) }
@@ -118,7 +124,10 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         when (left) {
             is SetupRoute.Login -> if (left.loginProfile != null) checkLoginProfile(left.loginProfile) else check()
             SetupRoute.Logins, is SetupRoute.ProfileKeys -> {}
-            null, SetupRoute.Install, SetupRoute.Node, is SetupRoute.Keys -> check()
+            // An install still running has changed nothing yet; its end reads the agents again.
+            SetupRoute.Install -> if (installing?.isLive != true) check()
+            SetupRoute.Node -> if (addingNode?.isLive != true) check()
+            null, is SetupRoute.Keys -> check()
         }
     }
     AnimatedContent(route, transitionSpec = {
@@ -129,7 +138,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         when (shown) {
             null -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 ModalHeader(backend.name)
-                Overview(backend, auth, checking, authenticating, error, state, store, { route = it }, ::check, asked?.id, signInNow, { signInNow = null }) { method ->
+                Overview(backend, auth, checking, authenticating, error, state, store, installing, addingNode, { route = it }, ::check, asked?.id, signInNow, { signInNow = null }) { method ->
                     authenticating = method.id
                     scope.launch {
                         try { auth = store.agentAuthenticate(backend.id, method.id); error = null }
@@ -147,15 +156,15 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
                 CardForm(Modifier.weight(1f)) { AgentLogins(backend, state, store, back) }
             }
             is SetupRoute.Keys -> AgentKeysForm(backend, shown.method, auth?.savedEnv.orEmpty(), state, store, back) { auth = it }
-            SetupRoute.Install -> SetupTerminal(backend, "install", null, state, store, null, back)
-            SetupRoute.Node -> SetupTerminal(null, "node", null, state, store, null, back)
-            is SetupRoute.Login -> SetupTerminal(backend, "login", shown.method, state, store, shown.loginProfile, back)
+            SetupRoute.Install -> InstallSheet(backend, "install", state, store, back)
+            SetupRoute.Node -> InstallSheet(null, "node", state, store, back)
+            is SetupRoute.Login -> SetupTerminal(backend, shown.method, state, store, shown.loginProfile, back)
         }
     }
 }
 
 @Composable private fun Overview(backend: AgentBackend, auth: AgentAuth?, checking: Boolean, authenticating: String?, error: String?, state: AppState,
-    store: AppStore, go: (SetupRoute) -> Unit, check: () -> Unit, asked: String?, signInNow: String?, signInStarted: () -> Unit, authenticate: (AgentAuthMethod) -> Unit) {
+    store: AppStore, installing: AgentSetup?, addingNode: AgentSetup?, go: (SetupRoute) -> Unit, check: () -> Unit, asked: String?, signInNow: String?, signInStarted: () -> Unit, authenticate: (AgentAuthMethod) -> Unit) {
     val host = state.hostName
     val signedIn = auth?.signedIn ?: backend.signedIn
     val curated = backend.curated
@@ -178,14 +187,26 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         }
         if (curated) CardSection {
             row {
-                SetupStepRow(1, "Install", if (backend.installed) "Installed on $host." else if (backend.canInstall) "Runs the official installer on $host." else backend.installHint,
-                    backend.installed, ("Install" to { go(SetupRoute.Install) }).takeIf { !backend.installed && backend.canInstall })
+                val detail = when {
+                    backend.installed -> "Installed on $host."
+                    installing?.isLive == true -> progress(installing)
+                    installing?.state == AgentSetup.State.Failed -> "Couldn't install"
+                    backend.canInstall -> "Runs the official installer on $host."
+                    else -> backend.installHint
+                }
+                val label = if (installing?.isLive == true) "Show" else if (installing?.state == AgentSetup.State.Failed) "Details" else "Install"
+                SetupStepRow(1, "Install", detail, backend.installed, (label to { go(SetupRoute.Install) }).takeIf { !backend.installed && backend.canInstall })
             }
         }
         if (backend.node != null) CardSection {
             row {
-                SetupStepRow(if (curated) 2 else 1, "Node.js", if (backend.needsNode) "${backend.name} runs on Node.js. Codync adds its own copy." else "Added on $host.",
-                    !backend.needsNode, ("Add" to { go(SetupRoute.Node) }).takeIf { backend.needsNode })
+                val detail = when {
+                    !backend.needsNode -> "Added on $host."
+                    addingNode?.isLive == true -> progress(addingNode)
+                    else -> "${backend.name} runs on Node.js. Codync adds its own copy."
+                }
+                SetupStepRow(if (curated) 2 else 1, "Node.js", detail, !backend.needsNode,
+                    ((if (addingNode?.isLive == true) "Show" else "Add") to { go(SetupRoute.Node) }).takeIf { backend.needsNode })
             }
         }
         val agentMethods = auth?.methods.orEmpty().any { it.kind == "agent" || it.kind == null }
@@ -247,6 +268,9 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         error?.let { CardSection { row { SelectionContainer { ErrorRow(it) } } } }
     }
 }
+
+/** An install step's line while it runs on its own. */
+private fun progress(setup: AgentSetup?): String = if (setup?.state == AgentSetup.State.NeedsInput) "Needs your input" else "Installing…"
 
 /** It has run on this computer: its CLI is there, or an earlier check started it. Until then, a check can download it. */
 private fun setUp(backend: AgentBackend, auth: AgentAuth?) = backend.installed || backend.signedIn != null || auth != null

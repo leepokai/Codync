@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
+import com.codync.android.core.latest
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -82,6 +83,8 @@ import kotlinx.coroutines.launch
     var writingSkill by remember { mutableStateOf(false) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
     var agent by remember { mutableStateOf<AgentBackend?>(null) }
+    // The agent sheet opens on its install's progress (from a notice).
+    var agentInstall by remember { mutableStateOf(false) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(ExtensionSection.Agents) }
@@ -101,10 +104,14 @@ import kotlinx.coroutines.launch
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
-    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills || (section == ExtensionSection.Agents && needsNode)
+    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
+        (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
     // Each section opens at its top.
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
+        if (section == ExtensionSection.Agents) SetupNotices(state, store) { b ->
+            if (b != null) { agentInstall = true; agent = b } else { addingNode = true }
+        }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
         if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
@@ -118,7 +125,10 @@ import kotlinx.coroutines.launch
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (backend in row) AgentCard(backend, Modifier.weight(1f)) { agent = backend }
+                    for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) {
+                        agentInstall = false
+                        agent = backend
+                    }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
@@ -193,7 +203,7 @@ import kotlinx.coroutines.launch
                             SourceLine()
                         }
                     }
-                    if (pinned) item { Box(Modifier.padding(bottom = 12.dp)) { Pins() } }
+                    if (pinned) item { Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Pins() } }
                     lists()
                     item { Foot() }
                 } }
@@ -208,8 +218,8 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(writingSkill, { writingSkill = false }) { NewSkillSheet(store) }
-    CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store) }
-    CodyncSheet(addingNode, { addingNode = false }) { SetupTerminal(null, "node", null, state, store) { addingNode = false } }
+    CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store, opensInstall = agentInstall) }
+    CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
 
 /** The computer it all lives on, credentials beside the title, and the way to what's installed. */

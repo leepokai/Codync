@@ -3,12 +3,10 @@ import SwiftTerm
 import SwiftUI
 import UIKit
 
-/// Installing or signing in to an agent, or adding Node.js, live: the command runs in a
-/// terminal on the computer and this screen is that terminal (links open here).
+/// Signing in to an agent, live: the command runs in a terminal on the computer and this screen is that terminal
+/// (links open here). Installs have their own sheet (InstallSheet.swift), since they run on without it.
 struct SetupTerminalView: View {
-    /// Nil only for the `node` step, which belongs to the computer.
-    let backend: Backend?
-    let step: SetupStep
+    let backend: Backend
     /// A terminal sign-in method the agent offered; nil runs Codync's own command.
     var method: AuthMethod?
     /// The login profile a `login` signs in; nil for the computer's own.
@@ -20,14 +18,7 @@ struct SetupTerminalView: View {
     @State private var session = TermSession()
     @State private var copied = false
 
-    private var title: String {
-        let name = backend?.name ?? "the agent"
-        switch step {
-        case .node: return "Add Node.js"
-        case .install: return "Install \(name)"
-        case .login: return method?.name ?? "Sign in to \(name)"
-        }
-    }
+    private var title: String { method?.name ?? "Sign in to \(backend.name)" }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,12 +35,12 @@ struct SetupTerminalView: View {
             TerminalSurface(session: session) { openURL($0) }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
-            if step == .login { signInKeys }
+            signInKeys
             footer
         }
         .background(Palette.background)
         .task {
-            await session.run(model, backend: backend?.id ?? "", step: step, method: method?.id, loginProfile: loginProfile)
+            await session.run(model, backend: backend.id, step: .login, method: method?.id, loginProfile: loginProfile)
             await model.refreshBackends()
         }
         .onDisappear { session.close() }
@@ -121,9 +112,12 @@ final class TermSession {
     private(set) var error: String?
     /// The sign-in link the output printed last, for Copy link.
     private(set) var link: String?
+    /// The terminal it attached to, once the computer answered.
+    private(set) var term: String?
+    /// What it printed last, for a one-line status; empty until it printed anything past its command line.
+    private(set) var latest = ""
     @ObservationIgnored weak var view: TerminalView?
     @ObservationIgnored private weak var store: BotStore?
-    @ObservationIgnored private var term: String?
     /// The latest output, read for `link`.
     @ObservationIgnored private var recent = ""
     @ObservationIgnored private var size = (cols: 80, rows: 24)
@@ -136,12 +130,17 @@ final class TermSession {
         (keyStream, keys) = AsyncStream.makeStream()
     }
 
-    func run(_ store: BotStore, backend: String, step: SetupStep, method: String?, loginProfile: String? = nil) async {
+    /// `attach`: a run the computer already has (an install, ended or not), shown instead of starting one.
+    func run(_ store: BotStore, backend: String, step: SetupStep, method: String?, loginProfile: String? = nil, attach: String? = nil) async {
         self.store = store
         guard let client = store.client else { return }
         let term: String
         do {
-            term = try await client.agentSetup(backend: backend, step: step, method: method, loginProfile: loginProfile, cols: size.cols, rows: size.rows)
+            if let attach {
+                term = attach
+            } else {
+                term = try await client.agentSetup(backend: backend, step: step, method: method, loginProfile: loginProfile, cols: size.cols, rows: size.rows)
+            }
         } catch {
             self.error = error.localizedDescription
             Analytics.shared.capture(.setupTerminalFailed(.start))
@@ -205,7 +204,12 @@ final class TermSession {
     private func read(_ data: Data) {
         recent = String((recent + String(decoding: data, as: UTF8.self)).suffix(32_000))
         if let found = SignInLink.find(in: recent) { link = found }
+        let line = TermText.lastLine(recent)
+        if line != latest { latest = line }
     }
+
+    /// Everything it printed (the latest 32 000 characters), as plain text: Copy log.
+    var plainLog: String { TermText.plain(recent) }
 
     func type(_ bytes: ArraySlice<UInt8>) {
         guard exitCode == nil else { return }
@@ -236,21 +240,33 @@ final class TermSession {
 
     /// Leaving the screen ends whatever is still running.
     func close() {
-        keys.finish()
-        typing?.cancel()
+        leave()
         guard exitCode == nil, let client = store?.client, let term else { return }
         Task { try? await client.termClose(term) }
+    }
+
+    /// Leaving the screen of an install, which runs on without it.
+    func leave() {
+        keys.finish()
+        typing?.cancel()
+    }
+
+    /// Gives the keys to the terminal, to answer a question.
+    func focus() {
+        _ = view?.becomeFirstResponder()
     }
 }
 
 // MARK: - SwiftTerm bridge
 
-private final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
+final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
     let session: TermSession
+    let background: SwiftUI.Color
     let open: (URL) -> Void
 
-    init(session: TermSession, open: @escaping (URL) -> Void) {
+    init(session: TermSession, background: SwiftUI.Color, open: @escaping (URL) -> Void) {
         self.session = session
+        self.background = background
         self.open = open
     }
 
@@ -258,7 +274,7 @@ private final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelega
         let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         view.terminalDelegate = self
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        view.nativeBackgroundColor = UIColor(Palette.background)
+        view.nativeBackgroundColor = UIColor(background)
         view.nativeForegroundColor = UIColor(Palette.text)
         view.keyboardDismissMode = .interactive
         session.view = view
@@ -285,17 +301,39 @@ private final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelega
     }
 }
 
-private struct TerminalSurface: UIViewRepresentable {
+struct TerminalSurface: UIViewRepresentable {
     let session: TermSession
+    /// Takes the keys as it appears (a sign-in); an install's log, folded at first, doesn't.
+    var focusOnOpen = true
+    /// The ground it is drawn on: the sheet's, or the well an install's log sits in.
+    var background = Palette.background
     let open: (URL) -> Void
 
-    func makeCoordinator() -> TerminalBridge { TerminalBridge(session: session, open: open) }
+    func makeCoordinator() -> TerminalBridge { TerminalBridge(session: session, background: background, open: open) }
 
     func makeUIView(context: Context) -> TerminalView {
         let view = context.coordinator.make()
-        Task { @MainActor in context.coordinator.focus(view) }
+        if focusOnOpen { Task { @MainActor in context.coordinator.focus(view) } }
         return view
     }
 
     func updateUIView(_ view: TerminalView, context: Context) {}
+}
+
+/// Terminal output read as text: escapes (colors, cursor moves, titles) taken out.
+enum TermText {
+    static func plain(_ raw: String) -> String {
+        let stripped = raw.replacing(/\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]/, with: "")
+        // A carriage return draws the line again from its start: keep what is drawn last.
+        return stripped.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in line.split(separator: "\r").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? "" }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The last line with words on it, besides the `$ command` an install starts with: a spinner's frame says nothing.
+    static func lastLine(_ raw: String) -> String {
+        let lines = plain(raw).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return lines.last { line in !line.hasPrefix("$ ") && line.unicodeScalars.contains { CharacterSet.letters.contains($0) } } ?? ""
+    }
 }

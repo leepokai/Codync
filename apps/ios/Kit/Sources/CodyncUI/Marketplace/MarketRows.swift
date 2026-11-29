@@ -13,9 +13,15 @@ struct ItemGrid<Content: View>: View {
 struct AgentCard: View {
     let backend: Backend
     let action: () -> Void
+    @Environment(BotStore.self) private var model
     @State private var hovering = false
 
+    private var install: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
+
     private var status: String {
+        if install?.state == .needsInput { return "Needs your input" }
+        if install?.state == .running { return "Installing…" }
+        if install?.state == .failed, backend.installed != true { return "Couldn't install" }
         if backend.installed != true, backend.curated == true { return "Not installed" }
         if backend.needsNode { return "Needs Node.js" }
         if backend.installed != true { return "Sets up on first use" }
@@ -30,10 +36,17 @@ struct AgentCard: View {
                     .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 VStack(spacing: 2) {
                     Text(backend.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                    Text(L10n.tr(status))
-                        .font(.caption)
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        if install?.state == .running {
+                            ThinkingOrb(size: 11, color: Palette.secondary).accessibilityHidden(true)
+                        } else if install?.state == .needsInput {
+                            Image(systemName: "exclamationmark.bubble.fill").font(.caption2).foregroundStyle(Palette.attention).accessibilityHidden(true)
+                        }
+                        Text(L10n.tr(status))
+                            .font(.caption)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity)

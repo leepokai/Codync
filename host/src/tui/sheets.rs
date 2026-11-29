@@ -3,6 +3,7 @@
 // Drawing code reads best with x / y / w / t (theme) / r (rect).
 #![allow(clippy::many_single_char_names, clippy::similar_names)]
 
+use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -232,10 +233,14 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         }
         let base = row(buf, inner, y, i == a.cursor);
         let (icon, title, detail) = match rw {
-            SetupRow::Install => ("↓", "Install".to_owned(), format!("Runs the official installer on {}.", app.host)),
-            SetupRow::Node => {
-                ("↓", "Add Node.js".to_owned(), format!("{name} runs on Node.js. Codync adds its own copy."))
-            }
+            SetupRow::Install => match setup_status(app.setup_of(&a.backend, "install")) {
+                Some(status) => ("↓", "Install".to_owned(), status.to_owned()),
+                None => ("↓", "Install".to_owned(), format!("Runs the official installer on {}.", app.host)),
+            },
+            SetupRow::Node => match setup_status(app.setup_of(&a.backend, "node")) {
+                Some(status) => ("↓", "Add Node.js".to_owned(), status.to_owned()),
+                None => ("↓", "Add Node.js".to_owned(), format!("{name} runs on Node.js. Codync adds its own copy.")),
+            },
             SetupRow::Login => ("›_", "Sign in".to_owned(), format!("In a terminal on {}.", app.host)),
             SetupRow::Method(m) => {
                 let (icon, fallback) = match s(m, "kind") {

@@ -191,6 +191,7 @@ impl Hub {
         crate::agent::init_runtime();
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
+        let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
         Arc::new(Self {
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
@@ -224,7 +225,7 @@ impl Hub {
             cloud_synced: AtomicBool::new(false),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
-            terms: Arc::default(),
+            terms,
             model_lists: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
@@ -254,6 +255,7 @@ impl Hub {
         crate::routines::start(self);
         crate::workflows::start(self);
         crate::analytics::start(self);
+        crate::agent::term::report_finished(self);
         Ok(())
     }
 

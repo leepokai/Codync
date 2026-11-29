@@ -44,15 +44,14 @@ import java.util.UUID
 import kotlinx.coroutines.delay
 
 /**
- * Installing or signing in to an agent, or adding Node.js, live (iOS `SetupTerminalView`): the
- * command runs in a terminal on the computer and this screen is that terminal (links open here).
- * `backend` is null only for the `node` step, which belongs to the computer. `loginProfile` is the login profile a
- * sign-in is for; none signs in the computer's own login.
+ * Signing in to an agent, live (iOS `SetupTerminalView`): the command runs in a terminal on the computer and this screen
+ * is that terminal (links open here). Installs have their own sheet (InstallSheet.kt), since they run on without it.
+ * `loginProfile` is the login profile a sign-in is for; none signs in the computer's own login.
  */
-@Composable internal fun SetupTerminal(backend: AgentBackend?, step: String, method: AgentAuthMethod?, state: AppState, store: AppStore,
+@Composable internal fun SetupTerminal(backend: AgentBackend, method: AgentAuthMethod?, state: AppState, store: AppStore,
     loginProfile: String? = null, back: () -> Unit) {
     val owner = rememberSaveable { UUID.randomUUID().toString() }
-    val session = remember(owner) { store.setupTerminal(owner, backend?.id.orEmpty(), step, method?.id, loginProfile) }
+    val session = remember(owner) { store.setupTerminal(owner, backend.id, "login", method?.id, loginProfile) }
     val status by session.state.collectAsState()
     var renderer by remember { mutableStateOf<TerminalRenderer?>(null) }
     var renderError by remember { mutableStateOf(false) }
@@ -71,8 +70,7 @@ import kotlinx.coroutines.delay
         }
     }
     BackHandler(onBack = leave)
-    val name = backend?.name ?: "the agent"
-    val title = when (step) { "node" -> "Add Node.js"; "install" -> "Install $name"; else -> method?.name ?: "Sign in to $name" }
+    val title = method?.name ?: "Sign in to ${backend.name}"
     val live = status.connected && status.exitCode == null && status.error == null
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
         ScreenHeader({ BackButton(leave) }, { Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
@@ -91,17 +89,15 @@ import kotlinx.coroutines.delay
         // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one
         // tap copies the one, one pastes the other.
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (step == "login") {
-                Key(if (copied) "Copied" else "Copy link", status.link != null) {
-                    val link = status.link ?: return@Key
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Sign-in link", link))
-                    Analytics.capture(AnalyticsEvent.SetupTerminalUsed("copy_link"))
-                    copied = true
-                }
-                Key("Paste", live) {
-                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    if (text.isNotEmpty()) { session.paste(text); Analytics.capture(AnalyticsEvent.SetupTerminalUsed("paste")) }
-                }
+            Key(if (copied) "Copied" else "Copy link", status.link != null) {
+                val link = status.link ?: return@Key
+                clipboard.setPrimaryClip(ClipData.newPlainText("Sign-in link", link))
+                Analytics.capture(AnalyticsEvent.SetupTerminalUsed("copy_link"))
+                copied = true
+            }
+            Key("Paste", live) {
+                val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                if (text.isNotEmpty()) { session.paste(text); Analytics.capture(AnalyticsEvent.SetupTerminalUsed("paste")) }
             }
             for ((label, bytes) in listOf("Ctrl+C" to byteArrayOf(3), "Tab" to byteArrayOf(9), "Esc" to byteArrayOf(27))) {
                 Key(label, live) { session.type(bytes) }

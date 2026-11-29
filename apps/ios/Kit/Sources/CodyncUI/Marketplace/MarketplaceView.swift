@@ -19,6 +19,8 @@ public struct MarketplaceView: View {
     @State var writingSkill = false
     @State var viewingSkill: SkillRef?
     @State var agent: Backend?
+    /// The agent sheet opens on its install's progress (from a notice).
+    @State var agentInstall = false
     @State var addingNode = false
     @State var section = ExtensionSection.agents
     @State var showInstalled = false
@@ -74,8 +76,8 @@ public struct MarketplaceView: View {
         .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
         .codyncSheet(isPresented: $writingSkill) { NewSkillSheet() }
-        .codyncSheet(item: $agent) { b in AgentSheet(initial: b) }
-        .codyncSheet(isPresented: $addingNode) { SetupTerminalView(backend: nil, step: .node) { addingNode = false } }
+        .codyncSheet(item: $agent) { b in AgentSheet(initial: b, opensInstall: agentInstall) }
+        .codyncSheet(isPresented: $addingNode) { InstallSheet(backend: nil, step: .node) { addingNode = false } }
     }
 
     private var page: some View {
@@ -197,7 +199,10 @@ public struct MarketplaceView: View {
     }
 
     func agentCard(_ b: Backend) -> some View {
-        AgentCard(backend: b) { agent = b }
+        AgentCard(backend: b) {
+            agentInstall = false
+            agent = b
+        }
     }
 
     private func loadConnectors() async {

@@ -107,12 +107,19 @@ interface TerminalSink {
 }
 /** Why a setup terminal gave up (analytics `setup_terminal_failed`). */
 enum class SetupTerminalFailure(val wire: String) { Start("start"), Reconnect("reconnect"), Gone("gone"), Input("input") }
-/** [link]: the sign-in link the output printed last, for Copy link. */
+/**
+ * [link]: the sign-in link the output printed last, for Copy link. [term]: the terminal it attached to, once the computer
+ * answered. [latest]: what it printed last, for a one-line status; empty until it printed anything past its command line.
+ */
 data class SetupTerminalState(val starting: Boolean = true, val connected: Boolean = false,
-    val exitCode: Int? = null, val error: String? = null, val failure: SetupTerminalFailure? = null, val link: String? = null)
+    val exitCode: Int? = null, val error: String? = null, val failure: SetupTerminalFailure? = null, val link: String? = null,
+    val term: String? = null, val latest: String = "")
 
-/** Screen ownership and account ownership are separate: leaving closes the PTY, rotation replays it. */
-class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupTerminalTransport) {
+/**
+ * Screen ownership and account ownership are separate: leaving closes the PTY, rotation replays it. [keepsRunning]: an
+ * install, which runs on the computer on its own, so leaving only stops watching it (its Stop closes it on purpose).
+ */
+class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupTerminalTransport, private val keepsRunning: Boolean = false) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
     private val mutableState = MutableStateFlow(SetupTerminalState())
@@ -136,7 +143,7 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
             val id = transport.setup(initial.first, initial.second)
             term = id; sentSize = initial
             if (closed) return@launch
-            mutableState.update { it.copy(starting = false) }
+            mutableState.update { it.copy(starting = false, term = id) }
             started.complete(id)
             commands.trySend(null)
             inputJob = scope.launch {
@@ -167,7 +174,7 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
             job.cancel()
             commands.close()
             while (true) { val remaining = commands.tryReceive(); if (remaining.isFailure) break; remaining.getOrNull()?.fill(0) }
-            term?.let { closeRemote(it) }
+            if (!keepsRunning) term?.let { closeRemote(it) }
         }
     }
 
@@ -210,7 +217,11 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
     private fun read(bytes: ByteArray) {
         recent = (recent + bytes.toString(Charsets.UTF_8)).takeLast(32_000)
         SignInLink.find(recent)?.let { link -> if (link != state.value.link) mutableState.update { it.copy(link = link) } }
+        val line = TermText.lastLine(recent)
+        if (line != state.value.latest) mutableState.update { it.copy(latest = line) }
     }
+    /** Everything it printed (the latest 32 000 characters), as plain text: Copy log. */
+    fun plainLog(): String = TermText.plain(recent)
     /** What the user copied (a sign-in code), typed into the terminal. */
     fun paste(text: String) { if (text.isNotEmpty()) type(text.toByteArray()) }
     fun detach(target: TerminalSink) { if (sink === target) { target.input(false); sink = null; outputJob?.cancel(); outputJob = null } }

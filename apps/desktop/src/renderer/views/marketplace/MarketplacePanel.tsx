@@ -4,6 +4,12 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AgentTile, NodeNotice } from './AgentSheet'
+import { SetupNotices } from './SetupNotices'
+import { setupFor } from '@shared/agent-setups'
+import { useStore } from '../../store/context'
+import { HStack } from '../../components/Stack'
+import { Icon } from '../../components/Icon'
+import { ThinkingOrb } from '../../components/ThinkingOrb'
 import type { ConnectorCatalog } from './connector-catalog'
 import { EXTENSION_SECTIONS, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
@@ -26,11 +32,13 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   query: string
   needsNode: boolean
   onAddNode: () => void
-  onAgent: (backend: Backend) => void
+  /** `install`: open on its install's progress. */
+  onAgent: (backend: Backend, install?: boolean) => void
 }) {
   const tr = useTr()
   return (
     <>
+      <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
       {needsNode ? <NodeNotice onAdd={onAddNode} /> : null}
       <div className="market-panel-scroll scroll-edges fade-in">
         {agents.length === 0 ? (
@@ -141,7 +149,12 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
 
 function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void }) {
   const tr = useTr()
-  const status = backend.installed !== true && backend.curated === true ? 'Not installed'
+  const store = useStore()
+  const install = setupFor(store.agentSetups, backend.id, 'install')
+  const status = install?.state === 'needsInput' ? 'Needs your input'
+    : install?.state === 'running' ? 'Installing…'
+    : install?.state === 'failed' && backend.installed !== true ? "Couldn't install"
+    : backend.installed !== true && backend.curated === true ? 'Not installed'
     : backend.node === 'missing' ? 'Needs Node.js'
     : backend.installed !== true ? 'Sets up on first use'
     : backend.signedIn === false ? 'Not signed in'
@@ -151,7 +164,12 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
       <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
       <VStack as="span" align="flex-start" gap={3} shrink>
         <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
-        <Text size="caption" tone="secondary" truncate className="agent-card-line">{tr(status)}</Text>
+        <HStack as="span" gap={5} className="agent-card-line">
+          {install?.state === 'running' ? <ThinkingOrb size={11} color="var(--secondary)" />
+            : install?.state === 'needsInput' ? <Icon name="exclamationmark.bubble.fill" size={10} color="var(--attention)" />
+            : null}
+          <Text size="caption" tone="secondary" truncate>{tr(status)}</Text>
+        </HStack>
       </VStack>
     </button>
   )

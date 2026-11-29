@@ -31,7 +31,7 @@ extension BotStore {
                     apply(event)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
-                    if case let .hello(_, _, _, _, _, catchUp) = event {
+                    if case let .hello(_, _, _, _, _, _, catchUp) = event {
                         // A host before 2.32.0 doesn't say how long its catch-up is: the held entries go first.
                         catchUpLeft = catchUp ?? 0
                     } else if catchUpLeft > 0 {
@@ -123,7 +123,7 @@ extension BotStore {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
-        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, _):
+        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
@@ -132,6 +132,8 @@ extension BotStore {
             setUsage(newUsage)
             screen = newScreen
             network = newNetwork
+            // A run that ended while this app was away is no news: only changes seen live are.
+            agentSetups = setups
             let hostRewound = hostRev < rev
             if hostRewound { rev = 0 }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
@@ -178,6 +180,8 @@ extension BotStore {
             screen = s
         case let .network(view):
             network = view
+        case let .agentSetups(setups):
+            applyAgentSetups(setups)
         case let .name(name):
             hello?.name = name
         case let .autoOrder(on):

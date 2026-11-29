@@ -296,6 +296,8 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         let inherited = before
             .filter(|_| matches!(standing, Standing::Join(_)))
             .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
+        // The project the work it follows was in: a task that goes on doesn't carry one of its own.
+        let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());
@@ -305,7 +307,8 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.worktree = inherited.or(task.worktree.take());
             // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
             if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
-                super::thread::back_to_folder(hub, cfg, task, &mut row)?;
+                let folder = folder.unwrap_or_else(|| task.folder(cfg));
+                super::thread::back_to_folder(hub, folder, &mut row)?;
             }
             plan.join.push((thread, task.clone()));
         } else {

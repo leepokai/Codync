@@ -187,9 +187,10 @@ pub(super) fn went_on(earlier: &Task) -> String {
     )
 }
 
-/// The work `task` was, what the user said about it and what it reported.
+/// The work `task` was, what the user said about it and what it reported (its last report: `result` once it ended,
+/// moved to `said` when it is reopened).
 fn done_before(task: &Task) -> String {
-    let reported = task.said.as_deref().map_or_else(
+    let reported = task.result.as_deref().or(task.said.as_deref()).map_or_else(
         || "[Codync: it ended without a report.]".to_owned(),
         |text| format!("[Codync: what you reported when it ended:]\n{}", codync_agent::acp::truncate(text, 2_000)),
     );
@@ -321,7 +322,7 @@ mod tests {
     fn a_new_session_for_work_that_goes_on_in_a_thread_is_told_the_earlier_work() {
         let earlier: Task = serde_json::from_value(json!({
             "id": "i1", "title": "Fix login", "brief": "The redirect drops the path.", "status": "done",
-            "order": 1, "createdAt": 0, "said": "Merged.",
+            "order": 1, "createdAt": 0, "result": "Merged.", "said": "An earlier round.",
         }))
         .expect("a task");
         let prompt = went_on(&earlier);

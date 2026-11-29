@@ -140,18 +140,18 @@ fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig)
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else {
-        back_to_folder(hub, owner, task, thread)?;
+        back_to_folder(hub, task.folder(owner), thread)?;
     }
     Ok(())
 }
 
-/// Moves `thread`, on `owner`'s `task`, to the task's folder when the one it works in is gone (its worktree had
-/// nothing in it and went, or its thread removed it): the folder a thread without one works in.
-pub(super) fn back_to_folder(hub: &Hub, owner: &BotConfig, task: &Task, thread: &mut BotConfig) -> Result<()> {
+/// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
+/// gone (its worktree had nothing in it and went, or its thread removed it).
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
     if Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
-    thread.cwd = task.folder(owner);
+    thread.cwd = folder;
     let _g = hub.emit_lock.locked();
     hub.store.save_bot(thread)?;
     Ok(())

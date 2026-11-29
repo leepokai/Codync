@@ -230,9 +230,10 @@ pub fn usable(worktree: &Worktree) -> bool {
 }
 
 /// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
-/// project's rules asked, or by the user): it is marked gone then.
+/// project's rules asked, or by the user): it is marked gone then. Only its root counts: one whose working subfolder
+/// went still holds its changes, and is handed on.
 pub(super) fn gone_meanwhile(worktree: &mut Worktree) -> bool {
-    let gone = worktree.left == Left::InUse && !usable(worktree);
+    let gone = worktree.left == Left::InUse && ours(worktree) && !Path::new(&worktree.path).exists();
     if gone {
         worktree.left = Left::Gone;
     }
@@ -646,9 +647,13 @@ mod tests {
         let mut kept = Some(Worktree { left: Left::Kept, ..in_use.clone() });
         assert!(hand_on(&mut kept).is_none() && kept.is_some_and(|w| w.left == Left::Kept), "only one in use");
         std::fs::create_dir_all(&dir).expect("its folder");
-        let mut there = Some(in_use);
+        let mut there = Some(in_use.clone());
         assert_eq!(hand_on(&mut there).map(|w| w.left), Some(Left::InUse));
         assert!(there.is_none(), "handed on");
+        // Only its working subfolder went: its root and changes are there, so it is handed on.
+        let sub = dir.join("web").to_string_lossy().into_owned();
+        let mut moved = Some(Worktree { cwd: sub, ..in_use });
+        assert_eq!(hand_on(&mut moved).map(|w| w.left), Some(Left::InUse));
         std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 

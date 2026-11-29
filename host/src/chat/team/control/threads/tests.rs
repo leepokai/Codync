@@ -83,6 +83,14 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     let mut cloud = clients::cloud(&hub.store);
     cloud.scopes.push(Scope::AllThreads);
     assert_eq!(titles(&call(&hub, &cloud, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
+    // Each connected cloud assistant has its own threads: another one never sees them.
+    put_task(&hub, "box", "plain-gpt", "thread-5", Some(("cloud:chatgpt", Level::Auto)), json!({"backend": "codex"}));
+    let gpt = clients::cloud_app(&hub.store, Some("chatgpt"));
+    assert_eq!(titles(&call(&hub, &gpt, "thread_list", &json!({})).await.unwrap()), ["plain-gpt"]);
+    let claude = clients::cloud_app(&hub.store, Some("claude"));
+    assert_eq!(titles(&call(&hub, &claude, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
+    let read = json!({"botId": "box", "taskId": "plain-gpt"});
+    assert_eq!(refused(&hub, &claude, "thread_read", read).await, Code::NotFound);
     // A bot hidden since takes its threads along, even for an app that has their ids.
     hub.store.save_bot(&BotConfig { hidden: true, ..closed }).unwrap();
     assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({})).await.unwrap()), ["plain-mine"]);

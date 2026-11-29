@@ -119,8 +119,7 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, client: Option<&str>, tool: &str
         bail!(NOT_IN_ACCOUNT);
     }
     if super::control::has(tool) {
-        let mut principal = super::control::clients::cloud(&hub.store);
-        principal.via = client.map(|c| codync_agent::acp::truncate(c, 200));
+        let principal = super::control::clients::cloud_app(&hub.store, client);
         return super::control::call(hub, &principal, tool, args).await;
     }
     run(hub, &Asker::cloud(), tool, args).await

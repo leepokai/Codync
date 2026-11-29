@@ -18,8 +18,8 @@ export function McpAccessSection({ store }: { store: BotStore }) {
   // `null` while loading, or on a host from before MCP access, which shows nothing.
   const [access, setAccess] = useState<McpAccess | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
-  // The command with a new app's token, shown this once.
-  const [command, setCommand] = useState<string | null>(null)
+  // The command with a new app's token, shown this once (kept on the store, past this page).
+  const command = store.mcpCommand
   const [confirmRevoke, setConfirmRevoke] = useState<McpClient | null>(null)
   const online = store.connection.kind === 'online'
 
@@ -43,7 +43,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
   const run = useMemo(() => serially(async (method: string, body: Record<string, unknown>) => {
     try {
       const answer = await (await store.ready()).call<{ command?: string }>(method, body)
-      if (answer?.command) setCommand(answer.command)
+      if (answer?.command) store.setMcpCommand(answer.command)
     } catch (e) {
       store.setError(errorText(e))
     }
@@ -106,7 +106,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
         message={tr("It isn't shown again. Anyone with it can act as this app: keep it out of chats and repositories.")}
         actions={command ? [{ title: 'Copy', action: () => void navigator.clipboard.writeText(command) }] : []}
         cancel="Done"
-        onClose={() => setCommand(null)}
+        onClose={() => store.setMcpCommand(null)}
       >
         <Text as="div" size="caption" mono className="settings-token">{command ?? ''}</Text>
       </Dialog>

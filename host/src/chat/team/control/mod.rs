@@ -89,7 +89,9 @@ pub fn has(tool: &str) -> bool {
 /// Runs worker tool `tool` for `principal`, after it is admitted, and keeps the call in the audit.
 pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
     let outcome = admitted(hub, principal, tool, args).await;
-    let who = json!({"client": principal.id, "via": principal.via});
+    // Every cloud assistant is filed under the one cloud row; `via` names which.
+    let client = if principal.cloud { clients::CLOUD } else { principal.id.as_str() };
+    let who = json!({"client": client, "via": principal.via});
     keep(hub, who, principal.cloud, tool, args, outcome.as_ref().err());
     outcome
 }

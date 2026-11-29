@@ -374,7 +374,18 @@ pub fn local(store: &Store, token: Option<&str>) -> Result<Principal> {
     })
 }
 
-/// The user's cloud assistant, one principal for every assistant they connected.
+/// One cloud assistant app (`client`: its OAuth client, as the cloud says): its own id, so one connected
+/// assistant never sees or steers another's threads. The computer's cloud level applies to each.
+pub fn cloud_app(store: &Store, client: Option<&str>) -> Principal {
+    let mut p = cloud(store);
+    if let Some(client) = client.map(|c| codync_agent::acp::truncate(c, 200)) {
+        p.id = format!("{CLOUD}:{client}");
+        p.via = Some(client);
+    }
+    p
+}
+
+/// The user's cloud assistants, under the one id the audit files them under.
 pub fn cloud(store: &Store) -> Principal {
     Principal {
         id: CLOUD.into(),

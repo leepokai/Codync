@@ -20,6 +20,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 - 安裝代理時可以關掉畫面，會在電腦上繼續安裝；安裝畫面更清楚，失敗可以重試。
 - Thread 綁定的 GitHub PR 會顯示在上方，點一下就打開。
+- Routine 的設定畫面改成三組卡片，重複頻率和星期直接點選，下方一句話顯示何時執行和下次執行；逾時改成選單。
 
 ### en-US
 - A thread's background work shows in a capsule above the message box.
@@ -32,3 +33,4 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - `/side` asks a busy Claude Code bot about its progress.
 - Agent installs go on with their screen closed.
 - A thread's GitHub pull request shows at the top; tap to open it.
+- A routine's editor is now three groups; tap how often it repeats and the weekday, and a sentence under them says when it runs and the next run. The timeout is a menu.

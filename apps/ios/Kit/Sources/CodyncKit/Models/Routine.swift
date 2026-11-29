@@ -29,6 +29,14 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
         }
         return Duration.seconds(seconds).formatted(.units(allowed: [unit], width: .wide).locale(locale))
     }
+
+    /// The timeouts the phones offer (seconds), 1 minute to the host's 24-hour limit; a routine's own other
+    /// value (one typed on the desktop, or set by the bot) is kept among them, in order.
+    public static func timeoutChoices(current: Int?) -> [Int] {
+        let presets = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+        guard let current, current > 0, !presets.contains(current) else { return presets }
+        return (presets + [current]).sorted()
+    }
 }
 
 public struct RoutineTrigger: Codable, Hashable, Sendable {

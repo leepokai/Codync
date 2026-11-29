@@ -93,6 +93,11 @@ impl McpSheet {
         if self.writing { None } else { self.next_write() }
     }
 
+    /// A change is on its way to the host, or waits to go.
+    pub fn saving(&self) -> bool {
+        self.writing
+    }
+
     /// The change to send once the host answered the last one, if one waits.
     pub fn next_write(&mut self) -> Option<(&'static str, Value)> {
         let next = self.writes.pop_front();
@@ -211,6 +216,8 @@ impl App {
     fn mcp_list_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
         let app = s.cursor.checked_sub(OWN.len()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
         match k.code {
+            // It stays open until every change it sent has landed, so closing it never drops one.
+            KeyCode::Esc | KeyCode::Char('q') if s.saving() => self.flash("Saving…"),
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Up | KeyCode::Char('k') => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => s.cursor = (s.cursor + 1).min(s.rows().saturating_sub(1)),
@@ -291,8 +298,10 @@ mod tests {
         let down = json!({"max": "auto"});
         assert_eq!(sheet.write("setMcpAccess", up.clone()), Some(("setMcpAccess", up)));
         assert_eq!(sheet.write("setMcpAccess", down.clone()), None, "the second waits for the first");
+        assert!(sheet.saving(), "and the sheet stays open meanwhile");
         assert_eq!(sheet.next_write(), Some(("setMcpAccess", down)), "and goes once it landed");
         assert_eq!(sheet.next_write(), None);
+        assert!(!sheet.saving());
         assert_eq!(sheet.write("mcpClientRevoke", json!({"id": "a"})).map(|(m, _)| m), Some("mcpClientRevoke"));
     }
 }

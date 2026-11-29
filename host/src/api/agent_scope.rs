@@ -127,10 +127,19 @@ pub fn bot_of(hub: &Hub, bearer: &str) -> Option<String> {
     (on && genuine && hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted)).then(|| bot.to_owned())
 }
 
+/// Whether a bot id can be one folder name: letters, digits, `-` and `_`, plus dots between them (a group reply
+/// thread's id is `thread-room-<group>.<member>`), so no `.` / `..` component, leading or trailing dot, or separator.
+fn names_a_folder(bot: &str) -> bool {
+    !bot.is_empty()
+        && bot
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+}
+
 /// The folder a bot's MCP servers use as their data directory, holding only its bot token. Written 0600 each time
 /// the servers are described, so a rotated operator token or a turned-off mode never leaves a usable file.
 pub fn home_for(hub: &Hub, bot: &str) -> Result<PathBuf> {
-    if bot.is_empty() || !bot.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
+    if !names_a_folder(bot) {
         bail!("`{bot}` can't name a folder");
     }
     let dir = crate::service::data_dir().join("agents").join(bot);

@@ -264,6 +264,22 @@ fn a_scoped_server_folder_holds_the_bot_token_and_never_the_operator_one() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// A group reply thread's id has a dot (`crate::chat::group::thread::id`): its sessions need a folder like any bot's.
+#[test]
+fn a_group_reply_threads_dotted_id_gets_its_own_folder_and_traversal_never_does() {
+    let (hub, dir) = hub_with(OPERATOR);
+    set_enabled(&hub.store, true).unwrap();
+    let id = crate::chat::group::thread::id("g1", "a");
+    let home = home_for(&hub, &id).unwrap();
+    assert_eq!(home, crate::service::data_dir().join("agents").join(&id));
+    assert_eq!(std::fs::read_to_string(home.join("token")).unwrap(), token_of(&hub, &id).unwrap());
+    for bad in [".", "..", "a..b", ".a", "a.", "a/.", "a./b", "../a", "a.\\b", "a.b/c"] {
+        assert!(home_for(&hub, bad).is_err(), "{bad:?}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[tokio::test]
 async fn changing_the_mode_restarts_running_agents_and_a_repeat_does_not() {
     let (hub, dir) = hub_with(OPERATOR);

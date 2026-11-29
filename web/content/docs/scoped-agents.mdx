@@ -19,7 +19,7 @@ printf 'Authorization: Bearer %s\n' "$(cat ~/.codync/token)" |
 
 Use `{"enabled": false}` to turn it off. The command reads your token from its file without printing it; don't paste the token into chats, tickets or logs. The answer is `{"enabled": true}` or `{"enabled": false}`. A different port or data folder changes the address and the token's path.
 
-Running agents stop when you change it: an idle one at once, one that is working after its current turn, and they start again with the new mode on their next message. Turning it off takes effect for tokens at once: a turn still running can no longer use its bot token, and a task waiting on work its agent ran in the background fails when that agent stops. Turning it on leaves a turn already running with your authority until it ends. Turning it off and on again gives every bot a new token.
+Running agents stop when you change it: an idle one at once, one that is working after its current turn, and they start again with the new mode on their next message. Turning it off revokes bot tokens immediately, including for turns still running. In either direction, a task waiting on its agent's background work fails when the agent stops. Turning it on leaves a turn already running with your authority until it ends. Turning it off and on again gives every bot a new token.
 
 ## What it doesn't do
 

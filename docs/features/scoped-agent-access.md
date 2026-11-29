@@ -68,18 +68,24 @@ restarted with it. A missing or malformed token is `401`; an allowed token on a 
 `403`.
 
 **Switching the mode** is applied to what is running: when the setting changes, every running actor (each bot, and
-each thread whose agent is alive, found from the live actors rather than the store) receives `Cmd::ScopeChanged`. An
-agent at rest stops its process at once, so no idle process keeps the other mode's servers or token; it resumes its
-session on its next turn where the agent can, otherwise it starts a new one told the conversation so far. A turn in
-progress keeps the servers it started with until it ends, but what those servers may do changes with the mode at once:
-turning the mode on leaves a turn that started under the operator token with the operator's authority until the turn
-ends, while turning it off revokes every bot token immediately, so the scoped servers of a turn in progress are refused
-(401) from that moment. When the turn ends, an agent that can reopen its session stops its process (a task waiting on
-work the agent ran in the background then fails as if the agent had died, `background_lost`) and resumes the session on
-its next turn, and any other agent restarts as it would after any stale process. Setting the value it already has
-restarts nothing.
+each thread whose agent is alive, found from the live actors rather than the store) receives `Cmd::ScopeChanged`, in
+either direction (on or off). Only a turn actually in progress defers it. With no turn (idle, or the foreground turn
+is over while the agent still runs work in the background), the agent stops its process at once, so no process keeps
+the other mode's servers or token: work it ran in the background goes with it and a task waiting on that work fails as
+if the agent had died (`background_lost`); the session resumes on its next turn where the agent can, otherwise a new
+one starts, told the conversation so far. A turn in progress keeps the servers it started with until it ends, but what
+those servers may do changes with the mode at once: turning the mode on leaves a turn that started under the operator
+token with the operator's authority until the turn ends, while turning it off revokes every bot token immediately, so
+the scoped servers of a turn in progress are refused (401) from that moment. When the turn ends, an agent that can
+reopen its session stops its process (the same `background_lost` failure for a task waiting on background work) and
+resumes the session on its next turn, and any other agent restarts as it would after any stale process. Setting the
+value it already has restarts nothing.
 
-## Keeping operator credentials from the agent process
+A bot's folder name is its id: letters, digits, `-` and `_`, with single dots between such parts, so a group reply
+thread (`thread-room-<group>.<member>`) has one. An id with an empty part (a leading, trailing or doubled dot, `.`,
+`..`) or any separator is refused, and so is its session.
+
+## Keeping operator MCP configuration from the agent
 
 In scoped mode the host describes only the `chat`, `team` and `memory` servers to the agent, and sets their
 `CODYNC_HOME` to `<data>/agents/<bot>/`, a folder holding one file, `token` (created 0600), with that bot's token. The

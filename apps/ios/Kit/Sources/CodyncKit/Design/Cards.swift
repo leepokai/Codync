@@ -59,19 +59,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
             if let title {
                 HStack(spacing: 8) {
                     if fold != nil {
-                        // A section that folds: its title is the toggle, the chevron turns.
-                        Button(action: toggle) {
-                            HStack(spacing: 6) {
-                                heading(title)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(Palette.tertiary)
-                                    .rotationEffect(.degrees(folded ? -90 : 0))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
+                        FoldTitle(folded: folded, chevron: Palette.tertiary, toggle: toggle) { heading(title) }
                     } else {
                         heading(title)
                     }
@@ -153,19 +141,11 @@ public struct ListSection<Content: View>: View {
         } header: {
             HStack(spacing: 8) {
                 if let fold {
-                    Button {
+                    FoldTitle(folded: folded) {
                         withAnimation(Motion.layout) { foldedKeys = FoldedSections.toggled(fold, in: foldedKeys) }
                     } label: {
-                        HStack(spacing: 6) {
-                            Text(L10n.tr(title))
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
-                                .rotationEffect(.degrees(folded ? -90 : 0))
-                        }
-                        .contentShape(Rectangle())
+                        Text(L10n.tr(title))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
                 } else {
                     Text(L10n.tr(title))
                 }
@@ -174,6 +154,30 @@ public struct ListSection<Content: View>: View {
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// A folding section's title: the toggle, its chevron turning while folded.
+private struct FoldTitle<Label: View>: View {
+    let folded: Bool
+    /// The chevron's color; nil keeps the title's (a grouped list's header).
+    var chevron: Color?
+    let toggle: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                label
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(chevron.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
     }
 }
 

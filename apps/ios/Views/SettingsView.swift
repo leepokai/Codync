@@ -47,6 +47,7 @@ struct SettingsView: View {
                 HStack(spacing: 4) {
                     Text(L10n.tr("Share usage analytics")).lineLimit(1).layoutPriority(1)
                     IconButton("About usage analytics", systemImage: "info.circle") { aboutAnalytics = true }
+                    Spacer(minLength: 8)
                     Toggle(L10n.tr("Share usage analytics"), isOn: Binding(get: { analyticsEnabled }, set: { Analytics.shared.setEnabled($0) }))
                         .toggleStyle(.row)
                         .labelsHidden()

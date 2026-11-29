@@ -101,12 +101,12 @@ struct MemoryCard: View {
                 IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
                     withAnimation(Motion.layout) { info = .harness }
                 }
+                Spacer(minLength: 8)
                 if let on = bot.harnessMemory {
                     Toggle(own, isOn: Binding(get: { on }, set: { host.setHarnessMemory(bot, $0) }))
                         .toggleStyle(.row)
                         .labelsHidden()
                 } else {
-                    Spacer(minLength: 8)
                     Text(L10n.tr("Shared")).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
             }

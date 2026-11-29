@@ -5,7 +5,7 @@ import UIKit
 // Codync's own controls. Never use the stock ones (Form/List styling, confirmationDialog/alert, ProgressView,
 // DisclosureGroup, .bordered buttons, swipeActions): build from these instead (CardForm, CardSection, Hairline and Spinner
 // are in CodyncKit, for the share extension). Switches are the system `Toggle` and page tabs the system segmented
-// `Picker` (`TabChoice`), for Liquid Glass.
+// `Picker` (`TabChoice`), for Liquid Glass; bot settings (`BotSettingsForm`) is the system's inset-grouped `List`.
 // Menus are the one exception: `DropdownMenu`/`ChoicePicker` open the system `Menu` and
 // `.contextActions` the system `contextMenu`. A hand-built overlay anchored by global
 // frame lands in the wrong place (sheets, scroll views, the composer).
@@ -142,7 +142,8 @@ public struct ChoicePicker<ID: Hashable>: View {
     }
 }
 
-/// Picks one of a few values side by side: the replacement for `.segmented`.
+/// Picks one of a few values side by side within a page (a form's option); a page's own tabs are `TabChoice`, the system
+/// segmented control.
 public struct SegmentedChoice<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String)]

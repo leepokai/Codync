@@ -66,6 +66,8 @@ struct BotSettingsForm<Header: View>: View {
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickingFolder = false
+    @State private var pickingProject = false
+    @State private var sharingProject: String?
     @State private var askingCompactionSize = false
     @State private var pickingAvatar = false
     @State private var viewingSkill: SkillRef?
@@ -98,6 +100,7 @@ struct BotSettingsForm<Header: View>: View {
         .compactionSizeDialog(isPresented: $askingCompactionSize, selection: compaction, range: bot?.compactionTokens)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
+        .projectSheets(picking: $pickingProject, sharing: $sharingProject, draft: $draft)
         .codyncSheet(isPresented: $pickingFolder) {
             FolderPicker(start: draft.cwd.isEmpty ? model.hello?.home : draft.cwd) {
                 draft.cwd = $0
@@ -245,7 +248,7 @@ struct BotSettingsForm<Header: View>: View {
                 Text(model.hostName).lineLimit(1)
             }
             if model.hello?.projects == true {
-                BotProjects(draft: $draft, bot: bot)
+                BotProjects(draft: $draft, bot: bot, picking: $pickingProject, sharing: $sharingProject)
             } else {
                 folderPicker
             }

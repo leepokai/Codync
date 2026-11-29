@@ -2586,5 +2586,20 @@
   "↵ save · esc back": "↵ сохранить · esc назад",
   "↵ forget · esc cancel": "↵ забыть · esc отмена",
   "{count} letter waiting": "Писем ждёт: {count}",
-  "{count} letters waiting": "Писем ждёт: {count}"
+  "{count} letters waiting": "Писем ждёт: {count}",
+  "Any assistant": "Любой ассистент",
+  "Any session": "Любой сеанс",
+  "Any app": "Любое приложение",
+  "any bot": "любой бот",
+  "Delivered": "Доставлено",
+  "Change these on the computer.": "Это меняется на компьютере.",
+  "Refused.": "Отклоняется.",
+  "It lists and reads, and sends nothing.": "Видит списки и читает, ничего не отправляет.",
+  "Every change and command a bot makes for it waits for your approval.": "Каждое изменение и команда бота для него ждут вашего одобрения.",
+  "A bot does by itself only what its agent judges safe, and asks you about the rest.": "Бот сам делает только то, что его агент считает безопасным, а об остальном спрашивает.",
+  "As the bot is set to work.": "Как настроен бот.",
+  "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "Решает первое подходящее правило: правило для одного отправителя или бота идёт раньше остальных.",
+  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "ChatGPT, Claude и другие ассистенты в вашем аккаунте Codync. Облако Codync может читать то, что они отправляют и читают. Переключатель каждого бота добавляет или удаляет его строку.",
+  "Coding agents on this computer without a token. Any program of yours can act as one.": "Агенты программирования на этом компьютере без токена. Любая ваша программа может выдать себя за такого.",
+  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "Внешние приложения с токеном (доступ MCP). Для рутин и workflow нужны «Разрешить» и их переключатель."
 }

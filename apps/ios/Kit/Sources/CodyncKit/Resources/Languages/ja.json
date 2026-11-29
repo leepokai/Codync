@@ -2586,5 +2586,20 @@
   "↵ save · esc back": "↵ 保存 · esc 戻る",
   "↵ forget · esc cancel": "↵ 削除 · esc キャンセル",
   "{count} letter waiting": "未読の手紙 {count} 通",
-  "{count} letters waiting": "未読の手紙 {count} 通"
+  "{count} letters waiting": "未読の手紙 {count} 通",
+  "Any assistant": "すべてのアシスタント",
+  "Any session": "すべてのセッション",
+  "Any app": "すべてのアプリ",
+  "any bot": "すべてのボット",
+  "Delivered": "配達",
+  "Change these on the computer.": "これらはコンピュータで変更します。",
+  "Refused.": "拒否します。",
+  "It lists and reads, and sends nothing.": "一覧と読み取りのみで、何も送信しません。",
+  "Every change and command a bot makes for it waits for your approval.": "ボットがそのために行う変更とコマンドはすべて承認を待ちます。",
+  "A bot does by itself only what its agent judges safe, and asks you about the rest.": "ボットはエージェントが安全と判断したことだけを自分で行い、それ以外は確認します。",
+  "As the bot is set to work.": "ボットの設定どおりに動きます。",
+  "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "最初に一致したルールで決まります。送信者やボットを1つ指定したルールが他より先になります。",
+  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "Codync アカウントの ChatGPT、Claude などのアシスタント。Codync のクラウドは送受信の内容を読めます。各ボットのスイッチでその行を追加・削除します。",
+  "Coding agents on this computer without a token. Any program of yours can act as one.": "トークンなしのこのコンピュータ上のコーディングエージェント。あなたが実行するどのプログラムもそれになりすませます。",
+  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "トークンを持つ外部アプリ（MCP アクセス）。ルーティンとワークフローには「許可」とそのスイッチが必要です。"
 }

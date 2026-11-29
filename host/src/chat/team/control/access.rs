@@ -1,75 +1,43 @@
 //! Who may do what through the `codync` MCP tools ([MCP access](../../../../../docs/features/mcp-access.md)): the
-//! access levels a user gives an outside app, the class every tool is declared under (in [`class`], the one table),
-//! and the check every call passes before its handler runs ([`admit`]).
+//! class every tool is declared under (in [`class`], the one table), and the check every call passes before its
+//! handler runs ([`admit`]), at the level the access rules give the caller (`crate::access`).
 
 use crate::store::Permission;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// How far an outside app may go, least first. An app approved higher still acts under the computer's maximum
-/// (`mcpMaxAccess`) and under any level it narrows itself to (`accessLimit`).
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum Level {
-    /// It reads threads, routines and workflows; it changes nothing.
-    #[default]
-    ReadOnly,
-    /// It starts and steers threads whose every request is an approval card on the user's devices, its agent in its
-    /// most careful mode, calling only the host tools that read or answer.
-    Ask,
-    /// As Ask, its agent in its own auto mode: it does by itself what it judges safe, and what it asks for is a card.
-    Auto,
-    /// It may also run threads that approve requests by themselves in the agent mode it picks, and start the owner's
-    /// own work (routine and workflow runs).
-    Full,
-}
+pub use crate::access::Level;
 
 impl Level {
-    /// Every level, least first.
-    pub const ALL: [Self; 4] = [Self::ReadOnly, Self::Ask, Self::Auto, Self::Full];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::ReadOnly => "readOnly",
-            Self::Ask => "ask",
-            Self::Auto => "auto",
-            Self::Full => "full",
-        }
-    }
-
-    pub fn parse(word: &str) -> Option<Self> {
-        serde_json::from_value(Value::String(word.to_owned())).ok()
-    }
-
     /// The network ceiling a thread this level started works under (`work::access_of`): its agent's mode is no
     /// freer than it, nothing is approved for it, and it calls only the host tools that read or answer.
     pub fn ceiling(self) -> Access {
         match self {
-            Self::ReadOnly | Self::Ask => Access::Ask,
+            Self::Deny | Self::Read | Self::Ask => Access::Ask,
             Self::Auto => Access::Auto,
-            Self::Full => Access::Allow,
+            Self::Allow => Access::Allow,
         }
     }
 
     /// How a thread at this level is approved: Ask, else requests are approved by themselves (under a ceiling below
-    /// Full, which approves nothing by itself).
+    /// Allow, which approves nothing by itself).
     pub fn permission(self) -> Permission {
         if self >= Self::Auto { Permission::Auto } else { Permission::Ask }
     }
 
     /// What a thread the user set up themselves (`permission`, the agent's own `mode`) is to these levels: only an
-    /// asking thread in the agent's default mode is Ask; one that approves by itself or picks a mode is Full.
+    /// asking thread in the agent's default mode is Ask; one that approves by itself or picks a mode is Allow.
     pub fn of_setup(permission: Permission, mode: Option<&str>) -> Self {
-        if permission == Permission::Ask && mode.is_none() { Self::Ask } else { Self::Full }
+        if permission == Permission::Ask && mode.is_none() { Self::Ask } else { Self::Allow }
     }
 }
 
 /// What a tool does, declared once per tool in [`class`]: what its caller must be allowed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
-    /// The messaging tools that came before levels (`list_bots`, `message_bot`, `read_replies`, the mailbox): kept
-    /// as they were, under their own switches (Cloud assistants, each bot's Reachable by cloud assistants).
+    /// The messaging tools (`list_bots`, `message_bot`, `read_replies`, the mailbox), which `assistant` checks against
+    /// each bot's row: reading at Read, writing to a bot at Ask or more.
     Messages,
     /// Reads only.
     Reads,
@@ -77,7 +45,7 @@ pub enum Class {
     StartsThreads,
     /// Writes to, steers or answers a thread the caller sees, whose own level is no higher than the caller's.
     WritesThreads,
-    /// Starts the owner's own work, which picks its own approvals (a routine's or a workflow's run): Full only.
+    /// Starts the owner's own work, which picks its own approvals (a routine's or a workflow's run): Allow only.
     WritesOwnerWork,
 }
 
@@ -170,15 +138,14 @@ pub const ACT_DIRECTLY: &str = "This call does not create an approval request; h
 
 /// A call that passed [`admit`]: its handler runs only with one (the field keeps it from being made elsewhere).
 pub struct Admitted {
-    /// The level it acts under: what the app was approved, the computer's maximum and its own limit, the least.
+    /// The level it acts under: what the rules give the caller and its own limit, the lesser.
     pub ceiling: Level,
     _made_here: (),
 }
 
-/// The level a caller approved at `approved` acts under: the computer's `max`, and the `limit` it asks for itself
-/// (it may narrow, never widen).
-pub fn ceiling(approved: Level, max: Level, limit: Option<Level>) -> Level {
-    approved.min(max).min(limit.unwrap_or(Level::Full))
+/// The level a caller the rules give `approved` acts under: the `limit` it asks for itself narrows it, never widens.
+pub fn ceiling(approved: Level, limit: Option<Level>) -> Level {
+    approved.min(limit.unwrap_or(Level::Allow))
 }
 
 /// Lets `tool` through for a caller acting under `ceiling` with `scopes`, or says why not. What each handler checks
@@ -187,12 +154,17 @@ pub fn admit(tool: &str, args: &Value, ceiling: Level, scopes: &[Scope]) -> anyh
     let (class, needs) =
         declared(tool, args).ok_or_else(|| Refusal::err(Code::NotFound, format!("unknown tool: {tool}")))?;
     let denied = |why: String| Err(Refusal::err(Code::CapabilityDenied, why));
-    if ceiling == Level::ReadOnly && !matches!(class, Class::Messages | Class::Reads) {
+    if ceiling == Level::Deny {
+        return denied(
+            "this computer's access rules don't let this app in. Have the user change them in Codync.".into(),
+        );
+    }
+    if ceiling == Level::Read && !matches!(class, Class::Messages | Class::Reads) {
         return denied(format!("{tool} changes things, and this app may only read here. {ACT_DIRECTLY}"));
     }
-    if class == Class::WritesOwnerWork && ceiling < Level::Full {
+    if class == Class::WritesOwnerWork && ceiling < Level::Allow {
         return denied(format!(
-            "{tool} starts the user's own work, which picks its own approvals: only an app with Full access may. \
+            "{tool} starts the user's own work, which picks its own approvals: only an app at Allow may. \
              {ACT_DIRECTLY}"
         ));
     }
@@ -235,10 +207,21 @@ mod tests {
 
     #[test]
     fn a_ceiling_only_narrows() {
-        assert_eq!(ceiling(Level::Full, Level::Auto, None), Level::Auto, "the computer's maximum");
-        assert_eq!(ceiling(Level::Ask, Level::Full, Some(Level::Full)), Level::Ask, "a limit never widens");
-        assert_eq!(ceiling(Level::Full, Level::Full, Some(Level::ReadOnly)), Level::ReadOnly);
-        assert!(Level::ReadOnly < Level::Ask && Level::Ask < Level::Auto && Level::Auto < Level::Full);
+        assert_eq!(ceiling(Level::Ask, Some(Level::Allow)), Level::Ask, "a limit never widens");
+        assert_eq!(ceiling(Level::Allow, Some(Level::Read)), Level::Read);
+        assert_eq!(ceiling(Level::Auto, None), Level::Auto);
+        assert!(
+            Level::Deny < Level::Read
+                && Level::Read < Level::Ask
+                && Level::Ask < Level::Auto
+                && Level::Auto < Level::Allow
+        );
+    }
+
+    #[test]
+    fn a_denied_app_is_refused_everything() {
+        let refused = admit("thread_list", &json!({}), Level::Deny, &[Scope::Threads]).err().expect("refused");
+        assert_eq!(refused.downcast_ref::<Refusal>().map(|r| r.code), Some(Code::CapabilityDenied));
     }
 
     #[test]
@@ -246,14 +229,14 @@ mod tests {
         let all = [Scope::Threads, Scope::Routines, Scope::Workflows];
         for tool in ["thread_launch", "thread_send", "thread_steer", "thread_interrupt", "routine_run", "workflow_run"]
         {
-            let refused = admit(tool, &json!({}), Level::ReadOnly, &all).err().expect("refused");
+            let refused = admit(tool, &json!({}), Level::Read, &all).err().expect("refused");
             let code = refused.downcast_ref::<Refusal>().expect("a refusal").code;
             assert_eq!(code, Code::CapabilityDenied, "{tool}");
             assert!(refused.to_string().contains(ACT_DIRECTLY), "{refused}");
         }
-        assert!(admit("thread_pending", &json!({"action": "answer"}), Level::ReadOnly, &all).is_err());
+        assert!(admit("thread_pending", &json!({"action": "answer"}), Level::Read, &all).is_err());
         for tool in ["thread_list", "thread_read", "thread_wait", "worker_capabilities", "message_bot"] {
-            assert!(admit(tool, &json!({}), Level::ReadOnly, &all).is_ok(), "{tool}");
+            assert!(admit(tool, &json!({}), Level::Read, &all).is_ok(), "{tool}");
         }
     }
 
@@ -261,21 +244,21 @@ mod tests {
     fn owner_work_needs_full_and_each_area_its_scope() {
         let all = [Scope::Threads, Scope::Routines, Scope::Workflows];
         assert!(admit("routine_run", &json!({}), Level::Auto, &all).is_err());
-        assert!(admit("workflow_run", &json!({}), Level::Full, &all).is_ok());
-        assert!(admit("routine_list", &json!({}), Level::Full, &[Scope::Threads]).is_err(), "no routines scope");
+        assert!(admit("workflow_run", &json!({}), Level::Allow, &all).is_ok());
+        assert!(admit("routine_list", &json!({}), Level::Allow, &[Scope::Threads]).is_err(), "no routines scope");
         assert!(admit("thread_launch", &json!({}), Level::Ask, &[Scope::Routines]).is_err(), "no threads scope");
     }
 
     #[test]
     fn a_thread_above_the_ceiling_is_an_escalation() {
-        let refused = within(Level::Full, Level::Auto, "That thread").expect_err("refused");
+        let refused = within(Level::Allow, Level::Auto, "That thread").expect_err("refused");
         assert_eq!(refused.downcast_ref::<Refusal>().map(|r| r.code), Some(Code::ModeEscalationDenied));
         assert!(within(Level::Ask, Level::Auto, "x").is_ok());
         assert_eq!(Level::of_setup(Permission::Ask, None), Level::Ask);
-        assert_eq!(Level::of_setup(Permission::Ask, Some("plan")), Level::Full, "a mode it picked is the agent's own");
-        assert_eq!(Level::of_setup(Permission::Auto, None), Level::Full);
+        assert_eq!(Level::of_setup(Permission::Ask, Some("plan")), Level::Allow, "a mode it picked is the agent's own");
+        assert_eq!(Level::of_setup(Permission::Auto, None), Level::Allow);
         assert_eq!(
-            (Level::Ask.ceiling(), Level::Auto.ceiling(), Level::Full.ceiling()),
+            (Level::Ask.ceiling(), Level::Auto.ceiling(), Level::Allow.ceiling()),
             (Access::Ask, Access::Auto, Access::Allow)
         );
     }

@@ -66,7 +66,9 @@ fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String,
 /// [`resolve`], for a call that acts on the thread: its level must be within the caller's.
 fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
-    within(found.2.level, me.ceiling(), "That thread")?;
+    // A thread without a bot has no bot row of its own to narrow it.
+    let ceiling = if found.0.plain { me.ceiling() } else { me.principal.level_on(&found.0).min(me.ceiling()) };
+    within(found.2.level, ceiling, "That thread")?;
     Ok(found)
 }
 

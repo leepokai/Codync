@@ -59,9 +59,7 @@ fn text<'a>(args: &'a Value, field: &str) -> Result<&'a str> {
 fn level_arg(args: &Value, field: &str) -> Result<Option<Level>> {
     match args[field].as_str() {
         None => Ok(None),
-        Some(word) => {
-            Level::parse(word).map(Some).ok_or_else(|| invalid(format!("{field}: readOnly, ask, auto or full")))
-        }
+        Some(word) => Level::parse(word).map(Some).ok_or_else(|| invalid(format!("{field}: read, ask, auto or allow"))),
     }
 }
 
@@ -132,7 +130,7 @@ async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
     let caller = principal.session.as_deref().map_or_else(|| principal.id.clone(), |s| format!("{}/{s}", principal.id));
     hub.control.calls.take(&caller)?;
     let limit = level_arg(args, "accessLimit")?;
-    let ceiling = access::ceiling(principal.approved, clients::max_access(&hub.store), limit);
+    let ceiling = access::ceiling(principal.approved, limit);
     let admitted = access::admit(tool, args, ceiling, &principal.scopes)?;
     let me = Caller { principal, admitted: &admitted };
     match tool {

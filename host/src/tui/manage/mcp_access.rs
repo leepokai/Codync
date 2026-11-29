@@ -1,22 +1,26 @@
-//! The MCP access sheet: the outside apps that may drive this computer's threads, and the computer's own levels
-//! (`mcpClients`; docs/features/mcp-access.md). ←/→ changes the selected row's level, n gives a new app access (its
-//! token shown once, y copies the command with it), s lets the selected app run routines and workflows (with Full
-//! access) or stops it, r renews an app, x revokes it after a second x.
+//! The MCP access sheet: the access rules for cloud assistants and this computer's sessions (`accessRules` of the
+//! network view, saved whole with `setAccessRules`), then the outside apps that may drive this computer's threads
+//! (`mcpClients`; docs/features/mcp-access.md), each at its own row. ←/→ changes the selected row's level, x deletes a
+//! rule naming one sender or bot, n gives a new app access (its token shown once, y copies the command with it), s lets
+//! the selected app run routines and workflows (at Allow) or stops it, r renews an app, x revokes it after a second x.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay, copy};
-use crate::chat::team::control::Level;
+use crate::access::Level;
 
-/// The computer's own levels, in the order the sheet lists them before the apps: the host's key, its name, what it is.
-pub const OWN: [(&str, &str, &str); 3] = [
-    ("max", "Most an app may do", "An app given more acts as if given this."),
-    ("local", "Sessions on this computer", "Coding agents here without a token. Any program of yours can act as one."),
+/// The groups of the access rules the sheet lists before the apps: the host's kind, its name, what it is.
+pub const GROUPS: [(&str, &str, &str); 2] = [
     (
         "cloud",
         "Cloud assistants",
         "ChatGPT or Claude through your Codync account. Codync's cloud can read these calls.",
+    ),
+    (
+        "session",
+        "Sessions on this computer",
+        "Coding agents here without a token. Any program of yours can act as one.",
     ),
 ];
 
@@ -36,6 +40,8 @@ pub enum McpStep {
 pub struct McpSheet {
     /// `mcpClients`' answer; none until it came, or from a host before MCP access.
     pub data: Option<Value>,
+    /// The access rules, grouped, as the network view last brought them (`accessRules`).
+    pub rules: Value,
     pub cursor: usize,
     pub step: McpStep,
     pub error: Option<String>,
@@ -61,13 +67,56 @@ impl McpSheet {
         all.into_iter().flatten().filter(|c| c["revokedAt"].is_null()).collect()
     }
 
+    /// The cloud and session rules the sheet lists, in order: each with its group's kind.
+    pub fn rule_rows(&self) -> Vec<(&'static str, &Value)> {
+        let groups = self.rules.as_array().into_iter().flatten();
+        let ours = groups.filter_map(|g| Some((GROUPS.iter().find(|k| g["kind"] == k.0)?.0, g)));
+        ours.flat_map(|(kind, g)| g["rows"].as_array().into_iter().flatten().map(move |r| (kind, r))).collect()
+    }
+
     fn rows(&self) -> usize {
-        OWN.len() + self.apps().len()
+        self.rule_rows().len() + self.apps().len()
+    }
+
+    /// The whole table as `setAccessRules` takes it, every group's rows in order.
+    fn table(&self) -> Value {
+        let groups = self.rules.as_array().into_iter().flatten();
+        json!({"rows": groups.flat_map(|g| g["rows"].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>()})
+    }
+
+    /// The selected rule, as the sheet shows it.
+    fn rule_mut(&mut self) -> Option<&mut Value> {
+        let mut at = self.cursor;
+        for g in self.rules.as_array_mut()?.iter_mut().filter(|g| GROUPS.iter().any(|k| g["kind"] == k.0)) {
+            let rows = g["rows"].as_array_mut()?;
+            if at < rows.len() {
+                return rows.get_mut(at);
+            }
+            at -= rows.len();
+        }
+        None
+    }
+
+    /// Deletes the selected rule when it names one sender or bot (a group's catch-all stays: it is the group's level).
+    pub fn delete_selected(&mut self) -> Option<(&'static str, Value)> {
+        let (from, to) = {
+            let rule = self.rule_mut()?;
+            (rule["from"].as_str()?.to_owned(), rule["to"].clone())
+        };
+        if from.ends_with(":*") && to == "*" {
+            return None;
+        }
+        for g in self.rules.as_array_mut()? {
+            if let Some(rows) = g["rows"].as_array_mut() {
+                rows.retain(|r| !(r["from"] == from.as_str() && r["to"] == to));
+            }
+        }
+        Some(("setAccessRules", self.table()))
     }
 
     /// The selected app, as the sheet shows it.
     fn app_mut(&mut self) -> Option<&mut Value> {
-        let i = self.cursor.checked_sub(OWN.len())?;
+        let i = self.cursor.checked_sub(self.rule_rows().len())?;
         let all = self.data.as_mut()?["clients"].as_array_mut()?;
         all.iter_mut().filter(|c| c["revokedAt"].is_null()).nth(i)
     }
@@ -76,17 +125,14 @@ impl McpSheet {
     /// a key pressed before the host answers steps on from it, never from the host's last answer.
     pub fn step_selected(&mut self, by: i8) -> Option<(&'static str, Value)> {
         if let Some(app) = self.app_mut() {
-            let level = step_level(app["access"].as_str().unwrap_or_default(), by);
+            let level = step_level(app["access"].as_str().unwrap_or_default(), by, &Level::ALL);
             app["access"] = json!(level);
             return Some(("mcpClientUpdate", json!({"id": app["id"], "access": level})));
         }
-        let own = OWN.get(self.cursor)?.0;
-        let levels = &mut self.data.as_mut()?["levels"];
-        let level = step_level(levels[own].as_str().unwrap_or_default(), by);
-        levels[own] = json!(level);
-        let mut body = serde_json::Map::new();
-        body.insert(own.into(), json!(level));
-        Some(("setMcpAccess", body.into()))
+        let rule = self.rule_mut()?;
+        let levels: Vec<Level> = serde_json::from_value(rule["levels"].clone()).unwrap_or_else(|_| Level::ALL.to_vec());
+        rule["access"] = json!(step_level(rule["access"].as_str().unwrap_or_default(), by, &levels));
+        Some(("setAccessRules", self.table()))
     }
 
     /// Queues a change; the one to send now, when none is on its way.
@@ -116,11 +162,11 @@ impl McpSheet {
     }
 }
 
-/// The level after (`+1`) or before (`-1`) `now` (as the host spells it), staying within the ladder.
-pub fn step_level(now: &str, by: i8) -> Level {
-    let at = Level::parse(now).and_then(|l| Level::ALL.iter().position(|x| *x == l)).unwrap_or(0);
-    let next = if by > 0 { (at + 1).min(Level::ALL.len() - 1) } else { at.saturating_sub(1) };
-    Level::ALL[next]
+/// The level after (`+1`) or before (`-1`) `now` (as the host spells it) on `ladder`, staying within it.
+pub fn step_level(now: &str, by: i8, ladder: &[Level]) -> Level {
+    let at = Level::parse(now).and_then(|l| ladder.iter().position(|x| *x == l)).unwrap_or(0);
+    let next = if by > 0 { (at + 1).min(ladder.len() - 1) } else { at.saturating_sub(1) };
+    ladder[next]
 }
 
 /// Whole days an app's access has left, rounded up as the desktop app does; none once it expired.
@@ -133,7 +179,8 @@ pub fn days_left(expires_at: i64, now: i64) -> Option<i64> {
 impl App {
     pub fn open_mcp_access(&mut self) {
         self.call("mcpClients", json!({}), After::Mcp(McpReply::View));
-        self.overlays.push(Overlay::Mcp(Box::default()));
+        let rules = self.network["accessRules"].clone();
+        self.overlays.push(Overlay::Mcp(Box::new(McpSheet { rules, ..McpSheet::default() })));
     }
 
     pub(in crate::tui) fn mcp_reply(&mut self, r: McpReply, res: Result<Value, String>) {
@@ -143,8 +190,11 @@ impl App {
         if let McpReply::Changed = r {
             // The next change goes once this one landed; the list is read again after the last.
             let next = s.next_write();
-            if let Err(e) = res {
-                s.error = Some(e);
+            match res {
+                Err(e) => s.error = Some(e),
+                // `setAccessRules` answers with the network view.
+                Ok(v) if v.get("accessRules").is_some() && next.is_none() => s.rules = v["accessRules"].clone(),
+                Ok(_) => {}
             }
             return match next {
                 Some((method, body)) => self.call(method, body, After::Mcp(McpReply::Changed)),
@@ -159,6 +209,7 @@ impl App {
             (McpReply::View, Ok(v)) => {
                 s.error = None;
                 s.data = Some(v);
+                s.rules = self.network["accessRules"].clone();
                 s.cursor = s.cursor.min(s.rows().saturating_sub(1));
             }
             (McpReply::Created, Ok(v)) => {
@@ -221,7 +272,7 @@ impl App {
     }
 
     fn mcp_list_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
-        let app = s.cursor.checked_sub(OWN.len()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
+        let app = s.cursor.checked_sub(s.rule_rows().len()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
         match k.code {
             // It stays open until every change it sent has landed, so closing it never drops one.
             KeyCode::Esc | KeyCode::Char('q') if s.saving() => self.flash("Saving…"),
@@ -248,6 +299,8 @@ impl App {
             KeyCode::Char('x') => {
                 if let Some(id) = app.as_ref().and_then(|a| a["id"].as_str()) {
                     s.step = McpStep::Revoke(id.to_owned());
+                } else if let Some((method, body)) = s.delete_selected() {
+                    self.mcp_write(&mut s, method, body);
                 }
             }
             _ => {}
@@ -260,12 +313,24 @@ impl App {
 mod tests {
     use super::*;
 
+    fn rules() -> Value {
+        json!([
+            {"kind": "cloud", "levels": ["deny", "read", "ask", "auto", "allow"], "rows": [
+                {"from": "cloud:*", "to": "b1", "access": "deny", "levels": ["deny", "read", "ask", "auto", "allow"]},
+                {"from": "cloud:*", "to": "*", "access": "auto", "levels": ["deny", "read", "ask", "auto", "allow"]},
+            ]},
+            {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto"}]},
+            {"kind": "computer", "network": "n", "rows": [{"from": "*@laptop", "to": "*", "access": "ask", "network": "n"}]},
+        ])
+    }
+
     #[test]
     fn a_level_steps_along_the_ladder_and_stops_at_its_ends_and_days_round_up() {
-        assert_eq!(step_level("ask", 1), Level::Auto);
-        assert_eq!(step_level("full", 1), Level::Full);
-        assert_eq!(step_level("readOnly", -1), Level::ReadOnly);
-        assert_eq!(step_level("unknown", 1), Level::Ask, "an unknown level starts from the least");
+        assert_eq!(step_level("ask", 1, &Level::ALL), Level::Auto);
+        assert_eq!(step_level("allow", 1, &Level::ALL), Level::Allow);
+        assert_eq!(step_level("read", -1, &Level::ALL), Level::Deny);
+        assert_eq!(step_level("unknown", 1, &Level::ALL), Level::Read, "an unknown level starts from the least");
+        assert_eq!(step_level("deny", 1, &Level::MAILBOX), Level::Allow, "a row's own ladder");
         let day = 86_400_000;
         assert_eq!(
             (days_left(10 + day / 2, 10), days_left(10 + 3 * day, 10), days_left(10, 10)),
@@ -273,40 +338,55 @@ mod tests {
         );
         let sheet = McpSheet {
             data: Some(json!({"clients": [{"id": "a", "revokedAt": null}, {"id": "b", "revokedAt": 5}]})),
+            rules: rules(),
             ..McpSheet::default()
         };
         assert_eq!(sheet.apps().len(), 1, "a revoked app is gone from the list");
-        assert_eq!(sheet.rows(), 4);
+        assert_eq!(
+            sheet.rows(),
+            4,
+            "three cloud and session rules, then the app; another computer's are the network's"
+        );
     }
 
     #[test]
     fn keys_pressed_before_the_host_answers_step_on_from_what_the_sheet_shows() {
         let mut sheet = McpSheet {
-            data: Some(json!({"levels": {"max": "auto"},
-                "clients": [{"id": "gone", "revokedAt": 5}, {"id": "a", "access": "ask", "runs": false, "revokedAt": null}]})),
-            cursor: OWN.len(),
+            data: Some(
+                json!({"clients": [{"id": "gone", "revokedAt": 5}, {"id": "a", "access": "ask", "runs": false, "revokedAt": null}]}),
+            ),
+            rules: rules(),
+            cursor: 3,
             ..McpSheet::default()
         };
         let access = |s: &mut McpSheet, by| s.step_selected(by).map(|(_, body)| body["access"].clone());
         assert_eq!(access(&mut sheet, 1), Some(json!("auto")));
-        assert_eq!(access(&mut sheet, 1), Some(json!("full")), "twice is two steps");
+        assert_eq!(access(&mut sheet, 1), Some(json!("allow")), "twice is two steps");
         assert_eq!(access(&mut sheet, -1), Some(json!("auto")), "and back is one step back");
         assert_eq!(sheet.switch_runs().map(|b| b["runs"].clone()), Some(json!(true)));
         assert_eq!(sheet.switch_runs().map(|b| b["runs"].clone()), Some(json!(false)), "a second s switches it back");
+        sheet.cursor = 1;
+        let (method, body) = sheet.step_selected(-1).unwrap();
+        assert_eq!(method, "setAccessRules");
+        let table = body["rows"].as_array().unwrap();
+        assert_eq!(table.len(), 4, "the whole table, another computer's rows too");
+        assert_eq!((&table[1]["from"], &table[1]["access"]), (&json!("cloud:*"), &json!("ask")));
+        assert_eq!(table[3]["network"], "n");
+        assert_eq!(sheet.delete_selected(), None, "a group's catch-all stays");
         sheet.cursor = 0;
-        assert_eq!(sheet.step_selected(1), Some(("setMcpAccess", json!({"max": "full"}))));
-        assert_eq!(sheet.step_selected(-1), Some(("setMcpAccess", json!({"max": "auto"}))));
+        let (_, body) = sheet.delete_selected().unwrap();
+        assert_eq!(body["rows"].as_array().unwrap().len(), 3, "a rule naming one bot goes");
     }
 
     #[test]
     fn changes_go_to_the_host_one_at_a_time_in_the_order_made() {
         let mut sheet = McpSheet::default();
-        let up = json!({"max": "full"});
-        let down = json!({"max": "auto"});
-        assert_eq!(sheet.write("setMcpAccess", up.clone()), Some(("setMcpAccess", up)));
-        assert_eq!(sheet.write("setMcpAccess", down.clone()), None, "the second waits for the first");
+        let up = json!({"rows": []});
+        let down = json!({"rows": [{"from": "cloud:*", "to": "*", "access": "deny"}]});
+        assert_eq!(sheet.write("setAccessRules", up.clone()), Some(("setAccessRules", up)));
+        assert_eq!(sheet.write("setAccessRules", down.clone()), None, "the second waits for the first");
         assert!(sheet.saving(), "and the sheet stays open meanwhile");
-        assert_eq!(sheet.next_write(), Some(("setMcpAccess", down)), "and goes once it landed");
+        assert_eq!(sheet.next_write(), Some(("setAccessRules", down)), "and goes once it landed");
         assert_eq!(sheet.next_write(), None);
         assert!(!sheet.saving());
         let making = McpSheet { creating: true, ..McpSheet::default() };

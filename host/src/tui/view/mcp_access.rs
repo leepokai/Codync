@@ -1,24 +1,43 @@
-//! The MCP access sheet: the computer's own levels, then the apps it lets in.
+//! The MCP access sheet: the access rules for cloud assistants and this computer's sessions, then the apps it lets in.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::super::l10n::{fill, tr};
-use super::super::manage::{MCP_OWN, McpSheet, McpStep, mcp_days_left};
+use super::super::manage::{MCP_GROUPS, McpSheet, McpStep, mcp_days_left};
 use super::buffer::{centered, frame_box, hline, put, restyle, rput};
 use super::network::wrapped;
 use super::overlay::field_line;
 use super::style::theme;
+use serde_json::Value;
 
 /// What each level reads as, as the desktop app's picker says it.
 fn level_name(level: &str) -> String {
     tr(match level {
+        "read" => "Read only",
         "ask" => "Ask for every request",
         "auto" => "Auto",
-        "full" => "Full access",
-        _ => "Read only",
+        "allow" => "Allow",
+        // A level this build doesn't know reads as the least, never wider than it is.
+        _ => "Deny",
     })
     .into_owned()
+}
+
+/// How a rule reads: "chatgpt@cloud → Reviewer", "Any assistant → any bot".
+fn rule_text(kind: &str, rule: &Value) -> String {
+    let from = rule["from"].as_str().unwrap_or_default();
+    let who = from.split_once(':').map_or(from, |(_, who)| who);
+    let from = match (who, kind) {
+        ("*", "cloud") => tr("Any assistant").into_owned(),
+        ("*", _) => tr("Any session").into_owned(),
+        _ => rule["label"].as_str().unwrap_or(who).to_owned(),
+    };
+    let to = match rule["to"].as_str().unwrap_or_default() {
+        "*" => tr("any bot").into_owned(),
+        to => rule["toLabel"].as_str().unwrap_or(to).to_owned(),
+    };
+    format!("{from} → {to}")
 }
 
 pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
@@ -60,27 +79,32 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             tr("y copies · enter done")
         }
         McpStep::List | McpStep::Revoke(_) => {
-            let Some(data) = &s.data else {
+            if s.data.is_none() {
                 let text = s.error.clone().unwrap_or_else(|| tr("Loading").into_owned());
                 put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
                 return keys_line(buf, inner, &tr("esc closes"));
-            };
-            for (i, (key, label, detail)) in MCP_OWN.iter().enumerate() {
-                let sel = s.cursor == i;
-                row(buf, body, y, &tr(label), &level_name(data["levels"][key].as_str().unwrap_or_default()), sel);
+            }
+            let rules = s.rule_rows();
+            for (kind, label, detail) in MCP_GROUPS {
+                put(buf, body.x, y, body.width, &tr(label), t.bold.patch(t.panel));
                 put(buf, body.x + 2, y + 1, body.width - 2, &tr(detail), t.dim.patch(t.panel));
                 y += 2;
+                for (i, (_, rule)) in rules.iter().enumerate().filter(|(_, (k, _))| *k == kind) {
+                    let level = level_name(rule["access"].as_str().unwrap_or_default());
+                    row(buf, body, y, &rule_text(kind, rule), &level, s.cursor == i);
+                    y += 1;
+                }
+                y += 1;
             }
-            y += 1;
             let apps = s.apps();
             if apps.is_empty() {
                 put(buf, body.x, y, body.width, &tr("No apps yet. Press n to give one access."), t.dim.patch(t.panel));
             }
             // The rows left for apps: the selected one stays in view as the cursor moves past the last.
             let room = usize::from(body.bottom().saturating_sub(y + u16::from(s.error.is_some())));
-            let first = first_shown(s.cursor.checked_sub(MCP_OWN.len()), room);
+            let first = first_shown(s.cursor.checked_sub(rules.len()), room);
             for (i, app) in apps.iter().enumerate().skip(first).take(room) {
-                let sel = s.cursor == i + MCP_OWN.len();
+                let sel = s.cursor == i + rules.len();
                 let left = mcp_days_left(app["expiresAt"].as_i64().unwrap_or_default(), crate::store::now_ms());
                 let until = left.map_or_else(
                     || tr("Expired").into_owned(),
@@ -99,7 +123,9 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             if matches!(s.step, McpStep::Revoke(_)) {
                 tr("x again revokes it: its token stops working right away · any other key keeps it")
             } else {
-                tr("←/→ level · s routines and workflows · n new app · r renew 30 days · x revoke · esc closes")
+                tr(
+                    "←/→ level · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes",
+                )
             }
         }
     };
@@ -129,6 +155,17 @@ fn row(buf: &mut Buffer, body: Rect, y: u16, label: &str, level: &str, sel: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rule_reads_as_whom_it_names() {
+        let any = serde_json::json!({"from": "cloud:*", "to": "*"});
+        assert_eq!(rule_text("cloud", &any), "Any assistant → any bot");
+        let one =
+            serde_json::json!({"from": "cloud:https://x", "label": "chatgpt@cloud", "to": "b1", "toLabel": "Reviewer"});
+        assert_eq!(rule_text("cloud", &one), "chatgpt@cloud → Reviewer");
+        assert_eq!(rule_text("session", &serde_json::json!({"from": "session:api", "to": "*"})), "api → any bot");
+        assert_eq!(level_name("full"), "Deny", "an unknown level reads as the least");
+    }
 
     #[test]
     fn the_list_scrolls_to_keep_the_selected_app_in_view() {

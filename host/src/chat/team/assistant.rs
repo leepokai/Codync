@@ -15,12 +15,13 @@ use super::{
     Back, Exchange, MessageLifetime, RequestStatus, check_message, directory, message_args, remote, request_prompt,
     visible_bot,
 };
+use crate::access::{self as rules, Level, Row, Sender};
 use crate::analytics::SessionAction;
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::network::sessions::{Caller, Live, Mail, Session};
 use crate::remote::cloud::{self, CloudStatus};
-use crate::store::{BotConfig, Store};
+use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, AgentKind};
 pub use replies::Replies;
@@ -43,8 +44,6 @@ fn cloud_id(client: &str) -> String {
     let hex = crate::chat::files::digest_hex(&Sha256::digest(client.as_bytes()));
     format!("cloud:{}", &hex[..16])
 }
-/// kv: `on` lets the cloud assistant in.
-const KV: &str = "cloud_assistants";
 /// Requests still running at a time.
 const MAX_RUNNING: usize = 16;
 const OFF: &str = "Cloud assistants are off on this computer. To let ChatGPT or Claude message its bots, \
@@ -52,39 +51,47 @@ turn on Cloud assistants in Codync's settings on it (or run `codync-host cloud -
 it has to be in your Codync account.";
 const NOT_IN_ACCOUNT: &str = "This computer isn't in your Codync account.";
 
-pub fn enabled(store: &Store) -> bool {
-    store.kv_get(KV).as_deref() == Some("on")
-}
-
 /// Whether the cloud can bring the user's assistant here at all: this computer is in their Codync
 /// account (a private relay has none).
 pub fn available(hub: &Hub) -> bool {
     hub.cloud.status().owner.is_some()
 }
 
-/// A letter the cloud assistant sent through another of the user's computers: this computer's own
-/// switches decide whether it reaches `bot`, as they do for its calls here.
-pub(super) fn admit_letter(hub: &Hub, bot: &BotConfig) -> Result<()> {
-    switched_on(hub)?;
-    if !bot.reachable_by_assistants {
-        return Err(closed(bot));
+/// The cloud assistant `client` (`meta.cloud` of its letter; `None` from an older computer, which only `cloud:*`
+/// rows then name) writing through another of the user's computers to the agent `names` names here: what this
+/// computer's own rows let it do, on the network's scale. The receiving side holds it to the stricter of this and the
+/// sending computer's row (`remote::take`).
+pub(super) fn letter_access(
+    hub: &Hub,
+    client: Option<&str>,
+    names: &[&str],
+    bot: Option<&BotConfig>,
+) -> Result<Access> {
+    let sender = Sender::Cloud(client.unwrap_or_default().to_owned());
+    let rows = rules::rows_for(hub, &sender);
+    let level = match bot {
+        Some(bot) => rules::on_bot_in(&rows, &sender, bot, names.first().copied()),
+        None => rules::level(&rows, &sender, names),
+    };
+    if !level.sends() {
+        if rules::widest(&rows, &sender) == Level::Deny {
+            bail!(OFF);
+        }
+        let name = bot.map_or_else(|| names.first().copied().unwrap_or_default().to_owned(), |b| b.name.clone());
+        return Err(closed(&name, level));
     }
-    Ok(())
+    Ok(level.access())
 }
 
-/// Refuses the cloud assistant while the user has it off here.
-pub(super) fn switched_on(hub: &Hub) -> Result<()> {
-    if !enabled(&hub.store) {
-        bail!(OFF);
+fn closed(name: &str, level: Level) -> anyhow::Error {
+    match level {
+        Level::Deny => anyhow!("{name} isn't open to you: this computer's access rules keep it from you"),
+        _ => anyhow!("{name} is open to you only to read: this computer's access rules don't let you message it"),
     }
-    Ok(())
 }
 
-fn closed(bot: &BotConfig) -> anyhow::Error {
-    anyhow!("{} isn't open to cloud assistants: Reachable by cloud assistants is off in its settings", bot.name)
-}
-
-/// `setAssistants`: whether the cloud assistant may reach this computer's bots. Local only.
+/// `setAssistants`, an older app's Cloud assistants switch over the access rules (`access::set_assistants`). Local
+/// only.
 pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
     // Off always works; on needs the account the cloud routes the assistant's calls from.
     if on && !available(hub) {
@@ -98,11 +105,10 @@ pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
         }
         bail!("{NOT_IN_ACCOUNT} Sign in on the desktop app or a phone and add this computer to your account first.");
     }
-    hub.store.kv_set(KV, if on { "on" } else { "off" })?;
+    rules::set_assistants(&hub.store, on)?;
     tracing::info!(on, "cloud assistants changed");
-    cloud::update_status(hub, |s| s.assistants = on);
-    // Phones see the switch through the network view.
-    crate::network::emit(hub);
+    cloud::update_status(hub, |s| s.assistants = rules::assistants_on(&hub.store));
+    rules::api::applied(hub, &hub.network.slots());
     Ok(hub.cloud.status())
 }
 
@@ -146,7 +152,12 @@ const OLD_CLOUD: &str =
     "Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.";
 
 async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args: &Value) -> Result<Value> {
-    switched_on(hub)?;
+    let client = app.client.ok_or_else(|| anyhow!(OLD_CLOUD))?;
+    let sender = Sender::Cloud(client.to_owned());
+    // What the user set first; that no rows apply out of the account the account check says next.
+    if rules::widest(&rules::load(&hub.store), &sender) == Level::Deny {
+        bail!(OFF);
+    }
     // The cloud only routes the account's own calls here; this computer checks that too.
     if user.is_empty() || hub.cloud.status().owner.map(|o| o.user_id).as_deref() != Some(user) {
         bail!(NOT_IN_ACCOUNT);
@@ -154,7 +165,7 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args:
     let asker = Asker::cloud(hub, app)?;
     let key = asker.mailbox.key.clone();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::cloud_app(&hub.store, app.client);
+        let mut principal = super::control::clients::cloud_app(hub, client);
         principal.label.clone_from(&asker.name);
         super::control::call(hub, &principal, tool, args).await?
     } else {
@@ -164,8 +175,7 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args:
 }
 
 /// `agentCall`: a coding agent's session on this computer that isn't a Codync bot, through
-/// `codync-host mcp network`. It's on the computer, like the user, so neither the cloud switch nor
-/// the per-bot cloud scope applies. Loopback only.
+/// `codync-host mcp network`, at the level its `session:` rows give it (Auto unless the user set less). Loopback only.
 /// `token`: an outside app's (`control::clients`), for the worker tools; without one they run at the computer's
 /// level for its own sessions.
 pub async fn local_call(
@@ -185,9 +195,14 @@ pub async fn local_call(
 
 async fn session_call(hub: &Arc<Hub>, caller: &Caller, token: Option<&str>, tool: &str, args: &Value) -> Result<Value> {
     let asker = Asker::session(hub, caller).await?;
+    if token.is_none() && rules::widest(&asker.rows, &asker.sender) == Level::Deny {
+        bail!(
+            "This computer's access rules don't let its sessions use Codync's tools: the user can change them in Codync."
+        );
+    }
     let key = asker.mailbox.key.clone();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::local(&hub.store, token)
+        let mut principal = super::control::clients::local(&hub.store, token, &asker.handle)
             .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
         if token.is_none() {
             // A thread it starts says which session: its Network address; and its request ids are its own.
@@ -215,6 +230,9 @@ struct Asker {
     session: Option<Session>,
     /// Where its letters and bots' replies wait: the session's, or the cloud assistant's mailbox here.
     mailbox: Session,
+    /// Who it is to the access rules, and the rows that apply to it now.
+    sender: Sender,
+    rows: Vec<Row>,
 }
 
 impl Asker {
@@ -224,7 +242,10 @@ impl Asker {
             bail!(OLD_CLOUD)
         };
         let mailbox = crate::remote::assistants::mailbox(hub, client, address, &label)?;
+        let sender = Sender::Cloud(client.to_owned());
         Ok(Self {
+            rows: rules::rows_for(hub, &sender),
+            sender,
             id: cloud_id(client),
             who: format!("{label}, the user's cloud assistant they connected to Codync,"),
             name: label,
@@ -260,7 +281,10 @@ impl Asker {
         if registered.offer {
             crate::network::publish(hub);
         }
+        let sender = Sender::Session(s.address.clone());
         Ok(Self {
+            rows: rules::rows_for(hub, &sender),
+            sender,
             id: owner,
             name: format!("{} (this computer)", s.address),
             who: format!("{}, a {} session on this computer that isn't a Codync bot,", s.address, s.kind.as_str()),
@@ -270,9 +294,14 @@ impl Asker {
         })
     }
 
-    /// Whether it may see and message `bot`: a cloud assistant only the bots open to it.
-    fn reaches(&self, bot: &BotConfig) -> bool {
-        self.session.is_some() || bot.reachable_by_assistants
+    /// What its rows let it do with `bot`.
+    fn level_on(&self, hub: &Hub, bot: &BotConfig) -> Level {
+        rules::on_bot_in(&self.rows, &self.sender, bot, hub.network.handle_of(&bot.id).as_deref())
+    }
+
+    /// Whether it may see `bot` (and message it at Ask or more).
+    fn reaches(&self, hub: &Hub, bot: &BotConfig) -> bool {
+        self.level_on(hub, bot) >= Level::Read
     }
 }
 
@@ -286,7 +315,7 @@ async fn run(hub: &Arc<Hub>, asker: &Asker, tool: &str, args: &Value) -> Result<
                 None => Vec::new(),
             };
             let remote = hub.network.directory().await;
-            directory::list(hub, &asker.id, args, &remote, &sessions, |bot| asker.reaches(bot))
+            directory::list(hub, &asker.id, args, &remote, &sessions, |bot| asker.reaches(hub, bot))
         }
         "message_bot" => message(hub, asker, args).await,
         "read_replies" => read_replies(hub, asker, args),
@@ -386,9 +415,11 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     };
     limit()?;
     let target = visible_bot(hub, &to)?;
-    if !asker.reaches(&target) {
-        return Err(closed(&target));
+    let level = asker.level_on(hub, &target);
+    if !level.sends() {
+        return Err(closed(&target.name, level));
     }
+    let access = level.access();
     let request = uuid::Uuid::new_v4().to_string();
     let back = Back::Assistant { request: request.clone() };
     let mut lifetime = MessageLifetime::new(hub, &request, message, back, &target.name, 1);
@@ -399,7 +430,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
-    lifetime.deliver(&target.id, Access::Allow, request_prompt(&asker.who, name, Access::Allow, message))?;
+    lifetime.deliver(&target.id, access, request_prompt(&asker.who, name, access, message))?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",
@@ -423,7 +454,20 @@ fn mail_here(hub: &Hub, me: &Session, to: &Session, message: &str, reply_to: Opt
 /// A bot on another of the user's computers (`reviewer@laptop`): a letter from this computer,
 /// whose answer comes back here. That computer's own rules and switches decide whether it takes it.
 fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target, message: &str) -> Result<Value> {
-    let (request, peer) = remote::ask_for_replies(hub, &asker.id, &asker.mailbox.key, &asker.handle, to, message)?;
+    // What it may do with the agents no row here names: the other computer holds it to its own rows too.
+    let level = rules::level(&asker.rows, &asker.sender, &[]);
+    if !level.sends() {
+        return Err(closed(&hub.network.address_text(to), level));
+    }
+    // A cloud assistant's letter still says cloud-assistant, for older computers, and which one it is for newer ones.
+    let meta = match &asker.sender {
+        Sender::Cloud(client) => Some(
+            json!({"cloud": {"client": codync_agent::acp::truncate(client, 200), "address": asker.mailbox.address}}),
+        ),
+        _ => None,
+    };
+    let (request, peer) =
+        remote::ask_for_replies(hub, &asker.id, &asker.mailbox.key, &asker.handle, to, message, meta)?;
     Ok(json!({
         "requestId": request, "botId": hub.network.address_text(to), "name": peer, "status": RequestStatus::Queued,
         "note": "Queued on that computer. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

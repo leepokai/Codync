@@ -53,6 +53,9 @@ impl Hub {
             check()?;
             self.store.save_bot(&cfg)?;
         }
+        if !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread() {
+            crate::access::set_open_to_cloud(&self.store, &cfg.id, false)?;
+        }
         projects::changed(self, &[], &cfg.projects);
         crate::network::publish(self);
         if !cfg.is_group() {
@@ -93,6 +96,9 @@ impl Hub {
             self.store.save_bot(&cfg)?;
             (row.config, cfg)
         };
+        if let Some(open) = patch["reachableByAssistants"].as_bool() {
+            crate::access::set_open_to_cloud(&self.store, &id, open)?;
+        }
         projects::changed(self, &before.projects, &cfg.projects);
         crate::network::publish(self);
         // A bot taken out of a group loses its reply thread there.
@@ -135,6 +141,9 @@ impl Hub {
         }
         self.routines.disable_bot(&self.store, id)?;
         crate::workflows::clear_bot(self, id);
+        if !crate::store::is_thread_id(id) {
+            crate::access::forget(&self.store, crate::access::Kind::Cloud, id)?;
+        }
         self.end_turn(id);
         self.ceilings.set(id, codync_network::Access::Allow);
         crate::chat::group::stop(self, id);

@@ -1,5 +1,5 @@
 //! The outside apps the user lets drive this computer's work over MCP (`chat::team::control::clients`). Giving an app
-//! access, widening it and the computer's own levels are decided at the computer (`devices::LOCAL_ONLY`); a phone may
+//! access and widening it are decided at the computer (`devices::LOCAL_ONLY`); a phone may
 //! list the apps and take one's access away.
 
 use super::str_arg;
@@ -24,7 +24,6 @@ pub(super) fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow
             clients::revoke(hub, str_arg(&b, "id")?)?;
             json!({})
         }
-        "setMcpAccess" => clients::set_levels(&hub.store, &b)?,
         _ => return Ok(ControlFlow::Continue(b)),
     }))
 }

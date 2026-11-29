@@ -2586,5 +2586,20 @@
   "↵ save · esc back": "↵ speichern · esc zurück",
   "↵ forget · esc cancel": "↵ vergessen · esc abbrechen",
   "{count} letter waiting": "{count} Brief wartet",
-  "{count} letters waiting": "{count} Briefe warten"
+  "{count} letters waiting": "{count} Briefe warten",
+  "Any assistant": "Jeder Assistent",
+  "Any session": "Jede Sitzung",
+  "Any app": "Jede App",
+  "any bot": "jeder Bot",
+  "Delivered": "Zugestellt",
+  "Change these on the computer.": "Das wird am Computer geändert.",
+  "Refused.": "Abgelehnt.",
+  "It lists and reads, and sends nothing.": "Es listet und liest und sendet nichts.",
+  "Every change and command a bot makes for it waits for your approval.": "Jede Änderung und jeder Befehl, den ein Bot dafür ausführt, wartet auf deine Freigabe.",
+  "A bot does by itself only what its agent judges safe, and asks you about the rest.": "Ein Bot tut von sich aus nur, was sein Agent für sicher hält, und fragt dich beim Rest.",
+  "As the bot is set to work.": "So, wie der Bot eingestellt ist.",
+  "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "Die erste passende Regel entscheidet: Eine Regel für einen bestimmten Absender oder Bot kommt vor den anderen.",
+  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "ChatGPT, Claude und andere Assistenten in deinem Codync-Konto. Die Codync-Cloud kann lesen, was sie senden und lesen. Der Schalter jedes Bots fügt seine Zeile hinzu oder entfernt sie.",
+  "Coding agents on this computer without a token. Any program of yours can act as one.": "Coding-Agents auf diesem Computer ohne Token. Jedes Programm von dir kann sich als einer ausgeben.",
+  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "Externe Apps mit Token (MCP-Zugriff). Routinen und Workflows brauchen Erlauben und ihren Schalter."
 }

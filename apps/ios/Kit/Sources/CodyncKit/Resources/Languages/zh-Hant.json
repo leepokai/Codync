@@ -2586,5 +2586,20 @@
   "↵ save · esc back": "↵ 儲存 · esc 返回",
   "↵ forget · esc cancel": "↵ 忘記 · esc 取消",
   "{count} letter waiting": "{count} 封信待讀",
-  "{count} letters waiting": "{count} 封信待讀"
+  "{count} letters waiting": "{count} 封信待讀",
+  "Any assistant": "任何助理",
+  "Any session": "任何工作階段",
+  "Any app": "任何 App",
+  "any bot": "任何 bot",
+  "Delivered": "送達",
+  "Change these on the computer.": "請在電腦上更改。",
+  "Refused.": "拒絕。",
+  "It lists and reads, and sends nothing.": "只能列出和讀取，不能傳送。",
+  "Every change and command a bot makes for it waits for your approval.": "bot 為它做的每個變更和指令都會等你核准。",
+  "A bot does by itself only what its agent judges safe, and asks you about the rest.": "bot 只自己做它的 agent 判斷安全的事，其餘都會問你。",
+  "As the bot is set to work.": "照 bot 的設定工作。",
+  "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "第一條符合的規則決定：指名某個寄件者或 bot 的規則排在其他規則前面。",
+  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "你 Codync 帳號裡的 ChatGPT、Claude 等助理。Codync 的雲端看得到它們傳送和讀取的內容。每個 bot 自己的開關會新增或移除它的那一列。",
+  "Coding agents on this computer without a token. Any program of yours can act as one.": "這台電腦上沒有權杖的 coding agent。你執行的任何程式都能扮演它。",
+  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "有權杖的外部 App（MCP 存取）。Routine 和 workflow 需要「允許」和它的開關。"
 }

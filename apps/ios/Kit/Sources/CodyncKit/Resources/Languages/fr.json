@@ -2586,5 +2586,20 @@
   "↵ save · esc back": "↵ enregistrer · esc retour",
   "↵ forget · esc cancel": "↵ oublier · esc annuler",
   "{count} letter waiting": "{count} lettre en attente",
-  "{count} letters waiting": "{count} lettres en attente"
+  "{count} letters waiting": "{count} lettres en attente",
+  "Any assistant": "Tout assistant",
+  "Any session": "Toute session",
+  "Any app": "Toute app",
+  "any bot": "tout bot",
+  "Delivered": "Distribué",
+  "Change these on the computer.": "Cela se change sur l’ordinateur.",
+  "Refused.": "Refusé.",
+  "It lists and reads, and sends nothing.": "Il liste et lit, et n’envoie rien.",
+  "Every change and command a bot makes for it waits for your approval.": "Chaque modification et commande qu’un bot fait pour lui attend votre approbation.",
+  "A bot does by itself only what its agent judges safe, and asks you about the rest.": "Un bot ne fait de lui-même que ce que son agent juge sûr, et vous demande le reste.",
+  "As the bot is set to work.": "Comme le bot est configuré.",
+  "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "La première règle qui correspond décide : une règle qui nomme un expéditeur ou un bot passe avant les autres.",
+  "ChatGPT, Claude and other assistants in your Codync account. Codync's cloud can read what they send and read. A bot's own switch adds or removes its row.": "ChatGPT, Claude et d’autres assistants de votre compte Codync. Le cloud de Codync peut lire ce qu’ils envoient et lisent. L’interrupteur de chaque bot ajoute ou retire sa ligne.",
+  "Coding agents on this computer without a token. Any program of yours can act as one.": "Agents de code sur cet ordinateur sans jeton. N’importe quel programme à vous peut se faire passer pour l’un d’eux.",
+  "Outside apps with a token (MCP access). Routines and workflows need Allow and their switch.": "Apps externes avec un jeton (accès MCP). Les routines et workflows demandent Autoriser et leur interrupteur."
 }

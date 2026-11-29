@@ -22,15 +22,17 @@ pub fn emit(hub: &Hub) {
 /// (`networks`, the default first), each with its `key` (the network's own id, the same on every
 /// computer in it), its computers as last heard, what this computer may do there (`canInvite`,
 /// `canRecover`) and to each (`canRemove`, `canPromote`), and its rules;
-/// plus the cloud assistants switch, whether they can reach this computer at all
-/// (`assistantsAvailable`) and the account's assistant apps (`cloudAssistants`). Never an invite: phones read it too.
+/// plus whether any cloud row lets assistants in (`assistants`, older apps' switch), whether they can reach this
+/// computer at all (`assistantsAvailable`), the account's assistant apps (`cloudAssistants`) and the access rules,
+/// grouped (`accessRules`). Never an invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
     let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
     json!({
         "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
-        "assistants": crate::chat::team::assistant::enabled(&hub.store),
+        "assistants": crate::access::assistants_on(&hub.store),
         "assistantsAvailable": crate::chat::team::assistant::available(hub),
         "cloudAssistants": crate::remote::assistants::view(hub),
+        "accessRules": crate::access::api::view(hub),
     })
 }
 
@@ -210,6 +212,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     let mut all = saved::load(&hub.store);
     all.retain(|s| s.id != slot.id);
     saved::save(&hub.store, &all)?;
+    crate::access::drop_network(&hub.store, &slot.id)?;
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;
@@ -259,8 +262,9 @@ pub fn recover(hub: &Hub, network: Option<&str>, code: &str) -> Result<Value> {
     Ok(json!({}))
 }
 
-/// `setNetworkRules`: who on a network's other computers may write to this computer's bots, in
-/// order (the first match decides); a computer no rule matches gets [`super::DEFAULT_ACCESS`].
+/// `setNetworkRules`, an older app's: who on a network's other computers may write to this computer's bots, in
+/// order (the first match decides), as that network's rows of the access rules (`setAccessRules` takes the whole
+/// table); a computer no rule matches gets [`super::DEFAULT_ACCESS`].
 pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value) -> Result<Value> {
     let mut rules: Vec<Rule> =
         serde_json::from_value(rules.clone()).context("rules are {fromComputer, fromAgent, toAgent, access}")?;
@@ -275,10 +279,7 @@ pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value) -> Resul
     // The saved list has one writer at a time: a create or join holds it while its node starts.
     let _one = hub.network.changing.lock().await;
     let slot = joined(hub, network)?;
-    slot.node.set_rules(rules.clone())?;
-    saved::update(&hub.store, &slot.id, |saved| saved.rules = rules)?;
-    // A rule may open a session to the network, or close it.
-    super::publish(hub);
-    emit(hub);
+    crate::access::set_network(&hub.store, &slot.id, &rules)?;
+    crate::access::api::applied(hub, &hub.network.slots());
     Ok(status(hub))
 }

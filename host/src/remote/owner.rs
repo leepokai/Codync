@@ -6,7 +6,6 @@ use super::cloud::{self, Approval, Owner, RelayKind};
 use super::pairing_requests::{self, Answer, Question};
 use super::{certificate, crypto};
 use crate::LockExt;
-use crate::chat::team::assistant;
 use crate::hub::Hub;
 use crate::store::{DeviceAccount, Store, now_ms};
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -82,8 +81,10 @@ pub fn while_unchanged<T>(hub: &Hub, f: impl FnOnce() -> T) -> T {
 /// joins next is asked again. A cloud computer Codync runs for its user keeps approving that account's devices: it
 /// is out of the account only until its first claim completes.
 pub fn out_of_account(hub: &Hub) -> Result<()> {
-    if assistant::enabled(&hub.store) {
-        assistant::set_enabled(hub, false)?;
+    if crate::access::assistants_on(&hub.store) {
+        crate::access::reset_cloud(&hub.store)?;
+        cloud::update_status(hub, |s| s.assistants = false);
+        crate::network::emit(hub);
     }
     if cloud::approval(&hub.store) == Approval::Auto && !super::managed::is_managed(&hub.store) {
         cloud::set_approval(hub, Approval::Code)?;

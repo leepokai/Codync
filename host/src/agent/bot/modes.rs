@@ -132,7 +132,7 @@ impl Actor {
     /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: the bot's Approvals only decide
     /// what Codync does with the requests that reach it, and a freer mode sends fewer. The bot's own mode comes back
     /// before its next turn. An agent with no such mode (or that lists none, so how freely it works can't be told)
-    /// doesn't take the turn.
+    /// runs a turn held to Auto as Ask (every request a card) and doesn't take one held to Ask.
     async fn sync_mode_under(&mut self, sid: &str, ceiling: Ceiling) -> Result<()> {
         let wanted = self.cfg.mode.clone();
         let Some(conn) = self.conn.as_mut() else { return Ok(()) };
@@ -140,6 +140,17 @@ impl Actor {
         let found = conn.modes.get_mut(sid).and_then(|m| Some((m.under(wanted.as_deref(), ceiling)?.clone(), m)));
         let Some((mode, modes)) = found else {
             let name = crate::agent::fallback::name(&self.cfg.backend);
+            // Held to Auto (a sender at the default), it runs as Ask instead: in its own mode, every request it makes
+            // an approval card on the user's devices, never a refused turn.
+            if ceiling == Ceiling::Auto {
+                self.notice(
+                    &format!(
+                        "{name} has no mode careful enough for Auto, so every request in this turn is an approval card."
+                    ),
+                    super::NoticeStyle::Info,
+                );
+                return Ok(());
+            }
             crate::analytics::network_failed(&self.hub, crate::analytics::NetworkStage::Ceiling);
             bail!(
                 "{name} has no mode careful enough for what this computer's network rules allow the sender, so \

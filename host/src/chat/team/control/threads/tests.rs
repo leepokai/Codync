@@ -1,23 +1,14 @@
 #![allow(clippy::unwrap_used)]
-use super::super::{call, clients};
+use super::super::call;
 use super::*;
+use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::store::{EntryKind, Lane};
 use codync_network::Access;
 
 fn app(id: &str, level: Level, scopes: &[Scope]) -> Principal {
-    Principal {
-        id: id.into(),
-        label: format!("App {id}"),
-        approved: level,
-        scopes: scopes.to_vec(),
-        bots: None,
-        cloud: false,
-        folders: Vec::new(),
-        plain_threads: true,
-        via: None,
-        session: None,
-    }
+    let rows = vec![Row::new(format!("app:{id}"), "*", level)];
+    Principal { scopes: scopes.to_vec(), ..Principal::new(id, &format!("App {id}"), Sender::App(id.into()), rows) }
 }
 
 /// A task of `bot`'s box that `thread` works on, started by `client` at `level` (none: the user started it).
@@ -74,13 +65,14 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     let seen = call(&hub, &all, "thread_list", &json!({})).await.unwrap();
     assert_eq!(titles(&seen), ["mine", "plain-mine", "users"], "never the user's threads without a bot");
     assert_eq!(seen["threads"][0]["startedBy"], "App a");
-    let other = app("b", Level::Full, &[Scope::Threads]);
+    let other = app("b", Level::Allow, &[Scope::Threads]);
     assert_eq!(titles(&call(&hub, &other, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     let read = json!({"botId": "box", "taskId": "plain-mine"});
     assert_eq!(refused(&hub, &other, "thread_read", read.clone()).await, Code::NotFound, "another app's");
     assert!(call(&hub, &a, "thread_read", &read).await.is_ok());
     // The cloud assistant reaches only the bots open to cloud assistants.
-    let mut cloud = clients::cloud(&hub.store);
+    let rows = vec![Row::new("cloud:*", "b1", Level::Deny), Row::new("cloud:*", "*", Level::Auto)];
+    let mut cloud = Principal::new("cloud", "Cloud assistant", Sender::Cloud("c".into()), rows.clone());
     cloud.scopes.push(Scope::AllThreads);
     assert_eq!(titles(&call(&hub, &cloud, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     // Each connected cloud assistant has its own threads: another one never sees them.
@@ -89,18 +81,22 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
         "box",
         "plain-gpt",
         "thread-5",
-        Some((clients::cloud_app(&hub.store, Some("chatgpt")).id.as_str(), Level::Auto)),
+        Some((super::super::clients::cloud_with("chatgpt", rows.clone()).id.as_str(), Level::Auto)),
         json!({"backend": "codex"}),
     );
-    let gpt = clients::cloud_app(&hub.store, Some("chatgpt"));
+    let gpt = super::super::clients::cloud_with("chatgpt", rows.clone());
     assert_eq!(titles(&call(&hub, &gpt, "thread_list", &json!({})).await.unwrap()), ["plain-gpt"]);
-    let claude = clients::cloud_app(&hub.store, Some("claude"));
+    let claude = super::super::clients::cloud_with("claude", rows.clone());
     assert_eq!(titles(&call(&hub, &claude, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     let read = json!({"botId": "box", "taskId": "plain-gpt"});
     assert_eq!(refused(&hub, &claude, "thread_read", read).await, Code::NotFound);
     let long = "x".repeat(300);
-    let alike = clients::cloud_app(&hub.store, Some(&format!("{long}a")));
-    assert_ne!(alike.id, clients::cloud_app(&hub.store, Some(&format!("{long}b"))).id, "never cut to a shared prefix");
+    let alike = super::super::clients::cloud_with(&format!("{long}a"), rows.clone());
+    assert_ne!(
+        alike.id,
+        super::super::clients::cloud_with(&format!("{long}b"), rows).id,
+        "never cut to a shared prefix"
+    );
     // A bot hidden since takes its threads along, even for an app that has their ids.
     hub.store.save_bot(&BotConfig { hidden: true, ..closed }).unwrap();
     assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({})).await.unwrap()), ["plain-mine"]);
@@ -117,7 +113,7 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     put_task(&hub, "b1", "ask", "thread-a", Some(("a", Level::Ask)), json!({}));
     put_task(&hub, "b1", "auto", "thread-b", Some(("a", Level::Auto)), json!({}));
-    put_task(&hub, "b1", "full", "thread-c", Some(("a", Level::Full)), json!({}));
+    put_task(&hub, "b1", "full", "thread-c", Some(("a", Level::Allow)), json!({}));
     put_task(&hub, "b1", "users", "thread-d", None, json!({}));
     let access = |t: &str| work::access_of(&hub, &hub.store.bot(t).unwrap().unwrap().config);
     assert_eq!(
@@ -154,7 +150,7 @@ async fn a_launch_never_asks_for_more_than_the_app_may() {
     std::fs::create_dir_all(&away).unwrap();
     hub.store.save_bot(&bot("b1", "Mika", home.to_str().unwrap())).unwrap();
     let all = [Scope::Threads];
-    let read_only = app("r", Level::ReadOnly, &all);
+    let read_only = app("r", Level::Read, &all);
     let launch = |more: Value| {
         let mut args = json!({"message": "Fix the build", "botId": "b1"});
         args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -170,13 +166,14 @@ async fn a_launch_never_asks_for_more_than_the_app_may() {
     assert_eq!(refused(&hub, &auto, "thread_launch", mode).await, Code::ModeEscalationDenied);
     let options = launch(json!({"modelOptions": {"permissions": "none"}}));
     assert_eq!(refused(&hub, &auto, "thread_launch", options).await, Code::ModeEscalationDenied);
-    // An app approved for Full still acts under the computer's maximum (Auto by default), and under its own limit.
-    let full = app("f", Level::Full, &all);
+    // An app at Allow still acts under its own limit, and under a bot's own row.
+    let full = app("f", Level::Allow, &all);
+    let mut narrowed_on_bot = full.clone();
+    narrowed_on_bot.rows.insert(0, Row::new("app:f", "b1", Level::Ask));
     assert_eq!(
-        refused(&hub, &full, "thread_launch", launch(json!({"approval": "full"}))).await,
+        refused(&hub, &narrowed_on_bot, "thread_launch", launch(json!({"approval": "auto"}))).await,
         Code::ModeEscalationDenied
     );
-    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
     let narrowed = launch(json!({"approval": "full", "accessLimit": "ask"}));
     assert_eq!(refused(&hub, &full, "thread_launch", narrowed).await, Code::ModeEscalationDenied);
     // Where it works and on what.
@@ -237,7 +234,7 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     // Only answering writes: any other action reads, and one it doesn't know is refused.
     let odd = json!({"botId": "b1", "taskId": "mine", "action": "Answer"});
     assert_eq!(refused(&hub, &auto, "thread_pending", odd).await, Code::InvalidRequest);
-    let reader = app("r", Level::ReadOnly, &all);
+    let reader = app("r", Level::Read, &all);
     let answer = json!({"botId": "b1", "taskId": "mine", "action": "answer", "requestId": "x", "option": "A"});
     assert_eq!(refused(&hub, &reader, "thread_pending", answer).await, Code::CapabilityDenied);
     // An approval waits: the app sees it, can't answer it.
@@ -341,9 +338,8 @@ async fn thread_list_pages_through_every_thread_the_app_sees_live_ones_first() {
 #[tokio::test]
 async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_threads() {
     let hub = hub();
-    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
-    let full = app("a", Level::Full, &[Scope::Threads, Scope::AllThreads]);
+    let full = app("a", Level::Allow, &[Scope::Threads, Scope::AllThreads]);
     // A routine's run that stopped.
     let mut run = json!({"id": "run", "title": "run", "brief": "x", "status": "stopped", "order": 1, "createdAt": 1,
         "endedAt": 5, "source": {"kind": "routine", "id": "r", "run": "x"}});
@@ -380,7 +376,7 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     let replayed = call(&hub, &full, "thread_send", &retry).await.unwrap();
     assert_eq!((&replayed["entryId"], &replayed["replayed"]), (&json!(first.id), &json!(true)));
     // Past its seven days the same id is a new message, which a retry then gets back.
-    hub.store.backdate_entry(&first.id, crate::store::now_ms() - 8 * clients::DAY_MS);
+    hub.store.backdate_entry(&first.id, crate::store::now_ms() - 8 * super::super::clients::DAY_MS);
     let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
     let task = all.iter_mut().find(|t| t["id"] == "ended").unwrap();
     (task["status"], task["endedAt"]) = (json!("working"), Value::Null);
@@ -403,9 +399,8 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
 #[tokio::test]
 async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
     let hub = hub();
-    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
-    let full = app("a", Level::Full, &[Scope::Threads]);
+    let full = app("a", Level::Allow, &[Scope::Threads]);
     // Its own thread that ended long ago, in the archive with its thread bot parked.
     put_task(&hub, "b1", "old", "thread-o", Some(("a", Level::Ask)), json!({}));
     let mut old: Value = serde_json::from_str::<Vec<Value>>(&hub.store.kv_get("work.b1").unwrap()).unwrap().remove(0);
@@ -428,7 +423,7 @@ async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
 #[tokio::test]
 async fn each_session_without_a_token_has_its_own_calls_a_minute() {
     let hub = hub();
-    let session = |s: &str| Principal { session: Some(s.into()), ..app("local", Level::ReadOnly, &[Scope::Threads]) };
+    let session = |s: &str| Principal { session: Some(s.into()), ..app("local", Level::Read, &[Scope::Threads]) };
     let (s1, s2) = (session("s1"), session("s2"));
     for _ in 0..calls::CALLS_PER_MINUTE {
         call(&hub, &s1, "worker_capabilities", &json!({})).await.unwrap();

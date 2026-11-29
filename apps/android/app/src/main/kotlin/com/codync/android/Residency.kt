@@ -108,18 +108,18 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
 /**
  * [newestWindow] for rows whose full length is already known. A payload longer than [PER_MESSAGE_CHARS] is not
  * decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
- * A normal row that does not fit stops the rows the chat shows, but one pending approval older than them still
- * joins from [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows
- * that fill the budget, or the chat's [target] rows, are newer. Nothing else past that edge is kept, and the rows
- * come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
- * oversized head drops that row.
+ * A normal row that does not fit stops the rows the chat shows, but pending approvals older than them still join
+ * from [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill
+ * the budget, or the chat's [target] rows, are newer. Each stub is charged to the reserve, so the cards kept past
+ * that edge together stay within it. Nothing else past the edge is kept, and the rows come from a query that is
+ * already bounded, so the scan past the edge is bounded too. [seq] missing from an oversized head drops that row.
  */
 internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long,
                         approvalReserve: Long = APPROVAL_RESERVE_CHARS): List<KeptRow> {
     val decoded = mutableListOf<KeptRow>()
     var shown = 0
     var bytes = 0L
-    // Characters of [approvalReserve] still unspent on the one approval the walk may admit past the budget's edge.
+    // Characters of [approvalReserve] still unspent on the approvals the walk may admit past the budget's edge.
     var reserve = approvalReserve
     var pastEdge = false
     val rows = newestFirst.iterator()
@@ -153,8 +153,9 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         // shows its window's rows is at the same edge.
         if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
         if (pastEdge) {
-            // Past the edge only the newest pending approval joins, from the reserve. The walk keeps no other row
-            // there, so the chat still stops at the budget it counted.
+            // Past the edge only pending approvals join, from the reserve: each stub is charged to it, so the cards
+            // kept there together stay within it, and the walk stops once it is spent. No other row is kept there, so
+            // the chat still stops at the budget it counted.
             if (reserve <= 0) break
             if (!row.namesPermission()) continue
             val entry = boundedEntry(
@@ -170,8 +171,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             val cost = retainedStubChars(entry)
             if (cost > reserve) continue
             decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
-            // One is the reserve's worth: the newest card the computer waits on is the one on screen.
-            break
+            reserve -= cost
+            continue
         }
         val entry = boundedEntry(
             row.text.take(PAYLOAD_HEAD_CHARS),
@@ -196,8 +197,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
 }
 
 /**
- * Characters of an open chat's budget kept for one pending approval older than the rows that fill it. The card is a
- * sentence plus its fields, far under this, and the reserve is only spent when such a card is actually found.
+ * Characters an open chat may hold beyond its budget for pending approvals older than the rows that fill it. A card's
+ * stub is a sentence plus its fields, far under this, and the reserve is spent only as such cards are actually found.
  */
 internal const val APPROVAL_RESERVE_CHARS = PER_MESSAGE_CHARS.toLong()
 

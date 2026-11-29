@@ -339,16 +339,27 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         return (resident + previewed).sortedBy { it.seq }
     }
 
-    /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table; the budget grows with the window, up to a fixed ceiling. */
+    /**
+     * [bot]'s newest [target] chat rows within [budget] characters, plus pending approvals the walk kept past that
+     * edge. The reserve is added to the read budget only when such a card is actually in the window, so a chat with
+     * none never holds more than [budget]. The reserve search sees only the rows this query returns
+     * ([RAW_PER_SHOWN] × [target], 800 at the default window); a pending approval older than that is still out.
+     */
     private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> {
         val budget = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
-        // The reserve is part of the budget here: a small pending card older than the rows that fill it is read whole,
-        // not only shown as a stub, so the answer is still on the phone for the card the computer waits on.
-        return answerable(db, newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { windowRows(it, target, budget) },
-            budget + APPROVAL_RESERVE_CHARS).map { it.entry }
+        val rows = newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { windowRows(it, target, budget) }
+        // A card the walk kept past the budget's edge may spend the reserve when its whole row is read. Without one the
+        // read stays inside [budget], so a resident chat cannot hold the window's ceiling plus the reserve.
+        val readBudget = budget + if (rows.any { it.entry.isBeyondWindow }) APPROVAL_RESERVE_CHARS else 0
+        return answerable(db, rows, readBudget).map { it.entry }
     }
 
-    /** A chat that isn't open keeps its newest [limit] rows, fewer when they are large. */
+    /**
+     * A chat that isn't open keeps its newest [limit] rows, fewer when they are large.
+     *
+     * Limitation: [windowRows] may keep pending approvals past the preview's edge, but the read below gets no reserve
+     * headroom, so a card behind an already full preview stays a stub without answers until the chat is opened.
+     */
     private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int): List<KeptRow> =
         answerable(db, newestPayloads(db, bot, limit.toLong()) { windowRows(it, limit, PREVIEW_BYTES) }, PREVIEW_BYTES)
 

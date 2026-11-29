@@ -335,3 +335,23 @@ struct WorkflowNodeLine: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+extension RoutineScheduleDraft {
+    /// A schedule trigger's line on its workflow. The host's cron sentence stays English, so this uses the editor's words.
+    var spoken: String {
+        let time = String(format: "%02d:%02d", hour, minute)
+        let minuteText = String(format: "%02d", minute)
+        switch calendarStyle {
+        case "hourly": return "\(L10n.tr("Hourly")) · :\(minuteText) · \(zone)"
+        case "daily": return "\(L10n.tr("Daily")) · \(time) · \(zone)"
+        case "weekdays": return "\(L10n.tr("Weekdays")) · \(time) · \(zone)"
+        case "weekly":
+            let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            let day = names.indices.contains(weekday) ? L10n.tr(names[weekday]) : L10n.tr("Mon")
+            return "\(L10n.tr("Weekly")) · \(day) · \(time) · \(zone)"
+        default:
+            let written = expression.trimmingCharacters(in: .whitespacesAndNewlines)
+            return written.isEmpty ? zone : "\(written) · \(zone)"
+        }
+    }
+}

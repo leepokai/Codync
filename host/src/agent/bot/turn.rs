@@ -37,12 +37,10 @@ impl Actor {
         }
         let instructions = self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions);
         let mut snapshot = self.snapshot(sid).await?;
-        // Sessions whose frozen instructions predate send_file, artifacts or the follow-up brief as it is now hear about
-        // them each turn.
-        let remind_files = !snapshot.system.contains("send_file");
-        let remind_artifacts = !snapshot.system.contains("publish_artifact");
-        let remind_follow_ups = !snapshot.system.contains(crate::routines::BRIEF);
-        let briefed_on_threads = snapshot.system.contains("add_task");
+        // A thread's instructions are its own (`context::render`): most reminders are for a bot's own sessions.
+        let own_chat = self.in_own_chat() && self.active_workflow.is_none() && !self.cfg.is_thread();
+        let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
+        let reminders = reminders(&snapshot.system, own_chat, known);
         let mut prompt = text.to_owned();
         // The user's handoff first, then what the fallback chain carries in.
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
@@ -77,21 +75,8 @@ impl Actor {
             prompt = format!("{prompt}\n\n{update}");
             self.announce = Some((snapshot, identity));
         }
-        // A thread's instructions are its own (`context::render`): the reminders below are for a bot's own sessions
-        // opened before what they remind of.
-        let own_chat = self.in_own_chat() && self.active_workflow.is_none() && !self.cfg.is_thread();
-        if remind_files && own_chat {
-            prompt.push_str("\n\n[Codync: send_file(path, name?) shares any regular file up to 100 MiB as a downloadable card. Use it instead of sending a local path.]");
-        }
-        if remind_artifacts && own_chat {
-            prompt.push_str("\n\n[Codync: for a report, plan, tracker or dashboard the user will come back to, write one self-contained HTML file and publish_artifact(path, title) instead of a long message. To change it, edit a copy of its HTML (list_artifacts) and publish_artifact(path, artifact: its id); notify: false skips a new card in the chat.]");
-        }
-        if remind_follow_ups && own_chat {
-            prompt = format!("{prompt}\n\n[Codync: {}]", crate::routines::BRIEF);
-        }
-        let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
-        if let Some(about) = work::reminder(briefed_on_threads, known).filter(|_| own_chat) {
-            prompt = format!("{prompt}\n\n[Codync: {about}]");
+        for reminder in reminders {
+            prompt = format!("{prompt}\n\n{reminder}");
         }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
@@ -188,6 +173,7 @@ impl Actor {
             r.message = message;
         });
 
+        self.leave_gone_folder().await;
         // A new thread that works beside another in one repository does so in a worktree of its own.
         let text = &self.enter_worktree(text).await;
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
@@ -198,6 +184,10 @@ impl Actor {
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
+        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
+        let went_on = (written.is_empty() && self.session_fresh && self.cfg.is_thread())
+            .then(|| work::went_on(&self.hub.store, &self.cfg))
+            .flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::ask::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -261,10 +251,14 @@ impl Actor {
             self.carry_in();
         }
         // What the user wrote to a thread says so, after the work itself where the session doesn't hold it.
-        let text = &if written.is_empty() || agent_command || self.cfg.plain {
+        let text = &if agent_command || self.cfg.plain {
             text.to_owned()
-        } else {
+        } else if !written.is_empty() {
             work::in_thread(text, picked_up)
+        } else if let Some(earlier) = went_on {
+            format!("{earlier}\n\n{text}")
+        } else {
+            text.to_owned()
         };
         let prompt = if std::mem::take(&mut self.raw_prompt) || agent_command {
             text.to_owned()
@@ -325,6 +319,31 @@ impl Actor {
         picked_up
     }
 
+    /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now
+    /// (`work::thread::back_to_folder`): its agent starts again there, resuming its session where the agent can
+    /// (`work::went_on` tells a new one what came before).
+    async fn leave_gone_folder(&mut self) {
+        if !self.cfg.is_thread() || tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir()) {
+            return;
+        }
+        let row = match self.hub.store.bot(&self.cfg.id) {
+            Ok(row) => row,
+            Err(error) => {
+                tracing::warn!(thread = %self.cfg.id, error = format!("{error:#}"), "couldn't read a thread's folder");
+                return;
+            }
+        };
+        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        self.work_in(&cwd);
+        self.kill_agent().await;
+    }
+
+    /// This actor's agent works in `cwd` from its next start.
+    fn work_in(&mut self, cwd: &str) {
+        cwd.clone_into(&mut self.base.cwd);
+        cwd.clone_into(&mut self.cfg.cwd);
+    }
+
     /// A thread's first turn: when its task gets a git worktree (`work::worktree`), the thread works there from here,
     /// and `text` says so. Otherwise `text` as it is.
     async fn enter_worktree(&mut self, text: &str) -> String {
@@ -332,8 +351,7 @@ impl Actor {
             return text.to_owned();
         }
         let Some(worktree) = work::enter_worktree(&self.hub, &self.cfg).await else { return text.to_owned() };
-        self.base.cwd.clone_from(&worktree.cwd);
-        self.cfg.cwd.clone_from(&worktree.cwd);
+        self.work_in(&worktree.cwd);
         // Its row too: a host restart resumes it there, and its dev servers and artifacts start from it. Only its
         // folder: its bot's fallbacks may have reached the row meanwhile (`work::fallbacks_changed`).
         let saved = {
@@ -672,6 +690,30 @@ impl Actor {
 /// A finished turn alerts once the user's work is done: not when it's `quiet` (their next message
 /// is already queued, or it said nothing on purpose). A turn that ended short of `end_turn` always
 /// reports the failure.
+/// What a turn's prompt ends with, for a session whose frozen instructions are `system`: in every chat it works in (its
+/// own, a group's, a thread's), that the user's own settings come first; in the bot's own chat (`own_chat`), what
+/// predates its instructions there (`send_file`, artifacts, the follow-up brief as it is now) and its box (`known`: the
+/// agent is a harness Codync knows, `work::reminder`).
+fn reminders(system: &str, own_chat: bool, known: bool) -> Vec<String> {
+    let mut reminders: Vec<String> = context::precedence_reminder(system).into_iter().collect();
+    if !own_chat {
+        return reminders;
+    }
+    if !system.contains("send_file") {
+        reminders.push("[Codync: send_file(path, name?) shares any regular file up to 100 MiB as a downloadable card. Use it instead of sending a local path.]".to_owned());
+    }
+    if !system.contains("publish_artifact") {
+        reminders.push("[Codync: for a report, plan, tracker or dashboard the user will come back to, write one self-contained HTML file and publish_artifact(path, title) instead of a long message. To change it, edit a copy of its HTML (list_artifacts) and publish_artifact(path, artifact: its id); notify: false skips a new card in the chat.]".to_owned());
+    }
+    if !system.contains(crate::routines::BRIEF) {
+        reminders.push(format!("[Codync: {}]", crate::routines::BRIEF));
+    }
+    if let Some(about) = work::reminder(system.contains("add_task"), known) {
+        reminders.push(format!("[Codync: {about}]"));
+    }
+    reminders
+}
+
 fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind> {
     if failed || !matches!(stop_reason, "end_turn" | "cancelled") {
         return Some(AlertKind::Failed);
@@ -690,5 +732,22 @@ mod tests {
         assert_eq!(turn_alert(false, "cancelled", false), None);
         assert_eq!(turn_alert(false, "max_turn_requests", false), Some(AlertKind::Failed));
         assert_eq!(turn_alert(true, "error", true), Some(AlertKind::Failed));
+    }
+
+    #[test]
+    fn every_session_from_before_precedence_hears_it_each_turn() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let current = context::render(&hub.store, &crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp"));
+        let precedence = context::precedence_reminder("").expect("the reminder");
+        // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
+        assert_eq!(reminders("", false, true), std::slice::from_ref(&precedence));
+        let own = reminders("", true, true);
+        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
+        // A session that holds it hears it no more.
+        assert_eq!(reminders(&current, false, true), [] as [String; 0]);
+        assert_eq!(
+            reminders(&current, true, true),
+            [format!("[Codync: {}]", work::reminder(true, true).expect("the box, each turn"))]
+        );
     }
 }

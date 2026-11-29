@@ -19,7 +19,11 @@ its own context and compacts it itself.
 
 - The bot's instructions are rendered once, in English and kept general: profile (name, description), how to
   message the user, where the user is (Codync's apps, not the engine's own CLI; one conversation that goes on, with New session in the bot's menu to start over),
-  other conversations, workspace, skills, plus the memory section. How to use each tool
+  that Codync's instructions are defaults (`PRECEDENCE`, in every session and thread: they apply where the user's own
+  instruction files, engine settings, skills, hooks and memory rules say nothing; where those conflict with them or
+  a task's brief, the user's win, and the steps they require are part of the work; it covers how the work is done, never where the
+  bot may work, its permissions or its Codync settings; a session whose snapshot predates it hears it with each
+  message instead, in its own chat, groups and threads alike: `context::precedence_reminder`), other conversations, workspace, skills, plus the memory section. How to use each tool
   lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, keyed by **session + compaction
   epoch**, and don't change until one of those changes. This keeps the prompt byte-identical so the prompt
   cache stays warm.

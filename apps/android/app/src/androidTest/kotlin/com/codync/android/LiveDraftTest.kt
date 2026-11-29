@@ -41,7 +41,7 @@ class LiveDraftTest {
                 requireNotNull(parentFile).mkdirs(); writeText("Private draft attachment acceptance")
             }
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", source)
-            compose.runOnUiThread { store.importFiles(listOf(uri)) { store.addDraftFiles(bot.id, it) } }
+            compose.runOnUiThread { store.importDraftFiles(bot.id, listOf(uri)) }
             try { compose.waitUntil(10_000) { store.state.value.drafts[bot.id]?.files?.size == 1 } }
             catch (_: Throwable) { throw AssertionError("Draft import failed: ${store.state.value.error}; busy=${store.state.value.busy}") }
             try { compose.waitUntil(10_000) { book.read().any { it.botId == bot.id && it.files.size == 1 && it.text == mainText } } }

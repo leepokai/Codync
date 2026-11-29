@@ -84,7 +84,9 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
 }
 
 fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
-    let entries = store.history(bot, i64::MAX, READ)?;
+    let mut entries = store.history(bot, i64::MAX, READ)?;
+    // A `/side` question and its answer are asides (`chat::side`): not requests a new session takes up.
+    entries.retain(|e| e.data["side"] != true);
     let user = EntryKind::User.as_str();
     // A message still held for later is not one of the user's requests yet: it must not reach the new
     // conversation's handoff before its time, nor become the bookmark the next conversation resumes at.
@@ -241,6 +243,21 @@ mod tests {
         call(&hub, "keepConversation", &json!({"entryId": card.id})).unwrap();
         assert!(kept(&hub.store, "b"));
         drop(hub);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_side_question_is_no_request_the_next_session_takes_up() {
+        let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let main = Lane::main("b");
+        store.insert_entry(&main, EntryKind::User, 1, &json!({"text": "ship the release"})).unwrap();
+        store.insert_entry(&main, EntryKind::User, 2, &json!({"text": "/side how far?", "side": true})).unwrap();
+        let handoff = build(&store, "b", "s1").unwrap();
+        assert!(handoff.contains("ship the release"), "{handoff}");
+        assert!(!handoff.contains("how far"), "{handoff}");
+        drop(store);
         std::fs::remove_dir_all(dir).ok();
     }
 }

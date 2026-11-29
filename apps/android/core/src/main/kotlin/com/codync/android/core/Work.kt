@@ -92,9 +92,11 @@ data class WorkTask(
     val talkFiles: Boolean = false,
     /** Where its thread works (a worktree's folder for one in a worktree); null for one no thread has taken, and from an older host. */
     val folder: String? = null,
+    /** [folder] is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host. */
+    val ownFolder: Boolean = false,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
-    /** It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); null from an older host ([takesSeat]). */
+    /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
@@ -252,6 +254,12 @@ enum class ThreadGroupKind { Folder, Routine, Bot, Computer }
 
 data class ThreadRow<T>(val of: T, val task: WorkTask)
 
+/** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
+const val OWN_FOLDER_GROUP = "folder:own"
+
+/** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot", a phrase the view looks up. */
+const val NO_BOT_GROUP = "bot:plain"
+
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
 
@@ -270,10 +278,11 @@ private fun threadRank(status: WorkStatus) = when (status) { WorkStatus.Working 
  * Every task of [roster]'s bots as the Threads list shows it (desktop `threadSections`), newest first (by last activity with
  * [byActivity], else by when it was added; by status first with [byStatus]): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
- * come newest first), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
+ * come newest first; every computer's threads without a bot are one group), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byStatus: Boolean = false, byActivity: Boolean = false): ThreadSections<T> {
+    val botKey = { of: T -> if (bot(of).plain) NO_BOT_GROUP else "bot:${keyOf(of)}" }
     val time: (WorkTask) -> Long = if (byActivity) { task -> task.lastActive } else { task -> task.createdAt }
     val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it.task.status) else 0 }.thenByDescending { time(it.task) }
     val rows = roster.flatMap { of -> bot(of).work.map { ThreadRow(of, it) } }
@@ -285,10 +294,11 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         val path = task.wherePath
         val source = task.source
         val group: ThreadGroup<T>? = when {
-            grouping == ThreadGrouping.Bot -> ThreadGroup("bot:${keyOf(of)}", ThreadGroupKind.Bot, bot(of).name, emptyList())
+            grouping == ThreadGrouping.Bot -> ThreadGroup(botKey(of), ThreadGroupKind.Bot, if (bot(of).plain) "No bot" else bot(of).name, emptyList())
             grouping == ThreadGrouping.Computer -> ThreadGroup("computer:${computerOf(of)}", ThreadGroupKind.Computer, computerOf(of), emptyList())
             grouping == ThreadGrouping.None -> null
             source?.kind == SourceKind.Routine -> ThreadGroup("routine:${keyOf(of)}:${source.id ?: task.title}", ThreadGroupKind.Routine, task.title, emptyList())
+            task.ownFolder -> ThreadGroup(OWN_FOLDER_GROUP, ThreadGroupKind.Folder, "Own folder", emptyList())
             path != null && task.worktree == null && path != bot(of).cwd ->
                 ThreadGroup("folder:$path", ThreadGroupKind.Folder, folderName(path), emptyList())
             else -> null
@@ -297,7 +307,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         else groups[group.key] = (groups[group.key] ?: group).let { it.copy(rows = it.rows + row) }
     }
     val ordered = when (grouping) {
-        ThreadGrouping.Bot -> roster.map { "bot:${keyOf(it)}" }.distinct().mapNotNull(groups::get)
+        ThreadGrouping.Bot -> roster.map(botKey).distinct().mapNotNull(groups::get)
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
     }
@@ -319,7 +329,7 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String): List<Thr
 data class WorkSections(
     /** The threads that run now: tasks that need the user, then the working ones. */
     val threads: List<WorkTask>,
-    /** The seats taken: the Threads heading's `2` of `2 / 3` (a thread waiting on the user takes none). */
+    /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
     /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered). */
     val atOnce: Int,
@@ -375,7 +385,7 @@ fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): List<Wo
 }
 
 /** What a task's where line shows before its text. */
-enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch") }
+enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch"), Own("folder") }
 
 /** Where a task's thread works, as its row and its thread's header say it: [text] after the symbol, and the full [path] a tap copies (null when the host didn't say). */
 data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
@@ -384,6 +394,8 @@ data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
 fun whereLine(task: WorkTask, home: String): WhereLine? {
     val path = task.folder ?: task.worktree?.path?.takeIf(String::isNotEmpty)
     task.worktree?.let { return WhereLine(WhereKind.Branch, it.branch, path) }
+    // The folder Codync made for it: a phrase the view looks up, not its id.
+    if (task.ownFolder && task.folder != null) return WhereLine(WhereKind.Own, "Own folder", task.folder)
     return task.folder?.let { WhereLine(WhereKind.Folder, homeRelative(it, home), it) }
 }
 

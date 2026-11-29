@@ -139,12 +139,21 @@ fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig)
     // the look until no message can come if that ever shows.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
-    } else if !Path::new(&thread.cwd).is_dir() {
-        // Its worktree had nothing in it and went: the folder a thread without one works in.
-        thread.cwd = task.folder(owner);
-        let _g = hub.emit_lock.locked();
-        hub.store.save_bot(thread)?;
+    } else {
+        back_to_folder(hub, task.folder(owner), thread)?;
     }
+    Ok(())
+}
+
+/// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
+/// gone (its worktree had nothing in it and went, or its thread removed it).
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
+    if Path::new(&thread.cwd).is_dir() {
+        return Ok(());
+    }
+    thread.cwd = folder;
+    let _g = hub.emit_lock.locked();
+    hub.store.save_bot(thread)?;
     Ok(())
 }
 
@@ -169,7 +178,14 @@ pub fn message(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, uploads: &[Strin
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
         if reopened {
-            reopen(hub, &owner, tasks::find(tasks, id)?, &mut thread)?;
+            let task = tasks::find(tasks, id)?;
+            reopen(hub, &owner, task, &mut thread)?;
+            // A thread the user started takes no seat.
+            let seated = task.source.seated();
+            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            if let Some(over) = over.filter(|_| seated) {
+                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+            }
         }
         let root = crate::chat::uploads::root(&thread);
         let attachments = crate::chat::uploads::resolve_all(&root, uploads)?;
@@ -271,6 +287,16 @@ pub fn picked_up(store: &Store, cfg: &BotConfig) -> Option<String> {
     super::task_of(store, cfg).map(|task| prompts::picked_up(&task))
 }
 
+/// What a new session of thread `cfg` is told before the task its bot handed on to it there ("in this same
+/// thread"), when the session that did the earlier one can't be picked up (its folder went, say): the earlier task.
+pub fn went_on(store: &Store, cfg: &BotConfig) -> Option<String> {
+    let tasks = tasks::load(store, cfg.thread_of.as_deref()?);
+    let task = tasks::of_thread(&tasks, &cfg.id).filter(|task| task.began && task.source == Source::Bot)?;
+    let on_thread = |i: &&Task| i.id != task.id && i.status.ended() && i.thread.as_deref() == Some(&cfg.id);
+    let earlier = tasks.iter().filter(on_thread).max_by_key(|i| i.ended_at)?;
+    Some(prompts::went_on(earlier))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +377,33 @@ mod tests {
         assert_eq!(task.said.as_deref(), Some("All green."));
         assert!(task.started_at.is_some_and(|at| at > 1), "timed from now");
         assert_eq!(thread.cwd, "/tmp", "a folder that went is the bot's again");
+    }
+
+    #[test]
+    fn a_new_session_of_work_that_went_on_in_a_thread_hears_the_work_before_it() {
+        let hub = hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let earlier = task(&json!({"id": "i0", "title": "Merge it", "said": "Merged.", "endedAt": 5}));
+        let next = |more: &Value| {
+            let mut next = json!({"id": "i1", "title": "Ship it", "status": "working", "began": true});
+            next.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            task(&next)
+        };
+        let box_of = |tasks: Vec<Task>| {
+            tasks::change(&hub, "b1", |all| {
+                *all = tasks;
+                Ok(())
+            })
+            .expect("saved");
+        };
+        box_of(vec![earlier.clone(), next(&json!({}))]);
+        let told = went_on(&hub.store, &cfg).expect("the earlier work");
+        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        // A thread's first task, or one the user wrote to, has nothing before it to tell of.
+        box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
+        assert_eq!(went_on(&hub.store, &cfg), None);
+        box_of(vec![earlier, next(&json!({"source": {"kind": "user"}}))]);
+        assert_eq!(went_on(&hub.store, &cfg), None);
     }
 
     #[test]

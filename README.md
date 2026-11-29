@@ -77,10 +77,6 @@ Codync turns the coding agents on your computer — Claude Code, Codex, Cursor, 
 
 The host (`codync-host`, Rust) runs on macOS, Windows and Linux; every client talks to it, so all your bots and chats are the same everywhere.
 
-**Looking for the former native Mac app (SwiftUI + AppKit)?** Version 2.7.0 moved Mac and
-Linux to one Electron desktop app. The native implementation is preserved in Git history at
-`1055636`; see the [archived AppKit chat implementation notes](docs/archive/macos-chat-swiftui-2026-10-05.md).
-
 ## How it works
 
 ```text
@@ -200,6 +196,8 @@ Data lives in `~/.codync`. The local bearer token authorizes loopback helpers an
 **How is it different from Grok Bot, Muse or Dots?** The same bot-based way of working (named bots, group chats, replies, approvals, memory), but open source, free, running on your own computer and with any coding agent. Side-by-side pages: [codync.dev/compare](https://www.codync.dev/compare).
 
 **Where does my data go?** Bots, chats and memory stay on your computer. The phone reaches it directly on the same network or over Tailscale. With an account, it can also go through an end-to-end encrypted relay that can't read your messages.
+
+**Does Codync collect analytics?** Yes, anonymous usage analytics in PostHog, on by default so bugs show up sooner: which features are used, whether turns succeed, error categories, app and agent versions, and an install id (your account id when signed in). Never message text, prompts, code, file names, paths, bot names or agent output. Each computer and phone turns it off in Settings (*Share usage analytics*), or `codync-host analytics off` on the computer. Details: [privacy policy](https://www.codync.dev/privacy) · [what is sent](docs/features/analytics.md).
 
 **Do I need an account?** No. Without one, your phone pairs by scanning a QR code and connects over Wi-Fi or Tailscale. A free account (Apple, Google or GitHub) adds the relay, which needs the computer and the phone in the same account. An account alone never unlocks a computer: you still pair by scanning a QR code, or approve a 6-digit code on the computer.
 

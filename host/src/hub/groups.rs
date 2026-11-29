@@ -10,8 +10,9 @@ impl Hub {
     pub fn group_runtime(&self, group: &BotConfig) -> Runtime {
         let busy = {
             let runtime = self.runtime.locked();
+            // Its members answer it from their reply threads there.
             group.members.iter().find_map(|m| {
-                let r = runtime.get(m)?;
+                let r = runtime.get(&crate::chat::group::thread::id(&group.id, m))?;
                 (r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id))
                     .then(|| (m.clone(), r.clone()))
             })
@@ -40,6 +41,7 @@ impl Hub {
                 }
             };
             if left {
+                crate::chat::group::thread::forget(self, &group, id);
                 self.emit_bot(&group);
             }
         }

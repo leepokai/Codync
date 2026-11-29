@@ -368,18 +368,26 @@ struct BotListView: View {
     /// bots: while it's lifted (`folded`), every computer's bots fold into their headings.
     private func computerHeading(_ store: BotStore, roster: [RosterItem], folded: Bool) -> some View {
         let id = store.computer.id
+        let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
         return VStack(spacing: 0) {
             // Not synced while it needs an update: "No bots yet" wouldn't be true.
             ComputerSection(store: store, empty: store.mismatch == nil && !roster.contains { $0.ref.computerId == id },
-                            collapsed: folded || collapsedIDs.contains(id), toggle: { toggleCollapsed(id) }, move: move,
-                            extensions: store.connection == .online && store.mismatch == nil ? { app.marketplace = id } : nil,
+                            collapsed: folded || collapsedIDs.contains(id), toggle: fold, move: move,
+                            extensions: store.connection == .online && store.mismatch == nil
+                                ? { headingTapped(.extensions) { app.marketplace = id } } : nil,
                             workflows: store.connection == .online && store.hello?.workflows == true
-                                ? { app.showWorkflows(on: id) } : nil)
+                                ? { headingTapped(.workflows) { app.showWorkflows(on: id) } } : nil)
                 .contentShape(Rectangle())
-                .onTapGesture { toggleCollapsed(id) }
+                .onTapGesture(perform: fold)
             updateCard(store)
         }
         .itemProvider { lift(.computer(id, store)) }
+    }
+
+    /// Reports which of a computer's heading's spots took a tap (`computer_heading_tapped`), then does it.
+    private func headingTapped(_ target: AnalyticsEvent.ComputerHeadingTarget, _ action: () -> Void) {
+        Analytics.shared.capture(.computerHeadingTapped(target))
+        action()
     }
 
     /// A section's heading: tap folds its bots away (on this device); touch and hold to rename or

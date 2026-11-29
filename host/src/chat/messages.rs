@@ -18,9 +18,17 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
+    // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
+    // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
+    // messages (its brief, words that reopen it) are never a command.
+    let typed = data["from"].is_null() && !cfg.is_thread();
+    if typed && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
+        data["side"] = true.into();
+    }
     // A group has no agent of its own to queue behind: its message is simply sent.
-    data["status"] = (if cfg.is_group() { "sent" } else { "queued" }).into();
-    let turn = hub.store.max_turn(&cfg.id) + 1;
+    data["status"] = (if cfg.is_group() || data["side"] == true { "sent" } else { "queued" }).into();
+    // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
+    let turn = if data["side"] == true { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
     let e = hub
         .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
         .ok_or_else(|| anyhow!("couldn't save the message"))?;
@@ -33,6 +41,11 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
 
 /// [`post`]'s second half: the saved message `e` goes to the bot's agent, or to a group's members.
 pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
+    // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
+    if e.data["side"] == true {
+        crate::chat::side::handle(hub, cfg, e);
+        return Ok(());
+    }
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).

@@ -191,6 +191,14 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
   `ConversationList.swift`; desktop: `.row-in` in `chat.css`; reduced motion: a 0.12 s fade).
 - The list stays pinned to the bottom while the reader is there; scrolling up releases it and the
   round "Jump to latest" button brings it back. Sending always returns to the bottom.
+- On the phones, rows scroll under the glass composer, but while the list is pinned to the bottom
+  nothing shows under it: a row going in or growing (a reply streaming, a tool's working line) is
+  laid out there before the list moves up to it, so it rises from the composer's top edge instead
+  of showing through it (iPhone: `ConversationContainer`'s mask in
+  `ConversationCollectionView.swift`; Android: the clip in `ConversationList.kt`). Dragged or scrolled up,
+  rows show under the composer again; a jump back clips once it lands. The desktop's follower
+  moves to the end in the same frame as the growth (`ChatLog.tsx`'s `ResizeObserver`, before
+  paint), and the terminal draws nothing under its composer, so neither needs it.
 - Opening or closing the phone keyboard keeps a bottom-following chat on its latest message;
   reading older messages preserves that position. iPhone viewport updates do not count as user
   scrolling and wait for any active touch to finish before applying a deferred bottom follow.

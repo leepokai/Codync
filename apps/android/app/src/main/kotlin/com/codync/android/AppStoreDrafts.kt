@@ -99,9 +99,22 @@ internal suspend fun AppStore.sendShared(botId: String, text: String, files: Lis
     return if (state.value.actualConnection is LinkState.Ready) ShareOutcome.Sent else ShareOutcome.Queued
 }
 
-fun AppStore.importFiles(uris: List<Uri>, onImported: (List<OutgoingFile>) -> Unit) = action("attachments") {
-    val files = importAll(uris)
-    discardOnFailure(files) { onImported(files) }
+/**
+ * [uris] copied in and added to draft [draftKey]. A paste ([pastedFrom]) is counted as `composer_files_pasted`, a clip
+ * with no file it could read, or one whose files couldn't be copied in, as failed.
+ */
+internal fun AppStore.importDraftFiles(draftKey: String, uris: List<Uri>, pastedFrom: PasteFrom? = null) {
+    fun pasted(files: Int, failure: PasteFailure? = null) =
+        pastedFrom?.let { Analytics.capture(AnalyticsEvent.ComposerFilesPasted(it, files, failure)) }
+    if (uris.isEmpty()) { pasted(0, PasteFailure.Unreadable); return }
+    action("attachments") {
+        val files = try { importAll(uris) } catch (error: Exception) {
+            if (error !is CancellationException) pasted(0, PasteFailure.Unreadable)
+            throw error
+        }
+        discardOnFailure(files) { addDraftFiles(draftKey, files) }
+        pasted(files.size)
+    }
 }
 
 /** [uris] copied into this account's outgoing files; none stay when one of them fails. */

@@ -1,6 +1,7 @@
 //! Keeps each live session in the bot's mode (`BotConfig::mode`, see `codync_agent::modes`): set once per session, and
-//! again after the user picks another (none: the mode the session opened in). The agent may leave it during the
-//! session (Plan, once the plan is approved; Auto, on a model without it), and that stands until the next session.
+//! again after the user picks another, a running turn's session at once (none: the mode the session opened in). The
+//! agent may leave it during the session (Plan, once the plan is approved; Auto, on a model without it), and that
+//! stands until the next session.
 //! Asked for Auto, an agent without it keeps its own mode and Codync asks about whatever it asks; a mode the agent
 //! lacks or refuses fails the turn instead. A fallback step without it runs in its freest mode that is no freer than
 //! the bot's (`Modes::stand_in`), with a notice; with none, or refused, the turn moves on to the bot's next agent.
@@ -9,10 +10,14 @@
 
 use super::Actor;
 use super::fast_mode::Listing;
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
 use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use serde_json::{Value, json};
+use std::time::Duration;
+
+/// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
+const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
 /// The mode a network rule holds a turn to: `Allow` and `Deny` hold none (a denied sender gets no turn).
 fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
@@ -153,10 +158,20 @@ impl Actor {
             .map_err(|e| e.context(format!("Couldn't switch the agent to {}, so this turn didn't start", mode.name)))
     }
 
-    /// The user picked another mode: every live session switches before its next turn.
-    pub(super) fn mode_changed(&mut self) {
-        if let Some(conn) = self.conn.as_mut() {
-            conn.mode_set.clear();
+    /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
+    /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
+    /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
+    /// answer within [`MID_TURN_SWITCH`] (the actor, Stop and the turn's cards included, waits on it no longer; the
+    /// agent keeps running), is tried again before the next turn.
+    pub(super) async fn mode_changed(&mut self) {
+        let Some(conn) = self.conn.as_mut() else { return };
+        conn.mode_set.clear();
+        let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
+        let switched = tokio::time::timeout(MID_TURN_SWITCH, self.sync_mode(&sid)).await;
+        let switched = switched.unwrap_or_else(|_| Err(anyhow!("no answer within {}s", MID_TURN_SWITCH.as_secs())));
+        if let Err(error) = switched {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
+            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
     }
 }

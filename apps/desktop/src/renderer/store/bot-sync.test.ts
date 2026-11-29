@@ -124,7 +124,7 @@ test('a held message that stops being scheduled leaves hello.held, and an older 
   // An older host's hello omits the capability: the one already known must stand.
   receive({
     type: 'hello', hostId: 'h', rev: 0, usage: {} as never, screen: null, network: null,
-    catchUp: null, scheduleSend: undefined, held: [held],
+    catchUp: null, scheduleSend: undefined, held: [held], agentSetups: null,
   } as HostEvent)
   assert.equal(store.hello?.scheduleSend, true)
   // The host says it fired or was cancelled: its scheduled copy in hello.held must go with it.

@@ -30,10 +30,7 @@ module; this page says how to use them. Placement rules (which control, which me
 | Identity | the bot's own color, on its avatar only |
 
 No green or blue in UI chrome (diff `added`/`removed` excepted), no gradients, no status dots beside every row, no
-tinted backgrounds for emphasis. The iPhone's system controls are the exception: its switches are the system `Toggle`
-in the system's green (the ink would leave an on switch white on white in dark mode), its page tabs the system
-segmented control, and bot settings the system's inset-grouped `List` (`systemGroupedBackground`, glass icon
-buttons) ([UI conventions](ui-conventions.md)). Both themes are designed, not inverted: each token has its dark value in the same file.
+tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
 
 The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
 `#1a1c1f`; dark ground `#181818`, list column `#141414`, ink `#dfdfdf`, menus `#2d2d2d`, sheets `#363636`. `secondary`
@@ -108,5 +105,4 @@ Before a UI change is done, for each new or changed element:
 - Does it use only the tokens above (ink, fill steps, type roles, spacing, radius)?
 - Is it the card anatomy, a row, or an existing control, rather than a new shape?
 - Does it look right in dark mode and at the largest text size?
-- Is it the same on the desktop, iPhone, Android and terminal ([cross-platform rule](../../CLAUDE.md))? The iPhone's
-  system controls (above) are the one difference allowed.
+- Is it the same on the desktop, iPhone, Android and terminal ([cross-platform rule](../../CLAUDE.md))?

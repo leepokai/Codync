@@ -12,7 +12,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選擇模型的畫面上方改成 iOS 原生的標題列：左邊是關閉，中間是目前的 agent 和帳號（點一下可切換 agent 或登入設定檔），右邊是搜尋。
 - 選擇模型畫面底下的「推理強度」改用 iOS 原生的分段滑桿，每一段都有刻度和觸感回饋；右邊的選單顯示目前的程度，也能選回「預設」。「快速模式」改成開關。
 - 選擇工作資料夾的畫面改成 iOS 原生樣式：電腦和最近使用的資料夾在可搜尋的清單裡，「取消」和「使用此資料夾」在上方，瀏覽時每個資料夾各自開成一頁。
-- Bot 詳細資訊改用 iOS 原生控制項：分頁是系統的分段控制，分享和關閉按鈕在上方的 Liquid Glass 列，設定頁是 iOS 的分組清單，開關、選單、步進器和列上的按鈕都是系統樣式。App 裡其他開關也都換成系統開關。
 - 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，現在會顯示為「專屬資料夾」而不是一串 ID；在 Threads 依資料夾分組時，這些 thread 都會集中在同一個「專屬資料夾」群組。
 - 聊天裡已處理的工具請求，若不屬於讀取、編輯、搜尋等類別，現在和電腦版一樣顯示終端機圖示，不再是扳手和螺絲起子。
 - 複製的圖片可以直接貼進輸入框：長按輸入框選「貼上」（或用鍵盤按 ⌘V），圖片會成為附件，跟「+」選單裡的「貼上」一樣；文字照常貼成文字。
@@ -25,7 +24,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The model picker's top bar is now iOS's own: Close on the left, the agent and its account in the middle (tap to switch agent or login profile), and Search on the right.
 - Effort in the model picker is now iOS's own stepped slider, with a tick and a tap at each level; the menu beside it shows the level and goes back to Default. Fast mode is a switch.
 - Choosing a workspace folder looks and feels like iOS: the computer and your recent folders in a searchable list, Cancel and Use this folder at the top, and each folder opening as its own page when you browse.
-- A bot's details use iOS controls: the tabs are the system segmented control, Share and Close sit in the Liquid Glass bar at the top, and Settings is an iOS grouped list with system switches, menus, stepper and buttons. Every other switch in the app is the system switch too.
 - A thread without a bot that works in the folder Codync made for it now shows Own folder instead of an ID, and grouped by folder, all such threads sit together in one Own folder group.
 - A settled tool request of no known kind (read, edit, search…) in the chat now shows the terminal symbol, as on the desktop, instead of a wrench and screwdriver.
 - Paste a copied picture straight into the message box: touch and hold it and choose Paste (or press Cmd+V on a keyboard), and the picture becomes an attachment, as Paste in the + menu does; text still pastes as text.

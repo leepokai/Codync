@@ -3,15 +3,14 @@ import SwiftUI
 
 /// Bot settings' Workspace on a host with projects (`hello.projects`), each a row of the card: the folders the bot
 /// sends work to (the first its default), when its threads get a worktree there, and its own folder, where it lives.
-/// Its sheets hang on the settings list (`projectSheets`), so they open while its row is scrolled away.
 struct BotProjects: View {
     @Binding var draft: BotDraft
     let bot: Bot?
-    @Binding var picking: Bool
-    /// The project whose shared folders are being edited.
-    @Binding var sharing: String?
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var picking = false
+    /// The project whose shared folders are being edited.
+    @State private var sharing: String?
 
     private var projects: [String] { draft.projects ?? [] }
 
@@ -19,6 +18,15 @@ struct BotProjects: View {
         ValueRow("Projects", detail: "Threads start in the default project. The bot can work elsewhere when you ask.") {
             IconButton("Add project", systemImage: "plus") { picking = true }
                 .padding(.vertical, -8)
+        }
+        .codyncSheet(isPresented: $picking) {
+            FolderPicker(start: projects.first ?? model.hello?.home) { path in
+                animate { draft.addProject(path) }
+                picking = false
+            }
+        }
+        .codyncSheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
+            if let sharing { SharedFoldersSheet(project: sharing, draft: $draft) }
         }
         ForEach(projects, id: \.self) { row($0) }
         // Only once one of its projects is a git repository (as the host last said): elsewhere no worktree is made.
@@ -60,34 +68,6 @@ struct BotProjects: View {
     }
 
     private func animate(_ action: () -> Void) { withAnimation(Motion.reduced(Motion.layout, reduceMotion), action) }
-}
-
-extension View {
-    /// `BotProjects`' sheets: Add project's folder picker and a project's shared folders.
-    func projectSheets(picking: Binding<Bool>, sharing: Binding<String?>, draft: Binding<BotDraft>) -> some View {
-        modifier(ProjectSheets(picking: picking, sharing: sharing, draft: draft))
-    }
-}
-
-private struct ProjectSheets: ViewModifier {
-    @Binding var picking: Bool
-    @Binding var sharing: String?
-    @Binding var draft: BotDraft
-    @Environment(BotStore.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .codyncSheet(isPresented: $picking) {
-                FolderPicker(start: draft.projects?.first ?? model.hello?.home) { path in
-                    withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.addProject(path) }
-                    picking = false
-                }
-            }
-            .codyncSheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
-                if let sharing { SharedFoldersSheet(project: sharing, draft: $draft) }
-            }
-    }
 }
 
 /// The bot's own folder, where its chat, routines and files live: shown as it is, with a button that copies it.

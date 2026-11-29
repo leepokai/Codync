@@ -17,18 +17,11 @@ public struct IconButton: View {
         self.action = action
     }
 
-    @Environment(\.cardStyle) private var cardStyle
-
     public var body: some View {
-        let button = Button(L10n.tr(title), systemImage: systemImage, action: action)
+        Button(L10n.tr(title), systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
+            .buttonStyle(IconButtonStyle())
             .help(L10n.tr(title))
-        // In a system grouped list's rows (bot settings): the system's glass button.
-        if cardStyle == .grouped {
-            button.buttonStyle(.glass).buttonBorderShape(.circle)
-        } else {
-            button.buttonStyle(IconButtonStyle())
-        }
     }
 }
 

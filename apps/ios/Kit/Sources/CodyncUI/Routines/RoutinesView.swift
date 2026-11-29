@@ -113,10 +113,10 @@ struct RoutinesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Toggle(routine.name, isOn: Binding(get: { routine.enabled }, set: { action("setRoutineEnabled", routine, enabled: $0) }))
-                .toggleStyle(.row)
-                .labelsHidden()
+            Toggle(isOn: Binding(get: { routine.enabled }, set: { action("setRoutineEnabled", routine, enabled: $0) })) { EmptyView() }
+                .toggleStyle(.codync)
                 .fixedSize()
+                .accessibilityLabel(routine.name)
                 .disabled(busy || model.isOffline)
         }
     }

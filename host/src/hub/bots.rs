@@ -25,17 +25,13 @@ impl Hub {
     }
 
     pub fn create_bot(self: &Arc<Self>, cfg: BotConfig) -> Result<Value> {
-        self.create_bot_if(cfg, |_, _| Ok(()))
+        self.create_bot_if(cfg, || Ok(()))
     }
 
-    /// Creates `cfg` like [`Self::create_bot`], but runs `check` inside the same `emit_lock` as the save, handing
-    /// it the config and the member list it was asked with: a caller that waited on an approval card can refuse what
-    /// changed meanwhile without a read-then-write gap (`chat::manage::writes`).
-    pub fn create_bot_if(
-        self: &Arc<Self>,
-        mut cfg: BotConfig,
-        check: impl FnOnce(&BotConfig, &[String]) -> Result<()>,
-    ) -> Result<Value> {
+    /// Creates `cfg` like [`Self::create_bot`], but runs `check` inside the same `emit_lock` as the save: a caller
+    /// that waited on an approval card can refuse what changed meanwhile without a read-then-write gap
+    /// (`chat::manage::writes`).
+    pub fn create_bot_if(self: &Arc<Self>, mut cfg: BotConfig, check: impl FnOnce() -> Result<()>) -> Result<Value> {
         cfg.id = uuid::Uuid::new_v4().to_string();
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
@@ -51,11 +47,10 @@ impl Hub {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
             }
         }
-        let requested_members = cfg.members.clone();
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
-            check(&cfg, &requested_members)?;
+            check()?;
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);

@@ -87,21 +87,29 @@ impl Screen {
         }
     }
 
-    /// Gives the computer back once `session`'s hold lapsed: its actor died without ending its turn. Whether
-    /// `session` no longer holds it.
-    fn drop_if_dead(&self, session: &str, live: bool) -> bool {
+    /// Gives the computer back once `session`'s hold lapsed: its actor died without ending its turn.
+    fn drop_if_dead(&self, session: &str, live: bool) -> Hold {
         let mut c = self.control.locked();
         match &c.agent {
-            Some(h) if h.session == session => {
-                let dead = h.lapsed(live);
-                if dead {
-                    c.agent = None;
-                }
-                dead
+            Some(h) if h.session == session && h.lapsed(live) => {
+                c.agent = None;
+                Hold::Dropped
             }
-            _ => true,
+            Some(h) if h.session == session => Hold::Held,
+            _ => Hold::Gone,
         }
     }
+}
+
+/// What the watch on a holder found.
+#[derive(Debug, PartialEq, Eq)]
+enum Hold {
+    /// It still holds the computer.
+    Held,
+    /// Its hold lapsed: the watch took the computer back.
+    Dropped,
+    /// It no longer holds it (it gave it back, or another took it after it lapsed).
+    Gone,
 }
 
 /// Whether `session`'s turn runs: the computer lock is its until it ends or waits on the user.
@@ -122,20 +130,26 @@ fn holder(hub: &Hub, cfg: &BotConfig) -> Holder {
 /// Takes the computer for `cfg`'s turn, waiting up to [`WAIT`] while another session's turn holds it; its chat
 /// says who it waits for meanwhile.
 pub(super) async fn take(hub: &Arc<Hub>, cfg: &BotConfig, read_only: bool) -> Result<()> {
-    let mut before = None;
+    let mut waited = None;
     let claim = wait_for(
         &hub.screen,
         &holder(hub, cfg),
         read_only,
         |s| live(hub, s),
         |name| {
-            before = Some(hub.runtime(&cfg.id).activity);
-            hub.set_runtime(&cfg.id, |r| r.activity = format!("Waiting: {name} is using this computer"));
+            let waiting = format!("Waiting: {name} is using this computer");
+            waited = Some((hub.runtime(&cfg.id).activity, waiting.clone()));
+            hub.set_runtime(&cfg.id, |r| r.activity = waiting);
         },
     )
     .await;
-    if let Some(activity) = before {
-        hub.set_runtime(&cfg.id, |r| r.activity = activity);
+    if let Some((before, waiting)) = waited {
+        // Unless its turn ended or another call said something meanwhile.
+        hub.set_runtime(&cfg.id, |r| {
+            if r.activity == waiting {
+                r.activity = before;
+            }
+        });
         report_wait(hub, cfg, &claim);
     }
     match claim? {
@@ -196,9 +210,10 @@ fn watch_holder(hub: Arc<Hub>, session: String) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(RECHECK).await;
-            if hub.screen.drop_if_dead(&session, live(&hub, &session)) {
-                hub.screen.emit();
-                return;
+            match hub.screen.drop_if_dead(&session, live(&hub, &session)) {
+                Hold::Held => {}
+                Hold::Dropped => return hub.screen.emit(),
+                Hold::Gone => return,
             }
         }
     });
@@ -248,10 +263,11 @@ mod tests {
         assert!(s.state()["agentBot"].is_null());
         assert_eq!(s.claim(me("t1"), false, live).unwrap(), Claim::Fresh);
         // One just dead within its hold still keeps it a moment, then the watch drops it.
-        assert!(!s.drop_if_dead("t1", false), "within its hold");
+        assert_eq!(s.drop_if_dead("t1", false), Hold::Held, "within its hold");
         s.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
-        assert!(s.drop_if_dead("t1", false));
+        assert_eq!(s.drop_if_dead("t1", false), Hold::Dropped);
         assert!(s.state()["agentBot"].is_null());
+        assert_eq!(s.drop_if_dead("t1", false), Hold::Gone, "the watch ends without saying it again");
     }
 
     #[tokio::test]
@@ -290,6 +306,34 @@ mod tests {
         hub.set_runtime("thread", |r| r.status = BotStatus::NeedsInput);
         assert_eq!(hub.screen.claim(me("chat"), false, |_| true).unwrap(), Claim::Fresh);
         assert_eq!(hub.screen.claim(me("thread"), false, |_| true).unwrap(), Claim::Busy("Bot chat".into()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_threads_computer_call_is_refused_naming_the_chat_that_holds_it_then_takes_it_for_its_bot() {
+        let dir = std::env::temp_dir().join(format!("codync-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "lock-test".into(), identity, "t".into(), 0);
+        let row = |v: serde_json::Value| serde_json::from_value::<BotConfig>(v).unwrap();
+        let mika = row(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp"}));
+        let thread =
+            row(json!({"id": "thread-1", "name": "Fix", "backend": "claude", "cwd": "/tmp", "threadOf": "mika"}));
+        hub.store.save_bot(&mika).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        assert_eq!(crate::chat::work::session_name(&hub.store, &thread), "A thread of Mika");
+        assert_eq!(hub.screen.claim(holder(&hub, &mika), false, |_| true).unwrap(), Claim::Fresh);
+        hub.set_runtime("thread-1", |r| r.activity = "Clicking".into());
+        // Its own turn isn't live here, so it doesn't wait: it is told at once who has the computer.
+        let refused = take(&hub, &thread, false).await.unwrap_err().to_string();
+        assert!(refused.starts_with("Mika is using this computer"), "{refused}");
+        assert_eq!(hub.runtime("thread-1").activity, "Clicking");
+        hub.end_turn("mika");
+        take(&hub, &thread, false).await.unwrap();
+        assert_eq!(hub.screen.state()["agentBot"], "mika", "clients show the thread's bot using the computer");
+        let refused = take(&hub, &mika, false).await.unwrap_err().to_string();
+        assert!(refused.starts_with("A thread of Mika is using this computer"), "{refused}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

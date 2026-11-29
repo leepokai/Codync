@@ -236,7 +236,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         let (hub, bot) = (hub.clone(), source.id.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
-            let created = hub.create_bot_if(cfg, |_, _| {
+            let created = hub.create_bot_if(cfg, || {
                 writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
                 check_created(&hub.store)
             })?;
@@ -278,12 +278,12 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
-            writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen)?;
+            writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
             if !fields.is_empty() {
                 let mut patch = Value::Object(fields);
                 patch["id"] = id.clone().into();
                 // Again under the save's lock: a change the user makes in a client meanwhile isn't written over.
-                hub.update_bot_if(&patch, |row| writing.check_fields(&row.config, &name, &seen))?;
+                hub.update_bot_if(&patch, |row| writing.check_fields(&row.config, &name, &seen, &bot))?;
             }
             // ponytail: routines are checked under the team lock, not the routines' own, so a routine the user saves
             // for this bot in the same instant as this write isn't seen; check inside `Routines::change` if it matters.

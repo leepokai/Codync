@@ -15,14 +15,21 @@ use std::sync::{Mutex, MutexGuard};
 /// Who changed a bot when no manager's change left it as it is.
 const SOMEONE: &str = "The user or another bot";
 
-/// The last change a manager wrote to a bot.
+/// The last change a manager, or the host itself, wrote to a bot.
 struct Write {
     /// Who wrote it, as others are told (`work::session_name`).
     who: String,
-    /// The manager's bot: its own, or its thread's.
-    bot: String,
+    /// The manager's bot (its own, or its thread's); none for the host's own change (auto-naming), stale to no one.
+    bot: Option<String>,
     /// What it left.
     left: Seen,
+}
+
+impl Write {
+    /// Whether it leaves a change by the manager `bot` stale: one another manager wrote.
+    fn stales(&self, bot: &str) -> bool {
+        self.bot.as_deref().is_some_and(|b| b != bot)
+    }
 }
 
 /// The team lock, with the last change a manager wrote to each bot, by bot id.
@@ -33,6 +40,16 @@ impl Writes {
     /// Takes the team lock, to check and write one change.
     pub(super) fn lock(&self) -> Writing<'_> {
         Writing(self.0.locked())
+    }
+
+    /// Applies the host's own change to a bot (auto-naming) under the team lock: no manager's card goes stale for it.
+    pub fn host_update(&self, hub: &Hub, patch: &Value) -> Result<Value> {
+        let mut writing = self.lock();
+        let updated = hub.update_bot(patch)?;
+        if let Some(row) = hub.store.bot(patch["id"].as_str().unwrap_or_default())? {
+            writing.record(hub, &row.config, "Codync", None);
+        }
+        Ok(updated)
     }
 }
 
@@ -71,17 +88,17 @@ pub(super) struct Writing<'a>(MutexGuard<'a, HashMap<String, Write>>);
 
 impl Writing<'_> {
     /// Refuses a change to `cfg` (named `name` on its card) whose card was built on `seen`, when it is no longer
-    /// that bot.
-    pub(super) fn check(&self, hub: &Hub, cfg: &BotConfig, name: &str, seen: &Seen) -> Result<()> {
+    /// that bot through anyone but the manager `bot` itself (its chat, or any of its threads).
+    pub(super) fn check(&self, hub: &Hub, cfg: &BotConfig, name: &str, seen: &Seen, bot: &str) -> Result<()> {
         let now = Seen::of(hub, cfg);
-        self.unchanged(&cfg.id, name, now == *seen, |left| *left == now)
+        self.unchanged(&cfg.id, name, now == *seen, |left| *left == now, bot)
     }
 
     /// [`Self::check`] on `cfg`'s setup alone, under the save's own lock (`Hub::update_bot_if`), where its routines
     /// can't be read.
-    pub(super) fn check_fields(&self, cfg: &BotConfig, name: &str, seen: &Seen) -> Result<()> {
+    pub(super) fn check_fields(&self, cfg: &BotConfig, name: &str, seen: &Seen, bot: &str) -> Result<()> {
         let now = fields(cfg);
-        self.unchanged(&cfg.id, name, now == seen.fields, |left| left.fields == now)
+        self.unchanged(&cfg.id, name, now == seen.fields, |left| left.fields == now, bot)
     }
 
     /// Refuses a new bot when the team's bots, or their names, changed since its card was built on `seen`, by
@@ -90,7 +107,7 @@ impl Writing<'_> {
         let changed = now.iter().filter(|(id, name)| seen.get(*id) != Some(name));
         let by_another = changed
             .map(|(id, name)| self.writer(id, |left| left.fields["name"] == **name))
-            .find(|write| write.is_none_or(|w| w.bot != bot));
+            .find(|write| write.is_none_or(|w| w.stales(bot)));
         let removed = seen.keys().any(|id| !now.contains_key(id));
         match by_another {
             None if !removed => Ok(()),
@@ -104,8 +121,11 @@ impl Writing<'_> {
 
     /// `who`, managing as `bot`, wrote a change that left `cfg` as it is now.
     pub(super) fn wrote(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: &str) {
-        let write = Write { who: who.to_owned(), bot: bot.to_owned(), left: Seen::of(hub, cfg) };
-        self.0.insert(cfg.id.clone(), write);
+        self.record(hub, cfg, who, Some(bot.to_owned()));
+    }
+
+    fn record(&mut self, hub: &Hub, cfg: &BotConfig, who: &str, bot: Option<String>) {
+        self.0.insert(cfg.id.clone(), Write { who: who.to_owned(), bot, left: Seen::of(hub, cfg) });
     }
 
     /// The manager's change that left bot `id` as it is now, by what it `left`.
@@ -113,13 +133,14 @@ impl Writing<'_> {
         self.0.get(id).filter(|w| left(&w.left))
     }
 
-    /// Refuses a change to bot `id` (named `name` on its card) unless it is the `same` as its card showed.
-    fn unchanged(&self, id: &str, name: &str, same: bool, left: impl Fn(&Seen) -> bool) -> Result<()> {
-        if same {
+    /// Refuses a change by the manager `bot` to bot `id` (named `name` on its card) unless it is the `same` as
+    /// its card showed, or what changed it since was `bot`'s own change.
+    fn unchanged(&self, id: &str, name: &str, same: bool, left: impl Fn(&Seen) -> bool, bot: &str) -> Result<()> {
+        let write = self.writer(id, left);
+        if same || write.is_some_and(|w| !w.stales(bot)) {
             return Ok(());
         }
-        let who = who(self.writer(id, left));
-        Err(stale(&format!("{who} changed {name}"), "this change wasn't made", "make it"))
+        Err(stale(&format!("{} changed {name}", who(write)), "this change wasn't made", "make it"))
     }
 }
 

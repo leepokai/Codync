@@ -56,7 +56,10 @@ pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
 /// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
 pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-    if !row.config.computer {
+    // A thread uses the computer only while its bot does, as `manage::call` checks both.
+    let bot_on = !row.config.is_thread()
+        || hub.store.bot(row.config.owner())?.is_some_and(|owner| !owner.deleted && owner.config.computer);
+    if !(row.config.computer && bot_on) {
         bail!("Computer use is turned off for this bot.");
     }
     let screen = &hub.screen;

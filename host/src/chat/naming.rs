@@ -57,7 +57,7 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     }
     let patch = json!({"id": bot_id, "name": name, "autoName": false});
     let hub2 = hub.clone();
-    tokio::task::spawn_blocking(move || hub2.update_bot(&patch)).await??;
+    tokio::task::spawn_blocking(move || hub2.team_writes.host_update(&hub2, &patch)).await??;
     hub.store.kv_set(&key(bot_id), "[]")?;
     tracing::info!(bot = %bot_id, "named from its conversations");
     Ok(())

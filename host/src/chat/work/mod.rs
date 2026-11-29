@@ -255,6 +255,27 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     }
 }
 
+/// At host start, before threads resume: each uses the computer and manages the team as its bot does, which
+/// `bot_changed` keeps so from then on (a row saved before that, or one a failed save left behind).
+fn align_threads(hub: &Hub) {
+    let _g = hub.emit_lock.locked();
+    let aligned: Vec<BotConfig> = hub
+        .store
+        .thread_bots()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| {
+            let bot = hub.store.bot(row.config.owner()).ok().flatten()?.config;
+            let (computer, manage_team) = (bot.computer, bot.manage_team);
+            let differs = (row.config.computer, row.config.manage_team) != (computer, manage_team);
+            differs.then_some(BotConfig { computer, manage_team, ..row.config })
+        })
+        .collect();
+    if let Err(error) = hub.store.save_bots(&aligned) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
+    }
+}
+
 /// What other bots and threads are told `cfg` is when its turn holds something they wait for: its bot's name, said
 /// as a thread of it for a thread.
 pub fn session_name(store: &Store, cfg: &BotConfig) -> String {
@@ -636,6 +657,7 @@ pub fn restore(hub: &Arc<Hub>) {
             tracing::warn!(thread = %thread.config.id, error = format!("{error:#}"), "couldn't remove a thread");
         }
     }
+    align_threads(hub);
     // Every bot with a box, or with a thread bot left to clear away.
     let mut bots = tasks::bots(&hub.store);
     bots.extend(threads.into_iter().filter_map(|thread| thread.config.thread_of));

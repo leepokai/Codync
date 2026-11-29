@@ -89,7 +89,7 @@ describe("discovery and sign-in", () => {
     expect((await rpc(token, "ping")).body.result.resultType).toBe("complete");
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
     expect(tools).toEqual([
-      "list_computers", "whoami", "list_bots", "message_bot", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
+      "list_computers", "whoami", "list_bots", "message_bot", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
       "thread_send", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
       "routine_run", "workflow_list", "workflow_run",
     ]);
@@ -187,6 +187,49 @@ describe("tool calls", () => {
     await ws.nextT("assistant.call");
     ws.ws.close();
     expect((await listing).error).toContain("desk is offline");
+  });
+});
+
+describe("mailboxes", () => {
+  it("asks every online computer for the inbox at once, names an old one's slot, caps the wait and passes the cursor on", async () => {
+    const token = await oauthToken("user_inbox", undefined, CHATGPT);
+    const desk = await hostSocket(await owned("user_inbox", "desk"));
+    const laptop = await hostSocket(await owned("user_inbox", "laptop"));
+    await expect.poll(async () => (await callTool(token, "list_computers")).result.computers.filter((c: Json) => c.online).length).toBe(2);
+    const reading = callTool(token, "check_inbox", { waitSecs: 50, cursor: "a1,b1" });
+    const call = await answers(desk, { ok: true, result: { count: 1, letters: "<<letter …>>", cursor: "a2", you: "chatgpt@cloud", unread: 2, note: "n" } });
+    expect(call).toMatchObject({ tool: "check_inbox", client: CHATGPT, args: { waitSecs: 8, cursor: "a1,b1" } });
+    await answers(laptop, { ok: false, error: "unknown tool: check_inbox" });
+    const read = (await reading).result;
+    expect(read.computers).toEqual(
+      expect.arrayContaining([
+        { computer: "desk", count: 1, letters: "<<letter …>>", cursor: "a2", unread: 2 },
+        { computer: "laptop", error: "laptop's Codync is too old for check_inbox: update Codync on laptop, then try again.", failed: "old_host" },
+      ]),
+    );
+    expect(read).toMatchObject({ cursor: "a2", you: "chatgpt@cloud", unread: 2 });
+    // computer narrows it to one, still in the same shape.
+    const one = callTool(token, "check_inbox", { computer: "laptop" });
+    expect((await answers(laptop, { ok: true, result: { count: 0, letters: "No letters." } })).args).toEqual({ waitSecs: 0 });
+    expect((await one).result.computers).toEqual([{ computer: "laptop", count: 0, letters: "No letters." }]);
+    // Listings sum the unread hints of the computers that answered.
+    const listing = callTool(token, "list_bots");
+    await answers(desk, { ok: true, result: { bots: [], unread: 2 } });
+    await answers(laptop, { ok: true, result: { bots: [], unread: 1 } });
+    expect((await listing).result).toMatchObject({ unread: 3 });
+    // An answer to a letter starts on the computer that holds it.
+    expect((await callTool(token, "message_bot", { botId: "b", message: "yes", replyTo: "l1" })).error).toBe("Say which computer: desk, laptop.");
+    desk.ws.close();
+    laptop.ws.close();
+  });
+
+  it("renames the assistant itself through set_name", async () => {
+    const user = "user_set_name";
+    await owned(user, "desk");
+    const token = await oauthToken(user, undefined, CLAUDE);
+    expect((await callTool(token, "whoami")).result.address).toBe("claude");
+    expect((await callTool(token, "set_name", { name: "Research Claude" })).result).toMatchObject({ address: "research-claude", shown: "research-claude@cloud" });
+    expect((await callTool(token, "set_name", { name: "claude" })).error).toContain("is taken");
   });
 });
 

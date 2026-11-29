@@ -1,4 +1,5 @@
-import type { Network, NetworkRule, NetworkView } from '@shared/network'
+import type { AccessRow, Network, NetworkRule, NetworkView } from '@shared/network'
+import { readAccessGroups, withNetworkRules } from '../lib/access-rules'
 import type { BotStore } from './bot-store'
 
 /**
@@ -62,7 +63,14 @@ export const network = {
   remove: (store: BotStore, network: string, computer: string, cascade: boolean) =>
     changing(store, () => call(store, 'networkRemove', { network, computer, cascade })),
   recover: (store: BotStore, network: string, code: string) => changing(store, () => call(store, 'networkRecover', { network, code: code.trim() })),
-  setRules: (store: BotStore, network: string, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network, rules })),
+  /** A network's rules, as its rows of the computer's access rules; a host from before them takes `setNetworkRules`. */
+  setRules: (store: BotStore, net: Network, rules: NetworkRule[]) => {
+    const groups = store.network?.accessRules
+    if (!groups) return changing(store, () => call(store, 'setNetworkRules', { network: net.id, rules }))
+    return network.setAccess(store, withNetworkRules(readAccessGroups(groups), net, rules))
+  },
+  /** The whole access table, in order (loopback only, like who is in the network). */
+  setAccess: (store: BotStore, rows: AccessRow[]) => changing(store, () => call(store, 'setAccessRules', { rows })),
   /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
   renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
   forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),

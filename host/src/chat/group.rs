@@ -22,6 +22,7 @@ use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 pub use rooms::Rooms;
 use rooms::Turn;
+use rooms::{FuseReason, Gate};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +31,9 @@ use tokio::sync::oneshot;
 const MAX_ROUNDS: usize = 3;
 /// A member's turn that runs longer counts as a pass (a test shortens it: `Rooms::set_member_timeout`).
 const MEMBER_TIMEOUT: Duration = Duration::from_mins(10);
-/// Replies per room turn, across all rounds.
-const MAX_REPLIES: usize = 10;
+/// The notice used for every watchdog fuse reason, with no wire-format change.
+const WATCHDOG_NOTICE: &str =
+    "⚠️ [Watchdog] Group chat paused (too many automated replies / loop detected). Send a new message to resume.";
 /// Room lines a member is shown per turn.
 const HISTORY_LINES: i64 = 24;
 /// A bot's line in another member's prompt is clipped (the user's never is).
@@ -120,9 +122,7 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
 }
 
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
-    let mut replies = 0;
     let mut last_reply: Option<(String, String, String)> = None;
-    // Members busy elsewhere: their turn waits in their queue, and they answer on their own once free.
     let mut later: Vec<String> = vec![];
     'rounds: for round in 0..MAX_ROUNDS {
         let group = group(hub, group_id)?;
@@ -134,9 +134,10 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             if !hub.groups.current(lane, turn.epoch) {
                 return Ok(());
             }
-            // A full room turn still reports its last reply.
-            if replies >= MAX_REPLIES {
-                break 'rounds;
+            match hub.groups.admit(lane, turn.epoch) {
+                Gate::Stale => return Ok(()),
+                Gate::Fused(_) => break 'rounds,
+                Gate::Allow => {}
             }
             if later.contains(&member.id) {
                 continue;
@@ -160,10 +161,10 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             // The room doesn't wait on a turn elsewhere (it can run for hours): it says so, and the member
             // answers here when it's done.
             if busy {
-                let text = format!("{} is busy in another chat and will answer here when it's done.", member.name);
-                let data = serde_json::json!({"text": text, "style": NoticeStyle::Info});
-                hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(group_id), &data);
                 later.push(member.id.clone());
+                if let Some(text) = hub.groups.notice_busy(lane, &later) {
+                    notice(hub, lane, &text);
+                }
                 tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer, Push::Done));
                 continue;
             }
@@ -172,7 +173,13 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             match tokio::time::timeout(hub.groups.member_timeout(), &mut answer).await {
                 Ok(Ok(Ok(Some(text)))) => {
                     spoke += 1;
-                    replies += 1;
+                    let mentions: Vec<String> = named_by(&members, &member.id, &text).map(|m| m.id.clone()).collect();
+                    let route_closed = mentions.len() == 1 && members.len() == 2;
+                    let gate = hub.groups.replied(lane, &member.id, &text, &mentions, route_closed);
+                    if gate == Gate::Fused(FuseReason::PingPong) {
+                        notice(hub, lane, WATCHDOG_NOTICE);
+                        break 'rounds;
+                    }
                     last_reply = Some((member.id.clone(), member.name.clone(), text));
                 }
                 Ok(_) => {}
@@ -223,6 +230,11 @@ async fn answered_late(
     if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id)) {
         spawn(&hub, group.id, lane, turn);
     }
+}
+
+fn notice(hub: &Hub, lane: &Lane, text: &str) {
+    let data = serde_json::json!({"text": text, "style": NoticeStyle::Info});
+    hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(&lane.chat), &data);
 }
 
 /// The "done" push for `name`'s reply in the group.

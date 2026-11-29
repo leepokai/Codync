@@ -491,3 +491,19 @@ fn a_refused_team_change_reports_why_never_what_it_said() {
     assert_eq!(reported(&model), Some(json!("model")));
     assert_eq!(reported(&anyhow::anyhow!("nothing to change")), Some(json!("other")));
 }
+
+#[test]
+fn a_threads_model_switch_reports_its_shape_never_the_model() {
+    let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
+    let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadModelSwitched);
+    let switched = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
+    assert_eq!(switched, json!({"client": "local", "default": false, "options": 1, "outcome": "switched"}));
+    assert!(!switched.to_string().contains("secret"));
+    let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
+    assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));
+
+    let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
+}

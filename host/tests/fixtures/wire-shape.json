@@ -280,6 +280,7 @@
     "hello.threadFolders": "bool",
     "hello.threadKeepDays": "number",
     "hello.threadLogins": "bool",
+    "hello.threadModel": "bool",
     "hello.threadPlace": "bool",
     "hello.threadsWithoutBot": "bool",
     "hello.version": "string",

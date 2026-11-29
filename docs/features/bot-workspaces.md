@@ -10,7 +10,7 @@ The bot's own folder is the chat's agent process and ACP session's starting dire
 
 Routines and group contributions start in the bot's own folder; a routine may name a folder, where its runs work in a thread. Task-specific paths should be explicit in routine instructions. The host does not infer a task directory from the last chat message. Harness-specific restrictions can still require user approval for other paths.
 
-Changing the bot's own folder (its `cwd`, before projects; now only the move home at host start) starts the bot's agent again there, in a new session (`restart_agent`). Its next message carries a recap of the chat, as after a switch to another agent (`moved_folder` in `agent/bot/fallback/handoff.rs`): the same handoff, kept across a host restart, opening with "the user moved you to the folder you're in now" instead of naming another agent, and with no line in the chat. This is separate from executing a task in another directory.
+Changing the bot's own folder (its `cwd`, before projects; now only the move home at host start) starts the bot's agent again there, in a new session (`restart_agent`). Its next message carries a recap of the chat, as after a switch to another agent (`changed_in_place` in `agent/bot/fallback/handoff.rs`): the same handoff, kept across a host restart, opening with "the user moved you to the folder you're in now" instead of naming another agent, and with no line in the chat. This is separate from executing a task in another directory.
 
 ## Lifecycle
 

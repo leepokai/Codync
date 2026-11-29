@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.0
 ### zh-Hant
+- 開新 thread 可選工作資料夾和模型；在 thread 裡也能換模型。
 - 已暫停的 Bot 收到訊息時會告知對方它已暫停；在你恢復它之前，它不會回答任何訊息，也不會消耗任何用量。
 - Thread 裡 Claude Code 在背景執行的指令、workflow 和監看，會在輸入框上方的膠囊顯示正在跑的項目與時間；跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
 - 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，並多了「取消」按鈕。
@@ -20,8 +21,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 - 安裝代理時可以關掉畫面，會在電腦上繼續安裝；安裝畫面更清楚，失敗可以重試。
+- Thread 綁定的 GitHub PR 會顯示在上方，點一下就打開。
 
 ### en-US
+- New thread picks a folder and model; switch a thread's model in its chat.
 - A paused bot now tells you it is paused when you message it; it answers nothing and spends nothing until it is resumed.
 - A thread's background work shows in a capsule above the message box.
 - The folder picker keeps recent folders in one card, with Cancel.
@@ -32,3 +35,4 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Extensions has Login profiles; agent sign-in has Copy link and Paste.
 - `/side` asks a busy Claude Code bot about its progress.
 - Agent installs go on with their screen closed.
+- A thread's GitHub pull request shows at the top; tap to open it.

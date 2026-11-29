@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -294,6 +295,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     val store = accounts.store(of.state.computer.id) ?: return
     val bot = of.bot
     val context = LocalContext.current
+    val uri = LocalUriHandler.current
     val enabled = of.state.actualConnection is LinkState.Ready && workKey(bot.id) !in of.state.busy
     val showThread: () -> Unit = { if (task.thread != null) openThread(ThreadRef(of.state.computer.id, bot.id, task.id)) }
     val open = {
@@ -306,7 +308,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     }
     val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenu(task, bot, enabled, showThread, openChat, run = { store.runWork(it, task, bot, ask) }) { text ->
+        threadMenu(task, bot, enabled, showThread, openChat, openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) }) { text ->
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
         }
     }.padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -319,12 +321,13 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 
 /**
  * A thread's touch-and-hold menu (the desktop's `threadMenuItems` as far as the phone goes, iOS `ThreadList.menu`): where
- * it goes, what its bot's box does with it, what can be copied, and Drop last.
+ * it goes (its thread, its pull request in the browser, its bot's chat), what its bot's box does with it, what can be copied, and Drop last.
  */
-private fun threadMenu(task: WorkTask, bot: Bot, enabled: Boolean, showThread: () -> Unit, openChat: () -> Unit, run: (WorkAction) -> Unit,
-    copy: (String) -> Unit): List<MenuItem> {
+private fun threadMenu(task: WorkTask, bot: Bot, enabled: Boolean, showThread: () -> Unit, openChat: () -> Unit, openLink: (String) -> Unit,
+    run: (WorkAction) -> Unit, copy: (String) -> Unit): List<MenuItem> {
     val go = listOfNotNull(
         MenuItem("Open thread", icon = "arrow.triangle.branch") { showThread() }.takeIf { task.thread != null },
+        task.pr?.let { pr -> MenuItem("Open pull request", icon = "arrow.triangle.pull") { openLink(pr.url) } },
         // The box of threads without a bot has no chat of its own.
         MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left") { openChat() }.takeIf { !bot.plain },
     )

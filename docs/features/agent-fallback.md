@@ -115,10 +115,15 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   came from, it names the login just left). Once the prompt carrying the recap is out, `state` is `handedOff`
   ("Context handed off", with `carried`); after `newSession`, or with nothing to tell, `switched` ("Switched"). A
   turn that fails before that keeps it owed, and an agent's `/command` first leaves it for the next message. What is owed is kept in `kv`
-  `fallback.handoff.<bot>`, so a host restart in between still carries it. A model-only change carries nothing.
-  A move to another folder (`moved_folder`, the main chat only, not a thread) owes the same recap with no line, told
-  as the same agent moved to the folder it's in now (`Recap.moved`) when the login it left takes it; a handoff
-  already owed carries it as it is, and a switch of login before the next message adds the line as above.
+  `fallback.handoff.<bot>`, so a host restart in between still carries it.
+  A move to another folder (the main chat only, not a thread) or a switch of model on the same login, a bot's or a
+  thread's, whose actor holds a session (`changed_in_place`), its agent process running or not, owes the same recap
+  with no line: the agent starts again in a new session (`restart_agent`). It is told as the same agent moved to the
+  folder or model it's on now (`Recap.change`: `Folder`, `Model`) when the login it left takes it; a handoff already
+  owed carries it as it is, and a switch of login before the next message adds the line as above. A thread without a
+  bot (`plain`) hears that recap before the user's words too, without the `search_history` pointer its agent has no
+  tool for. A thread with no actor only saves the new model (`setThreadModel`): its next start reopens the saved
+  session on it, so nothing is owed. A row kept by an older host has no `change`: one without a line was a folder move.
 - **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
   answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). The turn's messages wait on the sign-in card
   of the first agent it left signed out, and go out again once that agent is signed in. A routine run's 1/5/15-minute retries still
@@ -229,7 +234,7 @@ All additive (no `minApp` change):
   n-th saved one's (`hub::patch`), so such a list never clears one.
 - Method: `switchBack {botId}`.
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true`.
-- Analytics: `agent_fell_back {agent, reason}`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder)
+- Analytics: `agent_fell_back {agent, reason}`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

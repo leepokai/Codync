@@ -2541,5 +2541,18 @@
   "The installer on {computer} is asking something.": "Установщик на {computer} что-то спрашивает.",
   "Answer": "Ответить",
   "Still installing on this computer. Its row says when it's done.": "Установка продолжается на этом компьютере. Строка покажет, когда она закончится.",
-  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "Работает на этом компьютере само по себе: ^] возвращает в Codync, а установка продолжается."
+  "Runs on this computer on its own: ^] goes back to Codync and it keeps going.": "Работает на этом компьютере само по себе: ^] возвращает в Codync, а установка продолжается.",
+  "Open pull request": "Открыть pull request",
+  "Pull request #{number}, {status}": "Pull request #{number}, {status}",
+  "In review": "На проверке",
+  "Draft": "Черновик",
+  "Merged": "Слит",
+  "Closed": "Закрыт",
+  "Checks passing": "Проверки пройдены",
+  "Checks failing": "Проверки не пройдены",
+  "Checks running": "Проверки выполняются",
+  "Approved": "Одобрен",
+  "Changes requested": "Запрошены изменения",
+  "Review required": "Требуется проверка",
+  "p opens the PR": "p открывает PR"
 }

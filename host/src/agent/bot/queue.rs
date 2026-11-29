@@ -4,6 +4,7 @@ use super::sign_in::Held;
 use super::{
     Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
 };
+use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
@@ -136,12 +137,14 @@ impl Actor {
                 // restarts into it, one that can't starts afresh.
                 let memory_changed = own_memory::kept(&cfg) != own_memory::kept(&self.cfg);
                 let resumes = self.conn.as_ref().is_none_or(|c| c.sessions.reopen().is_some());
+                // Each starts a new session, so each owes a recap below.
+                let new_folder = cfg.cwd != self.cfg.cwd;
+                let new_model = cfg.model != self.cfg.model || cfg.model_options != self.cfg.model_options;
                 let restart = cfg.backend != self.cfg.backend
                     || cfg.command != self.cfg.command
                     || cfg.login_profile != self.cfg.login_profile
-                    || cfg.cwd != self.cfg.cwd
-                    || cfg.model != self.cfg.model
-                    || cfg.model_options != self.cfg.model_options
+                    || new_folder
+                    || new_model
                     || (memory_changed && !resumes);
                 self.restart_before_turn |= cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
@@ -154,8 +157,12 @@ impl Actor {
                 // Name, description and skill changes reach the agent as a profile update
                 // on the next message (see `context`).
                 self.switched_by_user(&cfg);
-                if cfg.cwd != self.cfg.cwd && !self.cfg.is_thread() {
-                    self.moved_folder();
+                if new_folder && !self.cfg.is_thread() {
+                    self.changed_in_place(Change::Folder);
+                }
+                // A switch of login owes its recap above (`switched_by_user`); one of model on it, here.
+                if new_model {
+                    self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
                 if threshold_changed {

@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon'
 import { Text } from '../components/Text'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
-import { useScreenViewed } from '../store/analytics'
+import { openLink, useScreenViewed } from '../store/analytics'
 import { refKey, sameRef, type BotRef, type RosterItem } from '../store/app-model'
 import { StoreContext, useStore } from '../store/context'
 import { relativeTime } from './chat/chat-items'
@@ -75,6 +75,7 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
           retry: () => of.store.retryWork(of.bot.id, task.id),
           drop: () => of.store.dropWork(of.bot.id, task.id),
           copy: (text) => window.codync.app.copy(text),
+          openLink: (url) => openLink(url, 'pull_request'),
         })}
       />
     </StoreContext.Provider>

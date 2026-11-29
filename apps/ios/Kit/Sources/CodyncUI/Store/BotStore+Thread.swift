@@ -68,6 +68,15 @@ extension BotStore {
         try await withLink { try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup) }
     }
 
+    /// Whether a thread's model can be switched here (`setThreadModel`); false before hello or on older hosts.
+    public var switchesThreadModels: Bool { hello?.threadModel == true }
+
+    /// Switches the model `botId`'s task `taskId` runs on; sync brings its row with it. Not replayed: the next pick
+    /// sends its own.
+    public func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
+        try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model) }
+    }
+
     /// `taskId`'s task once sync brings it with a thread, or nil when it has none within `wait` (it waits behind
     /// others, or never came). Android's `startThread` waits as long.
     public func threadStarted(botId: String, taskId: String, wait: Duration = .seconds(10)) async -> WorkTask? {

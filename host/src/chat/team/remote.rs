@@ -522,6 +522,15 @@ pub(super) fn keep_reply(hub: &Hub, reply: super::assistant::Reply) -> Result<()
     Ok(())
 }
 
+/// The computer changed its account: the cloud assistants' requests are forgotten with their waits, so no reply of
+/// the old account's lands in a mailbox of the next one's (`remote::assistants::forget_account`).
+pub fn forget_cloud_requests(hub: &Hub) {
+    let clouds: Vec<String> = hub.network.sessions.clouds(&hub.store).into_iter().map(|s| s.key).collect();
+    for request in hub.assistant.forget(|mailbox| clouds.iter().any(|c| c == mailbox)) {
+        hub.waiting.take(&request);
+    }
+}
+
 /// The answer to letter `id` goes to its asker's replies.
 /// `until`: when it stops waiting (`wait_until`).
 pub(super) fn awaits_in_replies(hub: &Hub, id: &str, peer: &str, message: &str, until: Option<i64>) {

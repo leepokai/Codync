@@ -4,7 +4,7 @@
 //! goes a day after that. A session's own MCP server acknowledges each read as soon as it wrote the result; a cloud
 //! assistant passes the cursor back with its next read, and a read it made without one is acknowledged by its next.
 
-use super::{DAY_MS, Mail, Sessions, load_mail, save_mail};
+use super::{DAY_MS, Mail, Sessions, kept_for, load, load_mail, save_mail};
 use crate::LockExt;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
@@ -68,8 +68,6 @@ pub struct Read<'a> {
     pub max_bytes: usize,
     /// The reader passes cursors back itself (the cloud), rather than its MCP server acknowledging for it.
     pub cursors_back: bool,
-    /// Unread letters older than this go (a cloud assistant's: 30 days); `None` keeps them.
-    pub keep_ms: Option<i64>,
 }
 
 /// What a read returned, and what it did to the mailbox.
@@ -83,7 +81,7 @@ pub struct Taken {
     pub acked: usize,
     /// Returned a second time (`again`).
     pub redelivered: usize,
-    /// Gone unacknowledged after a day, or unread past `keep_ms`.
+    /// Gone unacknowledged after a day, or unread past its time (`expire`).
     pub dropped: usize,
 }
 
@@ -92,9 +90,10 @@ impl Sessions {
     pub fn read(&self, store: &Store, key: &str, read: &Read<'_>) -> Result<Taken> {
         let taken = {
             let _one = self.lock.locked();
+            let keep_ms = load(store).get(key).and_then(|s| kept_for(s.kind));
             let mut all = load_mail(store);
             let Some(waiting) = all.get_mut(key) else { return Ok(Taken::default()) };
-            let taken = settle(waiting, read, now_ms());
+            let taken = settle(waiting, read, keep_ms, now_ms());
             if waiting.is_empty() {
                 all.remove(key);
             }
@@ -125,19 +124,25 @@ impl Sessions {
     }
 }
 
+/// Lets go of the letters past their time at `now`: returned twice and still unacknowledged a day after, or unread
+/// for longer than `keep_ms` (`kept_for`). How many went. Every read, letter and count does this first, so an
+/// abandoned mailbox keeps no more than its limits allow.
+pub(super) fn expire(waiting: &mut Vec<Mail>, keep_ms: Option<i64>, now: i64) -> usize {
+    let before = waiting.len();
+    waiting.retain(|m| match &m.handed {
+        Some(h) if m.again => now - h.at < DAY_MS,
+        _ => keep_ms.is_none_or(|keep| now - m.at < keep),
+    });
+    before - waiting.len()
+}
+
 /// `read` on one mailbox's letters at `now`: acknowledges, drops what is past its time, then returns what is due.
-fn settle(waiting: &mut Vec<Mail>, read: &Read<'_>, now: i64) -> Taken {
+fn settle(waiting: &mut Vec<Mail>, read: &Read<'_>, keep_ms: Option<i64>, now: i64) -> Taken {
     let acks: Vec<&str> = read.acks.unwrap_or_default().split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
     let before = waiting.len();
     waiting.retain(|m| m.handed.as_ref().is_none_or(|h| !h.implicit && !acks.contains(&h.cursor.as_str())));
     let acked = before - waiting.len();
-    let before = waiting.len();
-    // Returned twice and still unacknowledged: gone a day after; any other waits its turn (or its `keep_ms`).
-    waiting.retain(|m| match &m.handed {
-        Some(h) if m.again => now - h.at < DAY_MS,
-        _ => read.keep_ms.is_none_or(|keep| now - m.at < keep),
-    });
-    let dropped = before - waiting.len();
+    let dropped = expire(waiting, keep_ms, now);
     let cursor = uuid::Uuid::new_v4().simple().to_string();
     // A read with no cursor, from a reader that passes them back, is acknowledged by its next read.
     let implicit = read.cursors_back && acks.is_empty();
@@ -182,12 +187,17 @@ mod tests {
     use super::*;
     use crate::chat::team::RequestStatus;
 
+    /// A session's mailbox: no limit on unread letters.
+    fn settle(waiting: &mut Vec<Mail>, read: &Read<'_>, now: i64) -> Taken {
+        super::settle(waiting, read, None, now)
+    }
+
     fn letter(id: &str, body: &str) -> Mail {
         Mail { id: id.into(), from: "x".into(), body: body.into(), at: 0, ..Mail::default() }
     }
 
     fn read(acks: Option<&str>, cursors_back: bool) -> Read<'_> {
-        Read { acks, only: Only::All, max: 20, max_bytes: 1000, cursors_back, keep_ms: None }
+        Read { acks, only: Only::All, max: 20, max_bytes: 1000, cursors_back }
     }
 
     fn ids(t: &Taken) -> Vec<&str> {
@@ -262,8 +272,14 @@ mod tests {
         assert_eq!((t.letters.len(), t.more), (2, 3), "1000 bytes hold two");
         let big = Read { max: 1, max_bytes: 1, ..read(None, false) };
         assert_eq!(settle(&mut box_, &big, 0).letters.len(), 1, "the first always fits");
-        let old = Read { keep_ms: Some(10), ..read(None, false) };
-        assert_eq!(settle(&mut vec![letter("o", "a")], &old, 10).dropped, 1);
+    }
+
+    #[test]
+    fn letters_past_their_time_go_without_a_read() {
+        let mut box_ = vec![letter("old", "a"), Mail { at: 5, ..letter("new", "b") }];
+        assert_eq!(expire(&mut box_, None, 100), 0, "a session's unread letters wait");
+        assert_eq!(expire(&mut box_, Some(10), 12), 1, "a cloud assistant's go past their time");
+        assert_eq!(super::settle(&mut box_, &read(None, false), Some(10), 15).dropped, 1, "a read drops them too");
     }
 
     #[test]

@@ -637,3 +637,23 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     assert!(super::super::cloud_mail::mailbox_named(hub, "nobody@cloud").is_err());
     f.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_change_of_account_drops_the_assistants_running_requests_and_mail() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let account = |id: &str| Owner { user_id: id.into(), email: None };
+    crate::remote::owner::remember(hub, Some(&account("user_1"))).unwrap();
+    in_account(hub);
+    hub.cloud_synced.store(true, Ordering::Release);
+    set_enabled(hub, true).unwrap();
+    let sent = call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "review this"})).await;
+    let request = sent["result"]["requestId"].as_str().unwrap().to_owned();
+    assert_eq!(hub.assistant.running_of(&cloud_id(GPT), None).len(), 1);
+    // The computer moves to user_2's account: its same app must not get user_1's reply or mail.
+    crate::remote::owner::remember(hub, Some(&account("user_2"))).unwrap();
+    assert!(hub.assistant.running_of(&cloud_id(GPT), None).is_empty(), "the request is forgotten");
+    assert!(hub.network.sessions.clouds(&hub.store).is_empty(), "with its mailbox");
+    answered(hub, &request, Ok("done".into()));
+    assert!(reply(hub, &gpt_box(), &request).is_none(), "its late reply lands nowhere");
+}

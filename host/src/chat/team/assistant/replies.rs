@@ -153,6 +153,14 @@ impl Replies {
             .collect()
     }
 
+    /// Forgets the requests whose replies would go to a mailbox `gone` picks; the ones still running.
+    pub(in crate::chat::team) fn forget(&self, gone: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut all = self.0.locked();
+        let running = all.iter().filter(|r| gone(&r.mailbox) && r.running()).map(|r| r.request.clone()).collect();
+        all.retain(|r| !gone(&r.mailbox));
+        running
+    }
+
     /// The request `request`, which ended, taken.
     fn take(&self, request: &str) -> Option<Reply> {
         let mut all = self.0.locked();

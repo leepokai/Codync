@@ -73,14 +73,8 @@ fn mail_waits_for_its_session_and_follows_a_rename() {
     let again = sessions.rename(&store, &s.key, "reviewer", || book("reviewer")).unwrap();
     assert_eq!(again.address, "reviewer", "the same name again keeps its address");
     assert_eq!(sessions.by_address(&store, "Reviewer").map(|s| s.key), Some(s.key.clone()));
-    let read = inbox::Read {
-        acks: None,
-        only: inbox::Only::All,
-        max: MAIL_MAX,
-        max_bytes: usize::MAX,
-        cursors_back: false,
-        keep_ms: None,
-    };
+    let read =
+        inbox::Read { acks: None, only: inbox::Only::All, max: MAIL_MAX, max_bytes: usize::MAX, cursors_back: false };
     let taken = sessions.read(&store, &s.key, &read).unwrap();
     assert_eq!((taken.letters.len(), taken.letters[0].id.as_str()), (MAIL_MAX, "2"), "the oldest went first");
     assert_eq!(sessions.unread(&store, &s.key), 0, "returned, so no longer unread");
@@ -326,7 +320,14 @@ fn a_cloud_mailbox_is_no_session_and_goes_with_its_assistant() {
     let renamed = sessions.keep_cloud(&store, "https://chatgpt.com/c.json", "work-gpt", "ChatGPT").unwrap();
     assert_eq!(sessions.cloud_by_address(&store, "Work-GPT").map(|s| s.key), Some(renamed.key.clone()));
     assert_eq!(sessions.unread(&store, &renamed.key), 1, "its mail follows a rename");
-    assert!(!sessions.keep_only_clouds(&store, &["https://chatgpt.com/c.json"]).unwrap());
-    assert!(sessions.keep_only_clouds(&store, &[]).unwrap(), "forgotten with the account's list");
+    // Unread past its 30 days, a letter goes without the assistant ever reading: from the count, then from disk.
+    let old = Mail { at: now_ms() - kept_for(AgentKind::Cloud).unwrap(), ..Mail::new(None, "reviewer", "old", None) };
+    let mut mail = load_mail(&store);
+    mail.get_mut(&renamed.key).unwrap().insert(0, old);
+    save_mail(&store, &mail).unwrap();
+    assert_eq!(sessions.unread(&store, &renamed.key), 1, "the old one isn't counted");
+    assert_eq!(load_mail(&store)[&renamed.key].len(), 1, "nor kept");
+    assert!(!sessions.forget_clouds(&store, |s| s.key != renamed.key).unwrap());
+    assert!(sessions.forget_clouds(&store, |_| true).unwrap(), "forgotten with the account's list");
     assert_eq!((sessions.clouds(&store).len(), sessions.unread(&store, &renamed.key)), (0, 0));
 }

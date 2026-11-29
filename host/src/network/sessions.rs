@@ -430,11 +430,12 @@ impl Sessions {
         let dropped = {
             let _one = self.lock.locked();
             // Checked under the same lock as the write: a session forgotten meanwhile gets no mail.
-            if !load(store).contains_key(key) {
+            let Some(session) = load(store).remove(key) else {
                 bail!("that session is gone: it was forgotten after a long time unseen");
-            }
+            };
             let mut all = load_mail(store);
             let waiting = all.entry(key.to_owned()).or_default();
+            inbox::expire(waiting, kept_for(session.kind), now_ms());
             waiting.push(mail);
             let over = waiting.len().saturating_sub(MAIL_MAX);
             let dropped = inbox::make_room(waiting, over);
@@ -445,11 +446,24 @@ impl Sessions {
         Ok(dropped)
     }
 
-    /// The letters no read returned yet.
+    /// The letters no read returned yet; those past their time go first (`inbox::expire`).
     pub fn unread(&self, store: &Store, key: &str) -> usize {
         let _one = self.lock.locked();
         let now = now_ms();
-        load_mail(store).get(key).map_or(0, |waiting| waiting.iter().filter(|m| m.unread(now)).count())
+        let mut all = load_mail(store);
+        let Some(waiting) = all.get_mut(key) else { return 0 };
+        let expired = inbox::expire(waiting, load(store).get(key).and_then(|s| kept_for(s.kind)), now);
+        let unread = waiting.iter().filter(|m| m.unread(now)).count();
+        if expired > 0 {
+            if waiting.is_empty() {
+                all.remove(key);
+            }
+            // The count is right either way; the next read or letter drops them again.
+            if let Err(e) = save_mail(store, &all) {
+                tracing::warn!(error = format!("{e:#}"), "couldn't drop the letters past their time");
+            }
+        }
+        unread
     }
 
     /// What a hook of the session at `key` tells it: how many letters wait, while its newest letter
@@ -583,7 +597,8 @@ fn save_mail(store: &Store, all: &BTreeMap<String, Vec<Mail>>) -> Result<()> {
 mod cloud;
 pub mod inbox;
 
-pub use cloud::{CLOUD_KEPT_FOR_MS, cloud_key};
+pub use cloud::cloud_key;
+use cloud::kept_for;
 
 #[cfg(test)]
 mod tests;

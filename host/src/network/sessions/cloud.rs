@@ -10,10 +10,15 @@ use anyhow::Result;
 use codync_network::AgentKind;
 
 /// Unread letters to a cloud assistant go after this long.
-pub const CLOUD_KEPT_FOR_MS: i64 = 30 * super::DAY_MS;
+const CLOUD_KEPT_FOR_MS: i64 = 30 * super::DAY_MS;
 
 /// How many letters from sessions to cloud assistants are remembered for the assistants' answers.
 const ASKED_KEPT: usize = 256;
+
+/// How long unread letters to a mailbox of `kind` are kept: a cloud assistant's 30 days, a session's while it lasts.
+pub(super) fn kept_for(kind: AgentKind) -> Option<i64> {
+    (kind == AgentKind::Cloud).then_some(CLOUD_KEPT_FOR_MS)
+}
 
 /// The mailbox key of the assistant app `client` (its OAuth client).
 pub fn cloud_key(client: &str) -> String {
@@ -54,16 +59,13 @@ impl Sessions {
         Ok(session)
     }
 
-    /// Forgets the cloud mailboxes whose client isn't in `clients`, with their letters; true when it forgot any.
-    pub fn keep_only_clouds(&self, store: &Store, clients: &[&str]) -> Result<bool> {
+    /// Forgets the cloud mailboxes `which` picks, with their letters and the sessions' letters they may answer; true
+    /// when it forgot any.
+    pub fn forget_clouds(&self, store: &Store, which: impl Fn(&Session) -> bool) -> Result<bool> {
         let _one = self.lock.locked();
         let mut all = load(store);
-        let keep: Vec<String> = clients.iter().map(|c| cloud_key(c)).collect();
-        let gone: Vec<String> = all
-            .values()
-            .filter(|s| s.kind == AgentKind::Cloud && !keep.contains(&s.key))
-            .map(|s| s.key.clone())
-            .collect();
+        let gone: Vec<String> =
+            all.values().filter(|s| s.kind == AgentKind::Cloud && which(s)).map(|s| s.key.clone()).collect();
         if gone.is_empty() {
             return Ok(false);
         }
@@ -74,6 +76,7 @@ impl Sessions {
         }
         save(store, &all)?;
         save_mail(store, &mail)?;
+        self.cloud_asked.locked().retain(|(_, cloud, _)| !gone.contains(cloud));
         Ok(true)
     }
 

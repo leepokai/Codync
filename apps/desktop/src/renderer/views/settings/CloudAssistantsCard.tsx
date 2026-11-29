@@ -39,9 +39,12 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
             <Icon name="cloud" size={16} />
             <VStack grow className="settings-stack">
               <Text truncate>{a.label}</Text>
-              <Text size="caption" tone="secondary" truncate>
-                {assistantDetail(a, fill(tr(a.unread === 1 ? '{count} letter waiting' : '{count} letters waiting'), { count: String(a.unread ?? 0) }))}
-              </Text>
+              <Text size="caption" tone="secondary" truncate>{assistantDetail(a)}</Text>
+              {a.unread ? (
+                <Text size="caption" tone="secondary">
+                  {fill(tr(a.unread === 1 ? '{count} letter waiting' : '{count} letters waiting'), { count: String(a.unread) })}
+                </Text>
+              ) : null}
             </VStack>
             <DropdownMenu
               className="icon-button"

@@ -7,7 +7,7 @@
 use crate::analytics::SessionAction;
 use crate::hub::Hub;
 use crate::network::sessions::inbox::{Only, Read, Taken};
-use crate::network::sessions::{CLOUD_KEPT_FOR_MS, Mail, Session, Tier, Wake};
+use crate::network::sessions::{Mail, Session, Tier, Wake};
 use anyhow::{Result, anyhow, bail};
 use codync_network::AgentKind;
 use serde_json::{Value, json};
@@ -27,7 +27,6 @@ pub(super) struct Reader {
     wait_max: u64,
     /// It acknowledges by passing the cursor back (the cloud), not through its MCP server.
     cursors_back: bool,
-    keep_ms: Option<i64>,
 }
 
 impl Reader {
@@ -35,15 +34,15 @@ impl Reader {
         if s.kind == AgentKind::Cloud {
             // Over the cloud: the read shares the relay's 10 s call (as `thread_wait`), and the Worker merges every
             // computer's into one answer.
-            Self { max: 20, max_bytes: 128 * 1024, wait_max: 8, cursors_back: true, keep_ms: Some(CLOUD_KEPT_FOR_MS) }
+            Self { max: 20, max_bytes: 128 * 1024, wait_max: 8, cursors_back: true }
         } else {
-            Self { max: 100, max_bytes: usize::MAX, wait_max: WAIT_MAX_SECS, cursors_back: false, keep_ms: None }
+            Self { max: 100, max_bytes: usize::MAX, wait_max: WAIT_MAX_SECS, cursors_back: false }
         }
     }
 
     pub(super) fn read<'a>(self, acks: Option<&'a str>, only: Only<'a>) -> Read<'a> {
-        let Self { max, max_bytes, cursors_back, keep_ms, .. } = self;
-        Read { acks, only, max, max_bytes, cursors_back, keep_ms }
+        let Self { max, max_bytes, cursors_back, .. } = self;
+        Read { acks, only, max, max_bytes, cursors_back }
     }
 }
 

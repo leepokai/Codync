@@ -111,7 +111,11 @@ for being unseen.
   acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
   after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
 - **Kept** on the host's disk in plain text, like session mail: 100 letters per assistant per computer (the oldest
-  dropped first), unread ones for 30 days.
+  dropped first), unread ones for 30 days. The limits hold without a read: every read, new letter and count first lets
+  go of what is past its time (`inbox::expire`), so an assistant that never reads again keeps no older mail. A
+  mailbox lasts while the account lists its assistant: a state pull drops the ones its list lacks, except one made
+  after that pull started (a new assistant's first call can beat the list), and a change of account drops them all,
+  with the requests whose replies would go there, so the next account's same app starts empty.
 - **Unread**: every host result says `you` (`chatgpt@cloud`) and `unread` on this computer; a fan-out sums them over
   the computers that answered. The Cloud assistants card shows the count per assistant (`unread` in
   `cloudAssistants`), never the letters.

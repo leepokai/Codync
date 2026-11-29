@@ -55,6 +55,16 @@ fn text<'a>(args: &'a Value, field: &str) -> Result<&'a str> {
     args[field].as_str().filter(|t| !t.trim().is_empty()).ok_or_else(|| invalid(format!("`{field}` is required")))
 }
 
+/// The call's `field` as a level, if it names one; refused when it isn't one of the levels.
+fn level_arg(args: &Value, field: &str) -> Result<Option<Level>> {
+    match args[field].as_str() {
+        None => Ok(None),
+        Some(word) => {
+            Level::parse(word).map(Some).ok_or_else(|| invalid(format!("{field}: readOnly, ask, auto or full")))
+        }
+    }
+}
+
 /// The bots `p` may use ([`Principal::uses`]).
 fn reachable(hub: &Hub, p: &Principal) -> Vec<BotConfig> {
     let rows = hub.store.bots().unwrap_or_default().into_iter().filter(|r| !r.deleted).map(|r| r.config);
@@ -100,8 +110,10 @@ pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
 }
 
 async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
-    hub.control.calls.take(&principal.id)?;
-    let limit = calls::level_arg(args, "accessLimit")?;
+    // Each session on this computer without a token counts its own calls, as it keeps its own `clientRequestId`s.
+    let caller = principal.session.as_deref().map_or_else(|| principal.id.clone(), |s| format!("{}/{s}", principal.id));
+    hub.control.calls.take(&caller)?;
+    let limit = level_arg(args, "accessLimit")?;
     let ceiling = access::ceiling(principal.approved, clients::max_access(&hub.store), limit);
     let admitted = access::admit(tool, args, ceiling, &principal.scopes)?;
     let me = Caller { principal, admitted: &admitted };

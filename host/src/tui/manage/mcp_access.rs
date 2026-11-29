@@ -100,85 +100,95 @@ impl App {
     }
 
     pub(in crate::tui) fn mcp_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
-        let changed = After::Mcp(McpReply::Changed);
         s.step = match std::mem::take(&mut s.step) {
-            McpStep::Name(mut name) => match k.code {
-                KeyCode::Esc => McpStep::List,
-                KeyCode::Enter if !name.text.trim().is_empty() => {
-                    // What a new app may do is the host's default.
-                    self.call("mcpClientCreate", json!({"label": name.text.trim()}), After::Mcp(McpReply::Created));
-                    McpStep::List
-                }
-                _ => {
-                    name.key(k);
-                    McpStep::Name(name)
-                }
-            },
-            McpStep::Token(command) => match k.code {
-                KeyCode::Char('y') => {
-                    copy(&command);
-                    self.flash("Copied: it isn't shown again");
-                    McpStep::Token(command)
-                }
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => McpStep::List,
-                _ => McpStep::Token(command),
-            },
+            McpStep::List => return self.mcp_list_key(s, k),
+            McpStep::Name(name) => self.mcp_name_key(name, k),
+            McpStep::Token(command) => self.mcp_token_key(command, k),
             McpStep::Revoke(id) => {
                 if k.code == KeyCode::Char('x') {
-                    self.call("mcpClientRevoke", json!({"id": id}), changed);
-                }
-                McpStep::List
-            }
-            McpStep::List => {
-                let apps: Vec<Value> = s.apps().into_iter().cloned().collect();
-                let app = s.cursor.checked_sub(OWN.len()).and_then(|i| apps.get(i));
-                match k.code {
-                    KeyCode::Esc | KeyCode::Char('q') => return None,
-                    KeyCode::Up | KeyCode::Char('k') => s.cursor = s.cursor.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => s.cursor = (s.cursor + 1).min(s.rows().saturating_sub(1)),
-                    KeyCode::Char('n') => {
-                        return Some(Overlay::Mcp(Box::new(McpSheet { step: McpStep::Name(Editor::default()), ..*s })));
-                    }
-                    KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
-                        let by = if matches!(k.code, KeyCode::Right | KeyCode::Char('l')) { 1 } else { -1 };
-                        match (app, OWN.get(s.cursor).map(|(key, ..)| key)) {
-                            (Some(app), _) => {
-                                let level = step_level(app["access"].as_str().unwrap_or_default(), by);
-                                self.call("mcpClientUpdate", json!({"id": app["id"], "access": level}), changed);
-                            }
-                            (None, Some(own)) => {
-                                let data = s.data.as_ref().map(|d| d["levels"][own].clone()).unwrap_or_default();
-                                let level = step_level(data.as_str().unwrap_or_default(), by);
-                                self.call("setMcpAccess", json!({ *own: level }), changed);
-                            }
-                            _ => {}
-                        }
-                    }
-                    KeyCode::Char('s') => {
-                        if let Some(app) = app {
-                            let runs = app["runs"] != true;
-                            self.call("mcpClientUpdate", json!({"id": app["id"], "runs": runs}), changed);
-                        }
-                    }
-                    KeyCode::Char('r') => {
-                        if let Some(app) = app {
-                            self.call("mcpClientUpdate", json!({"id": app["id"], "renew": true}), changed);
-                        }
-                    }
-                    KeyCode::Char('x') => {
-                        if let Some(id) = app.and_then(|a| a["id"].as_str()) {
-                            return Some(Overlay::Mcp(Box::new(McpSheet {
-                                step: McpStep::Revoke(id.to_owned()),
-                                ..*s
-                            })));
-                        }
-                    }
-                    _ => {}
+                    self.call("mcpClientRevoke", json!({"id": id}), After::Mcp(McpReply::Changed));
                 }
                 McpStep::List
             }
         };
         Some(Overlay::Mcp(s))
+    }
+
+    fn mcp_name_key(&mut self, mut name: Editor, k: KeyEvent) -> McpStep {
+        match k.code {
+            KeyCode::Esc => McpStep::List,
+            KeyCode::Enter if !name.text.trim().is_empty() => {
+                // What a new app may do is the host's default.
+                self.call("mcpClientCreate", json!({"label": name.text.trim()}), After::Mcp(McpReply::Created));
+                McpStep::List
+            }
+            _ => {
+                name.key(k);
+                McpStep::Name(name)
+            }
+        }
+    }
+
+    fn mcp_token_key(&mut self, command: String, k: KeyEvent) -> McpStep {
+        match k.code {
+            KeyCode::Char('y') => {
+                copy(&command);
+                self.flash("Copied: it isn't shown again");
+                McpStep::Token(command)
+            }
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => McpStep::List,
+            _ => McpStep::Token(command),
+        }
+    }
+
+    fn mcp_list_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
+        let changed = After::Mcp(McpReply::Changed);
+        let app = s.cursor.checked_sub(OWN.len()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') => return None,
+            KeyCode::Up | KeyCode::Char('k') => s.cursor = s.cursor.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => s.cursor = (s.cursor + 1).min(s.rows().saturating_sub(1)),
+            KeyCode::Char('n') => s.step = McpStep::Name(Editor::default()),
+            KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
+                let by = if matches!(k.code, KeyCode::Right | KeyCode::Char('l')) { 1 } else { -1 };
+                self.step_selected_level(&s, app.as_ref(), by);
+            }
+            KeyCode::Char('s') => {
+                if let Some(app) = app {
+                    let runs = app["runs"] != true;
+                    self.call("mcpClientUpdate", json!({"id": app["id"], "runs": runs}), changed);
+                }
+            }
+            KeyCode::Char('r') => {
+                if let Some(app) = app {
+                    self.call("mcpClientUpdate", json!({"id": app["id"], "renew": true}), changed);
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some(id) = app.as_ref().and_then(|a| a["id"].as_str()) {
+                    s.step = McpStep::Revoke(id.to_owned());
+                }
+            }
+            _ => {}
+        }
+        Some(Overlay::Mcp(s))
+    }
+
+    /// Moves the selected row's level one step (`by`): `app`'s when an app is selected, else the computer's own.
+    fn step_selected_level(&mut self, s: &McpSheet, app: Option<&Value>, by: i8) {
+        let changed = After::Mcp(McpReply::Changed);
+        match (app, OWN.get(s.cursor).map(|(key, ..)| key)) {
+            (Some(app), _) => {
+                let level = step_level(app["access"].as_str().unwrap_or_default(), by);
+                self.call("mcpClientUpdate", json!({"id": app["id"], "access": level}), changed);
+            }
+            (None, Some(own)) => {
+                let data = s.data.as_ref().map(|d| d["levels"][own].clone()).unwrap_or_default();
+                let level = step_level(data.as_str().unwrap_or_default(), by);
+                self.call("setMcpAccess", json!({ *own: level }), changed);
+            }
+            _ => {}
+        }
     }
 }
 

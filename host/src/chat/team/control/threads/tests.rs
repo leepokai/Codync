@@ -112,6 +112,11 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     assert_eq!(data["pasted"], json!(["fix it"]));
     let told = crate::chat::context::render(&hub.store, &thread);
     assert!(told.contains("started by App a") && told.contains("not the user's own words"), "{told}");
+    // Ended, as it is a moment before a message that reopens it is saved working: still held to its level.
+    let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    all[0]["status"] = json!("stopped");
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    assert_eq!(access("thread-a"), Access::Ask);
 }
 
 #[tokio::test]
@@ -298,6 +303,8 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     }
     let now = json!({"botId": "b1", "taskId": "run", "how": "now"});
     assert_eq!(refused(&hub, &full, "thread_steer", now).await, Code::InvalidRequest, "no other work gives way");
+    let interrupt = json!({"botId": "b1", "taskId": "run"});
+    assert_eq!(refused(&hub, &full, "thread_interrupt", interrupt).await, Code::CapabilityDenied, "nor is stopped");
     // Its own thread that ended, while as many of its threads as it may have are going: neither a retry nor a
     // message reopens it.
     put_task(&hub, "b1", "ended", "thread-e", Some(("a", Level::Ask)), json!({}));
@@ -320,6 +327,16 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     let retry = json!({"botId": "b1", "taskId": "ended", "message": "again", "clientRequestId": "k1"});
     let replayed = call(&hub, &full, "thread_send", &retry).await.unwrap();
     assert_eq!((&replayed["entryId"], &replayed["replayed"]), (&json!(first.id), &json!(true)));
+    // Past its seven days the same id is a new message, which a retry then gets back.
+    hub.store.backdate_entry(&first.id, crate::store::now_ms() - 8 * clients::DAY_MS);
+    let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    let task = all.iter_mut().find(|t| t["id"] == "ended").unwrap();
+    (task["status"], task["endedAt"]) = (json!("working"), Value::Null);
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    let late = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    assert!(late["replayed"] == false && late["entryId"] != json!(first.id), "{late}");
+    let again = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    assert_eq!((&again["entryId"], &again["replayed"]), (&late["entryId"], &json!(true)));
 }
 
 #[tokio::test]

@@ -72,7 +72,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_wait",
-            "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again with the cursor.",
+            "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again without a cursor to keep waiting for its end.",
             "inputSchema": {"type": "object", "properties": with(thread_ref(), json!({
                 "timeoutSecs": {"type": "integer", "minimum": 0, "maximum": 50, "description": "At most this long (over the cloud at most 8)."},
                 "cursor": {"type": "string", "description": "cursor from the previous thread_wait."},

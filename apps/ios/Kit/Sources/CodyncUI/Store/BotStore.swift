@@ -97,6 +97,8 @@ public final class BotStore {
     public internal(set) var network: NetworkView?
     /// The apps given MCP access here, as last read (`nil`: not read yet).
     public internal(set) var mcpApps: [McpApp]?
+    /// The latest read of `mcpApps` started: an older one's reply is dropped.
+    @ObservationIgnored var mcpAppsRead = 0
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
     public internal(set) var installedSkills: [InstalledSkill] = []

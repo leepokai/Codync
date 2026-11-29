@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-// The apps given MCP access on this computer: phones list them and revoke one (iOS `BotStore+McpAccess`).
+// The apps given MCP access on this computer: phones list them and revoke one (iOS `BotStore.loadMcpApps` and `revokeMcpApp`).
 // A failure shows as the store's error and keeps what is shown.
 
 /** One read or revoke at a time, so a slower read never shows a list from before a revoke. */

@@ -3,8 +3,8 @@
 //! app's writes pass one at a time.
 
 use super::Caller;
-use super::access::{Code, Level, Refusal};
-use super::clients::{DAY_MS, Principal};
+use super::access::{Code, Refusal};
+use super::clients::Principal;
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
@@ -23,7 +23,7 @@ pub const CALLS_PER_MINUTE: usize = 60;
 const AUDIT_KEPT: usize = 500;
 const AUDIT_SHOWN: usize = 20;
 /// How long a write's `clientRequestId` replays it.
-const REQUEST_KEPT_MS: i64 = 7 * DAY_MS;
+const REQUEST_KEPT_MS: i64 = crate::chat::work::external::KEPT_MS;
 
 // MARK: audit
 
@@ -89,8 +89,10 @@ pub fn once(
     // ponytail: scans every kept write on each new one; an index by time if apps write thousands a week.
     for old in store.kv_prefix(REQUESTS) {
         let at = store.kv_get(&old).and_then(|v| serde_json::from_str::<Value>(&v).ok()).and_then(|v| v["at"].as_i64());
-        if at.is_none_or(|at| now - at > REQUEST_KEPT_MS) {
-            let _ = store.kv_delete(&old);
+        if at.is_none_or(|at| now - at > REQUEST_KEPT_MS)
+            && let Err(error) = store.kv_delete(&old)
+        {
+            tracing::warn!(key = old, error = format!("{error:#}"), "couldn't sweep a kept MCP request");
         }
     }
     Ok((made, false))
@@ -134,20 +136,10 @@ impl Calls {
     }
 }
 
-/// Refuses a name that isn't one of the levels.
-pub fn level_arg(args: &Value, field: &str) -> Result<Option<Level>> {
-    match args[field].as_str() {
-        None => Ok(None),
-        Some(word) => match Level::parse(word) {
-            Some(level) => Ok(Some(level)),
-            None => Err(Refusal::err(Code::InvalidRequest, format!("{field}: readOnly, ask, auto or full"))),
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use super::super::clients::DAY_MS;
     use super::*;
     use crate::chat::calls::context::tests::hub;
 

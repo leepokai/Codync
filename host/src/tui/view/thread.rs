@@ -373,7 +373,7 @@ mod tests {
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1",
                 "worktree": {"branch": "codync/fix-login", "path": "/w/a/i"}},
             {"id": "j", "title": "Docs", "status": "working", "thread": "thread-2"},
-            {"id": "m", "title": "Build", "status": "working", "thread": "thread-4",
+            {"id": "m", "title": "Build", "status": "working", "thread": "thread-5",
                 "startedBy": {"label": "Editor", "client": "c", "level": "ask"}},
             {"id": "k", "title": "Far", "status": "working", "thread": "thread-3",
                 "folder": format!("/private/tmp/{}/gitrepo", "x".repeat(120))},

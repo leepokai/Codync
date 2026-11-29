@@ -1,5 +1,6 @@
-//! The thread tools: what an outside app sees of this computer's threads, and starts, writes to, waits on, reads and
-//! steers. A thread is named by its bot and task (`{botId, taskId}`); one the caller may not see is `not_found`.
+//! The thread tools: who sees which of this computer's threads, and what an outside app starts, writes to, reads and
+//! steers there (listing them is `list`, waiting on one `follow`). A thread is named by its bot and task
+//! (`{botId, taskId}`); one the caller may not see is `not_found`.
 
 use super::access::{ACT_DIRECTLY, Code, Level, Refusal, Scope, within};
 use super::clients::{self, Principal};
@@ -12,7 +13,6 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Threads one app may have going at once (waiting or working), on the whole computer.
 pub const MAX_LIVE: usize = 8;
@@ -20,12 +20,14 @@ pub const MAX_LIVE: usize = 8;
 const WAIT_LOCAL_SECS: u64 = crate::chat::team::mailbox::WAIT_MAX_SECS;
 const WAIT_CLOUD_SECS: u64 = 8;
 pub const MAX_MESSAGE: usize = 32_000;
-const PAGE: usize = 20;
-/// Archive pages one `thread_list` call looks through for threads the caller sees.
-const SCAN_PAGES: usize = 10;
 
 fn not_found() -> anyhow::Error {
     Refusal::err(Code::NotFound, "no such thread you may see")
+}
+
+/// A routine's run or another bot's request is its owner's work: ending it or running it again is theirs to do.
+fn not_own() -> anyhow::Error {
+    denied(format!("that thread is a routine's run or another bot's request. {ACT_DIRECTLY}"))
 }
 
 /// A box of threads: a live bot's, or the computer's box of threads without one (who sees which is [`sees`]).
@@ -79,115 +81,6 @@ fn room(hub: &Hub, client: &str) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-/// A thread row as an app reads it.
-fn shown(cfg: &BotConfig, row: &Value) -> Value {
-    json!({
-        "botId": cfg.id, "bot": if cfg.plain { Value::Null } else { cfg.name.clone().into() },
-        "taskId": row["id"], "title": row["title"], "status": row["status"], "activity": row["activity"],
-        "wait": row["wait"], "startedAt": row["startedAt"], "endedAt": row["endedAt"], "result": row["result"],
-        "agent": row["runsOn"], "folder": row["folder"], "startedBy": row["startedBy"]["label"],
-    })
-}
-
-pub async fn list(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let p = me.principal.clone();
-    let (hub, args) = (hub.clone(), args.clone());
-    tokio::task::spawn_blocking(move || list_now(&hub, &p, &args)).await?
-}
-
-fn list_now(hub: &Arc<Hub>, p: &Principal, args: &Value) -> Result<Value> {
-    let limit = usize::try_from(args["limit"].as_u64().unwrap_or(PAGE as u64)).unwrap_or(PAGE).clamp(1, 50);
-    let status = args["status"].as_str();
-    let only = args["botId"].as_str();
-    let mut boxes: Vec<BotConfig> = if let Some(bot) = only {
-        bot_of(hub, bot).into_iter().collect()
-    } else {
-        let mut all = reachable(hub, p);
-        all.extend(hub.store.bots()?.into_iter().filter(|r| !r.deleted && r.config.plain).map(|r| r.config));
-        all
-    };
-    boxes.retain(|cfg| if cfg.plain { p.plain_threads } else { p.reaches(cfg) });
-    let seen = |row: &Value| {
-        let cfg = boxes.iter().find(|cfg| row["botId"] == cfg.id.as_str())?;
-        let wanted = sees(p, cfg, external::client_of(row)) && status.is_none_or(|s| row["status"] == s);
-        wanted.then(|| shown(cfg, row))
-    };
-    let (rows, next) = match args["cursor"].as_str() {
-        None => {
-            let rows = boxes.iter().flat_map(|cfg| {
-                external::rows(hub, cfg).into_iter().map(|mut row| {
-                    row["botId"] = cfg.id.clone().into();
-                    row
-                })
-            });
-            first_page(rows.filter_map(|row| seen(&row)).collect(), limit)
-        }
-        Some(cursor) => {
-            let before = cursor.parse::<i64>().map_err(|_| invalid("cursor is next from thread_list"))?;
-            older_page(hub, only, before, limit, seen)?
-        }
-    };
-    Ok(json!({"threads": rows, "next": next.map(|n| n.to_string())}))
-}
-
-/// Keeps the first `keep` of `rows` (newest end first) and every other that ended with the last of them, so a page
-/// never splits the ones that ended at once. Where the next page starts, when some went.
-fn cut(rows: &mut Vec<Value>, keep: usize) -> Option<i64> {
-    if rows.len() <= keep {
-        return None;
-    }
-    let edge = rows.get(keep.checked_sub(1)?)?["endedAt"].as_i64()?;
-    rows.retain(|r| r["endedAt"].as_i64() >= Some(edge));
-    Some(edge)
-}
-
-/// The first page: every live thread, then the latest ended ones up to `limit`. It always leads on, to the ones it
-/// left out and the archive.
-fn first_page(rows: Vec<Value>, limit: usize) -> (Vec<Value>, Option<i64>) {
-    let (mut live, mut ended): (Vec<Value>, Vec<Value>) = rows.into_iter().partition(|r| r["endedAt"].is_null());
-    live.sort_by_key(|r| std::cmp::Reverse(r["startedAt"].as_i64()));
-    ended.sort_by_key(|r| std::cmp::Reverse(r["endedAt"].as_i64()));
-    let keep = limit.saturating_sub(live.len());
-    if keep == 0 {
-        ended.clear();
-    }
-    let next = cut(&mut ended, keep)
-        .or_else(|| ended.last().and_then(|r| r["endedAt"].as_i64()))
-        .unwrap_or_else(crate::store::now_ms);
-    live.extend(ended);
-    (live, Some(next))
-}
-
-/// Ended threads before `before` the caller sees (`seen`), from the archive's pages, until `limit` of them or
-/// [`SCAN_PAGES`] pages; where the next page starts, while more may come.
-fn older_page(
-    hub: &Hub,
-    only: Option<&str>,
-    mut before: i64,
-    limit: usize,
-    seen: impl Fn(&Value) -> Option<Value>,
-) -> Result<(Vec<Value>, Option<i64>)> {
-    let mut rows = Vec::new();
-    for _ in 0..SCAN_PAGES {
-        let (page, more) = work::archive::older_page(hub, only, before)?;
-        rows.extend(page.iter().filter_map(&seen));
-        let edge = page.last().and_then(|r| r["endedAt"].as_i64());
-        match edge {
-            Some(edge) if more => before = edge,
-            _ => {
-                let next = cut(&mut rows, limit);
-                return Ok((rows, next));
-            }
-        }
-        if rows.len() >= limit {
-            break;
-        }
-    }
-    // More may come past what was looked at: from there, or from the last row shown.
-    let next = cut(&mut rows, limit).unwrap_or(before);
-    Ok((rows, Some(next)))
 }
 
 /// What `folder` resolves to for a launch on `cfg` (`None`: a thread without a bot), if the caller may work there:
@@ -357,66 +250,6 @@ fn card(e: &Entry) -> Value {
     }
 }
 
-/// The thread's newest entries a cursor covers: any of them changing (a tool's progress, a card answered) changes it.
-const CURSOR_ENTRIES: i64 = 500;
-
-/// Where `task` of `bot` stands now, with a cursor that changes whenever any of it does.
-fn state(hub: &Hub, bot: &str, task: &str) -> Option<(Target, String, Vec<Value>, String)> {
-    let target = external::target(hub, bot, task)?;
-    let activity = target.thread.as_deref().map(|t| hub.runtime(t).activity).unwrap_or_default();
-    let needs = needs(hub, bot, target.thread.as_deref());
-    let entries =
-        target.thread.as_deref().and_then(|t| hub.store.history(t, i64::MAX, CURSOR_ENTRIES).ok()).unwrap_or_default();
-    let cursor = cursor_of(target.status, &entries, &needs, &activity);
-    Some((target, activity, needs, cursor))
-}
-
-/// A digest of every part of a thread's state an app waits on: its status, each entry's revision, what waits on the
-/// user and the whole activity line.
-fn cursor_of(status: work::Status, entries: &[Entry], needs: &[Value], activity: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(json!(status).to_string());
-    for e in entries {
-        h.update(format!("|{}:{}", e.id, e.rev));
-    }
-    for n in needs {
-        h.update(format!("|{}", n["requestId"]));
-    }
-    h.update(format!("|{activity}"));
-    crate::chat::files::digest_hex(&h.finalize()[..12])
-}
-
-pub async fn wait(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let (cfg, task, _) = resolve(hub, me.principal, args)?;
-    let most = wait_secs(me.principal);
-    let wait = Duration::from_secs(args["timeoutSecs"].as_u64().unwrap_or(most).min(most));
-    let deadline = tokio::time::Instant::now() + wait;
-    let since = args["cursor"].as_str().map(str::to_owned);
-    // Subscribed before the first look, so no change between the look and the wait is missed.
-    let mut events = hub.events.subscribe();
-    loop {
-        let (target, activity, needs, cursor) = state(hub, &cfg.id, &task).ok_or_else(not_found)?;
-        let settled = !matches!(target.status, work::Status::Waiting | work::Status::Working);
-        let changed = since.as_deref().is_some_and(|c| c != cursor);
-        let timed_out = tokio::time::Instant::now() >= deadline;
-        if changed || (since.is_none() && settled) || timed_out {
-            let mut out = json!({"status": target.status, "activity": activity, "needsYou": needs, "cursor": cursor,
-                "timedOut": timed_out && !changed && !(since.is_none() && settled)});
-            if target.status.ended() {
-                out["result"] = target.result.map(|r| codync_agent::acp::truncate(&r, 4000)).into();
-            }
-            if out["timedOut"] == true {
-                out["next"] = "Still going: call thread_wait again with this cursor.".into();
-            }
-            return Ok(out);
-        }
-        // ponytail: wakes on every event the host sends; filter by bot if many apps wait at once.
-        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let _ = tokio::time::timeout(left.min(Duration::from_secs(2)), events.recv()).await;
-    }
-}
-
 fn entry_text(e: &Entry) -> String {
     let d = &e.data;
     let words = d["text"].as_str().or(d["title"].as_str()).or(d["question"].as_str()).unwrap_or_default();
@@ -462,26 +295,31 @@ pub fn read(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
 pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     // ponytail: the level is checked just before the box's lock, not under it; a thread's setup changing in between
     // only matters for a write (thread_send checks under the lock).
+    use work::Steer;
+    const HOW: &str = "how: first, stop, retry or drop";
+    // To the front at most: an app never makes other work give way (`now`) or replaces it.
+    let Ok(how @ (Steer::First | Steer::Stop | Steer::Retry | Steer::Drop)) =
+        serde_json::from_value(json!(text(args, "how")?))
+    else {
+        return Err(invalid(HOW));
+    };
     let (cfg, task, target) = resolve_to_act(hub, me, args)?;
-    let how = text(args, "how")?.to_owned();
-    // A routine's run or another bot's request is the owner's work: ending it or running it again is theirs to do.
-    if matches!(how.as_str(), "stop" | "retry" | "drop") && !target.own {
-        return Err(denied(format!("that thread is a routine's run or another bot's request. {ACT_DIRECTLY}")));
+    if how != Steer::First && !target.own {
+        return Err(not_own());
     }
     let mine = target.started_by.filter(|b| b.client == me.principal.id).map(|b| b.client);
     let (hub2, bot) = (hub.clone(), cfg.id.clone());
-    tokio::task::spawn_blocking(move || match how.as_str() {
-        // To the front only: an app never makes other work give way.
-        "first" => work::first(&hub2, &bot, &task),
+    tokio::task::spawn_blocking(move || match how {
+        Steer::First => work::first(&hub2, &bot, &task),
         // One task only: never every one of the box.
-        "stop" => work::stop(&hub2, &bot, Some(&task)),
-        "retry" => {
+        Steer::Stop => work::stop(&hub2, &bot, Some(&task)),
+        Steer::Retry => {
             let _g = calls::gate();
             mine.as_deref().map_or(Ok(()), |client| room(&hub2, client))?;
             work::retry(&hub2, &bot, &task)
         }
-        "drop" => work::drop_task(&hub2, &bot, &task),
-        _ => Err(invalid("how: first, stop, retry or drop")),
+        Steer::Drop => work::drop_task(&hub2, &bot, &task),
+        Steer::Now | Steer::Replace => Err(invalid(HOW)),
     })
     .await??;
     let status = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).map(|t| t.status);
@@ -490,6 +328,10 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
 
 pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let (_, _, target) = resolve_to_act(hub, me, args)?;
+    // Stopping it ends the run or the request, as thread_steer's stop would: the owner's to do.
+    if !target.own {
+        return Err(not_own());
+    }
     let thread = target.thread.context("it hasn't started: nothing runs")?;
     if hub.has_actor(&thread) {
         hub.send_cmd(&thread, Cmd::Stop)?;
@@ -523,6 +365,11 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         _ => Err(invalid("action: list, read or answer")),
     }
 }
+
+mod follow;
+mod list;
+pub use follow::wait;
+pub use list::list;
 
 #[cfg(test)]
 mod tests;

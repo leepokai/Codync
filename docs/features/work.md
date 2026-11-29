@@ -764,7 +764,7 @@ only recalled, never listed.
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
   `{label, client, level}` on a thread an outside app started over MCP ([MCP access](mcp-access.md)), and absent
-  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title. `worktree` is
+  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
   agent [reports work running in the background](#background-work-its-agent-reports), and absent otherwise; the

@@ -26,10 +26,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
     let asked = of_message(&hub.store, &bot.skills, &uploads::root(bot), text, attachments);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
-    let asked = match data["mcp"]["label"].as_str() {
-        Some(app) => format!("[Codync: a message from {app}, an outside app the user connected over MCP]\n{asked}"),
-        None => asked,
-    };
+    let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {
         return asked;
     }

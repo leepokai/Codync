@@ -19,14 +19,10 @@ export interface McpClient {
   id: string
   label: string
   access: McpLevel
-  scopes: string[]
-  bots: string[]
-  plainThreads: boolean
   /** It may run routines and workflows (with Full access); false from a host before the switch. */
   runs: boolean
   createdAt: number
   expiresAt: number
-  lastUsedAt: number | null
   revokedAt: number | null
 }
 
@@ -49,9 +45,8 @@ export function readMcpAccess(raw: unknown): McpAccess {
     const x = c as Partial<McpClient>
     if (typeof x.id !== 'string' || typeof x.label !== 'string') return []
     return [{
-      id: x.id, label: x.label, access: level(x.access, 'readOnly'), scopes: x.scopes ?? [], bots: x.bots ?? [],
-      plainThreads: x.plainThreads === true, runs: x.runs === true, createdAt: x.createdAt ?? 0, expiresAt: x.expiresAt ?? 0,
-      lastUsedAt: x.lastUsedAt ?? null, revokedAt: x.revokedAt ?? null,
+      id: x.id, label: x.label, access: level(x.access, 'readOnly'), runs: x.runs === true,
+      createdAt: x.createdAt ?? 0, expiresAt: x.expiresAt ?? 0, revokedAt: x.revokedAt ?? null,
     }]
   })
   return {

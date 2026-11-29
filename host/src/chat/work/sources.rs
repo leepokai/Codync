@@ -41,8 +41,7 @@ pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
             hub.work.requests.locked().get(&task.id).map_or(Access::Ask, BotRequest::access)
         }
         // An outside app's thread works at the level it was given, kept on its task across restarts.
-        Some(task) => task.started_by.map_or(Access::Allow, |by| by.level.ceiling()),
-        None => Access::Allow,
+        _ => super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling()),
     }
 }
 

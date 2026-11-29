@@ -57,6 +57,7 @@ static APP_TOKEN: OnceLock<String> = OnceLock::new();
 /// Serves the `codync` server for a session on this computer, with an outside app's `token` when it has one.
 pub async fn serve_network(port: u16, token: Option<String>) -> Result<()> {
     if let Some(token) = token.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) {
+        // Set once, as the process starts: there is no earlier value to keep.
         let _ = APP_TOKEN.set(token);
     }
     serve(String::new(), port, Server::Network).await

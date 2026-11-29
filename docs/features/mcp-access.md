@@ -57,7 +57,7 @@ user started that approves its own requests counts as Full. **Approval cards are
 
 `worker_capabilities`, `thread_list`, `thread_launch`, `thread_send`, `thread_wait`, `thread_read`, `thread_steer`,
 `thread_interrupt`, `thread_pending`, `routine_list`, `routine_run`, `workflow_list` and `workflow_run`. Schemas are
-in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant.ts`.
+in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools.ts`.
 
 - **Access classes** (`access::class`, one table with a completeness test): reads, starts threads, writes threads,
   writes the owner's work (routines and workflows run with the bot's own setup, so they need Full).

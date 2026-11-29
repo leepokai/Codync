@@ -172,6 +172,8 @@ data class AppState(
     internal val botProjects: Boolean get() = hello?.get("projects")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's git projects can list shared folders, linked into each new worktree (`hello.worktreeFill`). */
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
+    /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
+    internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
     /** The computer's name, as its hello gives it. */
     internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */

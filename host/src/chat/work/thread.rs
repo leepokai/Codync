@@ -166,7 +166,8 @@ pub(super) enum Author<'a> {
     App(&'a super::external::StartedBy),
 }
 
-/// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written.
+/// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written (an
+/// archived task's also before it leaves the archive).
 pub(super) fn send(
     hub: &Arc<Hub>,
     bot: &str,
@@ -174,18 +175,25 @@ pub(super) fn send(
     text: &str,
     nonce: &str,
     author: Author,
-    check: impl FnOnce(&Task, &BotConfig) -> Result<()>,
+    check: impl Fn(&Task, &BotConfig) -> Result<()>,
 ) -> Result<Value> {
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
-    // A thread that ended over a week ago is in the archive: it comes back to be written to.
+    // A thread that ended over a week ago is in the archive: it comes back to be written to, once `check` lets the
+    // message through, so a refused one leaves it where it was.
+    if let Some(archived) = super::archive::task(&hub.store, bot, id) {
+        check(&archived, &owner)?;
+    }
     super::archive::bring_back(hub, bot, id)?;
     // Under the box's lock to the end: the task's end and the dispatcher's look at its thread come before all of
     // this or after it, so neither ends a thread a message is on its way to.
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         let mut thread = thread_of(&hub.store, task)?;
-        // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies.
-        if let Some(sent) = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n)) {
+        // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
+        // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
+        let sent = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n));
+        let kept = |e: &Entry| !matches!(author, Author::App(_)) || now_ms() - e.created_at <= super::external::KEPT_MS;
+        if let Some(sent) = sent.filter(kept) {
             return Ok((sent, None, None));
         }
         check(task, &owner)?;

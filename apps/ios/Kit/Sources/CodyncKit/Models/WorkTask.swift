@@ -74,6 +74,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The outside app that started a thread over MCP, as the host names it (its `client` and `level` aren't shown).
+    public struct StartedBy: Codable, Hashable, Sendable {
+        public var label: String
+
+        public init(label: String) { self.label = label }
+    }
+
     /// A git worktree of the task's own: its branch, and its folder on the computer.
     public struct Worktree: Codable, Hashable, Sendable {
         public var branch: String
@@ -153,7 +160,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
-    public var startedBy: String?
+    public var startedBy: StartedBy?
     /// What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host,
     /// and for an agent that doesn't say.
     public var background: [BackgroundTask]
@@ -168,7 +175,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                startedBy: String? = nil, background: [BackgroundTask] = []) {
+                startedBy: StartedBy? = nil, background: [BackgroundTask] = []) {
         self.id = id
         self.title = title
         self.status = status
@@ -218,10 +225,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
-        // The host's `{label, client, level}`, or the name alone as this app encodes it.
-        let started = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy))?.label
-            ?? (try? c.decodeIfPresent(String.self, forKey: .startedBy))
-        startedBy = started.flatMap { $0.isEmpty ? nil : $0 }
+        startedBy = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy)).flatMap { $0?.label.isEmpty == false ? $0 : nil }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
     }
 
@@ -234,8 +238,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
             : background.map(\.name).joined(separator: ", ")
         return (text, first.startedAt)
     }
-
-    private struct StartedBy: Decodable { var label: String? }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     public var takesSeat: Bool { seat ?? status.isLive }
@@ -274,7 +276,7 @@ public extension WorkTask {
 
     /// Which outside app started it, under the thread's title; nil for the user's own.
     func startedByLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
-        startedBy.map { L10n.fill(tr("Started by {name} (MCP)"), ["name": $0]) }
+        startedBy.map { L10n.fill(tr("Started by {name} (MCP)"), ["name": $0.label]) }
     }
 
     /// Why a waiting task waits.

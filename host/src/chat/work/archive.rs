@@ -113,6 +113,11 @@ pub(super) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
     row.or_else(|| store.parked_thread(id).ok().flatten()).filter(|c| c.thread_of.as_deref() == Some(bot))
 }
 
+/// `bot`'s archived task `id`.
+pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    read(&store.archived_task(bot, id).ok().flatten()?)
+}
+
 /// The archived task `thread` worked last, of `bot`'s.
 pub(super) fn last_of(store: &Store, bot: &str, thread: &str) -> Option<Task> {
     let all = store.archived_by_thread(bot, thread).ok()?;

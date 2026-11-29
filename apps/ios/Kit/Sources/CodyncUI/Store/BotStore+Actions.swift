@@ -561,15 +561,23 @@ extension BotStore {
 
     /// Reads the apps given MCP access again (the sheet opening). A failure shows in the dialog and keeps the list.
     public func loadMcpApps() async {
-        await attempt { mcpApps = try await $0.mcpApps().active }
+        await attempt { try await readMcpApps($0) }
     }
 
     /// Its token stops working right away; the list is read again.
     public func revokeMcpApp(_ id: String) async {
         await attempt { client in
             try await client.revokeMcpApp(id: id)
-            mcpApps = try await client.mcpApps().active
+            try await readMcpApps(client)
         }
+    }
+
+    /// Only the newest read shows: one started before a revoke that answers after it never brings the app back.
+    private func readMcpApps(_ client: HostClient) async throws {
+        mcpAppsRead += 1
+        let read = mcpAppsRead
+        let apps = try await client.mcpApps().active
+        if read == mcpAppsRead { mcpApps = apps }
     }
 
     public func loadOlder(_ botId: String) async {

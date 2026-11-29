@@ -603,7 +603,7 @@ pub(super) fn row(
     }
     // The outside app that started it (`external`): every client names it on the thread.
     if let Some(by) = &task.started_by {
-        row["startedBy"] = json!({"label": by.label, "client": by.client, "level": by.level});
+        row["startedBy"] = json!(by);
     }
     // The agent a thread the user started runs on, where it isn't its bot's (always without a bot).
     if let Some(agent) = &task.setup.backend {

@@ -67,11 +67,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
 
     @Test func aThreadAnOutsideAppStartedSaysWhichOne() throws {
         let work = try bot(#","work":[{"id":"a","status":"working","startedBy":{"label":"Cursor","client":"c1","level":"ask"}},{"id":"b","status":"working","startedBy":{"label":""}},{"id":"c","status":"working"}]"#).work
-        #expect(work.map(\.startedBy) == ["Cursor", nil, nil])
+        #expect(work.map(\.startedBy?.label) == ["Cursor", nil, nil])
         #expect(work[0].startedByLine(english) == "Started by Cursor (MCP)")
         #expect(work[2].startedByLine(english) == nil, "the user's own thread says nothing")
         let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(work[0]))
-        #expect(copy.startedBy == "Cursor", "it survives this app's own copy")
+        #expect(copy.startedBy?.label == "Cursor", "it survives this app's own copy")
     }
 
     @Test func aTaskSaysWhetherItWorksInItsOwnFolder() throws {

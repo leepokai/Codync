@@ -168,7 +168,7 @@ const WORKER_TOOLS = [
     title: "Wait on a thread",
     description:
       "Wait up to 8 seconds for a thread to change (with cursor) or to end or need the user (without). Returns status, " +
-      "activity, needsYou, the result once it ended, and cursor; on timedOut call it again later with the cursor.",
+      "activity, needsYou, the result once it ended, and cursor; on timedOut call it again without a cursor to keep waiting for its end.",
     inputSchema: {
       type: "object",
       properties: { ...THREAD, timeoutSecs: { type: "integer", minimum: 0, maximum: 8 }, cursor: { type: "string" } },

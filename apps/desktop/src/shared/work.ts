@@ -62,7 +62,7 @@ export interface WorkTask {
   agent: string | null
   /** Its thread takes files with the user's messages too; false from a host before them, where its box has no +. */
   talkFiles: boolean
-  /** It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); null from an older
+  /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older
    * host, where every live task takes one. */
   seat: boolean | null
   /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
@@ -296,7 +296,7 @@ export function worksOutside(bot: { status: string; outside: OutsideStatus | nul
 export interface WorkSections {
   /** The threads that run now: tasks that need the user, then the working ones. */
   threads: WorkTask[]
-  /** The seats taken (the heading's `2` of `2 / 3`): a thread waiting on the user takes none. */
+  /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
   /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered). */
   atOnce: number

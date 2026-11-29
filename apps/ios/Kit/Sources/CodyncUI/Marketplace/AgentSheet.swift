@@ -51,6 +51,8 @@ struct AgentSheet: View {
     var signInLoginProfile: String?
     /// Opens on the agent's login profiles (a model menu's Add login profile).
     var opensLogins = false
+    /// Opens on its install's progress (a notice in Extensions).
+    var opensInstall = false
     @Environment(BotStore.self) private var model
     @State private var route: SetupRoute?
     /// `signInLoginProfile`'s sign-in started in its Login profiles section, when its agent signs itself in: once per sheet.
@@ -68,6 +70,8 @@ struct AgentSheet: View {
     /// It has run on this computer: its CLI is there, or an earlier check started it. Until then, a check
     /// can download it, so only Set up starts one.
     private var setUp: Bool { installed || backend.signedIn != nil || auth != nil }
+    private var installing: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
+    private var addingNode: AgentSetup? { model.agentSetups.latest(.node, for: backend.id) }
 
     var body: some View {
         ZStack {
@@ -93,6 +97,7 @@ struct AgentSheet: View {
             default: break
             }
             if opensLogins, backend.loginProfiles != nil { go(.logins) }
+            if opensInstall { go(backend.needsNode && installing == nil ? .node : .install) }
             if recheck || (setUp && backend.signedIn != true), !backend.needsNode { await check() }
         }
         .onChange(of: route) { old, new in
@@ -103,6 +108,8 @@ struct AgentSheet: View {
                 case .terminal(_, let loginProfile?): await checkLoginProfile(loginProfile)
                 // Its save already brought the new list; the login profiles page checks its own.
                 case .profileKeys, .logins: break
+                // An install still running has changed nothing yet; its end reads the agents again.
+                case .install where installing?.isLive == true, .node where addingNode?.isLive == true: break
                 default: await check()
                 }
             }
@@ -112,9 +119,9 @@ struct AgentSheet: View {
     @ViewBuilder private func routed(_ route: SetupRoute) -> some View {
         let back = { withAnimation(Motion.layout) { self.route = nil } }
         switch route {
-        case .install: SetupTerminalView(backend: backend, step: .install, back: back)
-        case .node: SetupTerminalView(backend: backend, step: .node, back: back)
-        case .terminal(let method, let loginProfile): SetupTerminalView(backend: backend, step: .login, method: method, loginProfile: loginProfile, back: back)
+        case .install: InstallSheet(backend: backend, step: .install, back: back)
+        case .node: InstallSheet(backend: backend, step: .node, back: back)
+        case .terminal(let method, let loginProfile): SetupTerminalView(backend: backend, method: method, loginProfile: loginProfile, back: back)
         case .keys(let method): AgentKeysForm(backend: backend, method: method, saved: auth?.savedEnv ?? [], back: back) { auth = $0 }
         case .logins:
             VStack(spacing: 0) {
@@ -161,9 +168,11 @@ struct AgentSheet: View {
                         title: "Install",
                         detail: installed
                             ? "Installed on \(model.hostName)."
-                            : backend.canInstall == true ? "Runs the official installer on \(model.hostName)." : backend.installHint,
+                            : installing?.statusPhrase
+                            ?? (backend.canInstall == true ? "Runs the official installer on \(model.hostName)." : backend.installHint),
                         done: installed,
-                        action: installed || backend.canInstall != true ? nil : ("Install", { go(.install) })
+                        action: installed || backend.canInstall != true ? nil
+                            : (installing?.isLive == true ? "Show" : installing?.state == .failed ? "Details" : "Install", { go(.install) })
                     )
                 }
             }
@@ -172,11 +181,10 @@ struct AgentSheet: View {
                     SetupStepRow(
                         number: curated ? 2 : 1,
                         title: "Node.js",
-                        detail: backend.needsNode
-                            ? "\(backend.name) runs on Node.js. Codync adds its own copy."
-                            : "Added on \(model.hostName).",
+                        detail: !backend.needsNode ? "Added on \(model.hostName)."
+                            : (addingNode?.isLive == true ? addingNode?.statusPhrase : nil) ?? "\(backend.name) runs on Node.js. Codync adds its own copy.",
                         done: !backend.needsNode,
-                        action: backend.needsNode ? ("Add", { go(.node) }) : nil
+                        action: backend.needsNode ? (addingNode?.isLive == true ? "Show" : "Add", { go(.node) }) : nil
                     )
                 }
             }
@@ -521,27 +529,30 @@ private struct SetupStepRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
-                if done {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
-                } else {
-                    Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
+            // The step reads as one element; its action stays a button of its own.
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
+                    if done {
+                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
+                    } else {
+                        Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
+                    }
+                }
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                    Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
                 }
             }
-            .frame(width: 26, height: 26)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
-                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
-            }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(done ? "Done" : "")
             Spacer(minLength: 8)
             if let action {
                 StepAction(label: action.label, action: action.run)
             }
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? "Done" : "")
     }
 }

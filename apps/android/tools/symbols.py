@@ -94,6 +94,7 @@ MAP = {
     "envelope.fill": "mail+",
     "escape": "keyboard_return",
     "exclamationmark": "priority_high",
+    "exclamationmark.bubble.fill": "feedback+",
     "exclamationmark.circle": "error",
     "exclamationmark.circle.fill": "error+",
     "exclamationmark.triangle": "warning",

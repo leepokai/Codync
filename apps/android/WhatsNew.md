@@ -9,24 +9,26 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.0
 ### zh-Hant
-- Thread 裡 Claude Code 在背景執行的指令、workflow 和監看，會在輸入框上方的膠囊顯示正在跑的項目與時間；跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
+- Thread 裡 Claude Code 的背景工作會顯示在輸入框上方的膠囊，跑完後它會自己接著處理。
 - 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，並多了「取消」按鈕。
 - 選擇模型畫面的推理強度旁直接顯示目前的程度；「快速模式」改成開關。
 - 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，會顯示為「專屬資料夾」。
 - 依 bot 分組時，沒有 bot 的 thread 集中在「No bot」。
 - 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
-- 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
-- 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
+- 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」。
+- 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度（Claude Code 的 bot）。
 - 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
+- 安裝代理時可以關掉畫面，會在電腦上繼續安裝，失敗可以重試。
 
 ### en-US
-- Background work shows in a capsule above the message box.
-- The folder picker groups recent folders and has Cancel.
+- Background work shows above the message box.
+- The folder picker groups recents and has Cancel.
 - Effort shows its level; Fast mode is a switch.
 - Bot-less threads in a Codync folder show Own folder.
 - Bot-less threads share one No bot group.
-- New replies no longer overlap the message box.
-- Extensions lists login profiles; sign-in has Copy link and Paste.
-- `/side` asks a busy Claude Code bot how it is doing.
-- MCP-started threads name their app; phones revoke MCP apps.
+- Replies no longer overlap the message box.
+- Extensions has Login profiles; sign-in has Paste.
+- `/side` asks a busy Claude Code bot how it's doing.
+- Agent installs go on in the background.
+- MCP threads name their app; phones revoke MCP apps.

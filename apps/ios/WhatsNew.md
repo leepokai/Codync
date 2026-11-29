@@ -20,6 +20,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔；代理的設定頁只留安裝與登入，登入設定檔改成另開一頁，「新增登入設定檔」也會直接開到這裡。
 - 在手機上登入 Claude Code 等代理時，終端機下方多了「複製連結」和「貼上」按鈕：一鍵複製登入網址，再一鍵貼上登入頁給的代碼。離開 app 再回來時，登入畫面的文字不會再消失，也能繼續輸入。
 - 在 bot 的聊天裡輸入 `/side` 加上問題，就能在 bot 還在忙的時候順便問它目前的進度：回答以備註形式出現在聊天中，不會打斷 bot，也不會進入它的記憶（需使用 Claude Code 的 bot）。
+- 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
 - 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
 - 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
 - 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
@@ -38,6 +39,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Extensions has a Login profiles section with every agent's login profiles. An agent's sheet keeps to installing and signing in, and opens its login profiles as a page of their own, where Add login profile takes you too.
 - Signing in to Claude Code and other agents on the phone has Copy link and Paste under the terminal: one tap copies the sign-in address, one pastes the code its page gives you. Leaving the app and coming back keeps the sign-in text on screen, and typing keeps working.
 - Type `/side` and a question in a bot's chat to ask about its progress while it's still busy: the answer appears as a note in the chat, without interrupting the bot or entering its memory (bots on Claude Code).
+- Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
 - In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
 - With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
 - A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.

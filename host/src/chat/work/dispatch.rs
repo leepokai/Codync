@@ -99,6 +99,8 @@ pub(super) fn standings(
     waiting.sort_by_key(|i| i.order);
     let (mut free, mut running) = (capacity.free, capacity.running);
     let mut taken: Vec<&str> = Vec::new();
+    // Tasks that would go on in their thread but find every seat taken: first in line for the next one.
+    let mut ahead = 0;
     let mut found: Vec<Option<Standing>> = waiting
         .iter()
         .map(|task| {
@@ -109,6 +111,10 @@ pub(super) fn standings(
                 Follows::Nothing => None,
                 Follows::Thread(id) if !taken.contains(&id) => {
                     taken.push(id);
+                    // Its thread is idle: going on there takes a seat as a new thread would.
+                    if free == 0 && task.source.seated() {
+                        return Some(in_line(&mut ahead));
+                    }
                     free = free.saturating_sub(1);
                     running += 1;
                     Some(Standing::Join(id.to_owned()))
@@ -117,7 +123,6 @@ pub(super) fn standings(
             }
         })
         .collect();
-    let mut ahead = 0;
     for (task, standing) in waiting.iter().zip(found.iter_mut()).filter(|(_, s)| s.is_none()) {
         *standing = Some(if capacity.near_limit && running > 0 {
             Standing::Wait(Wait::Usage)
@@ -130,11 +135,16 @@ pub(super) fn standings(
             running += 1;
             Standing::Start
         } else {
-            ahead += 1;
-            Standing::Wait(if ahead == 1 { Wait::Next } else { Wait::Behind { ahead: ahead - 1 } })
+            in_line(&mut ahead)
         });
     }
     waiting.iter().zip(found).filter_map(|(task, standing)| Some((task.id.clone(), standing?))).collect()
+}
+
+/// A task that waits for a seat behind the `ahead` tasks before it in line, which it joins.
+fn in_line(ahead: &mut usize) -> Standing {
+    *ahead += 1;
+    Standing::Wait(if *ahead == 1 { Wait::Next } else { Wait::Behind { ahead: *ahead - 1 } })
 }
 
 /// Whether waiting `task` can't start now: its source holds it, or the worktree it had is still being looked over.
@@ -160,15 +170,6 @@ pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> Threa
     }
 }
 
-/// How many new threads a bot that runs at most `most` threads may still start. `live`: its threads that have a task
-/// or are still stopping; `asking`: those of them that wait on the user (a card, a sign-in). One that waits gives its
-/// seat up, so other work goes on meanwhile; the user's answer then takes it back past the ceiling, so every live
-/// thread counts toward one more than it.
-fn free_seats(most: u8, live: usize, asking: usize) -> usize {
-    let most = usize::from(most);
-    most.saturating_sub(live.saturating_sub(asking)).min((most + 1).saturating_sub(live))
-}
-
 /// What `cfg`'s waiting tasks can count on now. `tasks`: its box.
 pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>) -> Capacity {
     // A thread told to stop (its task stopped, gave way or was replaced) still works until its turn ends.
@@ -176,11 +177,9 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
         .iter()
         .filter(|thread| tasks::of_thread(tasks, &thread.id).is_none() && turn_runs(hub, &thread.id, over))
         .count();
-    let seated = |i: &&Task| i.source.seated();
-    let asking = tasks.iter().filter(seated).filter(|i| tasks::asks_user(hub, i)).count();
     let running = tasks::working(tasks) + stopping;
-    let in_seats = tasks.iter().filter(seated).filter(|i| i.status == Status::Working).count() + stopping;
-    let free = free_seats(cfg.max_threads, in_seats, asking);
+    // A thread waiting on the user (a card, a sign-in) keeps its seat: its answer would take it past the ceiling.
+    let free = usize::from(cfg.max_threads).saturating_sub(tasks::in_seats(tasks) + stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     let chat_free = over == Some(cfg.id.as_str())
         || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
@@ -284,6 +283,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     // A run whose routine was paused or deleted while it waited, a request the last host process took with it.
     tasks.retain(|i| i.status != Status::Waiting || !sources::withdrawn(hub, i));
     let capacity = capacity(hub, cfg, tasks, over);
+    let seated = tasks::in_seats(tasks);
     let standings = standings(tasks, &capacity, |thread| thread_state(hub, thread, over), |task| held(hub, task));
     for (id, standing) in standings {
         if matches!(standing, Standing::Wait(_)) {
@@ -354,9 +354,15 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.start.push((thread, task.clone()));
         }
     }
+    if let Some(over) = seated_past(seated, tasks::in_seats(tasks), cfg.max_threads) {
+        tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Dispatch);
+    }
     plan.settle = worktree::over(tasks, |thread| turn_runs(hub, thread, over));
     for thread in of(&hub.store, &cfg.id) {
-        if tasks::of_thread(tasks, &thread.id).is_some() || turn_runs(hub, &thread.id, over) {
+        if tasks::of_thread(tasks, &thread.id).is_some()
+            || turn_runs(hub, &thread.id, over)
+            || followed_in(tasks, &thread.id)
+        {
             continue;
         }
         if !tasks.iter().any(|i| i.thread.as_deref() == Some(&thread.id)) {
@@ -366,6 +372,20 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
     }
     Ok(plan)
+}
+
+/// How many past the ceiling `most` a pass put the bot's work, which took `before` seats and now `after`: none when it
+/// seated nothing more (the box may be over it already, by design: a thread the user wrote to after it ended).
+fn seated_past(before: usize, after: usize, most: u8) -> Option<usize> {
+    if after > before { tasks::over_ceiling(after, most) } else { None }
+}
+
+/// Whether a waiting task of `tasks` goes on in `thread` once a seat is free: it follows the task that thread finished.
+/// The thread stays meanwhile, so that task goes on in its session.
+fn followed_in(tasks: &[Task], thread: &str) -> bool {
+    let finished_there =
+        |id: &str| tasks.iter().any(|i| i.id == id && i.status == Status::Done && i.thread.as_deref() == Some(thread));
+    tasks.iter().any(|i| i.status == Status::Waiting && i.after.as_deref().is_some_and(finished_there))
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's
@@ -547,13 +567,36 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_waiting_on_the_user_gives_its_seat_up_but_one_past_the_ceiling_is_the_most() {
-        assert_eq!(free_seats(3, 3, 0), 0, "every seat taken");
-        assert_eq!(free_seats(3, 3, 1), 1, "one waits on the user: its seat is free");
-        assert_eq!(free_seats(3, 4, 1), 0, "the one that took it: four live threads, one past the ceiling");
-        assert_eq!(free_seats(3, 4, 2), 0, "never two past it, however many wait");
-        assert_eq!(free_seats(1, 1, 1), 1);
-        assert_eq!(free_seats(2, 4, 0), 0, "the ceiling was lowered: nothing new starts");
+    fn a_task_that_would_go_on_in_its_thread_waits_for_a_seat_first_in_line() {
+        // Every seat is taken: the thread of `a` is idle, and going on there would make one more than the ceiling.
+        let tasks = [on("t1", task("a", Status::Done, 0)), task("b", Status::Waiting, 1), after("c", 2, "a")];
+        let standings = stand(&tasks, capacity(0, 2), ThreadState::Idle);
+        assert_eq!(
+            of(&standings),
+            [("b", &Standing::Wait(Wait::Behind { ahead: 1 })), ("c", &Standing::Wait(Wait::Next))],
+            "it takes the next seat, ahead of the ordinary task"
+        );
+        // A follow-up of a thread the user started takes no seat, so it goes on at once.
+        let user = Task { source: Source::User, ..after("c", 2, "a") };
+        let tasks = [on("t1", Task { source: Source::User, ..task("a", Status::Done, 0) }), user];
+        assert_eq!(stand(&tasks, capacity(0, 2), ThreadState::Idle)[0].1, Standing::Join("t1".into()));
+    }
+
+    #[test]
+    fn only_a_pass_that_seats_work_past_the_ceiling_counts_as_one() {
+        assert_eq!(seated_past(1, 2, 1), Some(1), "it started work past the ceiling");
+        assert_eq!(seated_past(0, 1, 1), None, "at the ceiling");
+        assert_eq!(seated_past(2, 2, 1), None, "over it already (a reopened thread), it seated nothing more");
+        assert_eq!(seated_past(3, 2, 1), None, "work left");
+    }
+
+    #[test]
+    fn a_thread_with_a_follow_up_waiting_for_a_seat_stays() {
+        let tasks = [on("t1", task("a", Status::Done, 0)), after("c", 2, "a"), on("t2", task("d", Status::Done, 1))];
+        assert!(followed_in(&tasks, "t1"), "c goes on there once a seat is free");
+        assert!(!followed_in(&tasks, "t2"), "nothing follows d: its thread ends");
+        let stopped = [on("t1", task("a", Status::Stopped, 0)), after("c", 2, "a")];
+        assert!(!followed_in(&stopped, "t1"), "c is an ordinary task: it starts in a thread of its own");
     }
 
     #[test]
@@ -585,7 +628,7 @@ mod tests {
         let near = Capacity { near_limit: true, ..capacity(3, 0) };
         let standings = stand(&tasks, near, ThreadState::Gone);
         assert_eq!(of(&standings), [("a", &Standing::Start), ("b", &Standing::Wait(Wait::Usage))]);
-        // A thread waiting on the user lends its seat, but still runs.
+        // A seat is free, but a thread runs.
         let asking = Capacity { near_limit: true, ..capacity(1, 1) };
         assert_eq!(stand(&tasks, asking, ThreadState::Gone)[0].1, Standing::Wait(Wait::Usage));
     }
@@ -733,14 +776,24 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_waiting_on_the_user_lends_its_seat_and_still_runs() {
+    fn a_thread_waiting_on_the_user_keeps_its_seat_so_its_answer_never_passes_the_ceiling() {
+        // As on 2026-11-29: five seats, five threads working, one of them on an approval card. The next task waited.
         let hub = hub();
-        let cfg = BotConfig { max_threads: 1, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: 5, ..bot("b1", "Mika", "/tmp") };
         hub.store.save_bot(&cfg).expect("saved");
-        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsInput);
-        let asking = [on("thread-1", task("a", Status::Working, 0)), task("b", Status::Waiting, 1)];
-        let p = super::capacity(&hub, &cfg, &asking, None);
-        assert_eq!((p.free, p.running), (1, 1), "the next may start; near the usage limit it waits");
+        let mut box_: Vec<Task> =
+            (0..5).map(|n| on(&format!("thread-{n}"), task(&format!("w{n}"), Status::Working, n))).collect();
+        box_.push(task("next", Status::Waiting, 9));
+        hub.set_runtime("thread-2", |rt| rt.status = BotStatus::NeedsInput);
+        let p = super::capacity(&hub, &cfg, &box_, None);
+        assert_eq!((p.free, p.running), (0, 5), "every seat is taken, the asking thread's too");
+        assert_eq!(stand(&box_, p, ThreadState::Gone), [("next".to_owned(), Standing::Wait(Wait::Next))]);
+        // A thread the user started takes no seat, asking or not.
+        box_[4].source = Source::User;
+        assert_eq!(super::capacity(&hub, &cfg, &box_, None).free, 1);
+        // A lower ceiling than what works starts nothing.
+        let lowered = BotConfig { max_threads: 3, ..cfg };
+        assert_eq!(super::capacity(&hub, &lowered, &box_, None).free, 0);
     }
 
     #[test]

@@ -60,7 +60,7 @@ pub struct WorkTask {
     pub talk: bool,
     /// Its thread takes files too; a host from before them doesn't say, and the terminal types a dropped path there.
     pub talk_files: bool,
-    /// It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); none from an
+    /// It takes one of the bot's seats, as the host says (a thread the user started takes none); none from an
     /// older host, where every live task takes one ([`Self::takes_seat`]).
     pub seat: Option<bool>,
     /// The outside app that started it over MCP, by the name the user gave it.

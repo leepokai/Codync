@@ -145,6 +145,12 @@ data class AppState(
     val network: NetworkView? = null,
     /** The apps given MCP access here, as last read (`null`: not read yet). */
     val mcpApps: List<McpApp>? = null,
+    /** The computer's installs, running on their own or just ended (`agentSetups`). */
+    val agentSetups: List<AgentSetup> = emptyList(),
+    /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
+    val runsSetups: Boolean = false,
+    /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
+    val setupNotices: List<AgentSetup> = emptyList(),
     /** The remote screen viewer is open (`codync://screen`, the chat header, Computers). */
     val screenRequest: ScreenRequest? = null,
     /** The host sent data this app can't read even after fetching everything again. */

@@ -83,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "steer_task",
-            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
+            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now (once this turn ends); one that follows another (after) stops following it and starts in a thread of its own; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. A task that still waits comes back with a note saying why. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "The task's id."},
                 "how": {"type": "string", "enum": ["first", "now", "replace", "stop"]},
@@ -344,7 +344,13 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let properties = json!({"how": how, "by": "bot"});
     analytics::capture(hub, Event::WorkSteered, properties.as_object().cloned().unwrap_or_default());
     let status = tasks::load(&hub.store, bot).iter().find(|i| i.id == id).map(|i| i.status);
-    Ok(json!({"taskId": id, "status": status}))
+    let mut answer = json!({"taskId": id, "status": status});
+    if how == Steer::Now
+        && let Some(note) = steer::still_waits(hub, bot, id)
+    {
+        answer["note"] = note.into();
+    }
+    Ok(answer)
 }
 
 fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {

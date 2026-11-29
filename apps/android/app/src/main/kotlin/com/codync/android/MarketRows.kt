@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.AgentSetup
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -71,9 +72,12 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** An agent in the Agents grid: its logo on a tile, its name and where it stands. */
-@Composable internal fun AgentCard(backend: AgentBackend, modifier: Modifier, action: () -> Unit) {
+/** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer. */
+@Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, action: () -> Unit) {
+    // A failed run says so until the agent is there after all.
+    val setup = install?.takeIf { it.isLive || !backend.installed }?.statusPhrase
     val status = when {
+        setup != null -> setup
         !backend.installed && backend.curated -> "Not installed"
         backend.needsNode -> "Needs Node.js"
         !backend.installed -> "Sets up on first use"
@@ -88,7 +92,14 @@ import com.kyant.shapes.RoundedRectangle
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(backend.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                when (install?.state) {
+                    AgentSetup.State.Running -> ThinkingOrb(size = 11.dp, color = Palette.secondary)
+                    AgentSetup.State.NeedsInput -> Symbol("exclamationmark.bubble.fill", size = 13.dp, tint = Palette.attention)
+                    else -> {}
+                }
+                Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

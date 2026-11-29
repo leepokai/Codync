@@ -195,6 +195,7 @@ impl Hub {
         crate::agent::init_runtime();
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
+        let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
         Arc::new(Self {
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
@@ -230,7 +231,7 @@ impl Hub {
             stopping: AtomicBool::new(false),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
-            terms: Arc::default(),
+            terms,
             model_lists: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
@@ -260,6 +261,7 @@ impl Hub {
         crate::routines::start(self);
         crate::workflows::start(self);
         crate::analytics::start(self);
+        crate::agent::term::setups::start(self);
         Ok(())
     }
 
@@ -442,10 +444,6 @@ impl Hub {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);
-                // Waiting on the user, it gives its seat up (`work::dispatch`).
-                if after.status == BotStatus::NeedsInput {
-                    self.work.seat_freed(&owner);
-                }
             }
         } else if before.status != after.status {
             self.outside_changed(id);

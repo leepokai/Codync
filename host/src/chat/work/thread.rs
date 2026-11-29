@@ -210,7 +210,14 @@ pub(super) fn send(
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
         if reopened {
-            reopen(hub, &owner, tasks::find(tasks, id)?, &mut thread)?;
+            let task = tasks::find(tasks, id)?;
+            reopen(hub, &owner, task, &mut thread)?;
+            // A thread the user started takes no seat.
+            let seated = task.source.seated();
+            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            if let Some(over) = over.filter(|_| seated) {
+                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+            }
         }
         let uploads = match author {
             Author::User { uploads } => uploads,

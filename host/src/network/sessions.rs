@@ -51,7 +51,7 @@ pub fn registry(kind: AgentKind) -> Option<&'static str> {
         AgentKind::Amp => "amp-acp",
         AgentKind::Grok => "grok-build",
         AgentKind::Antigravity => "antigravity-acp",
-        AgentKind::Codync | AgentKind::Terminal | AgentKind::Other => return None,
+        AgentKind::Codync | AgentKind::Terminal | AgentKind::Cloud | AgentKind::Other => return None,
     })
 }
 

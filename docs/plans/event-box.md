@@ -221,7 +221,8 @@ from the text below:
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
 - **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`): a thread has neither server, so a run that drives the screen or sets up a bot would break.
+  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
+  requests to the box is its own change.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a

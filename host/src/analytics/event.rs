@@ -175,6 +175,8 @@ pub enum Event {
     SkillWritten,
     /// A manager bot's `create_bot` or `update_bot`.
     TeamManaged,
+    /// A computer call found another session's turn holding the computer (the computer lock).
+    ComputerLockWaited,
     /// A bot's `publish_artifact`.
     ArtifactPublished,
     /// A bot's `send_file` with text: a message that carries a voice note.
@@ -368,6 +370,7 @@ impl Event {
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",
             Self::TeamManaged => "team_managed",
+            Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",
             Self::VoiceNoteSent => "voice_note_sent",
             Self::VoiceNotePlayed => "voice_note_played",

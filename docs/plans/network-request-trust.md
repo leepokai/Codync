@@ -35,6 +35,7 @@ or a server shared with others.
    the apps or by `setNetworkRules`.
 4. **The cloud assistant's level.** One setting per computer beside its switch (`setAssistants {level}`), `ask` by
    default; a letter from `cloud-assistant@<computer>` takes the stricter of it and its computer's rule.
+   Proposed instead as rows of one access table per computer: [cloud assistant addresses](cloud-assistant-addresses.md#3-permissions-one-table).
 5. **Less in a turn under a ceiling:** no computer use, no `start_dev_server`; an unanswered card declined after 10
    minutes with the sender told; "who asked" on the approval card.
 6. **A ceiling that outlives its turn.** It stands until the next thing in the bot's queue and isn't kept across a

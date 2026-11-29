@@ -95,6 +95,31 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
     );
 }
 
+/// A change the user overtook in a client while its card waited isn't made, even when allowed: their edit stays.
+#[tokio::test]
+async fn a_change_whose_card_went_stale_is_refused_when_allowed() {
+    let host = Host::start().await;
+    let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
+    host.call("updateBot", json!({"id": lead, "permission": "ask", "manageTeam": true})).await;
+    let dev = host.fixture_bot("Dev", "team_agent.py", "").await;
+
+    let args = json!({"botId": dev, "instructions": "Writes code."});
+    host.call("send", json!({"botId": lead, "text": format!("MANAGE update_bot {args}")})).await;
+    let card = wait(&host, &lead, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    host.call("updateBot", json!({"id": dev, "description": "Reviews code."})).await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let reply =
+        wait(&host, &lead, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
+    let reply = reply["data"]["text"].as_str().unwrap();
+    assert!(
+        reply.starts_with("Refused: The user or another bot changed Dev while your approval card waited"),
+        "{reply}"
+    );
+    let sync = host.snapshot().await;
+    let dev_bot = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == dev).unwrap();
+    assert_eq!(dev_bot["description"], "Reviews code.");
+}
+
 /// A change whose wait ends without an answer ends its card too, and changes nothing.
 #[tokio::test]
 async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {

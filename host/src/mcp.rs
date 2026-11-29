@@ -252,7 +252,8 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
         Server::Routines => ("routineCall", Duration::from_secs(30)),
         Server::Workflows => ("workflowCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
-        Server::Computer => ("computerCall", Duration::from_mins(1)),
+        // A computer call may first wait for the computer lock.
+        Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
             ("chatCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(25))

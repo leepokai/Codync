@@ -441,9 +441,10 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         created_by: None,
         offered_to_network: false,
         reachable_by_assistants: false,
-        // One screen and one team: those stay with the chat.
-        computer: false,
-        manage_team: false,
+        // Computer use and Manage the team are its bot's (`work::bot_changed` keeps them so): the computer lock
+        // (`screen::lock`) and the team lock (`manage::writes`) keep the chat and its threads from clashing.
+        computer: cfg.computer,
+        manage_team: cfg.manage_team,
         // As its bot's, wherever the thread works (a worktree isn't the bot's own folder).
         shared_memory: Some(crate::chat::memory::shared(cfg)),
         // A thread runs no threads of its own.
@@ -483,6 +484,15 @@ mod tests {
 
     fn of(standings: &[(String, Standing)]) -> Vec<(&str, &Standing)> {
         standings.iter().map(|(id, s)| (id.as_str(), s)).collect()
+    }
+
+    #[test]
+    fn a_thread_gets_its_bots_computer_use_and_manage_the_team() {
+        let on = BotConfig { computer: true, manage_team: true, ..bot("b", "Bot", "/tmp") };
+        let thread = thread_bot(&on, &task("a", Status::Waiting, 0));
+        assert_eq!((thread.computer, thread.manage_team), (true, true));
+        let thread = thread_bot(&bot("b", "Bot", "/tmp"), &task("a", Status::Waiting, 0));
+        assert_eq!((thread.computer, thread.manage_team), (false, false));
     }
 
     #[test]

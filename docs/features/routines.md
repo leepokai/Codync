@@ -28,12 +28,16 @@ A routine may name a folder its runs work in (`Routine::folder`, `folder` on the
 
 ## Apple setup interface
 
-The editor keeps task fields first (Name, Instruction, then Folder, on a host that has it: the folder's name, the x back to the bot's folder, the picker on tap), then a When to run type menu and its settings.
-Inputs use the shared palette with a visible filled surface. New recurring schedules
-default to Daily at 09:00 in the device's time zone; Custom takes a typed cron. The
-host describes the schedule and shows the next run. Run timeout is under an animated Run settings
-expansion. A fixed footer keeps Create routine / Save changes and inline errors
-visible while the form scrolls.
+The editor is three filled groups. The first holds the Name and Instruction (placeholders, no labels). When to run
+starts with a segmented Schedule / Webhook choice (plus the bot's own triggers, kept until replaced); a schedule
+adds its Repeat chips (Hourly, Daily, Weekdays, Weekly, Custom), only the rows that choice needs (minute, time,
+weekday chips, or a typed cron for Custom) and the Time zone row, which opens a searchable list. New recurring
+schedules default to Daily at 09:00 in the device's time zone. Under the group the host describes the schedule and
+shows the next run. Run settings holds the Folder row, on a host that has it (the folder's name, the x back to the
+bot's folder, the picker on tap), and the Timeout as a menu of durations (1 minute to 24 hours, keeping a routine's
+own other value). A saved webhook routine shows its URL and key as rows of the When to run group. A fixed footer
+keeps Create routine / Save changes and inline errors visible while the form scrolls. Layout details:
+[UI conventions](../design/ui-conventions.md).
 The layout uses the same light/dark tokens, type family and custom controls as the
 rest of Codync, with Reduce Motion support.
 

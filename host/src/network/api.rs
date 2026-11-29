@@ -30,7 +30,7 @@ pub fn status(hub: &Hub) -> Value {
         "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
         "assistants": crate::chat::team::assistant::enabled(&hub.store),
         "assistantsAvailable": crate::chat::team::assistant::available(hub),
-        "cloudAssistants": crate::remote::assistants::view(&hub.store),
+        "cloudAssistants": crate::remote::assistants::view(hub),
     })
 }
 

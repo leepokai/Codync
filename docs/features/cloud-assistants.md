@@ -59,13 +59,16 @@ never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
   user). The Worker keys `assistant_clients` (D1) by account and that id.
 - **Name**: from the URL's domain, never from what the client calls itself: `chatgpt.com`/`openai.com` →
   `chatgpt` ("ChatGPT"), `claude.ai`/`anthropic.com` → `claude`, `grok.com`/`x.ai` → `grok`, any other domain its first
-  label (label: the domain), a client registered in Clerk itself `assistant`. A second client from the same domain is
+  label (label: the domain; never a known app's bare name, so `chatgpt.example.dev` is `chatgpt-2`), a client registered
+  in Clerk itself `assistant`. A second client from the same domain is
   numbered (`chatgpt-2`); an address once given is never given again (`assistant_retired`).
 - **Where it shows**: `whoami` tells the assistant its address (`chatgpt@cloud`) and label. Every call carries
   `client`, `address` and `label` to the host, and `/v1/host/state` lists the account's assistants, which the host
   keeps (kv `cloud_assistant_list`) and shows as `cloudAssistants` in `networkView`. Every client's Network page shows
-  them in a **Cloud assistants** card (name, `address@cloud`, domain).
-- **Rename and Forget**: from the card's `⋯` on any client (phones too: a name is the account's, not access), through
+  them in a **Cloud assistants** card (name, `address@cloud`, domain), only while the account's cloud can be reached
+  (not with the Codync cloud off or a private relay).
+- **Rename and Forget**: from the card's `⋯` on any client (phones too: a name is the account's, not access; the
+  terminal UI: `N`, then `g` lists them, `n` renames and `x` forgets the one picked), through
   the host's `renameAssistant` / `forgetAssistant`, which call `POST /v1/host/assistants/rename|forget`; the cloud
   tells every computer of the account (`cloud.changed`). A rename retires the old address; Forget deletes the row,
   and the app's next call registers it again under a new address.

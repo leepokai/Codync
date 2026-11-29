@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::super::app::Editor;
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::manage::NetworkSheet;
 use super::buffer::{put, restyle};
 use super::network::{line, wrapped};
@@ -63,7 +63,7 @@ pub(super) fn forget(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) 
     let t = theme();
     let mut y = body.y;
     let label = n.cloud_assistants().get(at).and_then(|a| a["label"].as_str()).unwrap_or_default();
-    line(buf, body, &mut y, &tr("Forget {name}?").replace("{name}", label), t.red);
+    line(buf, body, &mut y, &fill(&tr("Forget {name}?"), &[("name", label)]), t.red);
     let note = tr(
         "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.",
     );

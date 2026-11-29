@@ -7,9 +7,6 @@ use serde_json::{Value, json};
 use super::super::app::{App, Editor};
 use super::network::{NetReply, NetworkSheet, Step};
 
-/// The longest name an address holds, as the cloud keeps it.
-const NAME_LIMIT: usize = 40;
-
 impl NetworkSheet {
     /// The account's cloud assistant apps, as the host last pulled them.
     pub fn cloud_assistants(&self) -> &[Value] {
@@ -57,8 +54,8 @@ impl App {
             }
             _ => {
                 name.key(k);
-                if name.text.chars().count() > NAME_LIMIT {
-                    name = Editor::with(&name.text.chars().take(NAME_LIMIT).collect::<String>());
+                if name.text.chars().count() > crate::network::MAX_LEN {
+                    name = Editor::with(&name.text.chars().take(crate::network::MAX_LEN).collect::<String>());
                 }
                 Step::RenameAssistant { at, name }
             }

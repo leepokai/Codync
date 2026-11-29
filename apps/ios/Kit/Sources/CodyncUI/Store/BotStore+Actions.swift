@@ -570,7 +570,7 @@ extension BotStore {
     public func renameAssistant(_ clientId: String, name: String) async {
         await attempt { client in
             try await client.renameAssistant(clientId: clientId, name: name)
-            if let view = try? await client.networkView() { network = view }
+            await refreshNetwork()
         }
     }
 
@@ -578,7 +578,7 @@ extension BotStore {
     public func forgetAssistant(_ clientId: String) async {
         await attempt { client in
             try await client.forgetAssistant(clientId: clientId)
-            if let view = try? await client.networkView() { network = view }
+            await refreshNetwork()
         }
     }
 

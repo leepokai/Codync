@@ -200,6 +200,7 @@ describe("assistant addresses", () => {
     expect(nameFor("auth.openai.com")).toEqual({ base: "chatgpt", label: "ChatGPT" });
     expect(nameFor("claude.ai")).toEqual({ base: "claude", label: "Claude" });
     expect(nameFor("notchatgpt.com")).toEqual({ base: "notchatgpt", label: "notchatgpt.com" });
+    expect(nameFor("chatgpt.example.dev")).toEqual({ base: "chatgpt", label: "chatgpt.example.dev" });
     expect(nameFor(null)).toEqual({ base: "assistant", label: "Cloud assistant" });
     expect(handle("  My GPT!! ")).toBe("my-gpt");
     expect(handle("!!!")).toBe("assistant");
@@ -208,29 +209,44 @@ describe("assistant addresses", () => {
   it("are the account's: one per app, numbered on a clash, renamed and forgotten without reuse", async () => {
     const user = "user_names";
     const host = await owned(user, "desk");
+    // The account's computers pull the new list at once.
+    const ws = await hostSocket(host);
+    const told = () => ws.nextT("cloud.changed");
+    // A domain that only looks like a known app's never takes its bare name.
+    const lookalike = "https://chatgpt.example.dev/client.json";
+    expect((await callTool(await oauthToken(user, undefined, lookalike), "whoami")).result.address).toBe("chatgpt-2");
+    await told();
     const gpt = await oauthToken(user, undefined, CHATGPT);
     expect((await callTool(gpt, "whoami")).result).toMatchObject({ address: "chatgpt", label: "ChatGPT", domain: "chatgpt.com", shown: "chatgpt@cloud", family: "chatgpt" });
+    await told();
     // Every conversation of one app is the same assistant; a second app from the same domain gets a number.
     expect((await callTool(await oauthToken(user, undefined, CHATGPT), "whoami")).result.address).toBe("chatgpt");
+    await ws.none((m) => m.t === "cloud.changed");
     const other = "https://chatgpt.com/oauth/def/client.json";
-    expect((await callTool(await oauthToken(user, undefined, other), "whoami")).result.address).toBe("chatgpt-2");
+    expect((await callTool(await oauthToken(user, undefined, other), "whoami")).result.address).toBe("chatgpt-3");
     expect((await callTool(await oauthToken(user, undefined, CLAUDE), "whoami")).result.address).toBe("claude");
+    await told();
+    await told();
     // Another account names its own.
     expect((await callTool(await oauthToken("user_else", undefined, other), "whoami")).result.address).toBe("chatgpt");
 
     const state = async () => (await call("GET", "/v1/host/state", { key: host.sign })).body.assistants;
-    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt", "chatgpt-2", "claude"]);
+    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt-2", "chatgpt", "chatgpt-3", "claude"]);
 
     const rename = (clientId: string, name: string) => call("POST", "/v1/host/assistants/rename", { key: host.sign, body: { clientId, name } });
     expect((await rename(other, "Work GPT")).body.assistant).toMatchObject({ address: "work-gpt", label: "ChatGPT" });
+    await told();
     // A retired address never goes to another, nor one in use.
-    expect((await rename(CLAUDE, "chatgpt-2")).status).toBe(409);
+    expect((await rename(CLAUDE, "chatgpt-3")).status).toBe(409);
     expect((await rename(CLAUDE, "chatgpt")).status).toBe(409);
     expect((await rename(CLAUDE, "!!")).status).toBe(409);
+    await ws.none((m) => m.t === "cloud.changed");
     expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(200);
-    expect((await state()).map((a: Json) => a.address)).toEqual(["work-gpt", "claude"]);
+    await told();
+    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt-2", "work-gpt", "claude"]);
     // Forgotten, its next call registers it again, under an address never given before.
-    expect((await callTool(gpt, "whoami")).result.address).toBe("chatgpt-3");
+    expect((await callTool(gpt, "whoami")).result.address).toBe("chatgpt-4");
+    ws.ws.close();
   });
 
   it("go with a deleted account", async () => {

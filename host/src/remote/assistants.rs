@@ -29,18 +29,34 @@ pub struct CloudAssistant {
     /// Its last call (ms), as the cloud last wrote it.
     #[serde(default)]
     pub last_seen_at: i64,
-    /// What analytics may name it by: `chatgpt`, `claude`, `grok` or `other`.
+    /// What analytics may name it by.
     #[serde(default)]
-    pub family: String,
+    pub family: AssistantFamily,
+}
+
+/// The known assistant apps, as the cloud names them; any other is `other`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AssistantFamily {
+    Chatgpt,
+    Claude,
+    Grok,
+    #[default]
+    #[serde(other)]
+    Other,
 }
 
 pub fn all(store: &Store) -> Vec<CloudAssistant> {
     store.kv_get(KV).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
-/// `cloudAssistants` in `networkView`.
-pub fn view(store: &Store) -> Value {
-    serde_json::to_value(all(store)).unwrap_or_default()
+/// `cloudAssistants` in `networkView`: none while the account's cloud can't be reached (off, or a private relay),
+/// where Rename and Forget could only fail.
+pub fn view(hub: &Hub) -> Value {
+    if cloud::codync_url(hub).is_err() {
+        return json!([]);
+    }
+    serde_json::to_value(all(&hub.store)).unwrap_or_default()
 }
 
 /// Keeps the pulled `list`; the apps hear of a change.
@@ -50,7 +66,7 @@ pub fn remember(hub: &Hub, list: &[CloudAssistant]) -> Result<()> {
         return Ok(());
     }
     for new in list.iter().filter(|a| !before.iter().any(|b| b.client_id == a.client_id)) {
-        crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Registered, &new.family);
+        crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Registered, new.family, None);
     }
     hub.store.kv_set(KV, &serde_json::to_string(list)?)?;
     crate::network::emit(hub);
@@ -59,28 +75,41 @@ pub fn remember(hub: &Hub, list: &[CloudAssistant]) -> Result<()> {
 
 /// `renameAssistant`: gives `client_id` the address `name` makes, on the account.
 pub async fn rename(hub: &Hub, client_id: &str, name: &str) -> Result<Value> {
-    let body = json!({"clientId": client_id, "name": name});
-    let done =
-        cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/rename", Some(&body)).await?;
-    let renamed: CloudAssistant =
-        serde_json::from_value(done["assistant"].clone()).context("reading the renamed assistant")?;
-    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Renamed, &renamed.family);
-    change(hub, |list| {
-        if let Some(a) = list.iter_mut().find(|a| a.client_id == client_id) {
-            *a = renamed.clone();
-        }
-    })?;
-    Ok(serde_json::to_value(renamed)?)
+    let family = family_of(&hub.store, client_id);
+    let done = async {
+        let body = json!({"clientId": client_id, "name": name});
+        let done =
+            cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/rename", Some(&body)).await?;
+        let renamed: CloudAssistant =
+            serde_json::from_value(done["assistant"].clone()).context("reading the renamed assistant")?;
+        change(hub, |list| {
+            if let Some(a) = list.iter_mut().find(|a| a.client_id == client_id) {
+                *a = renamed.clone();
+            }
+        })?;
+        Ok(serde_json::to_value(renamed)?)
+    }
+    .await;
+    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Renamed, family, done.as_ref().err());
+    done
 }
 
 /// `forgetAssistant`: takes `client_id` off the account; its address is never given out again.
 pub async fn forget(hub: &Hub, client_id: &str) -> Result<Value> {
-    let body = json!({"clientId": client_id});
-    cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/forget", Some(&body)).await?;
-    let family = all(&hub.store).into_iter().find(|a| a.client_id == client_id).map(|a| a.family).unwrap_or_default();
-    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Forgotten, &family);
-    change(hub, |list| list.retain(|a| a.client_id != client_id))?;
-    Ok(json!({}))
+    let family = family_of(&hub.store, client_id);
+    let done = async {
+        let body = json!({"clientId": client_id});
+        cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/forget", Some(&body)).await?;
+        change(hub, |list| list.retain(|a| a.client_id != client_id))?;
+        Ok(json!({}))
+    }
+    .await;
+    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Forgotten, family, done.as_ref().err());
+    done
+}
+
+fn family_of(store: &Store, client_id: &str) -> AssistantFamily {
+    all(store).into_iter().find(|a| a.client_id == client_id).map(|a| a.family).unwrap_or_default()
 }
 
 /// The cloud tells every computer (`cloud.changed`); this one shows the change at once.
@@ -112,7 +141,7 @@ mod tests {
             label: "ChatGPT".into(),
             domain: Some("chatgpt.com".into()),
             last_seen_at: 1,
-            family: "chatgpt".into(),
+            family: AssistantFamily::Chatgpt,
         }
     }
 
@@ -122,7 +151,8 @@ mod tests {
         assert_eq!(all(&hub.store).len(), 0);
         remember(&hub, &[assistant("https://chatgpt.com/c.json", "chatgpt")]).expect("remembers");
         assert_eq!(all(&hub.store)[0].address, "chatgpt");
-        assert_eq!(view(&hub.store)[0]["clientId"], "https://chatgpt.com/c.json");
+        // Off the Codync cloud, the apps show none: they couldn't rename or forget one.
+        assert_eq!(view(&hub), json!([]));
         remember(&hub, &[]).expect("remembers");
         assert_eq!(all(&hub.store).len(), 0);
     }
@@ -131,6 +161,10 @@ mod tests {
     fn reads_an_older_cloud_s_rows() {
         let row: CloudAssistant =
             serde_json::from_value(json!({"clientId": "x", "address": "x", "label": "x"})).expect("reads");
-        assert_eq!((row.domain, row.last_seen_at, row.family.as_str()), (None, 0, ""));
+        assert_eq!((row.domain, row.last_seen_at, row.family), (None, 0, AssistantFamily::Other));
+        let gemini: CloudAssistant =
+            serde_json::from_value(json!({"clientId": "x", "address": "x", "label": "x", "family": "gemini"}))
+                .expect("reads a family this host doesn't know");
+        assert_eq!(gemini.family, AssistantFamily::Other);
     }
 }

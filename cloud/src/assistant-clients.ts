@@ -112,9 +112,11 @@ export async function register(env: Env, user: string, clientId: string, now: nu
   }
   const domain = domainOf(clientId);
   const { base, label } = nameFor(domain);
+  // Only a known app's own domain may take its bare name: chatgpt.example.dev is `chatgpt-2`, never `chatgpt`.
+  const reserved = domain && knownApp(domain) ? [] : KNOWN.map(([, name]) => name);
   // Two first calls at once may pick the same number: the loser picks again.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const address = numbered(base, await taken(env, user));
+    const address = numbered(base, new Set([...(await taken(env, user)), ...reserved]));
     await env.DB.prepare(
       `INSERT INTO assistant_clients(owner_user_id, client_id, address, label, domain, created_at, last_seen_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT DO NOTHING`,
@@ -139,10 +141,13 @@ export async function list(env: Env, user: string): Promise<AssistantRow[]> {
   return results;
 }
 
-export type Change = { ok: true; assistant?: AssistantRow } | { ok: false; error: string };
-
 /** Gives `clientId` the address `name` makes; its old one is retired. A name isn't access: no permission changes. */
-export async function rename(env: Env, user: string, clientId: string, name: string): Promise<Change> {
+export async function rename(
+  env: Env,
+  user: string,
+  clientId: string,
+  name: string,
+): Promise<{ ok: true; assistant: AssistantRow } | { ok: false; error: string }> {
   const current = await row(env, user, clientId);
   if (!current) return { ok: false, error: "No such assistant in this account." };
   const address = handle(name, "");
@@ -158,13 +163,12 @@ export async function rename(env: Env, user: string, clientId: string, name: str
 }
 
 /** Forgets `clientId`: its address stays retired. Its next call registers it again, under a new address. */
-export async function forget(env: Env, user: string, clientId: string): Promise<Change> {
+export async function forget(env: Env, user: string, clientId: string): Promise<void> {
   const current = await row(env, user, clientId);
-  if (!current) return { ok: true };
+  if (!current) return;
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO assistant_retired(owner_user_id, address) VALUES (?, ?)").bind(user, current.address),
     env.DB.prepare("DELETE FROM assistant_clients WHERE owner_user_id = ? AND client_id = ?").bind(user, clientId),
   ]);
   await tellComputers(env, user);
-  return { ok: true };
 }

@@ -2572,5 +2572,17 @@
   "Approved": "승인됨",
   "Changes requested": "변경 요청됨",
   "Review required": "검토 필요",
-  "p opens the PR": "p PR 열기"
+  "p opens the PR": "p PR 열기",
+  "Assistant apps you connected to your Codync account, each with its own address on every computer.": "Codync 계정에 연결한 어시스턴트 앱입니다. 각각 모든 컴퓨터에서 고유한 주소를 가집니다.",
+  "Rename assistant": "어시스턴트 이름 바꾸기",
+  "Its new address is used on every computer. What it may do doesn't change.": "새 주소는 모든 컴퓨터에서 사용됩니다. 할 수 있는 일은 바뀌지 않습니다.",
+  "Forget": "삭제",
+  "Forget {name}?": "{name}을(를) 삭제할까요?",
+  "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.": "모든 컴퓨터에서 계정에서 빠지며, 그 주소는 다시 사용되지 않습니다. Codync를 다시 호출하면 새 주소로 돌아옵니다.",
+  "g shows them": "g 모두 보기",
+  "Assistant renamed": "어시스턴트 이름을 바꿨습니다",
+  "Assistant forgotten": "어시스턴트를 삭제했습니다",
+  "n rename · x forget · esc back": "n 이름 바꾸기 · x 삭제 · esc 뒤로",
+  "↵ save · esc back": "↵ 저장 · esc 뒤로",
+  "↵ forget · esc cancel": "↵ 삭제 · esc 취소"
 }

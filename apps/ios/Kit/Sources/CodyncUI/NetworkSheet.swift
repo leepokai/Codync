@@ -63,6 +63,9 @@ public struct NetworkSheet: View {
                         }
                     }
                 }
+                if let assistants = store.network?.cloudAssistants, !assistants.isEmpty {
+                    CloudAssistantsCard(assistants: assistants)
+                }
                 if store.network?.assistantsAvailable == true {
                     CardSection(footer: "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                         ValueRow("Cloud assistants", value: store.network?.assistants == true ? "On" : "Off")

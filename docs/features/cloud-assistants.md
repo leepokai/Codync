@@ -24,7 +24,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
   audience, so a token Clerk issued for something else never works here.
 - **Protocol**: Streamable HTTP with JSON answers and no sessions. Stateless clients (2026-07-28: version in each
   request's `_meta`, `server/discover`) and `initialize` clients (2025-03-26 to 2025-11-25) both work.
-- **Tools**: `list_computers` (from the account, answered by the Worker), and `list_bots`, `message_bot`,
+- **Tools**: `list_computers` and `whoami` (from the account, answered by the Worker), and `list_bots`, `message_bot`,
   `read_replies`, answered by the host (`list_bots` narrows by `query` and `kind`: `codync`, `claude-code`, `codex`,
   `terminal`, `other`). With several computers online, a listing asks each; a message needs
   `computer` then. `message_bot` returns at once; the bot's reply waits on the host for `read_replies`, since
@@ -36,8 +36,9 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
   ask every online computer when none is named; the rest need `computer`.
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
-  (`Back::Assistant`): the bot's chat shows "Message from Cloud assistant" and the reply is kept in memory (the
-  newest 50 requests, at most 16 running) until read. A bot with **Reachable by cloud assistants** off
+  (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label, "Cloud assistant" from an older
+  cloud) and the reply is kept in memory (the newest 50 requests, at most 16 running) until read, each app reading
+  only its own. A bot with **Reachable by cloud assistants** off
   (`reachableByAssistants`) is left out of `list_bots` and refused by `message_bot`; coding agents' sessions on this computer
   using `codync-host mcp network` aren't held to it. `list_bots` also lists the bots the user's other
   computers in this one's network offer (`reviewer@laptop`), and `message_bot` sends those a letter from
@@ -47,6 +48,32 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
   request as failed with that computer's reason. The receiving bot's chat shows "Message from Cloud assistant on
   desk". The relay session answers each call in a task of its own, so a listing that waits for the other
   computers doesn't hold up the phones on the same connection.
+
+## One address per assistant app
+
+Each OAuth client of the account (ChatGPT, Claude, Grok, …) is one assistant with its own address on the account,
+never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
+
+- **Key**: the client id Clerk puts in the token, which for a CIMD client is its metadata document's URL (checked
+  2026-11-29 with Claude Code's document: `https://claude.ai/oauth/claude-code-client-metadata`, the same for every
+  user). The Worker keys `assistant_clients` (D1) by account and that id.
+- **Name**: from the URL's domain, never from what the client calls itself: `chatgpt.com`/`openai.com` →
+  `chatgpt` ("ChatGPT"), `claude.ai`/`anthropic.com` → `claude`, `grok.com`/`x.ai` → `grok`, any other domain its first
+  label (label: the domain; never a known app's bare name, so `chatgpt.example.dev` is `chatgpt-2`), a client registered
+  in Clerk itself `assistant`. A second client from the same domain is
+  numbered (`chatgpt-2`); an address once given is never given again (`assistant_retired`).
+- **Where it shows**: `whoami` tells the assistant its address (`chatgpt@cloud`) and label. Every call carries
+  `client`, `address` and `label` to the host, and `/v1/host/state` lists the account's assistants, which the host
+  keeps (kv `cloud_assistant_list`) and shows as `cloudAssistants` in `networkView`. Every client's Network page shows
+  them in a **Cloud assistants** card (name, `address@cloud`, domain), only while the account's cloud can be reached
+  (not with the Codync cloud off or a private relay).
+- **Rename and Forget**: from the card's `⋯` on any client (phones too: a name is the account's, not access; the
+  terminal UI: `N`, then `g` lists them, `n` renames and `x` forgets the one picked), through
+  the host's `renameAssistant` / `forgetAssistant`, which call `POST /v1/host/assistants/rename|forget`; the cloud
+  tells every computer of the account (`cloud.changed`). A rename retires the old address; Forget deletes the row,
+  and the app's next call registers it again under a new address.
+- **A client id that changes** (if an app's id ever differs per install) shows as a second assistant
+  (`chatgpt-2`), which the user can rename or forget.
 
 ## Who can get in
 
@@ -84,7 +111,8 @@ pass on both instances. A local check of a deployment:
 
 - `cloud/test/assistant.test.ts`: discovery, token checks (missing, app session, other audience), both protocol
   eras, routing to one or several computers, refusals, a host going away; `HostCalls` timing out.
-- `host/src/chat/team/assistant/tests.rs`: the switch, the account check, a real bot turn and `read_replies`.
+- `host/src/chat/team/assistant/tests.rs`: the switch, the account check, a real bot turn and `read_replies`, each app
+  named in the bot's chat and reading only its own replies; `host/src/remote/assistants.rs`: the pulled list.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`
   (code `424242`), assistants on; an OAuth client run with the dev test client "Codync MCP e2e" (public, redirect
   `http://127.0.0.1:8976/callback`) signed in on Clerk's page, got an `at+jwt` for `https://dev-mcp.codync.dev/mcp`,

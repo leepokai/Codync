@@ -6,6 +6,7 @@
 // device channel, the cloud sees these calls.
 
 import type { Answer } from "../host-calls";
+import { accountDeleted, assistantView, register, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
 import { ALL_TOOLS, type Assistant, FAN_OUT } from "./assistant-tools";
 import { ApiError, type Ctx } from "./common";
@@ -19,6 +20,9 @@ const SERVER_INFO = { name: "codync", title: "Codync", version: "2", websiteUrl:
 const TOOLS_TTL_MS = 3_600_000;
 const SCOPES = ["profile", "email"];
 const DOCS = "https://codync.dev/docs/cloud-assistants";
+const WHOAMI_NOTE =
+  "Your address in the user's Codync account, the same on every computer: bots' chats show you by label. The user " +
+  "can rename or forget you on the Network page in Codync.";
 
 const INSTRUCTIONS =
   "Codync connects you to the user's own coding bots, running on their computers. Use list_bots to find one, " +
@@ -130,7 +134,11 @@ export async function mcp(c: Ctx): Promise<Response> {
       if (typeof name !== "string" || !ALL_TOOLS.some((t) => t.name === name)) return json(failure(id, -32602, `Unknown tool: ${name}`));
       if (typeof args !== "object" || Array.isArray(args)) return json(failure(id, -32602, "arguments must be an object"));
       try {
-        const result = await tool(c, who, name, args as Record<string, unknown>);
+        // A token issued before the account was deleted still verifies until it expires: it gets nothing.
+        if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
+        // Its address on the account, given on its first call.
+        const me = await register(c.env, who.user, who.client, c.now);
+        const result = await tool(c, who, me, name, args as Record<string, unknown>);
         return json(success(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
       } catch (e) {
         if (!(e instanceof ToolError)) throw e;
@@ -161,8 +169,11 @@ interface Computer {
   last_seen_at: number | null;
 }
 
-async function tool(c: Ctx, who: Assistant, name: string, args: Record<string, unknown>): Promise<unknown> {
+async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args: Record<string, unknown>): Promise<unknown> {
   const user = who.user;
+  if (name === "whoami") {
+    return { ...assistantView(me), shown: `${me.address}@cloud`, note: WHOAMI_NOTE };
+  }
   const { results: all } = await c.env.DB.prepare(
     "SELECT id, name, online, last_seen_at FROM computers WHERE owner_user_id = ? AND status = 'active' ORDER BY claimed_at",
   )
@@ -180,7 +191,7 @@ async function tool(c: Ctx, who: Assistant, name: string, args: Record<string, u
     return {
       computers: await Promise.all(
         online.map((x) =>
-          ask(c, x, who, name, rest).then(
+          ask(c, x, who, me, name, rest).then(
             (result) => ({ computer: x.name, ...(result as object) }),
             (e: Error) => ({ computer: x.name, error: e.message }),
           ),
@@ -188,7 +199,7 @@ async function tool(c: Ctx, who: Assistant, name: string, args: Record<string, u
       ),
     };
   }
-  return ask(c, pick(all, online, wanted), who, name, rest);
+  return ask(c, pick(all, online, wanted), who, me, name, rest);
 }
 
 function pick(all: Computer[], online: Computer[], wanted: unknown): Computer {
@@ -209,6 +220,7 @@ async function ask(
   c: Ctx,
   computer: Computer,
   who: Assistant,
+  me: AssistantRow,
   tool: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
@@ -216,7 +228,7 @@ async function ask(
     new Request("https://do/internal/assistant", {
       method: "POST",
       headers: { "X-Codync-Internal": "1" },
-      body: JSON.stringify({ user: who.user, client: who.client, tool, args }),
+      body: JSON.stringify({ user: who.user, client: who.client, address: me.address, label: me.label, tool, args }),
     }),
   );
   const a = (await res.json()) as Answer;

@@ -135,6 +135,52 @@ pub enum SessionAction {
     PushFailed,
 }
 
+/// What happened to one of the account's cloud assistant apps (`remote::assistants`).
+#[derive(Clone, Copy)]
+pub enum AssistantAction {
+    /// This computer first saw it in the account.
+    Registered,
+    /// A device renamed it here.
+    Renamed,
+    /// A device forgot it here.
+    Forgotten,
+}
+
+/// The app's family, never its address or label; a rename or forget that failed (`error`) reports its category:
+/// `taken` (the name was refused: taken, retired or without letters), `no_account`, `refused` (another cloud refusal) or `other` (the cloud
+/// off or unreachable).
+pub fn assistant_client(
+    hub: &Hub,
+    action: AssistantAction,
+    family: crate::remote::assistants::AssistantFamily,
+    error: Option<&anyhow::Error>,
+) {
+    use crate::remote::assistants::AssistantFamily;
+    let action = match action {
+        AssistantAction::Registered => "registered",
+        AssistantAction::Renamed => "renamed",
+        AssistantAction::Forgotten => "forgotten",
+    };
+    let family = match family {
+        AssistantFamily::Chatgpt => "chatgpt",
+        AssistantFamily::Claude => "claude",
+        AssistantFamily::Grok => "grok",
+        AssistantFamily::Other => "other",
+    };
+    let mut p = Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]);
+    if let Some(error) = error {
+        let category = match error.downcast_ref::<crate::remote::cloud::CloudError>().map(|e| e.code.as_str()) {
+            Some("conflict") => "taken",
+            Some("forbidden") => "no_account",
+            Some(_) => "refused",
+            None => "other",
+        };
+        p.insert("outcome".into(), "failed".into());
+        p.insert("error".into(), category.into());
+    }
+    capture(hub, Event::AssistantClient, p);
+}
+
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
     let action = match action {
         SessionAction::Registered => "registered",

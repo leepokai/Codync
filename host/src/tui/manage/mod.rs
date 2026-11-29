@@ -20,6 +20,7 @@ mod market;
 mod mcp_access;
 mod memory;
 mod network;
+mod network_assistants;
 mod network_rules;
 mod network_setup;
 mod older;

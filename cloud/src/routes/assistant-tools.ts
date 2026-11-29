@@ -18,6 +18,15 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "whoami",
+    title: "Who am I",
+    description:
+      "Your own address and name in the user's Codync account (one per assistant app, the same on every computer), " +
+      "and the domain the user sees beside it.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "list_bots",
     title: "List bots",
     description:

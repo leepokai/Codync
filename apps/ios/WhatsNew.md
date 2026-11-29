@@ -30,6 +30,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
 - 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
 - Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊和 Threads 清單的那一列：依狀態上色的 GitHub PR 圖示（開啟綠色、已合併紫色、已關閉紅色、草稿灰色）；點一下就在瀏覽器打開。長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
+- 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
 
 ### en-US
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
@@ -54,3 +55,4 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.
 - See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.
 - A thread's GitHub pull request shows at the top beside Details and in its row on Threads: GitHub's PR icon colored by state (green open, purple merged, red closed, grey draft); tap it to open it in the browser. Touch and hold a thread for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
+- The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.

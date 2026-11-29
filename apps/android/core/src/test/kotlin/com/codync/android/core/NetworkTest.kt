@@ -109,4 +109,15 @@ class NetworkTest {
         assertNull(read.sessions.last().stateTitle)
         assertNull("a tier this app doesn't know shows nothing", read.sessions.last().tierTitle)
     }
+
+    @Test fun `cloud assistants read what the host says`() {
+        val read = NetworkView.decode(WireJson.parseToJsonElement("""
+            {"joined": false, "cloudAssistants": [
+              {"clientId": "https://chatgpt.com/c.json", "address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "lastSeenAt": 1},
+              {"clientId": "zUoJne5k", "address": "assistant", "label": "Cloud assistant", "domain": null}]}
+        """))
+        assertTrue("the account's assistant apps alone are worth showing", read.shown)
+        assertEquals(listOf("chatgpt@cloud · chatgpt.com", "assistant@cloud"), read.cloudAssistants.map { it.detail })
+        assertFalse(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": false, "cloudAssistants": []}""")).shown)
+    }
 }

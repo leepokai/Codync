@@ -336,6 +336,9 @@ struct State {
     /// A cloud computer's name, which its user gave it.
     #[serde(default)]
     name: Option<String>,
+    /// The account's cloud assistant apps; `None` from a cloud older than them.
+    #[serde(default)]
+    assistants: Option<Vec<super::assistants::CloudAssistant>>,
 }
 
 #[derive(Deserialize)]
@@ -397,6 +400,9 @@ pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
     });
     if !in_account {
         super::owner::out_of_account(hub)?;
+    }
+    if let Some(list) = state.assistants {
+        super::assistants::remember(hub, &list)?;
     }
     sync_requests(hub, base, state.requests).await;
     if let Some(name) = &state.name {

@@ -44,8 +44,9 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 ## A thread is a bot of its own inside the host
 
 Everything a running turn touches is keyed by bot id, so a thread is a **thread bot**: a `bots` row with
-`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (without `computer` and
-`manage`). It has its own actor, agent process, session, transcript, restart mark, fallback state and compaction
+`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer` and `manageTeam` included, kept in step with
+the bot's by `work::bot_changed`: the computer lock and the team lock keep the chat and its threads from clashing,
+[computer use](computer-use.md), [team management](bot-collaboration.md#team-management)). It has its own actor, agent process, session, transcript, restart mark, fallback state and compaction
 record. Its memory and instruction snapshot are its bot's (`BotConfig::as_owner`); its `memory` MCP server is its
 own, and reads and writes its bot's memory as the thread's own turn ([memory](#memory)).
 
@@ -152,7 +153,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   cut at 280 bytes. Read only: allowed under a ceiling.
 
 Refused in a thread: these seven and changes to the bot's profile or fallbacks (`work::refuse_chat_only`, the `chat`
-server's), and the `routines`, `team` and `manage` tools (`work::acting_as`, `work::refuse_in_thread`). The refusal
+server's), and the `routines` and `team` tools (`work::acting_as`). The refusal
 says to put what it needs in its report. `ask_chat`, `request_decision`, `send_file` and artifacts work from a thread
 ([below](#asking-and-sharing-from-a-thread)). A thread on a routine's run or another bot's request has that turn's own
 rules instead ([other sources](#other-sources)).
@@ -275,6 +276,9 @@ task came from (`chat::context::render_thread`, by the task's `Source`):
 | A routine's run | Yes | Running a routine; its reply is the run's result | `routines`, `team` |
 | Another bot's request | Yes | Answering that bot | `routines`, `team` (its `message_bot` refused, as in the chat) |
 
+Whatever its task, a thread also gets `computer` when its bot has computer use and `manage` when it has Manage the
+team, as the chat does.
+
 Every thread is also told it runs inside Codync, that Codync's instructions are defaults the user's own settings
 and instructions outrank where they conflict (`context::PRECEDENCE`, as the bot's sessions are), its folder (the bot's, a project, or a worktree Codync made), how
 dev servers work, the bot's skills and the compaction keep-list. None hears the chat's own paragraphs (Messages,
@@ -388,7 +392,7 @@ out of usage, is rate limited, signed out or won't start, the same turn goes on 
 computer's, so the chat and every thread skip a resting login together.
 
 - **The chain is the bot's** (its threads' own in [Advisor mode](#advisor-mode)). A thread copies it when it starts; a
-  change reaches its threads at once (`work::fallbacks_changed`, from `Hub::update_bot`), for their next agent: each
+  change reaches its threads at once (`work::bot_changed`, from `Hub::update_bot`), for their next agent: each
   gets the chain that starts at the agent it started on, and one that started on another keeps its own.
 - **A new session on another agent hears the thread's own work.** When a thread falls back to a new session
   elsewhere, that agent is told the recap of the thread's own transcript, never the chat.
@@ -570,10 +574,10 @@ the user's messages; the user's words reach the agent as written. Its approval a
 the box's chat, which the Threads page shows in the thread, as for any thread. Everything else is a thread the user
 started: it takes messages, can be stopped, steered and tried again, and reports to no chat.
 
-**Kept as turns in the chat**: a bot with **computer use** or **Manage the team** on takes its routine runs and
-requests in its chat as before (`work::boxed`), because a thread has neither the `computer` nor the `manage` server
-(one screen and one team stay with the chat), so a run that drives the screen or sets up a bot would stop working.
-Rooms keep their own path.
+**Kept as turns in the chat, for now**: a bot with **computer use** or **Manage the team** on still takes its routine
+runs and requests in its chat (`work::boxed`), as it did when its threads had neither server. Its threads now have
+both, under the computer lock and the team lock; moving these runs and requests to the box, and deleting the chat's
+run and request turns, is a change of its own. Rooms keep their own path.
 
 ## Memory
 

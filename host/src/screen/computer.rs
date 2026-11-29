@@ -1,16 +1,15 @@
-//! Bots operating the computer: the `computer` MCP tools, who is in control, and signing in.
+//! Bots operating the computer: the `computer` MCP tools and signing in; who is in control is the computer lock
+//! (`lock.rs`).
 //! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, on
 //! Codync Screen's portal input (`helper_tools.rs`).
 
 #[cfg(target_os = "linux")]
 use super::helper_tools;
-use super::{AGENT_HOLD, Screen, cua};
-use crate::LockExt;
+use super::{Screen, cua};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Instant;
 
 const TYPE_LOGIN: &str = "type_login";
 
@@ -37,24 +36,6 @@ impl Screen {
     /// their part through Codync Screen, which runs while Remote screen is on.
     pub(super) fn computer_use(&self) -> bool {
         cfg!(windows) || self.enabled()
-    }
-
-    /// Marks `bot` as the one using the computer. Returns whether that's news.
-    fn claim(&self, bot: &str, read_only: bool) -> Result<bool> {
-        let mut c = self.control.locked();
-        if c.user.is_some() && !read_only {
-            bail!(
-                "The user has taken over the screen from their phone. Wait until they hand it back, or ask them what to do."
-            );
-        }
-        if let Some(other) = c.active_agent()
-            && other != bot
-        {
-            bail!("Another bot is using the computer right now. Try again in a minute.");
-        }
-        let fresh = c.active_agent().is_none();
-        c.agent = Some((bot.to_owned(), Instant::now()));
-        Ok(fresh)
     }
 }
 
@@ -90,20 +71,7 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::read_only(name),
     };
-    if screen.claim(bot, read_only)? {
-        screen.emit();
-        let screen = screen.clone();
-        tokio::spawn(async move {
-            // Say when the bot stops, so phones drop the live chip.
-            loop {
-                tokio::time::sleep(AGENT_HOLD).await;
-                if screen.control.locked().active_agent().is_none() {
-                    screen.emit();
-                    return;
-                }
-            }
-        });
-    }
+    super::lock::take(hub, &row.config, read_only).await?;
     if name == TYPE_LOGIN {
         return type_login(hub, bot, backend, args).await;
     }
@@ -200,19 +168,6 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::sync::broadcast;
-
-    #[test]
-    fn user_takeover_blocks_bot_actions_but_not_looking() {
-        let (tx, _) = broadcast::channel(8);
-        let s = Screen::new(Some(true), tx);
-        assert!(s.claim("a", false).unwrap());
-        assert!(!s.claim("a", false).unwrap());
-        assert!(s.claim("b", true).is_err(), "one bot at a time");
-        s.takeover("phone", true);
-        assert!(s.claim("a", false).is_err());
-        assert!(s.claim("a", true).is_ok());
-    }
 
     #[test]
     fn type_login_names_its_target() {

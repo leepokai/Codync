@@ -120,6 +120,8 @@ pub struct Hub {
     pub workflows: crate::workflows::Workflows,
     pub team: crate::chat::team::Requests,
     pub ceilings: crate::chat::team::Ceilings,
+    /// The team lock: changes to the team through `manage`, one at a time.
+    pub team_writes: crate::chat::manage::Writes,
     pub work: crate::chat::work::Work,
     pub groups: crate::chat::group::Rooms,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -195,6 +197,7 @@ impl Hub {
             workflows: crate::workflows::Workflows::default(),
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
+            team_writes: crate::chat::manage::Writes::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             network: crate::network::Network::default(),
@@ -277,6 +280,12 @@ impl Hub {
         }
         self.dev_servers.shutdown().await;
         self.keep_awake.locked().set(false);
+    }
+
+    /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.
+    pub fn end_turn(&self, bot_id: &str) {
+        self.team.end_turn(bot_id);
+        self.screen.release(bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -398,6 +407,11 @@ impl Hub {
                 }
             }
             self.update_keep_awake();
+        }
+        // Waiting on the user (a card, a choice, a sign-in) can last hours: it gives the computer back meanwhile, and
+        // takes it again at its next computer call (`screen::lock`).
+        if before.status != after.status && after.status == BotStatus::NeedsInput {
+            self.screen.release(id);
         }
         if before.status != after.status && crate::store::is_thread_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.

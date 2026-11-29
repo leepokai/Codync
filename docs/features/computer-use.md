@@ -2,7 +2,8 @@
 
 Bots with **Use the computer** on get the built-in `computer` MCP server (`codync-host mcp computer`, `host/src/mcp.rs`). Every agent sees the same server; the host lists its tools and runs every call (`computerTools`, `computerCall`, loopback only), so Codync's rules apply whatever the harness:
 
-- One bot at a time. While a phone has taken over Remote screen, bots may only use tools that look.
+- One session at a time: the **computer lock**, one per computer, on the host that owns the screen (`screen/lock.rs`), so a bot or thread working on a request from another computer over [codync-network](codync-network.md) obeys it too. A session (a bot's chat turn, or one of its [threads](work.md), which get the `computer` server when their bot has computer use) takes it at its first `computer` call and holds it until that turn ends or is stopped (`Hub::end_turn`), or until it starts waiting on the user (an approval card, a choice, a sign-in, which can last hours: `Hub::set_runtime` gives it back on the move to `needsInput`). A waiter then takes it within two seconds; the holder, once answered, takes it again at its next `computer` call, waiting in turn (with the same activity) if another session took it meanwhile. Another session's call waits for it up to two minutes, its chat's activity reading "Waiting: Mika is using this computer" ("A thread of Mika" for a thread), then is refused with the same name; clients show the holder's bot as using the computer (`agentBot`, a thread's bot for a thread). A holder whose turn is no longer running (its actor died, or a call came between turns) keeps it only 20 seconds past its last call, so nothing deadlocks. The host is the holder: nothing is held across a host restart.
+- While a phone has taken over Remote screen, bots may only use tools that look.
 - `type_login` types a saved login only into its own site or app, and a password only into a password field. The agent never sees the value.
 - The harness's own approval rules still apply to each call.
 
@@ -58,7 +59,7 @@ Updating the driver: change `driver.json` (version, tag, assets and sums from th
 
 ## Verification
 
-- Host: `cargo test` covers the tool list, result shaping, the line protocol and takeover.
+- Host: `cargo test` covers the tool list, result shaping, the line protocol, takeover and the computer lock.
 - macOS: with a fresh build, ask a computer-use bot to read a background app's window and click a control in it. The front app must not change and macOS must not ask for any new permission. Take over from the phone mid-task: actions stop, looking still works.
 - Windows and Linux X11: the same task; Linux GNOME still gets the portal tools.
 - `type_login` into a test site's password field, and a refusal for the wrong site or a non-password field.

@@ -211,7 +211,7 @@ impl Actor {
             if self.routine_completion.is_none() {
                 self.set_inflight(false);
             }
-            self.hub.team.end_turn(&self.cfg.id);
+            self.hub.end_turn(&self.cfg.id);
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
                 r.activity = String::new();
@@ -353,7 +353,7 @@ impl Actor {
         let Some(worktree) = work::enter_worktree(&self.hub, &self.cfg).await else { return text.to_owned() };
         self.work_in(&worktree.cwd);
         // Its row too: a host restart resumes it there, and its dev servers and artifacts start from it. Only its
-        // folder: its bot's fallbacks may have reached the row meanwhile (`work::fallbacks_changed`).
+        // folder: its bot's fallbacks may have reached the row meanwhile (`work::bot_changed`).
         let saved = {
             let _g = crate::LockExt::locked(&self.hub.emit_lock);
             self.hub.store.bot(&self.cfg.id).and_then(|row| {
@@ -581,7 +581,7 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         // A room turn's news comes from the group once the room is done (see `group`).
         let more = self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
         // It held back its only answer, a reaction: it said nothing, so there is nothing to tell either.

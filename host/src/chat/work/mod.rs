@@ -43,7 +43,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 pub use tasks::put_working_for_test;
 pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
-pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, refuse_in_thread, tools};
+pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
@@ -226,10 +226,10 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     threads
 }
 
-/// `cfg`'s fallbacks changed: its threads fall back the same way from their next agent on, as the bot does. Read,
-/// saved and sent under one lock, so nothing a thread saves meanwhile is lost and a later change reaches it after this
-/// one.
-pub fn fallbacks_changed(hub: &Hub, cfg: &BotConfig) {
+/// `cfg`'s fallbacks, computer use or Manage the team changed: its threads fall back the same way from their next
+/// agent on, as the bot does, and use the computer and manage the team only while it does. Read, saved and sent under
+/// one lock, so nothing a thread saves meanwhile is lost and a later change reaches it after this one.
+pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let _g = hub.emit_lock.locked();
     let mut threads = of(&hub.store, &cfg.id);
     // A thread keeps the agent it started on: it gets the chain that starts there (the threads' own in Advisor mode,
@@ -240,17 +240,27 @@ pub fn fallbacks_changed(hub: &Hub, cfg: &BotConfig) {
         if let Some(chain) = chains.iter().find(|chain| login(chain) == login(thread)) {
             thread.fallbacks.clone_from(&chain.fallbacks);
         }
+        thread.computer = cfg.computer;
+        thread.manage_team = cfg.manage_team;
     }
     if let Err(error) = hub.store.save_bots(&threads) {
-        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's fallbacks");
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
         return;
     }
     for thread in threads.into_iter().filter(|thread| hub.has_actor(&thread.id)) {
         let id = thread.id.clone();
         if let Err(error) = hub.send_cmd(&id, Cmd::Reconfigure(Box::new(thread))) {
-            tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't give a thread its bot's fallbacks");
+            tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         }
     }
+}
+
+/// What other bots and threads are told `cfg` is when its turn holds something they wait for: its bot's name, said
+/// as a thread of it for a thread.
+pub fn session_name(store: &Store, cfg: &BotConfig) -> String {
+    let Some(bot) = cfg.thread_of.as_deref() else { return cfg.name.clone() };
+    let name = store.bot(bot).ok().flatten().map_or_else(|| cfg.name.clone(), |row| row.config.name);
+    format!("A thread of {name}")
 }
 
 /// The bot `id` is to the user: a thread's bot, else `id` itself.

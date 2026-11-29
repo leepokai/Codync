@@ -257,6 +257,9 @@ data class ThreadRow<T>(val of: T, val task: WorkTask)
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"
 
+/** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot" (desktop `NO_BOT_GROUP`). */
+const val NO_BOT_GROUP = "bot:plain"
+
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
 
@@ -275,10 +278,11 @@ private fun threadRank(status: WorkStatus) = when (status) { WorkStatus.Working 
  * Every task of [roster]'s bots as the Threads list shows it (desktop `threadSections`), newest first (by last activity with
  * [byActivity], else by when it was added; by status first with [byStatus]): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
- * come newest first), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
+ * come newest first; every computer's threads without a bot are one group), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byStatus: Boolean = false, byActivity: Boolean = false): ThreadSections<T> {
+    val botKey = { of: T -> if (bot(of).plain) NO_BOT_GROUP else "bot:${keyOf(of)}" }
     val time: (WorkTask) -> Long = if (byActivity) { task -> task.lastActive } else { task -> task.createdAt }
     val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it.task.status) else 0 }.thenByDescending { time(it.task) }
     val rows = roster.flatMap { of -> bot(of).work.map { ThreadRow(of, it) } }
@@ -290,7 +294,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         val path = task.wherePath
         val source = task.source
         val group: ThreadGroup<T>? = when {
-            grouping == ThreadGrouping.Bot -> ThreadGroup("bot:${keyOf(of)}", ThreadGroupKind.Bot, bot(of).name, emptyList())
+            grouping == ThreadGrouping.Bot -> ThreadGroup(botKey(of), ThreadGroupKind.Bot, bot(of).name, emptyList())
             grouping == ThreadGrouping.Computer -> ThreadGroup("computer:${computerOf(of)}", ThreadGroupKind.Computer, computerOf(of), emptyList())
             grouping == ThreadGrouping.None -> null
             source?.kind == SourceKind.Routine -> ThreadGroup("routine:${keyOf(of)}:${source.id ?: task.title}", ThreadGroupKind.Routine, task.title, emptyList())
@@ -303,7 +307,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         else groups[group.key] = (groups[group.key] ?: group).let { it.copy(rows = it.rows + row) }
     }
     val ordered = when (grouping) {
-        ThreadGrouping.Bot -> roster.map { "bot:${keyOf(it)}" }.distinct().mapNotNull(groups::get)
+        ThreadGrouping.Bot -> roster.map(botKey).distinct().mapNotNull(groups::get)
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
     }

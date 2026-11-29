@@ -1,5 +1,6 @@
-# Routines on the phones in Italian: the list row's schedule line; editing one (the Repeat chips, the host's sentence and
-# next run, the timeout menu, the folder cleared, saved); then creating one with + and finding it in the list. The phone must already be signed in and paired with
+# Routines on the phones in Italian: the list row's schedule line; editing one (the Repeat and weekday chips, the host's
+# sentence and next run, the time zone picker, the timeout menu, the folder cleared, saved); creating one with + and
+# finding it in the list; then a webhook routine's URL and key rows. The phone must already be signed in and paired with
 # the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the iPhone
 # gets Italian from its launch arguments, Android from its language file, written before the run:
 #   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"appLanguage\">it</string></map>" > shared_prefs/codync-language.xml'
@@ -50,9 +51,17 @@ onFlowComplete:
 # Weekly adds the weekday chips; the sentence follows.
 - tapOn: "Settimanale"
 - assertNotVisible: "Ogni giorno alle 09:00 · Europe/Rome"
+- tapOn: "mer"
 - extendedWaitUntil:
     visible: "Prossima esecuzione: .*"
     timeout: 10000
+# The Time zone row opens a searchable list of zones.
+- tapOn: "Fuso orario"
+- tapOn: "Cerca fusi orari"
+- inputText: "Tokyo"
+- tapOn: "Asia/Tokyo"
+- assertNotVisible: "Cerca fusi orari"
+- assertVisible: "Asia/Tokyo"
 # The run settings: the timeout is a menu of durations; the folder shows by name and its x puts back the bot's folder.
 - scrollUntilVisible:
     element: "Impostazioni di esecuzione"
@@ -89,3 +98,14 @@ onFlowComplete:
     file: routines.js
     env:
       CHECK_CREATED: "true"
+# A webhook routine: its address and key are rows of the When to run group.
+- scrollUntilVisible:
+    element: "Webhook check"
+    direction: DOWN
+- tapOn: "Webhook check"
+- extendedWaitUntil:
+    visible: "Chiave"
+    timeout: 10000
+- assertVisible: "URL.*"
+- assertVisible: "Sostituisci chiave"
+- takeScreenshot: routines-webhook

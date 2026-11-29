@@ -12,7 +12,7 @@ struct RoutineEditorView: View {
     @State private var name = ""
     @State private var instruction = ""
     @State private var schedule = RoutineScheduleDraft()
-    @State private var timeout = "3600"
+    @State private var timeout = Routine.defaultTimeout
     @State private var busy = false
     @State private var error: String?
     @State private var loaded = false
@@ -32,15 +32,10 @@ struct RoutineEditorView: View {
     /// (a one-off time, an interval, events, several triggers) stays as it is until replaced.
     private var options: [(String, String)] {
         var values = [("cron", "Schedule"), ("webhook", "Webhook")]
-        if let routine, keepsOriginal {
+        if let routine, routine.keepsOriginal, !routine.triggers.isEmpty {
             values.insert(("keep", routine.scheduleLine), at: 0)
         }
         return values
-    }
-
-    private var keepsOriginal: Bool {
-        guard let routine, routine.triggers.count == 1 else { return routine != nil && !(routine?.triggers.isEmpty ?? true) }
-        return !["cron", "webhook"].contains(routine.triggers[0].type)
     }
 
     private var canSave: Bool {
@@ -91,7 +86,7 @@ struct RoutineEditorView: View {
                 name = routine.name
                 instruction = routine.instruction
                 folder = routine.folder
-                timeout = String(routine.timeoutSeconds ?? 3600)
+                timeout = routine.timeoutSeconds ?? Routine.defaultTimeout
             }
             await loadSchedule()
         }
@@ -126,10 +121,9 @@ struct RoutineEditorView: View {
             CardSection("Run settings") {
                 if model.hello?.routineFolder == true { folderRow }
                 ValueRow("Timeout") {
-                    ChoicePicker(selection: Binding(get: { Int(timeout) ?? 3600 }, set: { timeout = String($0) }),
-                                 options: Routine.timeoutChoices(current: Int(timeout)).map {
-                                     (id: $0, label: Routine.timeoutText(String($0), locale: locale))
-                                 })
+                    ChoicePicker(selection: $timeout, options: Routine.timeoutChoices(current: timeout).map {
+                        (id: $0, label: Routine.timeoutText(String($0), locale: locale))
+                    })
                 }
             }
         }
@@ -214,7 +208,7 @@ struct RoutineEditorView: View {
             }
             zoneRow
         case "webhook":
-            if let routine, routine.triggers.contains(where: { $0.type == "webhook" || $0.type == "event" }) {
+            if let routine, routine.hasWebhook {
                 RoutineWebhookPanel(botId: botId, routineId: routine.id)
             }
         default:
@@ -228,7 +222,7 @@ struct RoutineEditorView: View {
         case "cron":
             schedulePreview
         case "webhook":
-            if routine?.triggers.contains(where: { $0.type == "webhook" || $0.type == "event" }) != true {
+            if routine?.hasWebhook != true {
                 note("Runs each time something is posted to its URL. Save to get the URL and key.")
             }
         default:
@@ -382,30 +376,10 @@ struct RoutineEditorView: View {
             defer { busy = false }
             do {
                 let result = try await client.saveRoutine(botId: botId, id: routine?.id, name: name,
-                    instruction: instruction, schedule: schedule, timeoutSeconds: timeout,
+                    instruction: instruction, schedule: schedule, timeoutSeconds: String(timeout),
                     folder: folder)
                 saved(result)
             } catch { self.error = error.localizedDescription }
-        }
-    }
-}
-
-extension RoutineScheduleDraft {
-    /// The editor's line. The host's cron sentence stays English, so this uses the same words as the fields.
-    var spoken: String {
-        let time = String(format: "%02d:%02d", hour, minute)
-        let minuteText = String(format: "%02d", minute)
-        switch calendarStyle {
-        case "hourly": return "\(L10n.tr("Hourly")) · :\(minuteText) · \(zone)"
-        case "daily": return "\(L10n.tr("Daily")) · \(time) · \(zone)"
-        case "weekdays": return "\(L10n.tr("Weekdays")) · \(time) · \(zone)"
-        case "weekly":
-            let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-            let day = names.indices.contains(weekday) ? L10n.tr(names[weekday]) : L10n.tr("Mon")
-            return "\(L10n.tr("Weekly")) · \(day) · \(time) · \(zone)"
-        default:
-            let written = expression.trimmingCharacters(in: .whitespacesAndNewlines)
-            return written.isEmpty ? zone : "\(written) · \(zone)"
         }
     }
 }

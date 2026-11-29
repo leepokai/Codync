@@ -10,11 +10,11 @@ import Testing
     #expect(WrapLayout.split([], spacing: 6, width: 362).isEmpty)
 }
 
-@Test func flowLayoutFillsEachLineBeforeStartingTheNext() {
+@Test func greedyWrapLayoutFillsEachLineBeforeStartingTheNext() {
     // Repeat's chips on a narrow row: as many as fit, left to right, the rest on the next line.
-    #expect(FlowLayout.lines([60, 50, 80, 70, 70], spacing: 6, width: 210) == [0..<3, 3..<5])
-    #expect(FlowLayout.lines([60, 50], spacing: 6, width: 200) == [0..<2])
+    #expect(WrapLayout.lines([60, 50, 80, 70, 70], spacing: 6, width: 210) == [0..<3, 3..<5])
+    #expect(WrapLayout.lines([60, 50], spacing: 6, width: 200) == [0..<2])
     // One wider than the line still gets a line of its own.
-    #expect(FlowLayout.lines([250, 40], spacing: 6, width: 200) == [0..<1, 1..<2])
-    #expect(FlowLayout.lines([], spacing: 6, width: 200).isEmpty)
+    #expect(WrapLayout.lines([250, 40], spacing: 6, width: 200) == [0..<1, 1..<2])
+    #expect(WrapLayout.lines([], spacing: 6, width: 200).isEmpty)
 }

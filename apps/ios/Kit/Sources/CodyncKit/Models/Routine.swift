@@ -16,6 +16,16 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
     /// The folder its runs work in, each in a thread of its own; nil = the bot's folder.
     public var folder: String?
 
+    /// A run's time limit when none is set (seconds).
+    public static let defaultTimeout = 3600
+
+    /// Its triggers are other than one schedule or one webhook (a one-off time, an interval, several), which the
+    /// phones' editor keeps as they are until replaced.
+    public var keepsOriginal: Bool { triggers.count != 1 || !["cron", "webhook"].contains(triggers[0].type) }
+
+    /// It runs when something is posted to its URL, so it has a webhook address and key.
+    public var hasWebhook: Bool { triggers.contains { $0.type == "webhook" || $0.type == "event" } }
+
     /// A timeout as typed, in words: whole hours, else whole minutes, else seconds; anything else as typed.
     public static func timeoutText(_ text: String, locale: Locale = .autoupdatingCurrent) -> String {
         guard let seconds = Int(text), seconds >= 0 else { return "\(text)s" }

@@ -55,7 +55,7 @@ struct RoutinesView: View {
                 if let i = routines.firstIndex(where: { $0.id == saved?.id }), let saved { routines[i] = saved }
                 else if let saved { routines.append(saved) }
                 // A new webhook routine stays open: its URL and key exist only now.
-                if target.routineId == nil, let saved, saved.triggers.contains(where: { $0.type == "webhook" }) {
+                if target.routineId == nil, let saved, saved.hasWebhook {
                     editing = EditorTarget(id: target.id, routineId: saved.id)
                 } else {
                     animate { editing = nil }

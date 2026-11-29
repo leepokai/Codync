@@ -261,16 +261,21 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     super::sweep::arm(hub, bot);
 }
 
-/// A task that goes on in a thread works in the project of the work before it there (`before`'s setup), and is
-/// approved as the user set that thread up, unless it was given its own: work that follows it keeps them too, and the
-/// thread keeps its approvals once the task it started with leaves the box (`tasks::approval_of`).
+/// A task that goes on in a thread works in the project of the work before it there (`before`'s setup), and runs as
+/// the user set that thread up (its agent, login, model and approvals), unless it was given its own: work that follows
+/// it keeps them too, the thread keeps its approvals once the task it started with leaves the box
+/// (`tasks::approval_of`), and the task tried again in a thread of its own still runs its mode on the agent it is for.
 fn keep_setup(task: &mut Task, before: Option<&Setup>) {
     let Some(before) = before else { return };
-    if task.setup.cwd.is_none() {
-        task.setup.cwd.clone_from(&before.cwd);
+    let setup = &mut task.setup;
+    if setup.cwd.is_none() {
+        setup.cwd.clone_from(&before.cwd);
     }
-    if task.setup.approval.is_none() {
-        task.setup.approval.clone_from(&before.approval);
+    if setup.backend.is_none() && setup.login_profile.is_none() && setup.model.is_none() && setup.approval.is_none() {
+        setup.backend.clone_from(&before.backend);
+        setup.login_profile.clone_from(&before.login_profile);
+        setup.model.clone_from(&before.model);
+        setup.approval.clone_from(&before.approval);
     }
 }
 
@@ -726,7 +731,12 @@ mod tests {
         let cfg = bot("b1", "Mika", "/tmp");
         let plan = tasks::Approval { permission: crate::store::Permission::Ask, mode: Some("plan".into()) };
         let first = Task {
-            setup: Setup { cwd: Some("/projects/api".into()), approval: Some(plan.clone()), ..Setup::default() },
+            setup: Setup {
+                cwd: Some("/projects/api".into()),
+                backend: Some("codex".into()),
+                approval: Some(plan.clone()),
+                ..Setup::default()
+            },
             ..task("a", Status::Done, 0)
         };
         let mut second = task("b", Status::Waiting, 1);
@@ -734,8 +744,9 @@ mod tests {
         let mut third = task("c", Status::Waiting, 2);
         keep_setup(&mut third, Some(&second.setup));
         assert_eq!(third.folder(&cfg), "/projects/api", "down a chain of work that follows");
-        // The thread keeps the approvals the user started it with once the first task leaves the box.
-        assert_eq!(third.setup.approval, Some(plan));
+        // The thread keeps the approvals the user started it with once the first task leaves the box, with the agent
+        // they are for, should the task be tried again in a thread of its own.
+        assert_eq!((third.setup.approval, third.setup.backend.as_deref()), (Some(plan), Some("codex")));
         let mut own = Task {
             setup: Setup { cwd: Some("/projects/web".into()), ..Setup::default() },
             ..task("d", Status::Waiting, 3)

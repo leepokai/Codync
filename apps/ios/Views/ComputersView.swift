@@ -384,7 +384,7 @@ private struct ComputerNotificationsRow: View {
                 Toggle(isOn: Binding(get: { store.computer.notifications ?? true }, set: { app.setNotifications(store.computer.id, $0) })) {
                     RowLabel("Push notifications", systemImage: "bell")
                 }
-                .toggleStyle(.codync)
+                .toggleStyle(.row)
             } else {
                 Button {
                     if allowed == false {

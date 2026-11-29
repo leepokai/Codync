@@ -46,7 +46,7 @@ struct CustomIconEditor: View {
             }
             if let icon {
                 Toggle("Tint icon", isOn: Binding(get: { icon.tinted }, set: { save(.init(target: target, tinted: $0)) }))
-                    .toggleStyle(.codync)
+                    .toggleStyle(.row)
             }
             VStack(spacing: 2) {
                 Text("PNG, JPEG, WebP up to 5 MiB; SVG up to 256 KiB.")

@@ -1,7 +1,7 @@
 //! The dispatcher: which waiting task a thread takes next, which thread ends, and why a task still waits.
 
 use super::sources::{self, Begin};
-use super::tasks::{self, Source, Status, Task};
+use super::tasks::{self, Setup, Source, Status, Task};
 use super::worktree::{self, Place, Worktree};
 use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
@@ -261,11 +261,16 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     super::sweep::arm(hub, bot);
 }
 
-/// A task that goes on in a thread works in the `project` of the work before it there, unless it was given one: work
-/// that follows it keeps it too.
-fn keep_project(task: &mut Task, project: Option<String>) {
+/// A task that goes on in a thread works in the project of the work before it there (`before`'s setup), and is
+/// approved as the user set that thread up, unless it was given its own: work that follows it keeps them too, and the
+/// thread keeps its approvals once the task it started with leaves the box (`tasks::approval_of`).
+fn keep_setup(task: &mut Task, before: Option<&Setup>) {
+    let Some(before) = before else { return };
     if task.setup.cwd.is_none() {
-        task.setup.cwd = project;
+        task.setup.cwd.clone_from(&before.cwd);
+    }
+    if task.setup.approval.is_none() {
+        task.setup.approval.clone_from(&before.approval);
     }
 }
 
@@ -306,7 +311,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
         // The project the work it follows was in: a task that goes on doesn't carry one of its own.
         let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
-        let project = before.and_then(|b| tasks[b].setup.cwd.clone());
+        let setup = before.map(|b| tasks[b].setup.clone());
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());
@@ -314,7 +319,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             task.began = began;
             task.thread = Some(thread.clone());
             task.worktree = inherited.or(task.worktree.take());
-            keep_project(task, project);
+            keep_setup(task, setup.as_ref());
             // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
             if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
                 let folder = folder.unwrap_or_else(|| task.folder(cfg));
@@ -371,7 +376,10 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             return;
         }
         if first {
-            hub.spawn_bot(thread.clone());
+            // As saved now: a change of its bot's since it was planned reached the row (`bot_changed`, which this
+            // lock orders with), not `thread`.
+            let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
+            hub.spawn_bot(saved);
             sources::watch(hub, bot, &thread.id, task);
         }
         let message = match task.source {
@@ -667,7 +675,6 @@ mod tests {
 
     #[test]
     fn a_new_thread_is_approved_as_its_bot_is_as_it_is_saved() {
-        use super::tasks::Setup;
         let hub = hub();
         // Advisor mode: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
         let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
@@ -715,23 +722,25 @@ mod tests {
     }
 
     #[test]
-    fn work_that_goes_on_in_a_thread_keeps_the_project_of_the_work_before_it() {
-        use super::tasks::Setup;
+    fn work_that_goes_on_in_a_thread_keeps_the_project_and_approvals_of_the_work_before_it() {
         let cfg = bot("b1", "Mika", "/tmp");
+        let plan = tasks::Approval { permission: crate::store::Permission::Ask, mode: Some("plan".into()) };
         let first = Task {
-            setup: Setup { cwd: Some("/projects/api".into()), ..Setup::default() },
+            setup: Setup { cwd: Some("/projects/api".into()), approval: Some(plan.clone()), ..Setup::default() },
             ..task("a", Status::Done, 0)
         };
         let mut second = task("b", Status::Waiting, 1);
-        keep_project(&mut second, first.setup.cwd.clone());
+        keep_setup(&mut second, Some(&first.setup));
         let mut third = task("c", Status::Waiting, 2);
-        keep_project(&mut third, second.setup.cwd.clone());
+        keep_setup(&mut third, Some(&second.setup));
         assert_eq!(third.folder(&cfg), "/projects/api", "down a chain of work that follows");
+        // The thread keeps the approvals the user started it with once the first task leaves the box.
+        assert_eq!(third.setup.approval, Some(plan));
         let mut own = Task {
             setup: Setup { cwd: Some("/projects/web".into()), ..Setup::default() },
             ..task("d", Status::Waiting, 3)
         };
-        keep_project(&mut own, first.setup.cwd.clone());
+        keep_setup(&mut own, Some(&first.setup));
         assert_eq!(own.folder(&cfg), "/projects/web", "one it was given stays");
     }
 

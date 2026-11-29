@@ -243,6 +243,10 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let _boxes = hub.work.boxes.locked();
     let _g = hub.emit_lock.locked();
+    // The bot as saved now, not as this caller saved it: two changes at once reach the threads in the order they
+    // were saved, the later one last.
+    let saved = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+    let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
     // A thread keeps the agent it started on: it gets the chain that starts there (the threads' own in Advisor mode,
@@ -819,6 +823,11 @@ mod tests {
         hub.store.save_bot(&bypass).expect("saved");
         bot_changed(&hub, &bypass);
         assert_eq!(approvals(), (crate::store::Permission::Ask, Some("bypassPermissions".into())));
+
+        // Two changes at once: the one saved last reaches the threads, whichever caller gets here last.
+        hub.store.save_bot(&cfg).expect("saved");
+        bot_changed(&hub, &bypass);
+        assert_eq!(approvals(), (crate::store::Permission::Ask, None), "the bot as saved, not the caller's copy");
 
         // A change the last host process didn't pass on reaches the thread before it resumes.
         let automatic = BotConfig { permission: crate::store::Permission::Auto, mode: None, ..cfg };

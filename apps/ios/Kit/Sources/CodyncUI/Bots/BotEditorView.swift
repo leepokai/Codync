@@ -66,6 +66,7 @@ struct BotSettingsForm<Header: View>: View {
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickingFolder = false
+    @State private var askingCompactionSize = false
     @State private var pickingAvatar = false
     @State private var viewingSkill: SkillRef?
     /// Retry model list reloads Permissions too: its modes come from the same list.
@@ -94,6 +95,7 @@ struct BotSettingsForm<Header: View>: View {
         .environment(\.cardStyle, .grouped)
         .scrollDismissesKeyboard(.interactively)
         .font(.body)
+        .compactionSizeDialog(isPresented: $askingCompactionSize, selection: compaction, range: bot?.compactionTokens)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
         .codyncSheet(isPresented: $pickingFolder) {
@@ -156,11 +158,14 @@ struct BotSettingsForm<Header: View>: View {
         }
     }
 
+    private var compaction: Binding<CompactionThreshold> {
+        Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
+    }
+
     /// Only where the host summarizes this bot's chat (its bot says).
     @ViewBuilder private var compactionPicker: some View {
         if bot?.compaction != nil, draft.compaction != nil {
-            CompactionPicker(selection: Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 }),
-                             range: bot?.compactionTokens)
+            CompactionPicker(selection: compaction, range: bot?.compactionTokens) { askingCompactionSize = true }
         }
     }
 

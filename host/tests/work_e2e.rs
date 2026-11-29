@@ -393,6 +393,26 @@ async fn a_task_waiting_on_its_agents_workflow_stops_or_fails_with_its_agent() {
     assert_eq!(failed["result"], "its agent stopped while its background work still ran", "{failed}");
 }
 
+/// Scoped agent access turned on while a thread's turn runs: the agent stops once the turn ends, and the task that then
+/// waited on the workflow its agent reported fails like one whose agent died, instead of waiting for work that is gone.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_scope_change_stopping_the_agent_after_its_turn_fails_the_task_waiting_on_its_workflow() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:wf HOLD:turn").await;
+    task(&host, &bot, "Review", "working").await;
+    wait("the workflow to be reported", async || {
+        let items = work(&host, &bot).await;
+        items.iter().find(|i| i["title"] == "Review" && !i["background"].is_null()).map(|_| ())
+    })
+    .await;
+    host.call("setScopedAgents", json!({"enabled": true})).await;
+    release(&host, &bot, "turn");
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "its agent stopped while its background work still ran", "{failed}");
+}
+
 /// #634: a thread that ends its turn again while its background work still runs, after it was asked to wait, has
 /// stopped early: its task fails saying what still ran, never done with a progress line.
 #[cfg(unix)]

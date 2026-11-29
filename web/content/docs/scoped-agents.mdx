@@ -2,19 +2,29 @@ By default the agent a bot runs is as trusted as you are: its tools call Codync 
 
 ## What it changes
 
-With scoped access on, each bot's agent gets a token of its own that works for that one bot only. It can still read and answer in its chats, share files and artifacts, use its memory, and list bots and hand work to another bot. It can't set up routines or follow-ups, build workflows, manage bots or connectors, control the computer, or change its own instructions, agent or skills. Anything Codync adds later is refused until it's added to the list on purpose.
+With scoped access on, each bot's agent gets a token of its own that works for that one bot only. It can still read and answer in its chats, ask you to decide, list its artifacts, use its memory, and list bots and hand work to another bot. It can't set up routines or follow-ups, build workflows, manage the team, bots or connectors, control the computer, or change its own instructions, agent or skills. It can't share files or publish artifacts either, because Codync would read the file it names with its own access to your files. Anything Codync adds later is refused until it's added to the list on purpose.
 
-While it's on, no bot on that computer has connectors or routine and workflow tools, so a routine's run can't save its progress. With it off, nothing changes.
+While it's on, no bot on that computer has connectors or routine and workflow tools, so a routine's run can't save its progress. With it off, nothing changes, including sharing files and publishing artifacts.
 
 ## Turn it on or off
 
-The setting is one value per computer, changed by the operator on that computer over its local API (`setScopedAgents` with `{"enabled": true}`; phones and other computers can't change it). Running agents stop when you change it: an idle one at once, one that is working after its current turn, and they start again with the new mode on their next message. Turning it off and on again gives every bot a new token.
+The setting is one value per computer, changed by the operator on that computer over its local API. Phones and other computers can't change it. In a terminal on that computer, with the host running on its default port (19222) and the default data folder (`~/.codync`):
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat ~/.codync/token)" |
+  curl -X POST http://127.0.0.1:19222/api/setScopedAgents \
+  --header @- --header "Content-Type: application/json" \
+  -d '{"enabled": true}'
+```
+
+Use `{"enabled": false}` to turn it off. The command reads your token from its file without printing it; don't paste the token into chats, tickets or logs. The answer is `{"enabled": true}` or `{"enabled": false}`. A different port or data folder changes the address and the token's path.
+
+Running agents stop when you change it: an idle one at once, one that is working after its current turn, and they start again with the new mode on their next message. Turning it off takes effect for tokens at once: a turn still running can no longer use its bot token, and a task waiting on work its agent ran in the background fails when that agent stops. Turning it on leaves a turn already running with your authority until it ends. Turning it off and on again gives every bot a new token.
 
 ## What it doesn't do
 
-This is a permission check inside Codync, not isolation. The agent still runs as the same user on your computer, so it can read your files, including Codync's own data and token, and the agent inherits the environment Codync was started with. Running agents as a separate user or in a sandbox is a separate piece of work.
+This is a permission check inside Codync, not isolation. The agent still runs as the same user on your computer, so it can read your files, including Codync's own data and token, and the agent inherits the environment Codync was started with. Denying file sharing only stops Codync from reading files for the agent; the agent can read them itself. Running agents as a separate user or in a sandbox is a separate piece of work.
 
 - The `shared` memory option still reaches the memory all your bots share, for a bot that uses shared memory.
 - A bot on another computer where the setting is off reaches an agent with full authority there when you hand it work.
-- Sending files and publishing artifacts act with Codync's own access to your files.
 - On Windows the token file has no owner-only permission.

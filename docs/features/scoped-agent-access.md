@@ -39,7 +39,7 @@ adds it there on purpose.
 
 | Method | Allowed tools |
 | --- | --- |
-| `chatCall` | `send_message`, `send_file`, `react`, `request_decision`, `publish_artifact`, `list_artifacts`, `list_agents`, `work_status`, `recall_task`, `list_dev_servers`, `dev_server_logs` |
+| `chatCall` | `send_message`, `react`, `request_decision`, `list_artifacts`, `list_agents`, `work_status`, `recall_task`, `list_dev_servers`, `dev_server_logs` |
 | `teamCall` | `list_bots`, `message_bot` |
 | `memoryCall` | `search_memory`, `search_history`, `read_memory`, `edit_memory` |
 
@@ -52,7 +52,11 @@ instructions of every bot that shares memory.
 
 Refused on purpose, since each changes the bot or spawns work: `set_name`, `set_instructions` (the bot's own prompt),
 `set_fallbacks` (the agent it runs on), `save_skill`, `add_task` / `steer_task` / `tell_task` (threads),
-`start_dev_server` / `stop_dev_server` (host-supervised commands). Also refused: routines and follow-ups
+`start_dev_server` / `stop_dev_server` (host-supervised commands), and `send_file` / `publish_artifact`: both make
+the host open a path the agent names (absolute, `..` or through a link) and copy it into the chat or the Library, so
+with them a bot token could have the host read any file its user can read. They stay available in the default mode.
+The agent's other chat tools take no path (`list_artifacts` returns the paths of the bot's own artifacts, and the
+memory tools check their file names). Also refused: routines and follow-ups
 (`routineCall`), workflows (`workflowCall`), bot management (`manageCall`), connectors, computer control,
 cloud/network assistants (`agentCall`) and every host, device and operator method. A refused call counts as the
 analytics event `agent_call_refused` (the method only).
@@ -67,9 +71,13 @@ restarted with it. A missing or malformed token is `401`; an allowed token on a 
 each thread whose agent is alive, found from the live actors rather than the store) receives `Cmd::ScopeChanged`. An
 agent at rest stops its process at once, so no idle process keeps the other mode's servers or token; it resumes its
 session on its next turn where the agent can, otherwise it starts a new one told the conversation so far. A turn in
-progress finishes under the old mode (its servers keep the token they started with); when it ends, an agent that can
-reopen its session stops its process and resumes the session on its next turn, and any other agent restarts as it
-would after any stale process. Setting the value it already has restarts nothing.
+progress keeps the servers it started with until it ends, but what those servers may do changes with the mode at once:
+turning the mode on leaves a turn that started under the operator token with the operator's authority until the turn
+ends, while turning it off revokes every bot token immediately, so the scoped servers of a turn in progress are refused
+(401) from that moment. When the turn ends, an agent that can reopen its session stops its process (a task waiting on
+work the agent ran in the background then fails as if the agent had died, `background_lost`) and resumes the session on
+its next turn, and any other agent restarts as it would after any stale process. Setting the value it already has
+restarts nothing.
 
 ## Keeping operator credentials from the agent process
 
@@ -100,10 +108,11 @@ separate feature, not part of this change:
 - run the agent as another OS user, or in a container or sandbox profile, with the data directory unreadable to it and
   only `agents/<bot>/` mounted;
 - or keep the operator token in the keychain / a socket with peer-credential checks instead of a file;
-- some allowed tools act through the host's own authority and so need a sandbox or a deny of their own once agents are
-  isolated: `send_file` and `publish_artifact` read any path the host can read, and the status line command of an
-  agent reads the operator token: `codync-host statusline` reads `<data>/token` and posts it to `/ingest/statusline`, and
-  it is installed into `~/.claude/settings.json`, so it runs inside a Claude agent's process tree in either mode;
+- `send_file` and `publish_artifact` are denied to a bot token because the host would read any path for it. That closes
+  only this route through the host: the agent process can still read the same files itself, as the same OS user, and
+  the status line command of an agent reads the operator token: `codync-host statusline` reads `<data>/token` and posts
+  it to `/ingest/statusline`, and it is installed into `~/.claude/settings.json`, so it runs inside a Claude agent's
+  process tree in either mode. Same-user isolation is out of scope here;
 - on Windows the token file has no owner-only permission restriction yet.
 
 Shared memory is reachable, as the section above says: with `"shared": true`, `read_memory` and `edit_memory` read and

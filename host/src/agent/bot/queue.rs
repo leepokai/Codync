@@ -288,11 +288,10 @@ impl Actor {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
-        if self.turn.is_none()
-            && std::mem::take(&mut self.stop_after_turn)
-            && let Some(conn) = self.conn.take()
-        {
-            conn.acp.kill().await;
+        if self.turn.is_none() && std::mem::take(&mut self.stop_after_turn) {
+            // Not a bare `acp.kill()`: what the agent ran in the background goes with it, and the task that waited
+            // on it fails (`background_lost`). The session stays reopenable.
+            self.kill_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && self.routine_completion.is_none() && !self.queue.is_empty() {

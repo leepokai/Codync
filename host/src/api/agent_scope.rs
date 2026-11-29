@@ -22,8 +22,9 @@ const KV: &str = "scopedAgents";
 /// The kv key of the per-enable salt every bot token is derived with.
 const EPOCH: &str = "scopedAgentsEpoch";
 
-/// What a bot token may call, as `(method, tools)`: the `chat` tools that reply, share and read (never the ones that
-/// rewrite the bot's own instructions, agent or skills, spawn tasks or run dev servers), `team` (find a bot and hand
+/// What a bot token may call, as `(method, tools)`: the `chat` tools that reply and read (never the ones that
+/// rewrite the bot's own instructions, agent or skills, spawn tasks or run dev servers, nor `send_file` and
+/// `publish_artifact`, which make the host read any path the host's user can read), `team` (find a bot and hand
 /// work to it) and `memory` (the bot's own memory). Routines, follow-ups, workflows, connectors, bot management,
 /// computer control and every operator or host method are not here, and neither is a method or tool added later:
 /// whatever this table doesn't name is refused (default deny).
@@ -32,10 +33,8 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
         "chatCall",
         &[
             "send_message",
-            "send_file",
             "react",
             "request_decision",
-            "publish_artifact",
             "list_artifacts",
             "list_agents",
             "work_status",

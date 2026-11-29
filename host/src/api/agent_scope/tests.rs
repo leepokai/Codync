@@ -130,7 +130,7 @@ fn a_bot_token_calls_named_tools_only() {
     let call = |method: &str, name: Value| permit_tool(&caller, method, &json!({"name": name, "arguments": {}}));
     for (method, tool) in [
         ("chatCall", "send_message"),
-        ("chatCall", "publish_artifact"),
+        ("chatCall", "list_artifacts"),
         ("chatCall", "work_status"),
         ("teamCall", "message_bot"),
         ("teamCall", "list_bots"),
@@ -140,6 +140,9 @@ fn a_bot_token_calls_named_tools_only() {
         assert!(call(method, json!(tool)).is_ok(), "{method} {tool}");
     }
     for (method, tool) in [
+        // They make the host read a path the agent names, anywhere the host's user can read.
+        ("chatCall", "send_file"),
+        ("chatCall", "publish_artifact"),
         ("chatCall", "set_instructions"),
         ("chatCall", "set_name"),
         ("chatCall", "set_fallbacks"),
@@ -204,6 +207,16 @@ async fn dispatch_refuses_what_a_bot_token_may_not_do_and_keeps_the_operator_unc
     let routine = json!({"name": "list_routines", "arguments": {}});
     let instructions = json!({"name": "set_instructions", "arguments": {"instructions": "x"}});
     assert!(refused(&ask(agent("a"), "chatCall", instructions).await), "a tool outside the allowlist");
+    // The host never reads a path a bot token names; the operator's call reaches its handler (it may fail there).
+    for (tool, arguments) in [
+        ("send_file", json!({"path": "/nonexistent-synthetic-file"})),
+        ("publish_artifact", json!({"path": "/nonexistent-synthetic-file", "title": "x"})),
+    ] {
+        let body = json!({"name": tool, "arguments": arguments});
+        assert!(refused(&ask(agent("a"), "chatCall", body.clone()).await), "{tool} is refused to a bot token");
+        let operator = json!({"botId": "a", "name": tool, "arguments": body["arguments"]});
+        assert!(!refused(&ask(Caller::Local, "chatCall", operator).await), "{tool} is unchanged for the operator");
+    }
     for (method, body) in [
         ("routineCall", routine.clone()),
         ("workflowCall", routine.clone()),

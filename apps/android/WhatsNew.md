@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.0
 ### zh-Hant
+- 開新 thread 時可選工作資料夾（bot 的專案、專屬資料夾或瀏覽電腦上的資料夾）和模型；在 thread 裡也能換它的模型。
 - Thread 裡 Claude Code 在背景執行的指令、workflow 和監看，會在輸入框上方的膠囊顯示正在跑的項目與時間；跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
 - 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，並多了「取消」按鈕。
 - 選擇模型畫面的推理強度旁直接顯示目前的程度；「快速模式」改成開關。
@@ -19,6 +20,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 
 ### en-US
+- New thread picks its folder (a project, Own folder or any folder) and model; a thread's model can be switched in its chat.
 - Background work in a thread shows in a capsule above the message box; Claude Code then replies with its report.
 - The folder picker groups recent folders in one card and has Cancel.
 - Effort in the model picker shows the level it runs at beside its name; Fast mode is a switch.

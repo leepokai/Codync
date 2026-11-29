@@ -70,6 +70,17 @@ export interface WorkTask {
   /** What its thread's agent runs in the background (a command, a workflow, a monitor), oldest first: the task waits
    * on it. Empty from an older host, and for an agent that doesn't say. */
   background: BackgroundTask[]
+  /** The model its thread runs on with that model's settings (for a waiting task, the one it will start on), which
+   * `setThreadModel` switches; undefined from a host before it (`hello.threadModel`). */
+  model?: ThreadModel
+  /** Its agent's login profile; undefined for the default login, and from an older host. */
+  loginProfile?: string
+}
+
+/** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
+export interface ThreadModel {
+  id: string | null
+  options: Record<string, string>
 }
 
 /** A piece of work a thread's agent reports running in the background. */
@@ -99,14 +110,14 @@ export interface ThreadSetup {
   cwd?: string
   /** In a git project: its own worktree or the project itself; left out, the bot's worktree mode decides. */
   place?: ThreadPlace
-  model?: { id: string | null; options: Record<string, string> }
+  model?: ThreadModel
   approval?: { permission: string; mode: string | null }
   /** A thread opened beside a workflow to build it by talking: its workflow tools reach that one only. */
   workflow?: string
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'background'>> & { background?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'background' | 'model'>> & { background?: unknown; model?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -137,9 +148,19 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           seat: typeof t.seat === 'boolean' ? t.seat : null,
           runsOn: typeof t.runsOn === 'string' && t.runsOn ? t.runsOn : null,
           background: normalizeBackground(t.background),
+          // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
+          ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
+          ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
         }]
       : [],
   )
+}
+
+/** A work row's `model`, a setting that isn't text left out. */
+function normalizeModel(raw: object): ThreadModel {
+  const { id, options } = raw as { id?: unknown; options?: unknown }
+  const entries = options && typeof options === 'object' ? Object.entries(options).filter((e): e is [string, string] => typeof e[1] === 'string') : []
+  return { id: typeof id === 'string' && id ? id : null, options: Object.fromEntries(entries) }
 }
 
 function normalizeBackground(raw: unknown): BackgroundTask[] {

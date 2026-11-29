@@ -1,0 +1,70 @@
+package com.codync.android.core
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ThreadSetupTest {
+    @Test fun `a thread without a bot names its whole setup`() {
+        val setup = ThreadSetup.plain(Login("claude", "work"), "/Users/me", null, mapOf("effort" to "high")).body()
+        assertEquals(JsonPrimitive("claude"), setup["backend"])
+        assertEquals(JsonPrimitive("work"), setup["loginProfile"])
+        assertEquals(JsonPrimitive("/Users/me"), setup["cwd"])
+        val model = setup["model"]!!.jsonObject
+        assertFalse("id" in model)
+        assertEquals(buildJsonObject { put("effort", "high") }, model["options"])
+        assertEquals(buildJsonObject { put("permission", "ask"); put("mode", "auto") }, setup["approval"])
+    }
+
+    @Test fun `the default login and an unknown home are left to the host`() {
+        val setup = ThreadSetup.plain(Login("codex"), null, "gpt", emptyMap()).body()
+        assertEquals(JsonPrimitive(""), setup["loginProfile"])
+        assertFalse("cwd" in setup)
+        assertFalse("an empty home is none", "cwd" in ThreadSetup.plain(Login("codex"), "", "gpt", emptyMap()).body())
+        assertEquals(JsonPrimitive("gpt"), setup["model"]!!.jsonObject["id"])
+    }
+
+    @Test fun `a thread with a bot sends only the folder and model picked`() {
+        assertNull(ThreadSetup.withBot(cwd = null, model = null))
+        val body = ThreadSetup.withBot("/p/app", ThreadSetup.Model("sonnet", mapOf("effort" to "high")))!!.body()
+        assertEquals("the bot's agent, login and approvals stay", setOf("cwd", "model"), body.keys)
+        assertEquals(JsonPrimitive("/p/app"), body["cwd"])
+        assertEquals(buildJsonObject { put("effort", "high") }, body["model"]!!.jsonObject["options"])
+        assertEquals(setOf("cwd"), ThreadSetup.withBot("/p/docs", null)!!.body().keys)
+    }
+
+    @Test fun `a thread's row names its model and login`() {
+        fun decode(task: String) = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Bot","rev":1,"work":[$task]}""").jsonObject).work.single()
+        val task = decode("""{"id":"t","title":"T","status":"working","model":{"id":"sonnet","options":{"effort":"high"}},"loginProfile":"work"}""")
+        assertEquals(ThreadSetup.Model("sonnet", mapOf("effort" to "high")), task.model)
+        assertEquals("work", task.loginProfile)
+        val agentDefault = decode("""{"id":"t","title":"T","status":"working","model":{"id":null,"options":{}},"loginProfile":""}""")
+        assertEquals(ThreadSetup.Model(null), agentDefault.model)
+        assertNull(agentDefault.loginProfile)
+        val older = decode("""{"id":"t","title":"T","status":"working"}""")
+        assertNull("an older host says nothing of it", older.model)
+        assertNull(older.loginProfile)
+    }
+
+    @Test fun `a model this app can't read is the model alone, or none`() {
+        fun decode(model: String) = HostClient.decode(Json.parseToJsonElement(
+            """{"id":"b","name":"Bot","rev":1,"work":[{"id":"t","status":"working","model":$model,"loginProfile":7}]}""").jsonObject).work.single()
+        assertEquals(ThreadSetup.Model("opus"), decode("""{"id":"opus","options":{"effort":3}}""").model)
+        assertEquals(ThreadSetup.Model(null), decode("""{"id":""}""").model)
+        assertNull(decode(""""opus"""").model)
+        assertNull("a login this app can't read is the default", decode("null").loginProfile)
+    }
+
+    @Test fun `a thread's model survives the mirror's copy`() {
+        val bot = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Bot","rev":1,"work":[
+            {"id":"t","status":"working","model":{"id":"sonnet","options":{"effort":"high"}},"loginProfile":"work"},
+            {"id":"u","status":"waiting","model":{"options":{}}}]}""").jsonObject)
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+}

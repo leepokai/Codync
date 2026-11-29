@@ -195,7 +195,7 @@ import kotlinx.coroutines.CancellationException
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -272,13 +272,14 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 }
 
 /**
- * What the thread runs on, in its composer's row: the agent, then where it works unless that is its bot's own folder,
- * which goes without saying (the desktop's).
+ * What the thread runs on, in its composer's row: the agent, or where the computer can switch it its model
+ * ([ThreadModelChip]), then where it works unless that is its bot's own folder, which goes without saying (the desktop's).
  */
-@Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState) {
+@Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (state.switchesThreadModels) ThreadModelChip(bot.id, task, agent, state, store)
+        else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -141,6 +141,8 @@ pub enum Event {
     OlderThreadsListed,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
+    /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
+    ThreadModelSwitched,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -347,6 +349,7 @@ impl Event {
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::WorkMessaged => "work_messaged",
+            Self::ThreadModelSwitched => "thread_model_switched",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",

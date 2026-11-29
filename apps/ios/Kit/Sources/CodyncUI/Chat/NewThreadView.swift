@@ -4,10 +4,13 @@ import SwiftUI
 /// The page a thread starts from, pushed over the Threads list: the desktop's `ThreadStart`, a chat nothing was said
 /// in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
 /// under it the chat's composer, its row holding the bot chip (the bots from `bots`, each on its own model, approvals
-/// and folder, then **No bot**) and, without a bot, the model chip (the model panel). It opens on no bot on the
-/// computer `plain` that starts one that way, else on the lead bot. Without a bot it runs on the agent and model the
-/// panel picks, in a folder of its own (an older host: the computer's home folder), asking before anything it does, in
-/// the agent's Auto mode. Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
+/// and folder, then **No bot**), the folder chip and the model chip (the model panel). It opens on no bot on the
+/// computer `plain` that starts one that way, else on the lead bot. The folder chip lists the bot's projects (its
+/// default first) and its own folder, or without a bot a folder of its own (an older host: the computer's home folder),
+/// then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
+/// bot the model chip picks the thread's model and its settings on the bot's agent; the bot's own setup stays. Without
+/// a bot it runs on the agent and model the panel picks, asking before anything it does, in the agent's Auto mode.
+/// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
 /// has its thread, so Back goes to the list; with none within 10 seconds, the list, then the bot's details
 /// (`openDetails`; a thread without a bot: nothing).
 public struct NewThreadView: View {
@@ -24,6 +27,11 @@ public struct NewThreadView: View {
     @State private var model: String?
     @State private var options: [String: String] = [:]
     @State private var choosingModel = false
+    /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
+    @State private var folder: String?
+    @State private var browsing = false
+    /// With a bot, the model it runs on: the bot's own until one is picked (`botModel`).
+    @State private var botDraft = ThreadSetup.Model(id: nil)
     @State private var error: String?
     /// The thread it started, shown in this page's place.
     @State private var started: ThreadTarget?
@@ -76,6 +84,12 @@ public struct NewThreadView: View {
                 login = Self.defaultLogin(on: plain)
                 model = nil
                 options = [:]
+                folder = nil
+            }
+            // Another bot (or none) starts from its own folder and model.
+            .onChange(of: with, initial: true) {
+                folder = nil
+                botDraft = bot.map { ThreadSetup.Model(id: $0.bot.model, options: $0.bot.modelOptions) } ?? ThreadSetup.Model(id: nil)
             }
     }
 
@@ -119,11 +133,92 @@ public struct NewThreadView: View {
         }
     }
 
-    /// What it runs on, in the box's row: who it's with, then without a bot the model.
+    /// What it runs on, in the box's row: who it's with, the folder, then the model; scrolled sideways where the row
+    /// is too narrow for them.
     private var controls: some View {
-        HStack(spacing: 4) {
-            withMenu
-            if with == nil, let plain { modelChip(plain) }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                withMenu
+                if let box = target {
+                    folderMenu(box)
+                    if with == nil, let plain { modelChip(plain) } else if let bot { botModelChip(bot.bot, on: box) }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.trailing)
+    }
+
+    /// The folder it works in when none is picked: the bot's default project, else its own folder; without a bot nil,
+    /// a folder of its own the computer makes, or on an older host its home folder.
+    private func defaultFolder(_ box: BotStore) -> String? {
+        if let bot { return bot.bot.projects?.first ?? bot.bot.cwd }
+        return box.hello?.threadFolders == true ? nil : box.hello?.home
+    }
+
+    /// The folder's name as the chip and its rows show it.
+    private func folderTitle(_ path: String?) -> String {
+        guard let path else { return L10n.tr("Own folder") }
+        if let bot, path == bot.bot.cwd, bot.bot.managedWorkspace { return L10n.tr("Own folder") }
+        return path.folderName
+    }
+
+    /// Where it works: the bot's projects and its own folder (without a bot, the default), the one picked, then Browse
+    /// other folders.
+    private func folderMenu(_ box: BotStore) -> some View {
+        let fallback = defaultFolder(box)
+        let picked = folder ?? fallback
+        let listed: [String?] = bot.map { bot in
+            var paths = bot.bot.projects ?? []
+            if !paths.contains(bot.bot.cwd) { paths.append(bot.bot.cwd) }
+            return paths
+        } ?? [fallback]
+        let rows = listed.map { path in
+            MenuItem(folderTitle(path), icon: "folder", selected: picked == path, verbatim: true) {
+                folder = path == fallback ? nil : path
+            }
+        }
+        let other = picked.flatMap { path in listed.contains(path) ? nil : MenuItem(path.folderName, icon: "folder", selected: true, verbatim: true) {} }
+        return DropdownMenu {
+            rows + (other.map { [$0] } ?? []) + [MenuItem("Browse other folders", icon: "folder.badge.plus", divider: true) { browsing = true }]
+        } label: {
+            ChipLabel {
+                Image(systemName: "folder").font(.system(size: 12))
+                Text(verbatim: folderTitle(picked)).frame(maxWidth: 120)
+            }
+        }
+        .accessibilityLabel(L10n.tr("Workspace"))
+        .accessibilityValue(folderTitle(picked))
+        .accessibilityIdentifier("thread-folder")
+        .codyncSheet(isPresented: $browsing) {
+            FolderPicker(start: picked ?? box.hello?.home) { path in
+                folder = path == fallback ? nil : path
+                browsing = false
+            }
+            .environment(box)
+        }
+    }
+
+    /// With a bot, the model it runs on in place of the bot's own; nil while that is the bot's.
+    private var botModel: ThreadSetup.Model? {
+        bot.flatMap { botDraft == ThreadSetup.Model(id: $0.bot.model, options: $0.bot.modelOptions) ? nil : botDraft }
+    }
+
+    /// With a bot, the model it runs on: the bot's until one is picked, on the bot's agent and login.
+    private func botModelChip(_ bot: Bot, on box: BotStore) -> some View {
+        let login = AgentLogin(backend: bot.backend, loginProfile: bot.loginProfile)
+        return Button { choosingModel = true } label: {
+            ChipLabel {
+                AgentIcon(registry: box.agentRegistry(bot.backend), size: 16)
+                Text(botDraft.id ?? L10n.tr("Default"))
+            }
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(L10n.tr("Model"))
+        .codyncSheet(isPresented: $choosingModel) {
+            ModelPanel(backend: bot.backend, loginProfile: bot.loginProfile, model: $botDraft.id, options: $botDraft.options,
+                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
+                .environment(box)
         }
     }
 
@@ -176,9 +271,9 @@ public struct NewThreadView: View {
     private func send(_ text: String) async -> Bool {
         let start: (store: BotStore, botId: String?, setup: ThreadSetup?)
         if with == nil, let plain {
-            start = (plain, nil, .plain(login, home: plain.hello?.threadFolders == true ? nil : plain.hello?.home, model: model, options: options))
+            start = (plain, nil, .plain(login, home: folder ?? defaultFolder(plain), model: model, options: options))
         } else if let bot, let botStore = store(bot.ref.computerId) {
-            start = (botStore, bot.bot.id, nil)
+            start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel))
         } else {
             return false
         }

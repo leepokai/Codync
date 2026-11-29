@@ -31,6 +31,7 @@ import { PanelBarButtons } from './PanelBarButtons'
 import { closeTerminal } from './TerminalTab'
 import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { RequestRun } from './PermissionCard'
+import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
 import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
 import { Timer } from './WorkingIndicator'
@@ -185,12 +186,9 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                     files: task.talkFiles,
                     send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
                     stop: () => setStopping(true),
-                    // The agent it runs on, then where it works; the bot's own folder goes without saying, as in the list.
+                    // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
                     controls: <>
-                      <span className="thread-option static" title={tr('Agent')}>
-                        <AgentIcon registry={store.agentRegistry(agent)} size={14} />
-                        <Text size="caption" truncate>{store.backendName(agent)}</Text>
-                      </span>
+                      <ThreadRunOptions botId={bot.id} task={task} agent={agent} />
                       {ownFolder ? null : <WhereCopy task={task} />}
                     </>,
                   }}

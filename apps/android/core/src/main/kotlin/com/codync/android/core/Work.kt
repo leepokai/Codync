@@ -100,6 +100,10 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
+    /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
+    val model: ThreadSetup.Model? = null,
+    /** The login of the agent its thread runs on; null for that agent's default login. */
+    val loginProfile: String? = null,
     /** What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host, and for an agent that doesn't say. */
     val background: List<BackgroundTask> = emptyList(),
 ) {
@@ -180,7 +184,7 @@ const val DEFAULT_MAX_THREADS = 3
 
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to
- * wait it can't read is none, a source it doesn't know reads as the bot's own, and a task it still can't read (no id, a status it doesn't know) is left out, never a lost bot.
+ * wait it can't read is none, a source it doesn't know reads as the bot's own, a model it can't read is none, and a task it still can't read (no id, a status it doesn't know) is left out, never a lost bot.
  */
 internal object WorkSerializer : KSerializer<List<WorkTask>> {
     private val list = ListSerializer(WorkTask.serializer())
@@ -196,8 +200,12 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val worktree = fields["worktree"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(Worktree.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.branch.isNotEmpty() }
             val background = (fields["background"] as? JsonArray).orEmpty().mapNotNull { backgroundTask(it) }
-            runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(), JsonObject(fields - "wait" - "source" - "worktree" - "background")) }.getOrNull()
-                ?.takeIf { it.id.isNotEmpty() }?.copy(wait = wait, source = source, worktree = worktree, background = background)
+            val model = ThreadSetup.Model.decode(fields["model"])
+            val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+            runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile")) }.getOrNull()
+                ?.takeIf { it.id.isNotEmpty() }
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile)
         }
     }
 }

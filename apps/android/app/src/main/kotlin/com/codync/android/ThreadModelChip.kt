@@ -1,0 +1,56 @@
+package com.codync.android
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.codync.android.core.LinkState
+import com.codync.android.core.Login
+import com.codync.android.core.ThreadSetup
+import com.codync.android.core.WorkTask
+import com.codync.android.design.CodyncSheet
+import com.codync.android.design.Palette
+import com.codync.android.design.tr
+import kotlinx.coroutines.delay
+import java.io.IOException
+
+/**
+ * What a thread runs on, in its composer's row, where the computer can switch it ([AppState.switchesThreadModels]; iOS
+ * `ThreadModelChip`): the agent's logo and the thread's model. It opens the model panel on the thread's [agent] and
+ * login, as a bot's chat's [ModelChip] does on the bot's; a pick is sent a moment after it's made (`setThreadModel`) and
+ * changes only this thread. Its agent and login stay: a thread keeps the one it started on.
+ */
+@Composable internal fun ThreadModelChip(botId: String, task: WorkTask, agent: String, state: AppState, store: AppStore) {
+    var open by remember { mutableStateOf(false) }
+    val online = state.actualConnection is LinkState.Ready
+    val saved = task.model ?: ThreadSetup.Model()
+    var draft by remember(botId, task.id) { mutableStateOf(saved) }
+    var saveError by remember(botId, task.id) { mutableStateOf<String?>(null) }
+    val login = Login(agent, task.loginProfile)
+    // A switch made elsewhere (another device) shows here unless one is being picked.
+    LaunchedEffect(saved) { if (!open) draft = saved }
+    // Keyed on the saved row too (as `ModelChip`): an edit made while the previous switch was still out is sent once it lands.
+    LaunchedEffect(draft, online, saved) {
+        if (!online || draft == saved) return@LaunchedEffect
+        delay(600)
+        store.setThreadModel(botId, task.id, draft) { error ->
+            if (error == null) saveError = null
+            else if (open) saveError = error else store.showError(IOException(error))
+        }
+    }
+    // Switching needs the computer, as a bot's model chip does.
+    ModelChipLabel(agentRegistry(state, agent), saved.id, Modifier.testTag("thread-model"), enabled = online) { open = true }
+    CodyncSheet(open, { open = false }) {
+        val notes = buildList {
+            add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
+            saveError?.let { add(tr(it) to Palette.danger) }
+        }
+        ModelPanel(state, store, backend = agent, loginProfile = task.loginProfile, model = draft.id, options = draft.options,
+            choose = { model, options -> draft = ThreadSetup.Model.of(model, options) }, fast = null, setFast = null, bot = null,
+            seats = readySeats(state, login).filter { it.login == login }, pickSeat = {}, notes = notes)
+    }
+}

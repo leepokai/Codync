@@ -152,6 +152,11 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
+    /// The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); nil
+    /// from a host before `threadModel`.
+    public var model: ThreadSetup.Model?
+    /// The login of the agent its thread runs on; nil for that agent's default login.
+    public var loginProfile: String?
     /// What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host,
     /// and for an agent that doesn't say.
     public var background: [BackgroundTask]
@@ -166,7 +171,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                background: [BackgroundTask] = []) {
+                model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = []) {
         self.id = id
         self.title = title
         self.status = status
@@ -187,6 +192,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.seat = seat
         self.agent = agent
         self.runsOn = runsOn
+        self.model = model
+        self.loginProfile = loginProfile
         self.background = background
     }
 
@@ -215,6 +222,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
+        model = try? c.decodeIfPresent(ThreadSetup.Model.self, forKey: .model)
+        loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
     }
 

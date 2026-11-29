@@ -31,6 +31,7 @@ mod steer;
 mod sweep;
 mod tasks;
 mod thread;
+mod thread_model;
 mod tools;
 mod watch;
 mod worktree;
@@ -41,8 +42,11 @@ pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routin
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
-pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
+pub use tasks::{
+    Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+};
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
+pub use thread_model::set_model as set_thread_model;
 pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};

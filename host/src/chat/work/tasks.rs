@@ -548,12 +548,16 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                         _ => false,
                     };
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
-                // A task waiting for its thread already knows the agent that thread will start on.
-                let runs_on = thread.map_or_else(
-                    || task.setup.over(&crate::agent::fallback::threads(cfg)).backend,
-                    |t| agent_of(&hub.store, t),
-                );
+                // A task waiting for its thread already knows the agent and model that thread will start on.
+                let planned = || task.setup.over(&crate::agent::fallback::threads(cfg));
+                let runs_on = thread.map_or_else(|| planned().backend, |t| agent_of(&hub.store, t));
+                let model = thread.map_or_else(|| model_of(&planned()), model_of);
                 let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
+                // What its model panel shows and changes (`setThreadModel`): its model with that model's settings, on
+                // its agent's login.
+                if let Value::Object(fields) = model {
+                    row.as_object_mut().expect("a row is an object").extend(fields);
+                }
                 if !background.is_empty() {
                     row["background"] = json!(background);
                 }
@@ -561,6 +565,16 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             })
             .collect(),
     )
+}
+
+/// The model `thread` runs on with its settings, and the login of its agent (left out for the default one), as a
+/// work row's `model` and `loginProfile`.
+fn model_of(thread: &BotConfig) -> Value {
+    let mut fields = json!({"model": {"id": thread.model, "options": thread.model_options}});
+    if let Some(profile) = &thread.login_profile {
+        fields["loginProfile"] = profile.clone().into();
+    }
+    fields
 }
 
 /// The agent `thread` runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else

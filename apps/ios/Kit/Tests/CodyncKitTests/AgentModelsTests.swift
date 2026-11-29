@@ -156,6 +156,28 @@ import Testing
     #expect(unlisted.restingLevel(nil) == 2)
     let single = try option(#"{"id":"effort","name":"Effort","values":[{"id":"only","name":"Only"}]}"#)
     #expect(single.restingLevel(nil) == 0)
+
+@Test func aThreadWithABotSendsOnlyTheFolderAndModelPicked() throws {
+    #expect(ThreadSetup.withBot(cwd: nil, model: nil) == nil)
+    let setup = try #require(ThreadSetup.withBot(cwd: "/p/app", model: ThreadSetup.Model(id: "sonnet", options: ["effort": "high"])))
+    let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
+    #expect(Set(body.keys) == ["cwd", "model"], "the bot's agent, login and approvals stay")
+    #expect(body["cwd"] as? String == "/p/app")
+    #expect((body["model"] as? [String: Any])?["options"] as? [String: String] == ["effort": "high"])
+    let folderOnly = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadSetup.withBot(cwd: "/p/docs", model: nil))) as? [String: Any])
+    #expect(Set(folderOnly.keys) == ["cwd"])
+}
+
+@Test func aThreadsRowNamesItsModelAndLogin() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let task = try decode(#"{"id":"t","title":"T","status":"working","model":{"id":"sonnet","options":{"effort":"high"}},"loginProfile":"work"}"#)
+    #expect(task.model == ThreadSetup.Model(id: "sonnet", options: ["effort": "high"]))
+    #expect(task.loginProfile == "work")
+    let agentDefault = try decode(#"{"id":"t","title":"T","status":"working","model":{"id":null,"options":{}},"loginProfile":""}"#)
+    #expect(agentDefault.model == ThreadSetup.Model(id: nil))
+    #expect(agentDefault.loginProfile == nil)
+    let older = try decode(#"{"id":"t","title":"T","status":"working"}"#)
+    #expect(older.model == nil, "an older host says nothing of it")
 }
 
 @Test func pickingTheAgentsOwnEffortRemovesTheOverride() throws {

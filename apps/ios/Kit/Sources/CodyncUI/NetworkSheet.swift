@@ -71,6 +71,15 @@ public struct NetworkSheet: View {
                         ValueRow("Cloud assistants", value: store.network?.assistants == true ? "On" : "Off")
                     }
                 }
+                // The access table's cloud, session and app rows; each network's computers are in its rules card above.
+                let groups = (store.network?.accessRules?.groups ?? []).filter { $0.title != nil && !$0.rows.isEmpty }
+                ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                    CardSection(group.title, footer: index == groups.count - 1 ? "Change these on the computer." : nil) {
+                        ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+                            ValueRow(row.text, value: row.levelTitle)
+                        }
+                    }
+                }
             }
             .animation(Motion.layout, value: store.network)
         }

@@ -88,3 +88,35 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(sessions.first?.stateTitle == "Working" && sessions.last?.stateTitle == nil)
     #expect(sessions.last?.tierTitle == nil, "a tier this app doesn't know shows nothing")
 }
+
+@Test func accessRulesReadWhatTheHostSaysAndSkipWhatTheyCant() throws {
+    let all = #"["deny","read","ask","auto","allow"]"#
+    let view = #"""
+    {"joined":true,"accessRules":[
+    {"kind":"cloud","levels":\#(all),"rows":[
+    {"from":"cloud:abc","to":"reviewer","access":"read","levels":\#(all),"label":"chatgpt@cloud","toLabel":"Reviewer"},
+    {"from":"cloud:*","to":"*","access":"auto","levels":\#(all),"label":null,"toLabel":null},
+    {"from":"cloud:x","to":"*","access":"root"},
+    {"to":"*","access":"auto"}]},
+    {"kind":"session","levels":\#(all),"rows":[{"from":"session:*","to":"*","access":"auto","levels":\#(all)}]},
+    {"kind":"app","levels":\#(all),"rows":[{"from":"app:k1","to":"*","access":"allow","levels":\#(all),"label":"Laptop agent"},{"from":"app:k2","to":"*","access":"ask"}]},
+    {"kind":"someday","rows":[]},
+    {"kind":"computer","network":"n1","name":"home","levels":["deny","ask","auto","allow"],"defaultAccess":"auto","rows":[
+    {"from":"lead@laptop","to":"billing-claude","access":"allow","network":"n1","levels":["deny","allow"]},
+    {"from":"*","to":"*","access":"auto","network":"n1","levels":["deny","ask","auto","allow"]}]}]}
+    """#
+    let groups = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules?.groups)
+    #expect(groups.map(\.kind) == [.cloud, .session, .app, .computer], "a kind this app doesn't know is skipped")
+    #expect(groups.map(\.title) == ["Cloud assistants", "Sessions on this computer", "Apps", nil])
+    let cloud = groups[0].rows
+    #expect(cloud.count == 3, "a row it can't read is left out, not the view")
+    #expect(cloud.map(\.text) == ["chatgpt@cloud → Reviewer", "Any assistant → any bot", "x → any bot"])
+    #expect(cloud.map(\.levelTitle) == ["Read only", "Auto", "Deny"], "an unknown level reads as Deny")
+    #expect(groups[1].rows.map(\.text) == ["Any session → any bot"])
+    #expect(groups[2].rows.map(\.text) == ["Laptop agent → any bot", "k2 → any bot"])
+    #expect(groups[2].rows.map(\.levelTitle) == ["Allow", "Ask for every request"])
+    #expect(groups[3].network == "n1" && groups[3].rows.map(\.levelTitle) == ["Delivered", "Auto"], "a mailbox row's allow says delivered")
+    // An older host sends none; a table that isn't one never drops the view.
+    #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false}"#.utf8)).accessRules == nil)
+    #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false,"accessRules":7}"#.utf8)).accessRules?.groups == [])
+}

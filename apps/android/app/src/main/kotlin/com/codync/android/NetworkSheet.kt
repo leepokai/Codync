@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.AccessGroup
 import com.codync.android.core.NetworkComputer
 import com.codync.android.core.NetworkInfo
 import com.codync.android.core.NetworkRule
@@ -37,8 +38,9 @@ import com.kyant.shapes.Capsule
 
 /**
  * The paired computer's networks, read-only (iOS `NetworkSheet`): in each, the computers with the bots each offers
- * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access); and
- * whether cloud assistants may reach its bots. Other changes are made on a computer.
+ * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access);
+ * whether cloud assistants may reach its bots; and who else may reach it (cloud assistants, sessions, apps). Other changes
+ * are made on a computer.
  */
 @Composable internal fun NetworkSheet(view: NetworkView, store: AppStore) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Network))
@@ -82,6 +84,7 @@ import com.kyant.shapes.Capsule
             if (view.assistantsAvailable) CardSection(footer = "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                 row { ValueRow("Cloud assistants", if (view.assistants) "On" else "Off") }
             }
+            AccessRulesCards(view.accessRules)
         }
     }
 }
@@ -100,6 +103,25 @@ import com.kyant.shapes.Capsule
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(session.title ?: session.address, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * The access rules for cloud assistants, sessions and apps, read-only (the table is changed on the computer); other
+ * computers' rows show in each network's own card above. The note closes the last group.
+ */
+@Composable private fun AccessRulesCards(groups: List<AccessGroup>) {
+    val shown = groups.filter { it.kind != "computer" && it.rows.isNotEmpty() }
+    val translate = translator()
+    for ((index, group) in shown.withIndex()) {
+        CardSection(group.title, if (index == shown.lastIndex) "Change these on the computer." else null) {
+            for (rule in group.rows) row {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
+                    Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
+                }
+            }
         }
     }
 }

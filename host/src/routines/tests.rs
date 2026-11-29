@@ -210,3 +210,31 @@ fn a_pause_that_lands_after_a_resume_does_not_cancel_the_resumed_run() {
         runs.runs.len()
     );
 }
+
+/// Greptile on this branch (#587): `cancel_queued` leaves out a run working in the bot's box, so a pause kept it
+/// pending and it started on resume, spending usage the switch promised not to spend. A pause cancels every active
+/// run it captured: the boxed one, and one still pending for its next trigger.
+#[test]
+fn a_pause_cancels_a_run_working_in_a_box() {
+    let (store, routines) = seeded();
+    let mut boxed = new_run(&routine(), Value::Null, None);
+    boxed.boxed = true;
+    boxed.status = Status::Running;
+    let pending = new_run(&routine(), Value::Null, None);
+    let (boxed_id, pending_id) = (boxed.id.clone(), pending.id.clone());
+    routines
+        .change(&store, |s| {
+            s.runs.extend([boxed, pending]);
+            Ok(())
+        })
+        .unwrap();
+
+    routines.cancel_ids_for_pause(&store, &routines.active_ids("bot")).unwrap();
+
+    let runs = routines.state.locked();
+    let boxed = runs.runs.iter().find(|r| r.id == boxed_id).expect("the boxed run is still listed");
+    assert!(boxed.status == Status::Cancelled, "a paused bot's boxed run stays active and starts on resume");
+    assert_eq!(boxed.detail.as_deref(), Some("the bot is paused"), "the timeline says why the boxed run ended");
+    let pending = runs.runs.iter().find(|r| r.id == pending_id).expect("the pending run is still listed");
+    assert!(pending.status == Status::Cancelled, "a paused bot's pending run stays active and starts on resume");
+}

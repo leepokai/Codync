@@ -40,17 +40,16 @@ struct SettingsView: View {
             CardSection("Notifications", footer: "Get a result summary, a request for input, or a failure notice. Notification previews follow your iOS settings.") {
                 notificationsRow
                 Toggle(isOn: Binding(get: { iconBadge }, set: { app.setIconBadge($0) })) { Text(L10n.tr("Unread count on app icon")).foregroundStyle(Palette.text) }
-                    .toggleStyle(.row)
+                    .toggleStyle(.codync)
             }
 
             CardSection(footer: "Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.") {
                 HStack(spacing: 4) {
                     Text(L10n.tr("Share usage analytics")).lineLimit(1).layoutPriority(1)
                     IconButton("About usage analytics", systemImage: "info.circle") { aboutAnalytics = true }
-                    Spacer(minLength: 8)
-                    Toggle(L10n.tr("Share usage analytics"), isOn: Binding(get: { analyticsEnabled }, set: { Analytics.shared.setEnabled($0) }))
-                        .toggleStyle(.row)
-                        .labelsHidden()
+                    Toggle(isOn: Binding(get: { analyticsEnabled }, set: { Analytics.shared.setEnabled($0) })) { EmptyView() }
+                        .toggleStyle(.codync)
+                        .accessibilityLabel(L10n.tr("Share usage analytics"))
                 }
             }
 

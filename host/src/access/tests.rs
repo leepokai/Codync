@@ -112,6 +112,37 @@ fn the_older_switch_puts_the_cloud_rows_aside_and_brings_them_back() {
     assert!(load(&s).contains(&Row::new("cloud:*", "*", ON)), "the next account starts at the default, asked again");
 }
 
+/// What an app's editor sends back: the whole table as `networkView` shows it, catch-alls included.
+fn save_as_shown(s: &Store, extra: Option<Row>) {
+    change(s, |rows| {
+        for (from, level) in [("cloud:*", Level::Deny), ("session:*", Level::Auto)] {
+            if !rows.iter().any(|r| r.from == from && r.is_catch_all()) {
+                rows.push(Row::new(from, ANY, level));
+            }
+        }
+        rows.extend(extra);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_table_saved_as_shown_keeps_the_older_switch_working() {
+    let s = store();
+    save_as_shown(&s, Some(Row::new("session:*", "b1", Level::Ask)));
+    set_assistants(&s, true).unwrap();
+    assert!(assistants_on(&s), "the shown deny catch-all doesn't shadow on");
+    let cloud: Vec<Row> = load(&s).into_iter().filter(|r| r.kind() == Kind::Cloud).collect();
+    assert_eq!(cloud, [Row::new("cloud:*", ANY, ON)]);
+
+    set_open_to_cloud(&s, "b2", false).unwrap();
+    save_as_shown(&s, None);
+    let before = load(&s);
+    set_assistants(&s, false).unwrap();
+    set_assistants(&s, true).unwrap();
+    assert_eq!(load(&s), before, "off and on again after a save: nothing doubled or brought back");
+}
+
 #[test]
 fn a_bots_switch_is_one_row_and_the_box_of_threads_is_never_open() {
     let s = store();

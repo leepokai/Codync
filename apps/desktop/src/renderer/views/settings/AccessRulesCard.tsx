@@ -22,6 +22,8 @@ export function AccessRulesCard({ store, disabled, add, save }: { store: BotStor
   const tr = useTr()
   useModel(store)
   const groups = readAccessGroups(store.network?.accessRules)
+  // Cloud rows above Deny apply only while this computer is in the account: the host refuses them otherwise.
+  const fixed = (kind: string) => disabled || (kind === 'cloud' && !store.network?.assistantsAvailable)
   return (
     <>
       {groups
@@ -31,16 +33,20 @@ export function AccessRulesCard({ store, disabled, add, save }: { store: BotStor
             key={g.kind}
             title={accessGroupTitles[g.kind]}
             footer={FOOTERS[g.kind]}
-            accessory={g.kind === 'app' ? null : <IconButton title="Add rule" icon="plus" disabled={disabled} onClick={() => add(g.kind as NewRuleFor)} />}
+            accessory={g.kind === 'app' || fixed(g.kind) ? null : <IconButton title="Add rule" icon="plus" onClick={() => add(g.kind as NewRuleFor)} />}
           >
             {g.rows.map((row, i) => (
               <HStack key={`${row.from}→${row.to}`} gap={4} className="settings-row settings-appear">
                 <Text grow truncate>{accessRowLine(row, tr)}</Text>
-                <ChoicePicker
-                  selection={row.access}
-                  options={(row.levels?.length ? row.levels : g.levels).map((l) => ({ id: l, label: levelLabel(l, row) }))}
-                  onChange={(level: AccessLevel) => save(accessTable(changedRow(groups, g.kind, i, level)))}
-                />
+                {fixed(g.kind) ? (
+                  <Text tone="secondary">{tr(levelLabel(row.access, row))}</Text>
+                ) : (
+                  <ChoicePicker
+                    selection={row.access}
+                    options={(row.levels?.length ? row.levels : g.levels).map((l) => ({ id: l, label: levelLabel(l, row) }))}
+                    onChange={(level: AccessLevel) => save(accessTable(changedRow(groups, g.kind, i, level)))}
+                  />
+                )}
                 {isCatchAll(row) || g.kind === 'app' ? null : (
                   <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => save(accessTable(changedRow(groups, g.kind, i, null)))} />
                 )}

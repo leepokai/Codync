@@ -18,7 +18,7 @@ export interface McpClient {
   id: string
   label: string
   access: McpLevel
-  /** It may run routines and workflows (with Full access); false from a host before the switch. */
+  /** It may run routines and workflows (with Allow); false from a host before the switch. */
   runs: boolean
   createdAt: number
   expiresAt: number

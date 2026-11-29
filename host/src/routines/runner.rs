@@ -243,12 +243,10 @@ impl Routines {
         Ok(())
     }
 
-    /// The bot's Stop: cancels the runs queued behind its turn. A retry waiting for later isn't queued yet, so
-    /// it stays (pausing or deleting the routine cancels it); so does a run in the box, which the box's own Stop
-    /// stops, and a webhook delivery, which its sender was already told was taken.
-    /// Cancels the pending runs named in `ids`. A run that is not named stays, including one admitted after a resume
-    /// while a pause notification was still waiting. A retry that is waiting for later, a boxed run, and a webhook
-    /// delivery stay even when named: Stop and a pause do not take those back.
+    /// The bot's Stop, for the runs named in `ids`: cancels the pending ones. A run that is not named stays,
+    /// including one admitted after a resume while a pause notification was still waiting. A retry waiting for
+    /// later, a boxed run and a webhook delivery stay even when named: Stop does not take those back, while a pause
+    /// does (`cancel_for_pause`, `cancel_ids_for_pause`).
     pub fn cancel_queued(&self, store: &Store, ids: &[String]) -> Result<()> {
         if ids.is_empty() {
             return Ok(());

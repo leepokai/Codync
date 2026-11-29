@@ -525,6 +525,10 @@ impl Actor {
                         tracing::error!(error = format!("{error:#}"), run = run.id, "couldn't record the paused run");
                     }
                 }
+                // A run completed just above can still schedule a retry in the instant a pause is being saved: retry
+                // creation and this cancellation are not one transaction, so that retry can outlive the ids captured
+                // with the flag. It spends nothing while the bot is paused (the scheduler refuses a paused bot) and
+                // the next pause or resume ends it; closing it properly means one transaction for both.
                 if let Err(error) = self.hub.routines.cancel_ids_for_pause(&self.hub.store, &paused_runs) {
                     tracing::error!(error = format!("{error:#}"), "couldn't cancel a paused bot's routine runs");
                 }

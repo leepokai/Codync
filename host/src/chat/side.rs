@@ -82,6 +82,10 @@ async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str
     crate::chat::oneshot::one_shot_with(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), tools).await
 }
 
+/// What the user is told when they ask a paused bot a side question: nothing was spent, and nothing is retried when
+/// the bot is resumed (a side question belongs to the moment it is asked).
+const PAUSED: &str = "The side question was not answered: the bot is paused. Ask again after you resume it.";
+
 /// What the user is told when the bot's harness can't open a session without tools.
 const NEEDS_CLAUDE: &str =
     "Side questions need a bot on Claude Code: it is the only agent Codync can open without tools.";
@@ -92,6 +96,12 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     let cfg = cfg.clone();
     let question = question.to_owned();
     let quote = quote.map(str::to_owned);
+    // Paused, or a pause transaction that has already closed admission: the question would spend, so it is not
+    // started at all, and the user hears why.
+    if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
+        notice(hub.as_ref(), &cfg, PAUSED, NoticeStyle::Info);
+        return;
+    }
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
@@ -106,6 +116,11 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
             ),
             Err(error) if error.downcast_ref::<crate::chat::oneshot::ToolsCannotBeOff>().is_some() => {
                 (NEEDS_CLAUDE.to_owned(), NoticeStyle::Info, crate::analytics::SideOutcome::Unsupported)
+            }
+            // A pause that landed while the agent or its session was set up: it spent nothing, and the notice says so
+            // instead of reporting the bot's agent as failed.
+            Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => {
+                (PAUSED.to_owned(), NoticeStyle::Info, crate::analytics::SideOutcome::Paused)
             }
             Err(error) => {
                 tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "side question failed");

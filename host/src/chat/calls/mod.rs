@@ -364,7 +364,7 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
         .collect();
     lines.reverse();
     let body = lines.join("\n");
-    // Paused: titling spends, so the call keeps its line until the bot is resumed.
+    // Paused: titling spends, so the call keeps its line (nothing retries the title on a resume).
     if hub.paused(&cfg.id) {
         return Ok(());
     }

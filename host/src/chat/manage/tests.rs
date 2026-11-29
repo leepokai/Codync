@@ -135,10 +135,31 @@ fn a_card_lists_the_routines_before_the_instructions() {
         describe(
             &Store::open(std::path::Path::new(":memory:")).unwrap(),
             &fields,
-            &["• Scan (Every 30 minutes): Scan it".into()]
+            &["• Scan (Every 30 minutes): Scan it".into()],
+            false
         ),
         "Name: Scout\nRoutines:\n• Scan (Every 30 minutes): Scan it\nInstructions:\nWatches the repo."
     );
+}
+
+/// A model change clears the settings the old model had (`hub::patch`), so the card says so and the target's
+/// timeline records the reset the manager never named.
+#[tokio::test]
+async fn a_model_change_cards_and_records_the_settings_it_clears() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    hub.update_bot(&json!({"id": "dev", "modelOptions": {"effort": "low"}})).unwrap();
+    let fields = setup_patch(&json!({"model": "sonnet"}), &[]).unwrap();
+    let card = describe(&hub.store, &fields, &[], true);
+    assert!(card.contains("Model settings: default (a model change clears the saved ones)"), "{card}");
+    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "model": "sonnet"})).await.unwrap();
+    assert!(hub.store.bot("dev").unwrap().unwrap().config.model_options.is_empty(), "the old model's effort is gone");
+    let timeline: Vec<String> =
+        notices(&hub, "dev").iter().map(|v| v.as_str().unwrap_or_default().to_owned()).collect();
+    let timeline = timeline.join("\n");
+    assert!(timeline.contains("modelOptions: effort=low -> default (the model changed)"), "{timeline}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// #395: a manager sets a bot's model settings (effort…) the way it sets its model; a card shows them. Checking a
@@ -158,7 +179,7 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     let fields =
         setup_patch(&json!({"model": "opus", "modelOptions": {"effort": "high", "fast": "true"}}), &[]).unwrap();
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-    assert_eq!(describe(&store, &fields, &[]), "Model: opus\nModel settings: effort high, fast true");
+    assert_eq!(describe(&store, &fields, &[], false), "Model: opus\nModel settings: effort high, fast true");
     assert_eq!(model_after(&fields, Some("sonnet")), Some("opus"), "checked against the new model");
     let options_only = setup_patch(&json!({"modelOptions": {"effort": "high"}}), &[]).unwrap();
     assert_eq!(model_after(&options_only, Some("sonnet")), Some("sonnet"), "against the bot's own");
@@ -332,7 +353,7 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
     fields.insert("model".into(), after.model.clone().into());
     fields.insert("modelOptions".into(), json!(after.model_options));
     fields.insert("fallbacks".into(), json!(after.fallbacks));
-    audit_change(&hub, &source, &before, &after, &fields, 0);
+    audit_change(&hub, &source, &before, &after, &fields, 0, false);
 
     let notes = notices(&hub, "dev");
     let timeline = notes.iter().filter_map(|n| n.as_str()).collect::<Vec<_>>().join("\n");
@@ -372,7 +393,7 @@ fn a_config_change_keeps_names_and_private_models_off_the_analytics_event() {
     );
 
     // A routines-only change is a change too: the event names `routines` and nothing of the routines themselves.
-    audit_change(&hub, &source, &before, &before, &Map::new(), 2);
+    audit_change(&hub, &source, &before, &before, &Map::new(), 2, false);
     let sent = crate::analytics::queued_for_test(&hub);
     let event = sent.iter().find(|e| e["event"] == "bot_config_changed").expect("the routines change is captured");
     assert!(

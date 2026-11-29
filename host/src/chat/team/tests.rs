@@ -121,6 +121,33 @@ impl Fixture {
         self.prompts_of("b")
     }
 
+    /// A bot of its own whose agent takes a steered message into its running turn (`steer_agent.py`), started with
+    /// `args` (as in `steer 30 2`: a turn that waits 30 s, answering a steer two seconds later).
+    fn steerable(&self, args: &str) -> String {
+        let id = format!("s-{}", uuid::Uuid::new_v4());
+        let cwd = self.dir.join(&id);
+        std::fs::create_dir_all(&cwd).unwrap();
+        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/steer_agent.py");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": id, "name": id, "backend": "fixture", "cwd": cwd,
+            "command": format!("{} {args}", codync_agent::shell::python(&agent)),
+            "notify": false, "permission": "ask", "maxThreads": 1,
+        }))
+        .unwrap();
+        self.hub.store.save_bot(&cfg).unwrap();
+        self.hub.spawn_bot(cfg);
+        id
+    }
+
+    /// What `bot`'s fixture agent was asked so far, by ACP method.
+    fn asked(&self, bot: &str, method: &str) -> usize {
+        std::fs::read_to_string(self.dir.join(bot).join("requests.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| serde_json::from_str::<Value>(line).is_ok_and(|request| request["method"] == method))
+            .count()
+    }
+
     /// The user-visible replies in `bot`'s chat.
     fn finals(&self, bot: &str) -> Vec<String> {
         let history = self.hub.store.history(bot, i64::MAX, 200).unwrap();
@@ -806,6 +833,38 @@ async fn a_failed_row_read_lets_the_queued_batch_run() {
     drop(db);
     f.until(|| f.idle("b")).await;
     assert_eq!(f.prompts_of("b").len(), 2, "a read error does not drop the batch");
+    f.shutdown().await;
+}
+
+/// #537, third guard: the agent's answer to a steer reaches the actor after the user deletes the bot. The answer
+/// travels from the agent's own task, not the command channel, so the `Shutdown` `Hub::delete_bot` sends can be
+/// handled after it, and `steered` ran `user_message_started` with no row check: it put back the hop-limit entry the
+/// delete just dropped, one entry per create/delete cycle in a long-lived host. The steer path checks the row too, as
+/// the send path and the batch start do.
+///
+/// The delete's two writes are made here, as in the batch start's test: `store.delete_bot` and `team.forget`, without
+/// the `Shutdown` that would race the answer. The answer comes two seconds after the agent gets the steer, so the
+/// delete lands first; the turn ends only after it, which says the answer was handled.
+#[tokio::test]
+async fn a_steers_answer_handled_after_the_delete_leaves_no_entry() {
+    let f = Fixture::new();
+    let bot = f.steerable("steer 30 2");
+    f.send_to(&bot, "first").await;
+    f.until(|| f.asked(&bot, "session/prompt") == 1).await;
+    // The message the user steers into that turn, waiting behind it.
+    let lane = Lane::main(&bot);
+    let queued = f.hub.add_entry(&lane, EntryKind::User, f.hub.store.max_turn(&bot) + 1, &json!({"text": "second"}));
+    let entry = queued.unwrap();
+    f.hub.send_cmd(&bot, Cmd::Send { lane, entry_id: entry.id.clone(), text: "second".into() }).unwrap();
+    f.hub.send_cmd(&bot, Cmd::Steer { entry_id: entry.id }).unwrap();
+    // The agent has the steer: the delete's writes run before it answers.
+    f.until(|| f.asked(&bot, "_session/steering") == 1).await;
+    f.hub.store.delete_bot(&bot).unwrap();
+    f.hub.team.forget(&bot);
+    assert!(!f.hub.team.tracked(&bot));
+    // The answer was taken into the turn, which then ended: `Shutdown` never ran.
+    f.until(|| f.idle(&bot)).await;
+    assert!(!f.hub.team.tracked(&bot), "a steer answered after the delete leaves no hop-limit entry");
     f.shutdown().await;
 }
 

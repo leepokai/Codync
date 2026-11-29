@@ -143,6 +143,11 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
+    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// its reply, for the bot's dreaming as its own chat's turns are.
+    Dream(crate::chat::naming::Turn),
+    /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.
+    DreamRecount,
     Shutdown,
 }
 

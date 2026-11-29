@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { devClerkSecretKey, sandboxCloudMode, sandboxLabel, sandboxName, sandboxPorts } from './dev-sandbox.ts'
+import { devClerkSecretKey, orphanTestAccounts, sandboxCloudMode, sandboxLabel, sandboxName, sandboxPorts } from './dev-sandbox.ts'
 
 test('sandbox ports skip the ones other sandboxes hold and never reach Codync or Codync Dev', () => {
   const ports = sandboxPorts([19300, 19302])
@@ -31,4 +31,18 @@ test('a sandbox uses the dev cloud only when asked, and its own on a branch that
   assert.equal(mode({ localCloud: true }), 'local')
   assert.equal(mode({ changesCloud: true, cloud: true }), 'dev')
   assert.equal(mode({ changesCloud: true, windows: true }), 'off')
+})
+
+test('only sandbox test accounts no sandbox folder here owns are orphans', () => {
+  const users = [
+    { id: 'kept', emails: ['sandbox-feat-x+clerk_test@example.com'] },
+    { id: 'kept-case', emails: ['sandbox-fix-y+clerk_test@example.com'] },
+    { id: 'orphan', emails: ['sandbox-gone+clerk_test@example.com'] },
+    { id: 'person', emails: ['someone@example.com'] },
+    { id: 'mixed', emails: ['sandbox-gone2+clerk_test@example.com', 'someone@example.com'] },
+    { id: 'lookalike', emails: ['sandbox-a+clerk_test@example.com.evil.dev'] },
+    { id: 'other-test', emails: ['me+clerk_test@example.com'] },
+    { id: 'no-email', emails: [] },
+  ]
+  assert.deepEqual(orphanTestAccounts(users, ['feat-x', 'Fix-Y']).map((u) => u.id), ['orphan'])
 })

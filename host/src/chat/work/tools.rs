@@ -9,6 +9,7 @@ use super::{MAX_BRIEF, MAX_HOPS, MAX_TITLE, MAX_WAITING, dispatch, recall, sourc
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::mcp::ChatOf;
 use crate::store::now_ms;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,7 @@ pub const TOOLS: [&str; 7] =
     ["add_task", "steer_task", "tell_task", super::ask::TOOL, super::ask_chat::ANSWER, "work_status", "recall_task"];
 
 /// A thread can't do what only makes sense from the chat. `what`: the tool, as the refusal names it.
-pub fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
+fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
     if hub.store.bot(bot)?.is_some_and(|row| row.config.is_thread()) {
         let properties = json!({"tool": what});
         analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
@@ -45,9 +46,9 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
 }
 
 /// The `chat` server's tools a thread neither lists (`mcp::chat_tools`) nor may call: `send_message` (its last message
-/// is its report), `react` (it answers no chat message), and what changes the bot, its skills or its box. What asks
-/// the user or shares with them goes to the thread's actor, which posts it in the bot's chat.
-pub fn chat_only(name: &str) -> bool {
+/// is its report), `react` (it answers no chat message, but see [`thread_may`]), and what changes the bot, its skills
+/// or its box. What asks the user or shares with them goes to the thread's actor, which posts it in the bot's chat.
+fn chat_only(name: &str) -> bool {
     use crate::chat::{fallbacks, profile, reactions, skills};
     ["send_message", reactions::TOOL, skills::TOOL].contains(&name)
         || TOOLS.contains(&name)
@@ -55,9 +56,15 @@ pub fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Refuses a thread a call to a [`chat_only`] tool.
+/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, a thread's none of the
+/// [`chat_only`] ones but `react` for a group reply thread, which answers its room's messages.
+pub fn thread_may(chat: ChatOf, name: &str) -> bool {
+    chat == ChatOf::Bot || !chat_only(name) || (chat == ChatOf::Room && name == crate::chat::reactions::TOOL)
+}
+
+/// Refuses a thread a call to a tool its `chat` server doesn't list ([`thread_may`]).
 pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
-    if chat_only(name) { refuse_in_thread(hub, bot, name) } else { Ok(()) }
+    if thread_may(ChatOf::of(bot), name) { Ok(()) } else { refuse_in_thread(hub, bot, name) }
 }
 
 pub fn tools() -> Vec<Value> {
@@ -67,7 +74,7 @@ pub fn tools() -> Vec<Value> {
             "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that sees nothing of this chat, and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
             "inputSchema": {"type": "object", "properties": {
                 "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
-                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like."},
+                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
                 "after": {"type": "string", "description": "The id of a task that is working or waiting: this one is done after it, in the same thread, knowing what that one did. For more of the same work."},
                 "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself, e.g. to build on what the task before it left there. worktree: in a git worktree of its own from the last commit, away from the user's checkout, e.g. when it edits code the user may be touching. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
@@ -76,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "steer_task",
-            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
+            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now (once this turn ends); one that follows another (after) stops following it and starts in a thread of its own; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. A task that still waits comes back with a note saying why. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "The task's id."},
                 "how": {"type": "string", "enum": ["first", "now", "replace", "stop"]},
@@ -337,7 +344,13 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let properties = json!({"how": how, "by": "bot"});
     analytics::capture(hub, Event::WorkSteered, properties.as_object().cloned().unwrap_or_default());
     let status = tasks::load(&hub.store, bot).iter().find(|i| i.id == id).map(|i| i.status);
-    Ok(json!({"taskId": id, "status": status}))
+    let mut answer = json!({"taskId": id, "status": status});
+    if how == Steer::Now
+        && let Some(note) = steer::still_waits(hub, bot, id)
+    {
+        answer["note"] = note.into();
+    }
+    Ok(answer)
 }
 
 fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
@@ -441,6 +454,15 @@ mod tests {
         assert!(placed(Some(PlaceChoice::Here), FolderKind::Project, &repo, true).1.is_some(), "after: where it was");
         assert_eq!(placed(None, FolderKind::Project, &repo, false), (None, None), "the mode decides");
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn a_brief_carries_the_steps_the_users_own_instructions_require() {
+        let steps = "with the steps the user's own instructions require for it";
+        let add_task = tools().into_iter().find(|tool| tool["name"] == "add_task").expect("add_task");
+        let brief = add_task["inputSchema"]["properties"]["brief"]["description"].as_str().expect("a description");
+        assert!(brief.contains(steps), "{brief}");
+        assert!(crate::chat::work::prompts::BRIEF.contains(steps));
     }
 
     #[test]

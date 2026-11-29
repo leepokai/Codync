@@ -2,7 +2,8 @@
 //! server's `list_team` shows every bot's setup and routines, `create_bot` adds a bot that manages the team too, and
 //! `update_bot` changes a bot, the manager itself included. Under Ask each change waits on an approval card that
 //! shows all of it; under Auto it just happens. Either way a notice in the bot's chat records it. Deleting a bot stays
-//! the user's.
+//! the user's. A bot's threads manage the team as it does; the team lock (`writes.rs`) writes one change at a time
+//! and refuses one whose card has gone stale.
 
 use crate::agent::bot::Cmd;
 use crate::chat::naming::MAX_NAME_CHARS;
@@ -19,6 +20,8 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 mod checks;
+mod writes;
+pub use writes::Writes;
 
 /// How long a change waits for the user's answer on its approval card: less than Codex's MCP tool timeout (300 s;
 /// codex-acp sets none for Codync's servers), which gives up on a call without telling the server.
@@ -154,21 +157,31 @@ pub fn tools() -> Value {
     ])
 }
 
-pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
-    let source = agent_bot(hub, bot)?;
-    if !source.manage_team {
+/// Who manages: `caller`, the session whose turn calls (a bot, or one of its threads), as its bot `bot`. The team
+/// is `bot`'s to change: what a thread creates is its bot's, and it is that bot in `list_team`; the approval card,
+/// the ceiling and the notice are the caller's turn's.
+struct Manager {
+    caller: BotConfig,
+    bot: BotConfig,
+}
+
+pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Result<Value> {
+    let caller = hub.store.bot(caller)?.filter(|r| !r.deleted && !r.config.is_group()).context("unknown bot")?.config;
+    let bot = if caller.is_thread() { agent_bot(hub, caller.owner())? } else { caller.clone() };
+    if !(caller.manage_team && bot.manage_team) {
         bail!("this bot may not manage the team: the user turns that on in its settings");
     }
+    let manager = Manager { caller, bot };
     match name {
         "list_team" => {
             let bots: Vec<Value> = hub
                 .store
                 .bots()?
                 .into_iter()
-                .filter(|b| !b.deleted && !b.config.is_group())
+                .filter(is_member)
                 .map(|b| {
                     let mut setup = setup(hub, &b.config);
-                    setup["you"] = (b.config.id == bot).into();
+                    setup["you"] = (b.config.id == manager.bot.id).into();
                     setup
                 })
                 .collect();
@@ -224,20 +237,28 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 json!({"agent": agent, "models": models, "currentModelId": catalog["currentModelId"], "botModel": bot_model}),
             )
         }
-        "create_bot" => create(hub, &source, args).await,
-        "update_bot" => update(hub, &source, args).await,
+        "create_bot" => create(hub, &manager, args).await,
+        "update_bot" => update(hub, &manager, args).await,
         _ => bail!("unknown manage tool: {name}"),
     }
 }
 
-async fn create(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    let deadline = Instant::now() + APPROVAL_TIMEOUT;
-    let made = hub.store.bots()?.iter().filter(|b| !b.deleted && b.config.created_by.is_some()).count();
+/// Refuses another bot once bots created [`MAX_CREATED`].
+fn check_created(store: &crate::store::Store) -> Result<()> {
+    let made = store.bots()?.iter().filter(|b| !b.deleted && b.config.created_by.is_some()).count();
     if made >= MAX_CREATED {
         bail!(
             "bots already created {MAX_CREATED} of the user's bots: ask the user to delete some or to create this one"
         );
     }
+    Ok(())
+}
+
+async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
+    let source = &manager.bot;
+    let deadline = Instant::now() + APPROVAL_TIMEOUT;
+    check_created(&hub.store)?;
+    // `paused` and the dry-run are update-only: create_bot makes a running bot and checks nothing in advance.
     if !args["paused"].is_null() || !args["validateOnly"].is_null() || !args["dryRun"].is_null() {
         bail!("create_bot has no paused or dry-run: create the bot, then change it with update_bot");
     }
@@ -298,23 +319,35 @@ async fn create(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     .await?;
     fields.insert("backend".into(), cfg.backend.clone().into());
     let name = cfg.name.clone();
-    approve(hub, source, format!("Create bot {name}"), describe(&hub.store, &fields, &lines), deadline).await?;
-    let created = {
-        let hub = hub.clone();
-        tokio::task::spawn_blocking(move || hub.create_bot(cfg)).await??
+    let seen = writes::roster(&hub.store)?;
+    let detail = describe(&hub.store, &fields, &lines);
+    approve(hub, &manager.caller, format!("Create bot {name}"), detail, deadline).await?;
+    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let (created, saved) = {
+        let (hub, bot) = (hub.clone(), source.id.clone());
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut writing = hub.team_writes.lock();
+            let created = hub.create_bot_if(cfg, || {
+                writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
+                check_created(&hub.store)
+            })?;
+            let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
+            let saved = save_routines(&hub, &id, &routines);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, None);
+            Ok((id, saved))
+        })
+        .await??
     };
-    let id = created["id"].as_str().context("the new bot has no id")?;
-    let saved = save_routines(hub, id, &routines);
-    notice(hub, &source.id, &format!("Created bot {name}"));
-    Ok(json!({"bot": setup(hub, &agent_bot(hub, id)?), "routines": saved}))
+    notice(hub, &manager.caller.id, &format!("Created bot {name}"));
+    Ok(json!({"bot": setup(hub, &agent_bot(hub, &created)?), "routines": saved}))
 }
 
-async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
     let id = text(args, "botId")?.context("botId is required")?;
     let target = agent_bot(hub, &id)?;
     let mut fields = setup_patch(args, &target.fallbacks)?;
-    if id == source.id && fields.contains_key("fallbacks") && !source.self_fallbacks {
+    if id == manager.bot.id && fields.contains_key("fallbacks") && !manager.bot.self_fallbacks {
         bail!(crate::chat::fallbacks::SELF_OFF);
     }
     if !args["hidden"].is_null() {
@@ -390,29 +423,46 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         });
     }
     checked?;
+    let seen = writes::Seen::of(hub, &target);
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, source, format!("Change bot {}", target.name), detail, deadline).await?;
+    approve(hub, &manager.caller, format!("Change bot {}", target.name), detail, deadline).await?;
+    let mut changed: Vec<String> =
+        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
+    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let audited_fields = fields.clone();
     // The card can wait minutes, and another change may land while it does: the save hands back the target as it
     // was inside its own lock and as it wrote it, so the audit records that pair and not a re-read a later save
     // would be attributed to.
-    let mut before = target.clone();
-    let mut written = target.clone();
-    let audited_fields = fields.clone();
-    let mut changed: Vec<String> =
-        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
-    if !fields.is_empty() {
-        let hub = hub.clone();
-        let (_, replaced, saved) = tokio::task::spawn_blocking(move || hub.update_bot_returning(&patch)).await??;
-        before = replaced;
-        written = saved;
-    }
-    let saved = save_routines(hub, &id, &routines);
+    let (saved, before, written) = {
+        let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
+        let was = target.clone();
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut writing = hub.team_writes.lock();
+            let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
+            let (mut before, mut written) = (was.clone(), was);
+            if !fields.is_empty() {
+                let mut patch = Value::Object(fields);
+                patch["id"] = id.clone().into();
+                // Again under the save's lock: a change the user makes in a client meanwhile isn't written over.
+                let (_, replaced, wrote) =
+                    hub.update_bot_if_returning(&patch, |row| writing.check_fields(&row.config, &name, &seen, &bot))?;
+                before = replaced;
+                written = wrote;
+            }
+            // ponytail: routines are checked under the team lock, not the routines' own, so a routine the user saves
+            // for this bot in the same instant as this write isn't seen; check inside `Routines::change` if it matters.
+            let saved = save_routines(&hub, &id, &routines);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, Some(from));
+            Ok((saved, before, written))
+        })
+        .await??
+    };
     let routines_saved = saved.iter().filter(|r| r["error"].is_null()).count();
     if routines_saved > 0 {
         changed.push("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &source.id, &format!("Updated {}: {}", before.name, changed.join(", ")));
+        notice(hub, &manager.caller.id, &format!("Updated {}: {}", before.name, changed.join(", ")));
         // The audit trail: the target's own timeline gets who changed what and how it was approved. The
         // analytics event records actor, target and which fields, never the values. A validateOnly check
         // or a refusal never reaches this point.
@@ -420,7 +470,7 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
         if agent_bot(hub, &id).is_ok() {
             // `written` is what this save wrote, not a re-read: an intervening save stays its own change, and
             // the response below still reports the bot as it is now.
-            audit_change(hub, source, &before, &written, &audited_fields, routines_saved);
+            audit_change(hub, &manager.bot, &before, &written, &audited_fields, routines_saved);
         }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
@@ -528,21 +578,29 @@ pub(crate) async fn approve(
     Err(Refused::error("denied", why.to_owned()))
 }
 
+/// Whether `row` is a bot of the team: not a group, nor a thread (its bot's work, not a member of the team).
+fn is_member(row: &crate::store::BotRow) -> bool {
+    !row.deleted && !row.config.is_group() && !row.config.is_thread()
+}
+
+/// A bot of the team.
 fn agent_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
-    hub.store
-        .bot(id)?
-        .filter(|r| !r.deleted && !r.config.is_group())
-        .map(|r| r.config)
-        .ok_or_else(|| anyhow!("unknown bot"))
+    hub.store.bot(id)?.filter(is_member).map(|r| r.config).ok_or_else(|| anyhow!("unknown bot"))
 }
 
 /// A bot's setup and routines, as `list_team` and the changes return it.
 fn setup(hub: &Hub, cfg: &BotConfig) -> Value {
+    let mut setup = fields(cfg);
+    setup["routines"] = hub.routines.list(&cfg.id)["routines"].clone();
+    setup
+}
+
+/// A bot's setup without its routines.
+fn fields(cfg: &BotConfig) -> Value {
     json!({
         "id": cfg.id, "name": cfg.name, "instructions": cfg.description, "agent": cfg.backend, "model": cfg.model,
         "modelOptions": cfg.model_options, "fallbacks": crate::chat::fallbacks::wire(&cfg.fallbacks), "avatarColor": cfg.avatar_color, "avatarShape": cfg.avatar_shape,
         "projects": cfg.projects, "hidden": cfg.hidden, "paused": cfg.paused, "approvals": cfg.permission, "mode": cfg.mode, "manageTeam": cfg.manage_team, "createdBy": cfg.created_by,
-        "routines": hub.routines.list(&cfg.id)["routines"],
     })
 }
 

@@ -697,6 +697,42 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   }
 })
 
+test("grouped by bot, the threads without a bot are one No bot group, whose + starts one with no bot", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  try {
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    const title = `No bot e2e ${Date.now()}`
+    await start.getByRole('textbox').fill(title)
+    await start.getByRole('textbox').press('Enter')
+    await expect(page.locator('.thread-chat')).toBeVisible({ timeout: 20_000 })
+
+    await page.locator('.sidebar-header .computer-filter').click()
+    const byBot = page.getByRole('menuitemradio', { name: 'Group by bot', exact: true })
+    if ((await byBot.getAttribute('aria-checked')) !== 'true') await byBot.click()
+    await page.keyboard.press('Escape')
+    // Every computer's threads without a bot share one group.
+    const list = page.locator('aside.sidebar')
+    const group = list.getByRole('group', { name: 'No bot', exact: true })
+    await expect(group).toHaveCount(1)
+    await expect(group.locator('[data-thread-row]').first()).toHaveAttribute('data-thread-row', title)
+    // Its + starts a thread with no bot.
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(bots).toContainText('No bot')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
 test('a new thread starts with a picture: it opens with the file, read from the thread', async () => {
   const { browser, page } = await attach()
   const name = `Thread files e2e ${Date.now()}`
@@ -813,7 +849,7 @@ test('Settings holds Instructions and Agent first, and Threads at once steps bet
   }
 })
 
-test('a thread waiting on the user gives its seat up: the next task starts, and the first goes on once answered', async () => {
+test('a thread waiting on the user keeps its seat: the next task waits, and starts once the first is done', async () => {
   const { browser, page } = await attach()
   const name = `Work seat e2e ${Date.now()}`
   let botId: string | undefined
@@ -824,20 +860,18 @@ test('a thread waiting on the user gives its seat up: the next task starts, and 
     await addWork(page, botId, 'Goes next', HOLD)
     expect(await statuses(page, botId)).toEqual({ 'Asks first': 'working', 'Goes next': 'waiting' })
 
-    // Its card raised, the first thread gives its seat up and the next task starts beside it.
+    // Its card raised, the first thread keeps its seat: answering it never makes two of one.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-seat'), '')
     const card = page.locator('.permission-card', { hasText: 'Work · Asks first' })
     await expect(card).toBeVisible()
-    await expect.poll(async () => (await statuses(page, botId!))['Goes next']).toBe('working')
     const details = await openDetailsFromCapsule(page)
     await expect(row(details, 'Threads', 'Asks first')).toHaveAttribute('data-work-status', 'needsYou')
-    await expect(row(details, 'Threads', 'Goes next')).toHaveAttribute('data-work-status', 'working')
-    // One seat of one in use: the thread waiting on the user takes none, and no Free row or box is left.
     await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('1 / 1')
     await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
-    await expect(section(details, 'Event box')).toHaveCount(0)
+    await expect(row(details, 'Event box', 'Goes next')).toHaveAttribute('data-work-status', 'waiting')
+    expect((await statuses(page, botId))['Goes next']).toBe('waiting')
 
-    // Answered, it goes on beside the other and reports.
+    // Answered, it reports, and the next takes its seat.
     await card.getByRole('button', { name: 'Allow once' }).click()
     await expect(page.locator('.transcript')).toContainText('Report Asks first')
     await expect(row(details, 'Recent', 'Asks first')).toHaveAttribute('data-work-status', 'done')

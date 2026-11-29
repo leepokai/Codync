@@ -4,12 +4,17 @@ import Foundation
 /// a thread works for, under its bot, under its computer, or not at all.
 public enum ThreadGrouping: String, CaseIterable, Sendable {
     case folder, bot, computer, none
+
+    /// The key of the one group, by bot, of every computer's threads without a bot ("No bot"); the desktop's
+    /// `NO_BOT_GROUP`.
+    public static let noBotGroup = "bot:plain"
 }
 
 /// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
 /// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
-/// routine's runs; a group per bot in the roster's order, which is the bot list's; or one per computer, in the order
-/// the computers come), then the rest. Newest first inside each, or as the sort options say.
+/// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
+/// bot in one; or one per computer, in the order the computers come), then the rest. Newest first inside each, or as
+/// the sort options say.
 public struct ThreadSections<Row> {
     public struct Item: Identifiable {
         public let of: Row
@@ -66,7 +71,7 @@ public struct ThreadSections<Row> {
         }
         // A bot's group keeps the bot list's order, a computer's the computers'; the others come as their newest row.
         let keys = switch grouping {
-        case .bot: roster.map { "bot:\(key($0))" }
+        case .bot: roster.map { Self.botKey(of: $0, key: key, bot: bot) }
         case .computer: roster.map { "computer:\(computer($0))" }
         case .folder, .none: order
         }
@@ -93,6 +98,11 @@ public struct ThreadSections<Row> {
         roster.reduce(0) { $0 + bot($1).work.count { $0.status == .working } }
     }
 
+    /// The key of a bot's group: every computer's box of threads without a bot shares one, "No bot".
+    private static func botKey(of row: Row, key: (Row) -> String, bot: (Row) -> Bot) -> String {
+        bot(row).plain ? ThreadGrouping.noBotGroup : "bot:\(key(row))"
+    }
+
     private static func rank(_ status: WorkTask.Status) -> Int {
         switch status {
         case .working: 0
@@ -105,7 +115,8 @@ public struct ThreadSections<Row> {
                               bot: (Row) -> Bot) -> Group? {
         let task = row.task, owner = bot(row.of)
         switch grouping {
-        case .bot: return Group(key: "bot:\(key(row.of))", kind: .bot, title: owner.name)
+        case .bot: return Group(key: botKey(of: row.of, key: key, bot: bot), kind: .bot,
+                               title: owner.plain ? L10n.tr("No bot") : owner.name)
         case .computer: return Group(key: "computer:\(computer(row.of))", kind: .computer, title: computer(row.of))
         case .none: return nil
         case .folder:

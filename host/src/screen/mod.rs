@@ -37,6 +37,7 @@ mod cua;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
+mod lock;
 mod permissions;
 mod protocol;
 mod signaling;
@@ -46,6 +47,7 @@ pub use computer::{computer, computer_tools};
 pub use helper::serve_helpers;
 #[cfg(target_os = "linux")]
 pub use helper::supervise_linux_helper;
+pub use lock::WAIT;
 pub use viewer::{IceConfig, watch_viewer};
 
 use crate::LockExt;
@@ -57,11 +59,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
-/// How long after its last computer call a bot still counts as "using the computer".
-const AGENT_HOLD: Duration = Duration::from_secs(20);
 /// Lets the UI react to an action before the follow-up screenshot.
 #[cfg(target_os = "linux")]
 const SETTLE: Duration = Duration::from_millis(400);
@@ -72,14 +72,8 @@ const KV_ENABLED: &str = "screen_enabled";
 struct Control {
     /// The device that took over (its key): bots may only look while it has a screen session.
     user: Option<String>,
-    /// The bot using the computer, and when it last did.
-    agent: Option<(String, Instant)>,
-}
-
-impl Control {
-    fn active_agent(&self) -> Option<&str> {
-        self.agent.as_ref().filter(|(_, t)| t.elapsed() < AGENT_HOLD).map(|(b, _)| b.as_str())
-    }
+    /// The session using the computer: the computer lock (`lock.rs`).
+    agent: Option<lock::Holder>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -204,7 +198,7 @@ impl Screen {
             "input": st.input,
             "displays": st.displays,
             "userControl": c.user.is_some(),
-            "agentBot": c.active_agent(),
+            "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
             "computerUse": self.computer_use(),
             "viewers": viewers,
         })

@@ -71,7 +71,6 @@ private struct ModelSheet: View {
                    fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, approvals: $draft,
                    seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
                    notes: notes)
-            .background(Palette.background)
     }
 
     private var notes: [(text: String, tone: Color)] {

@@ -13,6 +13,11 @@ struct ThreadModelChip: View {
     @State private var open = false
     @State private var draft: ThreadSetup.Model
     @State private var saveError: String?
+    /// The pick sent last, until the thread's row shows it: what the next pick is weighed against, so going back to
+    /// the model the row still names is sent too.
+    @State private var sent: ThreadSetup.Model?
+    /// The save sent last: awaited before the next one is weighed, so saves reach the host in the order picked.
+    @State private var saving: Task<Void, Never>?
 
     init(botId: String, task: WorkTask, agent: String) {
         self.botId = botId
@@ -46,7 +51,10 @@ struct ThreadModelChip: View {
                        notes: notes)
         }
         // A switch made elsewhere (another device) shows here unless one is being picked.
-        .onChange(of: saved) { _, fresh in if !open { draft = fresh } }
+        .onChange(of: saved) { _, fresh in
+            if fresh == sent { sent = nil }
+            if !open, sent == nil { draft = fresh }
+        }
         .task(id: draft) { await autosave(draft) }
     }
 
@@ -60,12 +68,20 @@ struct ThreadModelChip: View {
 
     private func autosave(_ draft: ThreadSetup.Model) async {
         try? await Task.sleep(for: .milliseconds(600))
-        guard !Task.isCancelled, draft != saved else { return }
-        do {
-            try await store.setThreadModel(botId: botId, taskId: task.id, model: draft)
-            saveError = nil
-        } catch {
-            if open { saveError = error.localizedDescription } else { store.lastError = error.localizedDescription }
+        guard !Task.isCancelled else { return }
+        await saving?.value
+        guard !Task.isCancelled, draft != (sent ?? saved) else { return }
+        sent = draft
+        let save = Task {
+            do {
+                try await store.setThreadModel(botId: botId, taskId: task.id, model: draft)
+                saveError = nil
+            } catch {
+                sent = nil
+                if open { saveError = error.localizedDescription } else { store.lastError = error.localizedDescription }
+            }
         }
+        saving = save
+        await save.value
     }
 }

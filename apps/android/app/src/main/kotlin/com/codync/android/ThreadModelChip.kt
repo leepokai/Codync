@@ -30,16 +30,27 @@ import java.io.IOException
     val saved = task.model ?: ThreadSetup.Model()
     var draft by remember(botId, task.id) { mutableStateOf(saved) }
     var saveError by remember(botId, task.id) { mutableStateOf<String?>(null) }
+    // The pick sent last, until the thread's row shows it: what the next pick is weighed against, so going back to the
+    // model the row still names is sent too.
+    var sent by remember(botId, task.id) { mutableStateOf<ThreadSetup.Model?>(null) }
     val login = Login(agent, task.loginProfile)
     // A switch made elsewhere (another device) shows here unless one is being picked.
-    LaunchedEffect(saved) { if (!open) draft = saved }
+    LaunchedEffect(saved) {
+        if (saved == sent) sent = null
+        if (!open && sent == null) draft = saved
+    }
     // Keyed on the saved row too (as `ModelChip`): an edit made while the previous switch was still out is sent once it lands.
     LaunchedEffect(draft, online, saved) {
-        if (!online || draft == saved) return@LaunchedEffect
+        if (!online || draft == (sent ?: saved)) return@LaunchedEffect
         delay(600)
-        store.setThreadModel(botId, task.id, draft) { error ->
+        val pick = draft
+        sent = pick
+        store.setThreadModel(botId, task.id, pick) { error ->
             if (error == null) saveError = null
-            else if (open) saveError = error else store.showError(IOException(error))
+            else {
+                if (sent == pick) sent = null
+                if (open) saveError = error else store.showError(IOException(error))
+            }
         }
     }
     // Switching needs the computer, as a bot's model chip does.

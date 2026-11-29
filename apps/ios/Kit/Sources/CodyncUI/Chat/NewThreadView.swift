@@ -31,8 +31,9 @@ public struct NewThreadView: View {
     /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
     @State private var folder: String?
     @State private var browsing = false
-    /// With a bot, the model it runs on: the one the bot's threads start on until one is picked (`botModel`).
-    @State private var botDraft = ThreadSetup.Model(id: nil)
+    /// With a bot, the model picked for it; nil while none is, so it follows the model the bot's threads start on, even
+    /// when that changes on another device.
+    @State private var botPick: ThreadSetup.Model?
     @State private var error: String?
     /// The thread it started, shown in this page's place.
     @State private var started: ThreadTarget?
@@ -90,7 +91,7 @@ public struct NewThreadView: View {
             // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
                 folder = nil
-                botDraft = bot.map { ThreadSetup.Model(of: $0.bot.threadsAgent) } ?? ThreadSetup.Model(id: nil)
+                botPick = nil
             }
     }
 
@@ -202,7 +203,12 @@ public struct NewThreadView: View {
 
     /// With a bot, the model it runs on in place of the one its threads start on; nil while it is that one.
     private var botModel: ThreadSetup.Model? {
-        bot.flatMap { botDraft == ThreadSetup.Model(of: $0.bot.threadsAgent) ? nil : botDraft }
+        bot.flatMap { bot in botPick.flatMap { $0 == ThreadSetup.Model(of: bot.bot.threadsAgent) ? nil : $0 } }
+    }
+
+    /// With a bot, the model its chip shows and its panel edits: the one picked, else its threads'.
+    private var botShown: ThreadSetup.Model {
+        botPick ?? bot.map { ThreadSetup.Model(of: $0.bot.threadsAgent) } ?? ThreadSetup.Model(id: nil)
     }
 
     /// With a bot, the model it runs on: its threads' until one is picked, on the agent and login they start on (in
@@ -212,13 +218,14 @@ public struct NewThreadView: View {
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: box.agentRegistry(agent.backend), size: 16)
-                Text(botDraft.id ?? L10n.tr("Default"))
+                Text(botShown.id ?? L10n.tr("Default"))
             }
         }
         .buttonStyle(PressScale())
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
-            ModelPanel(backend: agent.backend, loginProfile: agent.loginProfile, model: $botDraft.id, options: $botDraft.options,
+            ModelPanel(backend: agent.backend, loginProfile: agent.loginProfile, model: Binding(get: { botShown.id }, set: { botPick = ThreadSetup.Model(id: $0) }),
+                       options: Binding(get: { botShown.options }, set: { botPick = ThreadSetup.Model(id: botShown.id, options: $0) }),
                        seats: box.readySeats(on: agent.login).filter { $0.login == agent.login }, pickSeat: { _ in })
                 .environment(box)
         }

@@ -20,7 +20,7 @@ Every call has a principal (`clients::Principal`):
 |---|---|---|---|
 | An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: Auto) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
 | A session on this computer | `codync-host mcp network` without a token | `mcpLocalAccess`, Auto | every bot; threads, routines, workflows |
-| A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<client>`, so one never sees another's threads; the audit files them all under `cloud` | `mcpCloudAccess`, Auto | only bots with Reachable by cloud assistants on |
+| A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<sha256 of the client>`, so one never sees another's threads; the audit files them all under `cloud` | `mcpCloudAccess`, Auto | only bots with Reachable by cloud assistants on |
 
 Every principal is also held to the computer's maximum (`mcpMaxAccess`, Auto). Every default is Auto, never Full:
 Full is only ever given by hand. A token lasts 30 days by default and

@@ -378,9 +378,11 @@ pub fn local(store: &Store, token: Option<&str>) -> Result<Principal> {
 /// assistant never sees or steers another's threads. The computer's cloud level applies to each.
 pub fn cloud_app(store: &Store, client: Option<&str>) -> Principal {
     let mut p = cloud(store);
-    if let Some(client) = client.map(|c| codync_agent::acp::truncate(c, 200)) {
-        p.id = format!("{CLOUD}:{client}");
-        p.via = Some(client);
+    if let Some(client) = client {
+        // A digest of the whole client id: two ids alike in their first 200 characters stay apart, and no app's
+        // uuid can ever equal it.
+        p.id = format!("{CLOUD}:{}", hash(client));
+        p.via = Some(codync_agent::acp::truncate(client, 200));
     }
     p
 }

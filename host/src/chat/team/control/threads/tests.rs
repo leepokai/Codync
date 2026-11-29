@@ -84,13 +84,23 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     cloud.scopes.push(Scope::AllThreads);
     assert_eq!(titles(&call(&hub, &cloud, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     // Each connected cloud assistant has its own threads: another one never sees them.
-    put_task(&hub, "box", "plain-gpt", "thread-5", Some(("cloud:chatgpt", Level::Auto)), json!({"backend": "codex"}));
+    put_task(
+        &hub,
+        "box",
+        "plain-gpt",
+        "thread-5",
+        Some((clients::cloud_app(&hub.store, Some("chatgpt")).id.as_str(), Level::Auto)),
+        json!({"backend": "codex"}),
+    );
     let gpt = clients::cloud_app(&hub.store, Some("chatgpt"));
     assert_eq!(titles(&call(&hub, &gpt, "thread_list", &json!({})).await.unwrap()), ["plain-gpt"]);
     let claude = clients::cloud_app(&hub.store, Some("claude"));
     assert_eq!(titles(&call(&hub, &claude, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     let read = json!({"botId": "box", "taskId": "plain-gpt"});
     assert_eq!(refused(&hub, &claude, "thread_read", read).await, Code::NotFound);
+    let long = "x".repeat(300);
+    let alike = clients::cloud_app(&hub.store, Some(&format!("{long}a")));
+    assert_ne!(alike.id, clients::cloud_app(&hub.store, Some(&format!("{long}b"))).id, "never cut to a shared prefix");
     // A bot hidden since takes its threads along, even for an app that has their ids.
     hub.store.save_bot(&BotConfig { hidden: true, ..closed }).unwrap();
     assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({})).await.unwrap()), ["plain-mine"]);

@@ -69,15 +69,21 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     let token: Arc<str> = token.trim().into();
     let bot: Arc<str> = bot.into();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    // Requests run side by side (a manage approval can take minutes); their replies share stdout.
-    let (replies, mut outbox) = mpsc::unbounded_channel::<Value>();
+    // Requests run side by side (a manage approval can take minutes); their replies share stdout. A read of the
+    // session's mailbox is acknowledged once its reply is written (`Ack`), so mail a dead agent never got comes back.
+    let (replies, mut outbox) = mpsc::unbounded_channel::<(Value, Option<Ack>)>();
+    let writer_token = token.clone();
     tokio::spawn(async move {
         let mut out = tokio::io::stdout();
-        while let Some(msg) = outbox.recv().await {
+        while let Some((msg, ack)) = outbox.recv().await {
             let mut line = serde_json::to_vec(&msg)?;
             line.push(b'\n');
             out.write_all(&line).await?;
             out.flush().await?;
+            if let Some(Ack { params, body }) = ack {
+                let token = writer_token.clone();
+                tokio::spawn(async move { send(port, &token, Server::Network, &params, body).await });
+            }
         }
         anyhow::Ok(())
     });
@@ -134,29 +140,33 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     if first && matches!(server, Server::Network) && push::wanted(&agent, |k| std::env::var_os(k)) {
                         tokio::spawn(push::run(port));
                     }
-                    Ok(json!({
+                    let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")},
                         "instructions": instructions,
-                    }))
+                    });
+                    Ok((info, None))
                 }
-                "ping" => Ok(json!({})),
-                "tools/list" => Ok(match server {
-                    Server::Computer => computer_tools(port, &token).await,
-                    _ => json!({"tools": available_tools}),
-                }),
+                "ping" => Ok((json!({}), None)),
+                "tools/list" => Ok((
+                    match server {
+                        Server::Computer => computer_tools(port, &token).await,
+                        _ => json!({"tools": available_tools}),
+                    },
+                    None,
+                )),
                 "tools/call" => Ok(match server {
                     Server::Network => {
                         network_call(port, &token, client.get().map_or("", String::as_str), params).await
                     }
-                    _ => call(port, &token, &bot, params, server).await,
+                    _ => (call(port, &token, &bot, params, server).await, None),
                 }),
                 method => Err(json!({"code": -32601, "message": format!("unknown method {method}")})),
             };
             let _ = replies.send(match reply {
-                Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                Err(error) => json!({"jsonrpc": "2.0", "id": id, "error": error}),
+                Ok((result, ack)) => (json!({"jsonrpc": "2.0", "id": id, "result": result}), ack),
+                Err(error) => (json!({"jsonrpc": "2.0", "id": id, "error": error}), None),
             });
         });
         running.insert(key, request.abort_handle());
@@ -222,14 +232,21 @@ async fn computer_tools(port: u16, token: &str) -> Value {
     }
 }
 
+/// The call that acknowledges a read of the session's mailbox, made once its result was written.
+struct Ack {
+    params: Value,
+    body: Value,
+}
+
 /// A `network` tool call: the host learns which session calls (`network::sessions`). A Codync bot's
 /// agent that loads the user's own `codync` server gets nothing from it: the bot has its team tools.
-async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> Value {
+/// A read of its mailbox comes with the call that acknowledges it.
+async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> (Value, Option<Ack>) {
     // This server's process, with a nonce so a reused pid never takes over another's session.
     static PROCESS: LazyLock<String> =
         LazyLock::new(|| format!("{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
     if let Some(refusal) = refuse_bot(std::env::var_os(BOT_ENV)) {
-        return refusal;
+        return (refusal, None);
     }
     let kind = codync_network::AgentKind::of_mcp_client(client);
     let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
@@ -247,7 +264,20 @@ async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> V
     if let Some(app) = APP_TOKEN.get() {
         body["mcpToken"] = app.as_str().into();
     }
-    send(port, token, Server::Network, params, body).await
+    let result = send(port, token, Server::Network, params, body.clone()).await;
+    let reads = params["name"] == "check_inbox" || params["name"] == "read_replies";
+    let cursor = reads.then(|| read_cursor(&result)).flatten();
+    let ack = cursor.map(|cursor| Ack {
+        params: json!({"name": crate::chat::team::mailbox::ACK_TOOL, "arguments": {"cursor": cursor}}),
+        body,
+    });
+    (result, ack)
+}
+
+/// The `cursor` of a read's result, as `send` wrote it for the agent.
+fn read_cursor(result: &Value) -> Option<String> {
+    let text = result["content"][0]["text"].as_str()?;
+    serde_json::from_str::<Value>(text).ok()?["cursor"].as_str().map(str::to_owned)
 }
 
 /// The network server's answer to an agent the host runs for a bot (`BOT_ENV` set): nothing.

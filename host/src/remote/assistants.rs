@@ -5,6 +5,7 @@
 
 use super::cloud;
 use crate::hub::Hub;
+use crate::network::sessions::{Session, cloud_key};
 use crate::store::Store;
 use anyhow::{Context, Result};
 use reqwest::Method;
@@ -51,16 +52,44 @@ pub fn all(store: &Store) -> Vec<CloudAssistant> {
 }
 
 /// `cloudAssistants` in `networkView`: none while the account's cloud can't be reached (off, or a private relay),
-/// where Rename and Forget could only fail.
+/// where Rename and Forget could only fail. Each with how many letters wait for it here (`unread`), never their text.
 pub fn view(hub: &Hub) -> Value {
     if cloud::codync_url(hub).is_err() {
         return json!([]);
     }
-    serde_json::to_value(all(&hub.store)).unwrap_or_default()
+    let sessions = &hub.network.sessions;
+    let rows = all(&hub.store).into_iter().map(|a| {
+        let unread = sessions.unread(&hub.store, &cloud_key(&a.client_id));
+        let mut v = serde_json::to_value(a).unwrap_or_default();
+        v["unread"] = unread.into();
+        v
+    });
+    Value::Array(rows.collect())
+}
+
+/// The mailbox here of the assistant app `client`, under its account `address`, which this computer keeps for it
+/// (`Network::claim`) unless a bot or session here already goes by it: a bare name then means that one, and
+/// `address@cloud` still the assistant.
+pub fn mailbox(hub: &Hub, client: &str, address: &str, label: &str) -> Result<Session> {
+    hub.network.claim(&hub.store, address, &cloud_key(client))?;
+    hub.network.sessions.keep_cloud(&hub.store, client, address, label)
+}
+
+/// Brings the assistants' mailboxes here in line with the account's `list`: a forgotten one's goes with its letters.
+fn keep_mailboxes(hub: &Hub, list: &[CloudAssistant]) -> Result<()> {
+    for a in list {
+        mailbox(hub, &a.client_id, &a.address, &a.label)?;
+    }
+    let clients: Vec<&str> = list.iter().map(|a| a.client_id.as_str()).collect();
+    if hub.network.sessions.keep_only_clouds(&hub.store, &clients)? {
+        crate::network::emit(hub);
+    }
+    Ok(())
 }
 
 /// Keeps the pulled `list`; the apps hear of a change.
 pub fn remember(hub: &Hub, list: &[CloudAssistant]) -> Result<()> {
+    keep_mailboxes(hub, list)?;
     let before = all(&hub.store);
     if before == list {
         return Ok(());
@@ -117,6 +146,7 @@ fn change(hub: &Hub, f: impl FnOnce(&mut Vec<CloudAssistant>)) -> Result<()> {
     let mut list = all(&hub.store);
     f(&mut list);
     hub.store.kv_set(KV, &serde_json::to_string(&list)?)?;
+    keep_mailboxes(hub, &list)?;
     crate::network::emit(hub);
     Ok(())
 }
@@ -151,10 +181,13 @@ mod tests {
         assert_eq!(all(&hub.store).len(), 0);
         remember(&hub, &[assistant("https://chatgpt.com/c.json", "chatgpt")]).expect("remembers");
         assert_eq!(all(&hub.store)[0].address, "chatgpt");
+        let boxes = hub.network.sessions.clouds(&hub.store);
+        assert_eq!((boxes.len(), boxes[0].address.as_str()), (1, "chatgpt"), "its mailbox here");
         // Off the Codync cloud, the apps show none: they couldn't rename or forget one.
         assert_eq!(view(&hub), json!([]));
         remember(&hub, &[]).expect("remembers");
         assert_eq!(all(&hub.store).len(), 0);
+        assert!(hub.network.sessions.clouds(&hub.store).is_empty(), "forgotten with its mailbox");
     }
 
     #[test]

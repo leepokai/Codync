@@ -140,7 +140,8 @@ impl Network {
             .iter()
             .flat_map(|s| {
                 s.node.directory().into_iter().filter(|p| !p.me).map(move |mut p| {
-                    if several {
+                    // `x@cloud` is always a cloud assistant: a computer called cloud is named with its network.
+                    if several || is_cloud(&p.name) {
                         p.name = qualified(&p.name, &s.name);
                     }
                     p
@@ -201,7 +202,12 @@ impl Network {
     /// How a target reads in listings and chats: `agent@computer`, with the network
     /// (`agent@computer.home`) while this computer is in several.
     pub fn address_text(&self, target: &Target) -> String {
-        if self.slots.locked().len() > 1 { self.full_address(target) } else { target.address.to_string() }
+        let several = self.slots.locked().len() > 1;
+        if several || is_cloud(&target.address.computer) {
+            self.full_address(target)
+        } else {
+            target.address.to_string()
+        }
     }
 
     /// `agent@computer.network`.
@@ -244,10 +250,32 @@ impl Network {
         Ok(free)
     }
 
+    /// Keeps the address name `name` for `owner` (a cloud assistant's `cloud:<clientId>`), as the account gave it:
+    /// never numbered, and never taken from a bot or session that already has it (a bare `name` then names that one,
+    /// and `name@cloud` still the assistant). True when `owner` holds it.
+    pub fn claim(&self, store: &crate::store::Store, name: &str, owner: &str) -> Result<bool> {
+        let _handles = self.handles.locked();
+        let mut given = given_handles(store);
+        if let Some(holder) = given.get(name) {
+            return Ok(holder == owner);
+        }
+        if matches!(store.bot(name), Ok(Some(_))) {
+            return Ok(false);
+        }
+        given.insert(name.to_owned(), owner.to_owned());
+        store.kv_set(KV_HANDLES, &json!(given).to_string()).context("couldn't save the address names")?;
+        Ok(true)
+    }
+
     /// This computer's bot behind an address name, if any.
     pub fn bot_for(&self, handle: &str) -> Option<String> {
         self.handles.locked().bot(handle)
     }
+}
+
+/// Whether a computer's name is `cloud`, which bare means the cloud assistants (`x@cloud`).
+fn is_cloud(computer: &str) -> bool {
+    computer.eq_ignore_ascii_case("cloud")
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.

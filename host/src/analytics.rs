@@ -133,6 +133,12 @@ pub enum SessionAction {
     WakeLimited,
     /// Its MCP server couldn't write a notice to it (its inbox socket didn't take it).
     PushFailed,
+    /// A read it was given was acknowledged (its MCP server wrote it, or the cloud passed the cursor back).
+    Acked,
+    /// Letters a read returned without an acknowledgment came back once more.
+    Redelivered,
+    /// A letter to it was refused: cloud assistants are off on this computer.
+    Refused,
 }
 
 /// What happened to one of the account's cloud assistant apps (`remote::assistants`).
@@ -181,6 +187,30 @@ pub fn assistant_client(
     capture(hub, Event::AssistantClient, p);
 }
 
+/// Who called a Codync tool (`assistant_tool`).
+#[derive(Clone, Copy)]
+pub enum ToolCaller {
+    Cloud,
+    Session,
+}
+
+/// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
+/// and `ok` or `failed`. Tracks `read_replies` against `check_inbox` for its removal.
+pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
+    let known =
+        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let caller = match caller {
+        ToolCaller::Cloud => "cloud",
+        ToolCaller::Session => "session",
+    };
+    let p = Map::from_iter([
+        ("tool".into(), (if known { tool } else { "unknown" }).into()),
+        ("caller".into(), caller.into()),
+        ("outcome".into(), (if ok { "ok" } else { "failed" }).into()),
+    ]);
+    capture(hub, Event::AssistantTool, p);
+}
+
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
     let action = match action {
         SessionAction::Registered => "registered",
@@ -198,6 +228,9 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::Pushed => "pushed",
         SessionAction::WakeLimited => "wake_limited",
         SessionAction::PushFailed => "push_failed",
+        SessionAction::Acked => "acked",
+        SessionAction::Redelivered => "redelivered",
+        SessionAction::Refused => "refused",
     };
     capture(
         hub,

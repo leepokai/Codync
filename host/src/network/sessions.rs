@@ -211,8 +211,8 @@ impl Session {
     }
 }
 
-/// A letter waiting in a session's mailbox.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// A letter waiting in a session's mailbox, or a cloud assistant's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mail {
     pub id: String,
@@ -221,6 +221,34 @@ pub struct Mail {
     pub body: String,
     pub reply_to: Option<String>,
     pub at: i64,
+    /// How the request it answers ended: a bot's reply to the mailbox's own request (`read_replies`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<crate::chat::team::RequestStatus>,
+    /// The read that returned it, until that read is acknowledged (`inbox`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed: Option<inbox::Handed>,
+    /// Returned once already and never acknowledged: shown marked, and not returned a third time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
+}
+
+impl Mail {
+    /// A letter from `from`, under `id` (a letter from another computer keeps its own), else a new one.
+    pub fn new(id: Option<&str>, from: &str, body: &str, reply_to: Option<&str>) -> Self {
+        Self {
+            id: id.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
+            from: from.into(),
+            body: body.into(),
+            reply_to: reply_to.map(str::to_owned),
+            at: now_ms(),
+            ..Self::default()
+        }
+    }
+
+    /// Never returned by a read yet: what `unread` counts and hooks tell of.
+    pub fn unread(&self) -> bool {
+        self.handed.is_none()
+    }
 }
 
 /// What a call that registers a session changed.
@@ -243,6 +271,8 @@ pub struct Sessions {
     live: Mutex<HashMap<String, (Live, i64)>>,
     /// Each session's wakes by a push.
     wakes: Mutex<HashMap<String, Wakes>>,
+    /// Letters sessions here wrote to a cloud assistant: `(letter, cloud key, session key)`, newest last.
+    cloud_asked: Mutex<std::collections::VecDeque<(String, String, String)>>,
 }
 
 /// When a session was woken by a push within the hour, and the letter a push last couldn't wake it for.
@@ -342,7 +372,7 @@ impl Sessions {
         let live = self.live.locked();
         let mut listed: Vec<Listed> = all
             .into_values()
-            .filter(|s| !s.temporary && (now - s.seen < LISTED_FOR_MS || kept(s)))
+            .filter(|s| !s.temporary && s.kind != AgentKind::Cloud && (now - s.seen < LISTED_FOR_MS || kept(s)))
             .map(|session| {
                 let state = live.get(&session.key).map(|(state, _)| *state);
                 let runs = state.is_some_and(Live::runs);
@@ -375,22 +405,30 @@ impl Sessions {
         Ok(session)
     }
 
+    /// Every letter in the mailbox at `key`, read or not, without reading it.
+    #[cfg(test)]
+    pub fn letters(&self, store: &Store, key: &str) -> Vec<Mail> {
+        let _one = self.lock.locked();
+        load_mail(store).remove(key).unwrap_or_default()
+    }
+
     pub fn by_key(&self, store: &Store, key: &str) -> Option<Session> {
         let _one = self.lock.locked();
         load(store).remove(key)
     }
 
+    /// The coding agents' sessions (never a cloud assistant's mailbox, which nothing offers or lists as a session).
     pub fn all(&self, store: &Store) -> Vec<Session> {
         let _one = self.lock.locked();
-        load(store).into_values().collect()
+        load(store).into_values().filter(|s| s.kind != AgentKind::Cloud).collect()
     }
 
+    /// The coding agent's session at `address` (never a cloud assistant: those are `cloud_by_address`).
     pub fn by_address(&self, store: &Store, address: &str) -> Option<Session> {
         let _one = self.lock.locked();
-        load(store).into_values().find(|s| s.address.eq_ignore_ascii_case(address))
+        load(store).into_values().find(|s| s.kind != AgentKind::Cloud && s.address.eq_ignore_ascii_case(address))
     }
 
-    /// Leaves `mail` for the session at `key`.
     /// Leaves `mail` for the session at `key`; returns the ids of the oldest letters a full mailbox
     /// dropped unread to make room.
     pub fn post(&self, store: &Store, key: &str, mail: Mail) -> Result<Vec<String>> {
@@ -412,9 +450,10 @@ impl Sessions {
         Ok(dropped)
     }
 
+    /// The letters no read returned yet.
     pub fn unread(&self, store: &Store, key: &str) -> usize {
         let _one = self.lock.locked();
-        load_mail(store).get(key).map_or(0, Vec::len)
+        load_mail(store).get(key).map_or(0, |waiting| waiting.iter().filter(|m| m.unread()).count())
     }
 
     /// What a hook of the session at `key` tells it: how many letters wait, while its newest letter
@@ -427,7 +466,8 @@ impl Sessions {
         let mut all = load(store);
         let Some(session) = all.get_mut(key) else { return Ok(None) };
         let mail = load_mail(store);
-        let waiting = mail.get(key).map_or(&[][..], Vec::as_slice);
+        // A letter a read returned isn't news, also while that read waits for its acknowledgment.
+        let waiting: Vec<&Mail> = mail.get(key).map_or_else(Vec::new, |w| w.iter().filter(|m| m.unread()).collect());
         let newest = waiting.last().map(|m| m.id.clone()).filter(|id| session.announced.as_ref() != Some(id));
         let raised = session.tier < tier;
         let now = now_ms();
@@ -472,7 +512,7 @@ impl Sessions {
         let Some(session) = all.get_mut(key) else { return Ok(false) };
         // An older hook's late confirmation doesn't undo a newer one.
         let mail = load_mail(store);
-        let newest = mail.get(key).and_then(|waiting| waiting.last()).map(|m| m.id.as_str());
+        let newest = mail.get(key).and_then(|waiting| waiting.iter().rfind(|m| m.unread())).map(|m| m.id.as_str());
         if newest != Some(letter) || session.announced.as_deref() == Some(letter) {
             return Ok(false);
         }
@@ -480,30 +520,24 @@ impl Sessions {
         save(store, &all)?;
         Ok(true)
     }
-
-    /// The waiting mail of the session at `key`, oldest first; it counts as read once taken.
-    pub fn take(&self, store: &Store, key: &str) -> Result<Vec<Mail>> {
-        let _one = self.lock.locked();
-        let mut all = load_mail(store);
-        let taken = all.remove(key).unwrap_or_default();
-        if !taken.is_empty() {
-            save_mail(store, &all)?;
-        }
-        Ok(taken)
-    }
 }
 
 /// Forgets the sessions unseen for long (a temporary one with its mail); their addresses stay given.
 /// True when it forgot any that weren't temporary (those may be offered to a network).
 fn forget_stale(store: &Store, all: &mut BTreeMap<String, Session>, now: i64) -> Result<bool> {
     // Most calls find nothing past its time: the mail is read only when something may go.
-    let due = |s: &Session| now - s.seen >= if s.temporary { TEMPORARY_FOR_MS } else { KEPT_FOR_MS };
+    // A cloud assistant's mailbox lasts while the account lists it (`cloud`).
+    let due = |s: &Session| {
+        s.kind != AgentKind::Cloud && now - s.seen >= if s.temporary { TEMPORARY_FOR_MS } else { KEPT_FOR_MS }
+    };
     if !all.values().any(due) {
         return Ok(false);
     }
     let mut mail = load_mail(store);
     let stale = |key: &String, s: &Session| {
-        if s.temporary {
+        if !due(s) {
+            false
+        } else if s.temporary {
             now - s.seen >= TEMPORARY_FOR_MS
         } else {
             now - s.seen >= KEPT_FOR_MS && !mail.contains_key(key)
@@ -556,6 +590,11 @@ fn load_mail(store: &Store) -> BTreeMap<String, Vec<Mail>> {
 fn save_mail(store: &Store, all: &BTreeMap<String, Vec<Mail>>) -> Result<()> {
     store.kv_set(KV_MAIL, &serde_json::to_string(all)?).context("couldn't save the sessions' mail")
 }
+
+mod cloud;
+pub mod inbox;
+
+pub use cloud::{CLOUD_KEPT_FOR_MS, cloud_key};
 
 #[cfg(test)]
 mod tests;

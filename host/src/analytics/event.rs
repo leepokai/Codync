@@ -266,6 +266,8 @@ pub enum Event {
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
     AssistantClient,
+    /// A cloud assistant or a session here called one of the Codync tools (`assistant_tool`: the tool and how it went).
+    AssistantTool,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
     /// Error tracking (`errors`): a panic or an uncaught error.
@@ -436,6 +438,7 @@ impl Event {
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
+            Self::AssistantTool => "assistant_tool",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",
         }

@@ -440,4 +440,12 @@ async fn thread_read_steps_show_what_a_tool_returned_held_to_the_size_asked() {
     assert_eq!((&step["text"], &step["status"]), (&json!("cargo build"), &json!("failed")), "{steps}");
     let output = step["output"].as_str().unwrap();
     assert!(output.starts_with("error[E0425]") && output.chars().count() <= 101, "{output}");
+    // Its last reply, with a whole turn of steps after it, is still the summary's.
+    let lane = Lane::main("thread-r");
+    hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"text": "Fixed the build.", "final": true})).unwrap();
+    for n in 0..60 {
+        hub.add_entry(&lane, EntryKind::Tool, 2, &json!({"title": format!("step {n}"), "status": "done"})).unwrap();
+    }
+    let summary = call(&hub, &a, "thread_read", &json!({"botId": "b1", "taskId": "mine"})).await.unwrap();
+    assert_eq!(summary["lastReply"], "Fixed the build.", "{summary}");
 }

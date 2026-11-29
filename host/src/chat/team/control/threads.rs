@@ -188,8 +188,7 @@ pub fn read(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
         return Ok(json!({"thread": summary, "steps": [], "note": "It hasn't started yet."}));
     };
     if args["view"].as_str().unwrap_or("summary") == "summary" {
-        let recent = hub.store.history(&thread, i64::MAX, 50)?;
-        let reply = recent.iter().rev().find(|e| e.kind == "agent" && e.data["final"] == true).map(entry_text);
+        let reply = hub.store.last_reply(&thread).as_ref().map(entry_text);
         return Ok(json!({"thread": summary, "lastReply": reply.as_deref().map(clip)}));
     }
     let limit = args["limit"].as_i64().unwrap_or(50).clamp(1, 100);

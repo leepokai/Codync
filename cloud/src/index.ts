@@ -120,6 +120,8 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/host\/sleep$/, api.hostSleepState],
   ["POST", /^\/v1\/host\/analytics$/, api.hostAnalytics],
   ["GET", /^\/v1\/host\/state$/, api.hostState],
+  ["POST", /^\/v1\/host\/assistants\/rename$/, api.hostRenameAssistant],
+  ["POST", /^\/v1\/host\/assistants\/forget$/, api.hostForgetAssistant],
   ["POST", /^\/v1\/host\/screen-ice$/, api.hostScreenIce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/nonce$`), api.hostNonce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/decision$`), api.hostDecision],

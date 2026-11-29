@@ -1,0 +1,136 @@
+//! The account's cloud assistant apps (ChatGPT, Claude, …), each with its address on the account, the same on every
+//! computer (docs/plans/cloud-assistant-addresses.md §1). The cloud names them; this computer keeps the list it last
+//! pulled (`/v1/host/state`) for the Network page, and renames or forgets one through the cloud for any paired device:
+//! a name is the account's, not access, so a rename changes no permission.
+
+use super::cloud;
+use crate::hub::Hub;
+use crate::store::Store;
+use anyhow::{Context, Result};
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// kv: the list as last pulled.
+const KV: &str = "cloud_assistant_list";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudAssistant {
+    /// Its OAuth client, as the cloud names it.
+    pub client_id: String,
+    /// Its address name: `chatgpt` is `chatgpt@cloud`.
+    pub address: String,
+    /// What the apps show it as, always beside its domain.
+    pub label: String,
+    /// Where its client is published; `None` for one registered in the sign-in service itself.
+    #[serde(default)]
+    pub domain: Option<String>,
+    /// Its last call (ms), as the cloud last wrote it.
+    #[serde(default)]
+    pub last_seen_at: i64,
+    /// What analytics may name it by: `chatgpt`, `claude`, `grok` or `other`.
+    #[serde(default)]
+    pub family: String,
+}
+
+pub fn all(store: &Store) -> Vec<CloudAssistant> {
+    store.kv_get(KV).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// `cloudAssistants` in `networkView`.
+pub fn view(store: &Store) -> Value {
+    serde_json::to_value(all(store)).unwrap_or_default()
+}
+
+/// Keeps the pulled `list`; the apps hear of a change.
+pub fn remember(hub: &Hub, list: &[CloudAssistant]) -> Result<()> {
+    let before = all(&hub.store);
+    if before == list {
+        return Ok(());
+    }
+    for new in list.iter().filter(|a| !before.iter().any(|b| b.client_id == a.client_id)) {
+        crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Registered, &new.family);
+    }
+    hub.store.kv_set(KV, &serde_json::to_string(list)?)?;
+    crate::network::emit(hub);
+    Ok(())
+}
+
+/// `renameAssistant`: gives `client_id` the address `name` makes, on the account.
+pub async fn rename(hub: &Hub, client_id: &str, name: &str) -> Result<Value> {
+    let body = json!({"clientId": client_id, "name": name});
+    let done =
+        cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/rename", Some(&body)).await?;
+    let renamed: CloudAssistant =
+        serde_json::from_value(done["assistant"].clone()).context("reading the renamed assistant")?;
+    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Renamed, &renamed.family);
+    change(hub, |list| {
+        if let Some(a) = list.iter_mut().find(|a| a.client_id == client_id) {
+            *a = renamed.clone();
+        }
+    })?;
+    Ok(serde_json::to_value(renamed)?)
+}
+
+/// `forgetAssistant`: takes `client_id` off the account; its address is never given out again.
+pub async fn forget(hub: &Hub, client_id: &str) -> Result<Value> {
+    let body = json!({"clientId": client_id});
+    cloud::call(hub, &cloud::codync_url(hub)?, Method::POST, "/v1/host/assistants/forget", Some(&body)).await?;
+    let family = all(&hub.store).into_iter().find(|a| a.client_id == client_id).map(|a| a.family).unwrap_or_default();
+    crate::analytics::assistant_client(hub, crate::analytics::AssistantAction::Forgotten, &family);
+    change(hub, |list| list.retain(|a| a.client_id != client_id))?;
+    Ok(json!({}))
+}
+
+/// The cloud tells every computer (`cloud.changed`); this one shows the change at once.
+fn change(hub: &Hub, f: impl FnOnce(&mut Vec<CloudAssistant>)) -> Result<()> {
+    let mut list = all(&hub.store);
+    f(&mut list);
+    hub.store.kv_set(KV, &serde_json::to_string(&list)?)?;
+    crate::network::emit(hub);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::remote::identity::Identity;
+
+    fn temp_hub() -> std::sync::Arc<Hub> {
+        let dir = std::env::temp_dir().join(format!("codync-assistants-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        Hub::new(store, "host".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0)
+    }
+
+    fn assistant(id: &str, address: &str) -> CloudAssistant {
+        CloudAssistant {
+            client_id: id.into(),
+            address: address.into(),
+            label: "ChatGPT".into(),
+            domain: Some("chatgpt.com".into()),
+            last_seen_at: 1,
+            family: "chatgpt".into(),
+        }
+    }
+
+    #[test]
+    fn keeps_the_pulled_list() {
+        let hub = temp_hub();
+        assert_eq!(all(&hub.store).len(), 0);
+        remember(&hub, &[assistant("https://chatgpt.com/c.json", "chatgpt")]).expect("remembers");
+        assert_eq!(all(&hub.store)[0].address, "chatgpt");
+        assert_eq!(view(&hub.store)[0]["clientId"], "https://chatgpt.com/c.json");
+        remember(&hub, &[]).expect("remembers");
+        assert_eq!(all(&hub.store).len(), 0);
+    }
+
+    #[test]
+    fn reads_an_older_cloud_s_rows() {
+        let row: CloudAssistant =
+            serde_json::from_value(json!({"clientId": "x", "address": "x", "label": "x"})).expect("reads");
+        assert_eq!((row.domain, row.last_seen_at, row.family.as_str()), (None, 0, ""));
+    }
+}

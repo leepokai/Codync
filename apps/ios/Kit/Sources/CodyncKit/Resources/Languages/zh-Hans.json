@@ -2572,5 +2572,17 @@
   "Approved": "已批准",
   "Changes requested": "需要修改",
   "Review required": "需要审核",
-  "p opens the PR": "p 打开 PR"
+  "p opens the PR": "p 打开 PR",
+  "Assistant apps you connected to your Codync account, each with its own address on every computer.": "你连接到 Codync 账户的助理应用，每个在每台电脑上都有自己的地址。",
+  "Rename assistant": "重命名助理",
+  "Its new address is used on every computer. What it may do doesn't change.": "新地址会用在每台电脑上。它能做的事不会改变。",
+  "Forget": "忘记",
+  "Forget {name}?": "要忘记 {name} 吗？",
+  "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.": "它会从你每台电脑上的账户中移除，且它的地址不会再被使用。如果它再次调用 Codync，会以新的地址回来。",
+  "g shows them": "g 显示全部",
+  "Assistant renamed": "已重命名助理",
+  "Assistant forgotten": "已忘记助理",
+  "n rename · x forget · esc back": "n 重命名 · x 忘记 · esc 返回",
+  "↵ save · esc back": "↵ 保存 · esc 返回",
+  "↵ forget · esc cancel": "↵ 忘记 · esc 取消"
 }

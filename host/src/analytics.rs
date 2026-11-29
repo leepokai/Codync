@@ -135,6 +135,32 @@ pub enum SessionAction {
     PushFailed,
 }
 
+/// What happened to one of the account's cloud assistant apps (`remote::assistants`).
+#[derive(Clone, Copy)]
+pub enum AssistantAction {
+    /// This computer first saw it in the account.
+    Registered,
+    /// A device renamed it here.
+    Renamed,
+    /// A device forgot it here.
+    Forgotten,
+}
+
+/// `family`: `chatgpt`, `claude`, `grok` or `other`, never its address or label.
+pub fn assistant_client(hub: &Hub, action: AssistantAction, family: &str) {
+    let action = match action {
+        AssistantAction::Registered => "registered",
+        AssistantAction::Renamed => "renamed",
+        AssistantAction::Forgotten => "forgotten",
+    };
+    let family = if matches!(family, "chatgpt" | "claude" | "grok") { family } else { "other" };
+    capture(
+        hub,
+        Event::AssistantClient,
+        Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]),
+    );
+}
+
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
     let action = match action {
         SessionAction::Registered => "registered",

@@ -22,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
 - Routine 設定改成三組卡片，頻率和星期直接點選。
 - bot 的「同時幾個 thread」多了「不限」。
+- 「網路」頁列出雲端助理（如 chatgpt@cloud），可重新命名或忘記。
 
 ### en-US
 - Pick a new thread's folder and model, or switch it.
@@ -31,6 +32,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot-less threads: Own folder, one No bot group.
 - Replies no longer overlap the message box.
 - Login profiles in Extensions; `/side` for busy bots.
-- Installs go on in the background; simpler routine editor.
-- Threads at once can be Unlimited.
-- Threads show their pull request; MCP threads their app.
+- Background installs; simpler routines; Unlimited threads.
+- Threads show their PR; MCP threads their app.
+- Network: rename or forget cloud assistants.

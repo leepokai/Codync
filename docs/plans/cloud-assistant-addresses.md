@@ -1,6 +1,7 @@
 # Cloud assistants on the Network: addresses, mailboxes, one access model
 
-Status (2026-11-29): proposal, nothing built. The owner decided that cloud assistants (ChatGPT, Claude on the web,
+Status (2026-11-29): approved with the owner's answers below (Decisions); built in the rollout order A → B → C → D, one
+PR each into `dev`. **A (identity) is built.** The owner decided that cloud assistants (ChatGPT, Claude on the web,
 Grok, any hosted MCP client on `mcp.codync.dev`) get a Network address and a mailbox, like coding agents' sessions
 already do. This page is phase 1: the design and the order to build it in. Read first: [cloud
 assistants](../features/cloud-assistants.md), [codync-network](../features/codync-network.md) (sections "Coding agents'
@@ -26,11 +27,14 @@ sessions" and "Who reaches this computer's bots"), [design](../design/codync-net
 **Decision**: an address per OAuth client of the account (ChatGPT, Claude, Grok, …), never per conversation. All of
 the user's ChatGPT conversations are `chatgpt@cloud`.
 
-- **Key**: the OAuth client the Clerk token was issued to. `verifyAssistant` (`cloud/src/auth.ts`) already gets
-  `clientId` from `verifyMachineAuthToken` and drops it; it returns `{user, client}` instead. Clients register
-  with a Client ID Metadata Document, so the client is its metadata URL (`https://chatgpt.com/…`), whose domain Clerk
-  fetched it from. The Worker keys the assistant by that client id (or Clerk's id for it, see open questions) and
-  keeps `client_name` only as a label: it is the client's own claim.
+- **Key**: the OAuth client the Clerk token was issued to (`verifyAssistant` returns `{user, client}`). Checked
+  2026-11-29 on the dev Clerk with a real Claude CIMD sign-in (Claude Code's metadata document): Clerk's `clientId` is
+  the metadata URL itself (`https://claude.ai/oauth/claude-code-client-metadata`), the same for every user, so the
+  Worker keys the assistant by `(account, clientId)`. ChatGPT wasn't signed in on the test browser; OpenAI's docs say
+  its CIMD URL is `chatgpt.com/oauth/…/client.json`, one per MCP server. Should it differ per connector install, a
+  reinstall shows as a second assistant (`chatgpt-2`) the user can rename or forget; the ChatGPT check runs in A's dev
+  e2e once a ChatGPT sign-in is available. The label comes from the known-domain table (or the bare domain), never from
+  the document's `client_name`, so nothing is fetched.
 - **Name**: derived from the client's **domain**, never from `client_name` (a client could call itself "ChatGPT").
   A short table of known domains (`chatgpt.com`/`openai.com` → `chatgpt`, `claude.ai`/`anthropic.com` →
   `claude`, `grok.com`/`x.ai` → `grok`), otherwise the domain's first label through `network::handle`, `assistant`
@@ -46,19 +50,19 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   the addresses in `network_handles` (owner `cloud:<clientId>`), so no new bot takes `chatgpt` and a bare name stays
   unambiguous. A bot that already had that address name keeps it: a bare `chatgpt` names the bot (bots, then
   sessions, then cloud assistants, as `team::names_bot` already orders bots before sessions).
-- **`@cloud`**: not a computer. `x@cloud` resolves on the host that reads it, to that host's own mailbox for the
-  assistant (section 2). The crate numbers a computer named `cloud` at admission (`cloud-2`) from its next version;
-  a computer already called `cloud` in a network keeps its name, and there `x@cloud` means that computer, while its
-  assistants are reached by bare address (`chatgpt`). The feature doc's `lead@cloud` example changes to another
-  computer name.
+- **`@cloud`** (decision 2): not a computer. Cloud addresses are `x@cloud` and never carry a `.network`; a bare
+  `@cloud` always means the cloud assistant, resolved on the host that reads it to that host's own mailbox for it
+  (section 2). The computer name `cloud` isn't reserved: a computer may still be called `cloud`, and is then
+  addressed `x@cloud.<network>`, which lists always show for it.
 - **Kind**: a new `AgentKind::Cloud` (`cloud`), not `grok`, which means local Grok sessions. Older computers read it
   as `other`. `list_bots` lists the account's assistants as `kind: cloud` rows to bots and sessions (status: "reads
   its mail when the user next talks to it").
-- **Seeing and renaming**: every client's Network page gets a **Cloud assistants** card: each assistant's logo (by
-  domain), address, label, last call and unread count (never letter text). Rename and Forget go to the Worker
-  (`PATCH` / `DELETE /v1/assistants/{clientId}`, Clerk, any signed-in client, as computer names are `PATCH
-  /v1/computers/{id}`): a name isn't access, and access rules key on the client id (section 3), so a rename changes
-  no permission. The old address is retired. The assistant itself may call `set_name` (only when the user asks, as
+- **Seeing and renaming**: every client's Network page gets a **Cloud assistants** card: each assistant's label,
+  address and domain (the unread count comes with B; never letter text). Rename and Forget are host methods
+  (`renameAssistant`, `forgetAssistant`, any paired device, phones included: decision 6), which call the Worker as the
+  computer (`POST /v1/host/assistants/rename|forget`, Sig(host), the computer's own account): every client, the
+  terminal UI included, reaches them the same way without a Clerk session of its own. A name isn't access, and access
+  rules key on the client id (section 3), so a rename changes no permission. The old address is retired. The assistant itself may call `set_name` (only when the user asks, as
   for sessions). **Forget** deletes the row and, on each host at its next state pull, the mailbox; its address stays
   retired. Removing the connector in ChatGPT or revoking it in Clerk stops calls but forgets nothing.
 
@@ -137,7 +141,7 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   (`auto`). Turning cloud assistants on in the desktop app or the terminal sets `cloud:* → * ask`. The account
   invariants stay on the cloud rows: above `deny` only while the computer is in the Codync account
   (`assistantsAvailable`), and a state pull with no owner resets them to `deny`, so the next account is asked again.
-- **No separate cap**: `mcpMaxAccess` goes; the table is the one place to look. (Open question.)
+- **No separate cap** (decision 3): `mcpMaxAccess` goes; the table is the one place to look.
 - **Who edits**: the table is loopback only (`setAccessRules`, desktop app and terminal), like the network rules.
   Phones show it read-only on the Network page, grouped Cloud assistants / Sessions on this computer / Apps / each
   network's computers. The bot editor's **Reachable by cloud assistants** switch stays on every client as a view of
@@ -148,7 +152,7 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   | Today | Becomes |
   |---|---|
   | Cloud assistants off | nothing (`cloud:*` defaults to `deny`) |
-  | Cloud assistants on | `cloud:* → * allow`: today's `message_bot` already runs at `Access::Allow`, which covers what any worker tool at `allow` does (open question 1) |
+  | Cloud assistants on | `cloud:* → * allow`: today's `message_bot` already runs at `Access::Allow`, which covers what any worker tool at `allow` does (decision 1) |
   | A bot with Reachable by cloud assistants off | `cloud:* → <bot> deny`, before the `*` row |
   | Sessions here (message at `allow` today) | `session:* → * allow` on hosts that have any session; new installs get the `ask` default |
   | #649 levels, if it shipped first | apps: `app:<id> → * min(level, mcpMaxAccess)`; `mcpCloudAccess` and `mcpLocalAccess` only lower the rows above if the user set them below the default |
@@ -191,7 +195,7 @@ What stays different for cloud assistants:
 - **Host API**: `networkView` gains `assistants` (address, label, domain, last call, unread) and the grouped
   `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` and `setAssistants` stay as
   aliases until cleanup.
-- **Crate**: `AgentKind::Cloud` and `cloud` as a taken computer name (one minor `codync-network` bump). Letters:
+- **Crate**: `AgentKind::Cloud` (one minor `codync-network` bump); `cloud` stays a name a computer may take. Letters:
   `meta.cloud` only (host level; under `MAX_META`).
 - **Mixed versions**: the Worker ships first. An older host ignores `client` and keeps answering for the shared
   `assistant`; one that answers `unknown tool` to `check_inbox` or `whoami` shows as "update Codync on <computer>"
@@ -249,15 +253,17 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    `reachableByAssistants`, `setAssistants`, `setNetworkRules` and the old kv keys, held by the release gate until
    both stores have the apps.
 
-## Open questions for the owner
+## Decisions (owner, 2026-11-29)
 
-1. Migrating an existing "Cloud assistants on" to `allow` keeps what works today; `ask` is safer (every cloud
-   request becomes an approval card) but changes it. Which?
-2. `x@cloud`, with `cloud` taken as a computer name from now on, or a suffix no computer can have?
-3. Drop #649's `mcpMaxAccess` cap (one place to look), or keep it as a ceiling over every outside sender?
-4. May a cloud assistant ever run routines and workflows (`allow` + scopes, as an app can), or never?
-5. Clerk's `clientId` for a CIMD client: one id per client across users (key by it) or per user (key by the CIMD
-   URL)? To check against a real ChatGPT and Claude sign-in before A.
-6. Renaming and forgetting assistants from phones (an account setting, not access): fine?
-7. Keeping assistants' letters on disk for 30 days, 100 per computer: fine?
-8. Should a session here also be able to write to `chatgpt@cloud` by default, or only bots?
+1. An existing "Cloud assistants on" migrates to `allow`.
+2. Cloud addresses are `x@cloud` and never carry a `.network`; a bare `@cloud` always means the cloud assistant. A
+   computer may still be named `cloud`, and is then addressed `x@cloud.<network>` (lists show the full form). The
+   computer name isn't reserved.
+3. #649's `mcpMaxAccess` is dropped: the one table is the only place to look.
+4. Cloud assistants may run routines and workflows only at `allow` with the matching scopes; off by default.
+5. Clerk's `clientId` for a CIMD client is its metadata URL, the same for every user (checked with a real Claude CIMD
+   sign-in; ChatGPT in A's dev e2e): keyed by `(account, clientId)`, a per-install id only adds an assistant to rename
+   or forget.
+6. Renaming and forgetting assistants from phones: yes.
+7. Assistants' letters on disk for 30 days, 100 per computer: yes.
+8. Sessions here may write to `x@cloud` by default: yes.

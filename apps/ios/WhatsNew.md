@@ -30,6 +30,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 設定或編輯 Routine 的畫面重新整理成三組卡片：名稱與指示、執行時間、執行設定。重複頻率和星期直接點選，下方以一句話顯示何時執行（例如「每個工作日 09:00 · Asia/Taipei」）和下次執行時間；逾時改成從 1 分鐘到 24 小時的選單。bot 詳細資訊裡的 Routine 清單也改成一張卡片。
 - 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
 - 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
+- 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
 
 ### en-US
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
@@ -54,3 +55,4 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Setting up or editing a routine is now three groups: name and instruction, when to run, and run settings. Tap how often it repeats and the weekday, and a sentence under them says when it runs ("Every weekday at 09:00 · Asia/Taipei") with the next run; the timeout is a menu from 1 minute to 24 hours. A bot's routines in its details are now one card.
 - A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.
 - See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.
+- The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.

@@ -2572,5 +2572,17 @@
   "Approved": "Aprobada",
   "Changes requested": "Cambios solicitados",
   "Review required": "Revisión requerida",
-  "p opens the PR": "p abre la PR"
+  "p opens the PR": "p abre la PR",
+  "Assistant apps you connected to your Codync account, each with its own address on every computer.": "Las apps de asistente que conectaste a tu cuenta de Codync, cada una con su propia dirección en cada computadora.",
+  "Rename assistant": "Renombrar asistente",
+  "Its new address is used on every computer. What it may do doesn't change.": "Su nueva dirección se usa en todas las computadoras. Lo que puede hacer no cambia.",
+  "Forget": "Olvidar",
+  "Forget {name}?": "¿Olvidar {name}?",
+  "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.": "Sale de tu cuenta en todas las computadoras y su dirección no se vuelve a usar. Si vuelve a llamar a Codync, regresa con una dirección nueva.",
+  "g shows them": "g los muestra",
+  "Assistant renamed": "Asistente renombrado",
+  "Assistant forgotten": "Asistente olvidado",
+  "n rename · x forget · esc back": "n renombrar · x olvidar · esc volver",
+  "↵ save · esc back": "↵ guardar · esc volver",
+  "↵ forget · esc cancel": "↵ olvidar · esc cancelar"
 }

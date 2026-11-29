@@ -116,6 +116,16 @@ val routineRepeats = listOf("hourly" to "Hourly", "daily" to "Daily", "weekdays"
 
 enum class TimeoutUnit { Hour, Minute, Second }
 
+/**
+ * The timeouts the phones offer (seconds), 1 minute to the host's 24-hour limit; a routine's own other value (one typed
+ * on the desktop, or set by the bot) is kept among them, in order. iOS `Routine.timeoutChoices`.
+ */
+fun routineTimeoutChoices(saved: Long?): List<Long> {
+    val presets = listOf(60L, 300L, 600L, 900L, 1800L, 3600L, 7200L, 10800L, 21600L, 43200L, 86400L)
+    if (saved == null || saved <= 0 || saved in presets) return presets
+    return (presets + saved).sorted()
+}
+
 data class RoutineDraft(val id: String? = null, val name: String = "", val instruction: String = "",
     val schedule: RoutineScheduleDraft = RoutineScheduleDraft(), val timeoutSeconds: String = "3600",
     /** The run folder, sent whole each time: null puts it back to the bot's folder. */

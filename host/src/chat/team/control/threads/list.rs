@@ -56,7 +56,16 @@ fn list_now(hub: &Arc<Hub>, p: &Principal, args: &Value) -> Result<Value> {
                     row
                 })
             });
-            first_page(rows.filter_map(|row| seen(&row)).collect(), limit)
+            // Every live thread, then the latest ended ones from the same pages as the next calls read, so the
+            // cursor never passes one a box's short list of recent ones left out.
+            let mut live: Vec<Value> = rows.filter(|r| r["endedAt"].is_null()).filter_map(|row| seen(&row)).collect();
+            live.sort_by_key(|r| std::cmp::Reverse(r["startedAt"].as_i64()));
+            let (ended, next) = match limit.checked_sub(live.len()).filter(|&keep| keep > 0) {
+                Some(keep) => older_page(hub, only, i64::MAX, keep, seen)?,
+                None => (Vec::new(), Some(i64::MAX)),
+            };
+            live.extend(ended);
+            (live, next)
         }
         Some(cursor) => {
             let before = cursor.parse::<i64>().map_err(|_| invalid("cursor is next from thread_list"))?;
@@ -75,23 +84,6 @@ fn cut(rows: &mut Vec<Value>, keep: usize) -> Option<i64> {
     let edge = rows.get(keep.checked_sub(1)?)?["endedAt"].as_i64()?;
     rows.retain(|r| r["endedAt"].as_i64() >= Some(edge));
     Some(edge)
-}
-
-/// The first page: every live thread, then the latest ended ones up to `limit`. It always leads on, to the ones it
-/// left out and the archive.
-fn first_page(rows: Vec<Value>, limit: usize) -> (Vec<Value>, Option<i64>) {
-    let (mut live, mut ended): (Vec<Value>, Vec<Value>) = rows.into_iter().partition(|r| r["endedAt"].is_null());
-    live.sort_by_key(|r| std::cmp::Reverse(r["startedAt"].as_i64()));
-    ended.sort_by_key(|r| std::cmp::Reverse(r["endedAt"].as_i64()));
-    let keep = limit.saturating_sub(live.len());
-    if keep == 0 {
-        ended.clear();
-    }
-    let next = cut(&mut ended, keep)
-        .or_else(|| ended.last().and_then(|r| r["endedAt"].as_i64()))
-        .unwrap_or_else(crate::store::now_ms);
-    live.extend(ended);
-    (live, Some(next))
 }
 
 /// Ended threads before `before` the caller sees (`seen`), from the archive's pages, until `limit` of them or

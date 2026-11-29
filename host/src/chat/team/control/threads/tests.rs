@@ -289,6 +289,15 @@ async fn thread_list_pages_through_every_thread_the_app_sees_live_ones_first() {
     assert!(ids.iter().filter(|t| t.starts_with("old-")).count() == 5, "past the pages of the user's: {ids:?}");
     // One box, a page larger than the archive's, and a page of live ones only: still every one.
     assert_eq!(every_page(&hub, &a, json!({"limit": 50, "botId": "b1"})).await.len(), 25);
+    // Another bot's thread that ended a little earlier than all of b1's recent ones: a box's short list of recent
+    // ones never hides one of them behind the cursor.
+    for n in 20..30 {
+        put_row(&hub, "b1", &format!("recent-{n}"), Some("a"), Some(now - 1000 - n));
+    }
+    put_row(&hub, "b2", "b2-ended", Some("a"), Some(now - 5000));
+    let ids = every_page(&hub, &a, json!({"limit": 20})).await;
+    assert_eq!(ids.len(), 39, "{ids:?}");
+    assert!((0..30).all(|n| ids.contains(&format!("recent-{n}"))) && ids.contains(&"b2-ended".to_owned()), "{ids:?}");
     let live_only = call(&hub, &a, "thread_list", &json!({"limit": 2})).await.unwrap();
     assert_eq!(live_only["threads"].as_array().unwrap().len(), 3);
     assert!(live_only["next"].is_string(), "it leads on to the ended ones");

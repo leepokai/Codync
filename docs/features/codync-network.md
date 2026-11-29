@@ -43,9 +43,11 @@ computer is the permission.
 The iPhone and Android apps read the network from the event stream's hello and through `networkView` (allowed for
 paired devices over the encrypted channel): the computers with their roles, presence and offered bots, and whether
 cloud assistants are on (`assistants`) and can reach the computer at all (`assistantsAvailable`: it's in a Codync
-account). Never an invite or the recovery code. The **Network** row on the computer's card in Manage computers (and its long-press menu) opens it; it's
-hidden when the host is older (no `network` in the hello) or the computer is neither in a network nor has cloud
-assistants on that can reach it.
+account), its coding agents' sessions (`sessions`) and the account's cloud assistant apps (`cloudAssistants`, which
+phones may rename or forget through `renameAssistant` / `forgetAssistant`; none while the account's cloud can't be
+reached). Never an invite or the recovery code. The **Network** row on the computer's card in Manage computers (and its long-press menu) opens it; it's
+hidden when the host is older (no `network` in the hello) or the computer is in no network, has no cloud assistants
+on that can reach it, no coding agents' sessions and no cloud assistant apps on the account.
 
 **Live**: the node ticks a change hook (`Node::changes`, a `watch` channel) when members, roles, names, presence or
 offered agents change; the host sends a `network` event (`{"type":"network","network": <networkView>}`) to every

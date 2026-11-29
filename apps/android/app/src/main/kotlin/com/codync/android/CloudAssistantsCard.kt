@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.CloudAssistant
+import com.codync.android.core.fill
 import com.codync.android.design.*
 
 /** The longest name an address holds, as the cloud keeps it. */
@@ -49,7 +50,7 @@ private const val ASSISTANT_NAME_LIMIT = 40
     }
     NameDialog(naming, "Name", { naming = null }, { it.take(ASSISTANT_NAME_LIMIT) })
     val target = lastOf(forgetting)
-    CodyncDialog(tr("Forget {name}?").replace("{name}", target?.label.orEmpty()), forgetting != null, { forgetting = null },
+    CodyncDialog(fill(tr("Forget {name}?"), "name" to target?.label.orEmpty()), forgetting != null, { forgetting = null },
         "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.") {
         listOf(DialogAction("Forget", destructive = true) { target?.let { store.forgetAssistant(it.clientId) } })
     }

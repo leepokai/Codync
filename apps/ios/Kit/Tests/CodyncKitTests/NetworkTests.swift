@@ -69,6 +69,15 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(sent?["offeredToNetwork"] == nil, "nothing to send to a host without it")
 }
 
+@Test func cloudAssistantsReadWhatTheHostSays() throws {
+    let view = #"{"joined":false,"cloudAssistants":[{"clientId":"https://chatgpt.com/c.json","address":"chatgpt","label":"ChatGPT","domain":"chatgpt.com","lastSeenAt":1},{"clientId":"zUoJne5k","address":"assistant","label":"Cloud assistant","domain":null}]}"#
+    let decoded = try JSONDecoder().decode(NetworkView.self, from: Data(view.utf8))
+    #expect(decoded.hasContent, "the account's assistant apps alone are worth showing")
+    let assistants = try #require(decoded.cloudAssistants)
+    #expect(assistants.map(\.detail) == ["chatgpt@cloud · chatgpt.com", "assistant@cloud"])
+    #expect(try !JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false,"cloudAssistants":[]}"#.utf8)).hasContent)
+}
+
 @Test func sessionsReadWhatTheHostSays() throws {
     let view = #"{"joined":false,"sessions":[{"address":"billing-claude","title":"Fix refunds","kind":"claude-code","registry":"claude-acp","tier":"pull","state":"working","runs":true,"older":false,"seen":1},{"address":"infra-codex","kind":"someday","tier":"later","seen":0,"older":true,"later":1}]}"#
     let decoded = try JSONDecoder().decode(NetworkView.self, from: Data(view.utf8))

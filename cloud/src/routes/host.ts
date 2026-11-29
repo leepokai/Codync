@@ -213,7 +213,7 @@ export async function hostRenameAssistant(c: Ctx) {
   const b = body(c);
   const done = await assistants.rename(c.env, user, str(b, "clientId", 2048), str(b, "name", 200));
   if (!done.ok) throw new ApiError("conflict", done.error);
-  return { assistant: done.assistant && assistants.assistantView(done.assistant) };
+  return { assistant: assistants.assistantView(done.assistant) };
 }
 
 /** `POST /v1/host/assistants/forget {clientId}`: its address stays retired; a later call registers it anew. */

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub use api::{create, emit, invite, join, leave, peers, promote, recover, remove, set_rules, status, view};
-pub use handles::{handle, numbered};
+pub use handles::{MAX_LEN, handle, numbered};
 
 /// Every address name ever given to one of this computer's bots (name → bot id).
 const KV_HANDLES: &str = "network_handles";

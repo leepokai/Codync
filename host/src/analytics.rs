@@ -146,19 +146,39 @@ pub enum AssistantAction {
     Forgotten,
 }
 
-/// `family`: `chatgpt`, `claude`, `grok` or `other`, never its address or label.
-pub fn assistant_client(hub: &Hub, action: AssistantAction, family: &str) {
+/// The app's family, never its address or label; a rename or forget that failed (`error`) reports its category:
+/// `taken` (the name was refused: taken, retired or without letters), `no_account`, `refused` (another cloud refusal) or `other` (the cloud
+/// off or unreachable).
+pub fn assistant_client(
+    hub: &Hub,
+    action: AssistantAction,
+    family: crate::remote::assistants::AssistantFamily,
+    error: Option<&anyhow::Error>,
+) {
+    use crate::remote::assistants::AssistantFamily;
     let action = match action {
         AssistantAction::Registered => "registered",
         AssistantAction::Renamed => "renamed",
         AssistantAction::Forgotten => "forgotten",
     };
-    let family = if matches!(family, "chatgpt" | "claude" | "grok") { family } else { "other" };
-    capture(
-        hub,
-        Event::AssistantClient,
-        Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]),
-    );
+    let family = match family {
+        AssistantFamily::Chatgpt => "chatgpt",
+        AssistantFamily::Claude => "claude",
+        AssistantFamily::Grok => "grok",
+        AssistantFamily::Other => "other",
+    };
+    let mut p = Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]);
+    if let Some(error) = error {
+        let category = match error.downcast_ref::<crate::remote::cloud::CloudError>().map(|e| e.code.as_str()) {
+            Some("conflict") => "taken",
+            Some("forbidden") => "no_account",
+            Some(_) => "refused",
+            None => "other",
+        };
+        p.insert("outcome".into(), "failed".into());
+        p.insert("error".into(), category.into());
+    }
+    capture(hub, Event::AssistantClient, p);
 }
 
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {

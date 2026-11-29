@@ -161,7 +161,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         let secondary = t.secondary.patch(t.panel);
         let mut line = vec![Span::styled(standing(task), secondary)];
         if let Some(app) = &task.started_by {
-            line.push(Span::styled(format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])), secondary));
+            line.push(Span::styled(
+                format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
+                secondary,
+            ));
         }
         // Its pull request's number in its state's color, then the state and checks.
         if let Some(pr) = s.pr(Some(task)) {

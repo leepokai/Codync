@@ -92,6 +92,9 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const store = useStore()
   const login = { backend: agent, loginProfile: task.loginProfile ?? null }
   const models = useAgentModels(agent, login.loginProfile)
-  const seats = readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: () => {} }).filter((s) => s.on)
+  // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
+  const seats = agent === 'custom'
+    ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }]
+    : readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: () => {} }).filter((s) => s.on)
   return <ModelPicker backend={agent} model={model} models={models} set={(m) => store.setThreadModel(botId, task.id, m)} seats={seats} />
 }

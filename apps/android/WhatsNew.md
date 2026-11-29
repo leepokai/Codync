@@ -9,24 +9,20 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.0
 ### zh-Hant
-- 在 thread 裡，Claude Code 在背景執行的指令、workflow 和監看會顯示在輸入框上方的膠囊：「背景 ·」加上正在跑的項目（例如 workflow 的名稱和目前步驟）與時間。背景工作跑完前，這個工作會一直保持進行中，跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
-- 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，「使用此資料夾」旁邊多了「取消」按鈕。
-- 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，現在會顯示為「專屬資料夾」而不是一串 ID；在 Threads 依資料夾分組時，這些 thread 都會集中在同一個「專屬資料夾」群組。
-- 在輸入框有草稿或正在打字時收到新的回覆或工作列，訊息會從輸入框上緣平順地往上推，不會再有一瞬間和輸入框重疊。
+- Thread 裡 Claude Code 在背景執行的指令、workflow 和監看，會在輸入框上方的膠囊顯示正在跑的項目與時間；跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
+- 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，並多了「取消」按鈕。
+- 選擇模型畫面的推理強度旁多了選單，可直接選程度或回到「預設」；「快速模式」改成開關。
+- 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，會顯示為「專屬資料夾」而不是 ID，依資料夾分組時也集中在同一組。
+- 打字時收到新的回覆或工作列，訊息不會再和輸入框重疊。
+- 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔。
+- 在手機上登入代理時，終端機下方多了「複製連結」和「貼上」；離開 app 再回來，登入畫面的文字也不會消失。
+- 在 bot 的聊天輸入 `/side` 加上問題，可在它忙時問目前進度，回答以備註顯示（Claude Code 的 bot）。
 
 ### en-US
-- Background work in a thread (a command, workflow or monitor) shows in a capsule above the message box with what runs and the time; the task stays in progress until it ends, then Claude Code replies with its report.
-- The folder picker groups recent folders in one card and has a Cancel button.
-- A thread without a bot in a folder Codync made for it shows Own folder, not an ID, also when grouped.
-- New replies and working lines no longer overlap the message box while you type.
-- 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔；代理的設定頁只留安裝與登入，登入設定檔改成另開一頁，「新增登入設定檔」也會直接開到這裡。
-- 在手機上登入 Claude Code 等代理時，終端機下方多了「複製連結」和「貼上」按鈕：一鍵複製登入網址，再一鍵貼上登入頁給的代碼。離開 app 再回來時，登入畫面的文字不會再消失，也能繼續輸入。
-- 在 bot 的聊天裡輸入 `/side` 加上問題，就能在 bot 還在忙的時候順便問它目前的進度：回答以備註形式出現在聊天中，不會打斷 bot，也不會進入它的記憶（需使用 Claude Code 的 bot）。
-
-### en-US
-- In a thread, what Claude Code runs in the background (a command, a workflow, a monitor) shows in a capsule above the message box: Background · what runs, such as the workflow's name and its current step, with the time. The task stays in progress until that work finishes; then Claude Code picks it up by itself, and its last reply is the task's report.
-- The workspace folder picker groups your recent folders in one card and has a Cancel button beside Use this folder.
-- A thread without a bot that works in the folder Codync made for it now shows Own folder instead of an ID, and grouped by folder, all such threads sit together in one Own folder group.
-- Extensions has a Login profiles section with every agent's login profiles. An agent's sheet keeps to installing and signing in, and opens its login profiles as a page of their own, where Add login profile takes you too.
-- Signing in to Claude Code and other agents on the phone has Copy link and Paste under the terminal: one tap copies the sign-in address, one pastes the code its page gives you. Leaving the app and coming back keeps the sign-in text on screen, and typing keeps working.
-- Type `/side` and a question in a bot's chat to ask about its progress while it's still busy: the answer appears as a note in the chat, without interrupting the bot or entering its memory (bots on Claude Code).
+- Background work in a thread shows in a capsule above the message box; Claude Code then replies with its report.
+- The folder picker groups recent folders in one card and has Cancel.
+- Effort in the model picker has a menu of its levels and Default; Fast mode is a switch.
+- A bot-less thread in a folder Codync made shows Own folder, not an ID.
+- New replies no longer overlap the message box while you type.
+- Extensions has a Login profiles section; agent sign-in has Copy link and Paste.
+- `/side` and a question asks a busy bot about its progress (Claude Code bots).

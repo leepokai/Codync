@@ -2502,7 +2502,6 @@
   "More models (%d)": "その他のモデル（%d）",
   "Search or enter a model ID": "検索またはモデル ID を入力",
   "Approvals": "承認",
-  "Speed": "速度",
   "Close search": "検索を閉じる",
   "Bots and other agents message these sessions at their address; each reads its mail itself.": "ボットや他のエージェントは、これらのセッションにアドレスでメッセージを送ります。各セッションは自分でメールを読みます。",
   "Checks its mail": "自分でメールを確認",

@@ -20,7 +20,7 @@ pub const TOOLS: [&str; 7] =
     ["add_task", "steer_task", "tell_task", super::ask::TOOL, super::ask_chat::ANSWER, "work_status", "recall_task"];
 
 /// A thread can't do what only makes sense from the chat. `what`: the tool, as the refusal names it.
-pub fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
+fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
     if hub.store.bot(bot)?.is_some_and(|row| row.config.is_thread()) {
         let properties = json!({"tool": what});
         analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());

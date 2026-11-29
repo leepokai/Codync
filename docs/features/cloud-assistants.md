@@ -86,7 +86,8 @@ pass on both instances. A local check of a deployment:
 
 ## Current limits
 
-What lifts them, and in what order: [what's left](../plans/codync-network-next.md).
+What lifts them, and in what order: [what's left](../plans/codync-network-next.md); an address and mailbox per
+assistant in place of `read_replies`: [plan](../plans/cloud-assistant-addresses.md).
 
 | Limit | Why, and what lifts it |
 |---|---|

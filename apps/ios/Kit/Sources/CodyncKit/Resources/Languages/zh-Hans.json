@@ -2502,7 +2502,6 @@
   "More models (%d)": "更多模型（%d）",
   "Search or enter a model ID": "搜索或输入模型 ID",
   "Approvals": "批准",
-  "Speed": "速度",
   "Close search": "关闭搜索",
   "Bots and other agents message these sessions at their address; each reads its mail itself.": "Bot 和其他智能体通过地址给这些会话发消息；每个会话自己读取信件。",
   "Checks its mail": "自行查看信件",

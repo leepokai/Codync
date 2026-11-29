@@ -202,7 +202,7 @@ struct ModelPanel: View {
                     if option.isReasoning {
                         ReasoningSlider(option: option, selection: Binding(get: { options[option.id] }, set: { options[option.id] = $0 }))
                     } else {
-                        line(option.name) {
+                        SettingLine(option.name) {
                             ChoicePicker(selection: Binding(get: { options[option.id] ?? option.default ?? "" }, set: { options[option.id] = $0 }),
                                          options: option.values.map { ($0.id, $0.name) })
                         }
@@ -212,23 +212,17 @@ struct ModelPanel: View {
                 if let approvals {
                     let (all, current) = ApprovalChoice.choices(permission: approvals.wrappedValue.permission, mode: approvals.wrappedValue.mode,
                                                                 catalog: models.catalog)
-                    line("Approvals") {
+                    SettingLine("Approvals") {
                         ChoicePicker(selection: Binding(get: { current.id }, set: { approvals.wrappedValue.setApproval($0) }),
                                      options: all.map { ($0.id, $0.label) })
                     }
                 }
                 if showsFast, let fast {
-                    line("Speed") {
-                        Button { fast.wrappedValue.toggle() } label: {
-                            Label(L10n.tr("Fast"), systemImage: "bolt")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(fast.wrappedValue ? Palette.background : Palette.secondary)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(fast.wrappedValue ? Palette.text : Palette.background, in: Capsule())
-                        }
-                        .buttonStyle(PressScale())
-                        .accessibilityAddTraits(fast.wrappedValue ? .isSelected : [])
+                    Toggle(isOn: fast) {
+                        Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
+                    .toggleStyle(.codync)
+                    .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
             }
@@ -236,15 +230,6 @@ struct ModelPanel: View {
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, 12).padding(.bottom, 10)
         }
-    }
-
-    private func line(_ label: String, @ViewBuilder value: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            Text(L10n.tr(label)).font(.subheadline).foregroundStyle(Palette.secondary)
-            Spacer(minLength: 8)
-            value()
-        }
-        .frame(minHeight: 32)
     }
 
     private func load(refresh: Bool) async {

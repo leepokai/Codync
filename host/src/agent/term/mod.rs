@@ -457,6 +457,7 @@ async fn run(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::setups::{Outcome, SetupState};
     use super::*;
 

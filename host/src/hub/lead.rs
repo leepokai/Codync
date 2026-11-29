@@ -42,8 +42,7 @@ impl Hub {
             .into_iter()
             .map(|cfg| {
                 let bot = cfg.id.clone();
-                let pause_epoch = self.pause.epoch(&bot);
-                if let Err(error) = self.send_cmd(&bot, Cmd::Reconfigure { base: Box::new(cfg), pause_epoch }) {
+                if let Err(error) = self.send_cmd(&bot, Cmd::Reconfigure { base: Box::new(cfg) }) {
                     tracing::warn!(bot, error = format!("{error:#}"), "couldn't tell a bot its lead role changed");
                 }
                 bot

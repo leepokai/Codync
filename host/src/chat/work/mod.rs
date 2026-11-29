@@ -280,8 +280,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     }
     for thread in threads.into_iter().filter(|thread| hub.has_actor(&thread.id)) {
         let id = thread.id.clone();
-        let pause_epoch = hub.pause.epoch(thread.owner());
-        if let Err(error) = hub.send_cmd(&id, Cmd::Reconfigure { base: Box::new(thread), pause_epoch }) {
+        if let Err(error) = hub.send_cmd(&id, Cmd::Reconfigure { base: Box::new(thread) }) {
             tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         }
     }

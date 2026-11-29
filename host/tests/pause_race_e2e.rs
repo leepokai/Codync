@@ -525,6 +525,54 @@ async fn a_user_message_queued_before_a_pause_is_delivered_on_resume() {
     );
 }
 
+/// A pause that lands before a lead change and a fallback change are delivered is still the pause that stands: those
+/// saves install a whole config snapshot, and a snapshot carries no pause (`Cmd::Reconfigure`); the notice is the only
+/// carrier. The gate stays closed, and the resume starts what waited through the pause and not what came after it.
+#[tokio::test]
+async fn a_pause_survives_a_lead_and_fallback_save_delivered_after_it() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.works_in_chat(&bot).await;
+
+    // Work that waits through the pause: a message queued behind a running turn.
+    host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-saves"})).await;
+    wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
+    host.call("send", json!({"botId": bot, "text": "QUEUED_BEFORE_SAVES", "clientNonce": "queued-saves"})).await;
+    wait_for("the second message to queue behind the turn", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "QUEUED_BEFORE_SAVES").as_deref() == Some("queued")
+    })
+    .await;
+
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    // Two whole-row saves reach the actor after the pause: the lead's flag, and a fallback change.
+    host.call("setLead", json!({"botId": bot})).await;
+    let fallbacks = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+
+    // The saved pause stands, and so does the gate: a message sent now is refused, not answered on resume.
+    let snapshot = host.snapshot().await;
+    assert_eq!(common::bot(&snapshot, &bot)["paused"], true, "a save after the pause resumed the bot: {snapshot}");
+    host.call("send", json!({"botId": bot, "text": "WHILE_PAUSED_AFTER_SAVES", "clientNonce": "after-saves"})).await;
+    wait_for("a message sent after the saves to be cancelled", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "WHILE_PAUSED_AFTER_SAVES").as_deref() == Some("cancelled")
+    })
+    .await;
+
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    wait_for("the message queued before the pause to reach the agent", async || {
+        prompt_blob(&host).contains("QUEUED_BEFORE_SAVES")
+    })
+    .await;
+    let prompts = prompt_blob(&host);
+    assert!(
+        !prompts.contains("WHILE_PAUSED_AFTER_SAVES"),
+        "a message sent while paused was delivered after resume: {}",
+        around(&prompts, "WHILE_PAUSED_AFTER_SAVES")
+    );
+}
+
 /// A boxed routine is admitted while the scheduler holds the pause transition, and that
 /// admission starts a thread. The thread's startup snapshot is one read of the pause flag
 /// and the active runs. It must not take the transition again: `std::sync::Mutex` is not

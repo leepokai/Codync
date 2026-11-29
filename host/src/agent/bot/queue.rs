@@ -150,18 +150,17 @@ impl Actor {
                 }
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
-            Cmd::Reconfigure { mut base, pause_epoch } => {
+            Cmd::Reconfigure { mut base } => {
                 // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
                 // keep it. A group reply thread answers in its bot's.
                 if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
-                // A whole snapshot can be built before a pause (a lead change, a thread save, a fallback switch) and
-                // arrive after it: installing its `paused` would resume a bot the user paused, and the bot would
-                // answer and spend while the saved flag says paused. The epoch it carries says which pause it
-                // belongs to; only a snapshot from the newest one may set the flag.
-                let newest = self.hub.pause.epoch(self.cfg.owner());
-                base.paused = snapshot_paused(base.paused, pause_epoch, newest, self.base.paused);
+                // The flag is not this snapshot's: a whole snapshot can be built before a pause (a lead change, a
+                // thread save, a fallback switch) and arrive after it, or built during one and arrive after its
+                // resume, where the pause generation is equal and cannot tell the two apart. A pause travels only
+                // on `Cmd::Paused`, from the save that changed it, so no snapshot can move the flag either way.
+                base.paused = self.base.paused;
                 let old = std::mem::replace(&mut self.base, *base);
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
@@ -219,11 +218,8 @@ impl Actor {
                     self.restart_agent().await;
                 }
                 self.settle_chain(&old).await;
-                // A pause stops the running turn (nothing more is spent), cancels every run of its routines and
-                // closes what waits on it; resuming lets what stayed queued go on and looks over the box again.
-                if old.paused != self.base.paused {
-                    self.pause_changed(self.base.paused, pause_epoch, done_tx).await;
-                }
+                // A pause is not this command's: it stops the running turn (nothing more is spent), cancels every
+                // run of its routines and closes what waits on it, but it arrives as `Cmd::Paused`.
             }
             Cmd::Shutdown => return false,
         }
@@ -613,6 +609,8 @@ impl Actor {
     /// lets what was already waiting go on. The host's pause transaction already cancelled its routine runs, so a
     /// delayed notification cannot cancel work admitted after a resume.
     async fn pause_changed(&mut self, paused: bool, notice_epoch: u64, done_tx: &mpsc::UnboundedSender<Done>) {
+        // The actor's own copy follows the notice: nothing else may move the flag (see `Cmd::Reconfigure`).
+        self.base.paused = paused;
         if paused {
             // `notice_epoch` is the generation `Pause::block` stored for this pause. A turn admitted
             // at that generation or a later one started after the pause: a resume does not move the
@@ -911,29 +909,156 @@ impl Actor {
     }
 }
 
-/// The pause flag a whole snapshot may install. `snapshot_epoch` is the pause generation read when the snapshot was
-/// built, `newest_epoch` the bot's now: a snapshot older than the newest pause keeps this actor's flag, because the
-/// save that produced it knew nothing of that pause. A snapshot from the newest generation is a save that saw it, so
-/// its flag stands, in either direction.
-fn snapshot_paused(snapshot: bool, snapshot_epoch: u64, newest_epoch: u64, current: bool) -> bool {
-    if snapshot_epoch < newest_epoch { current } else { snapshot }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::snapshot_paused;
+    use super::Cmd;
+    use crate::hub::{BotStatus, Hub};
+    use crate::store::{BotConfig, Store};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::Duration;
 
-    #[test]
-    fn a_snapshot_built_before_a_pause_cannot_resume_the_bot() {
-        // Paused at generation 1; a lead/fallback/thread snapshot built at generation 0 and arriving last.
-        assert!(snapshot_paused(false, 0, 1, true), "an older snapshot keeps the actor's pause");
-        assert!(!snapshot_paused(true, 0, 1, false), "an older snapshot cannot pause a bot either");
+    /// A host on a temp store with one bot on the work fixture agent, started as a host starts it: it logs each prompt
+    /// to `prompts.jsonl`, and `HOLD:<name>` keeps its turn open until the test writes `release-<name>`.
+    fn fixture() -> (Arc<Hub>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("codync-pause-snapshot-{}", uuid::Uuid::new_v4()));
+        let cwd = dir.join("b");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let store = Store::open(&dir.join("test.db")).unwrap();
+        let agent = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/work_agent.py");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "fixture", "cwd": cwd,
+            "command": codync_agent::shell::python(&agent), "notify": false,
+        }))
+        .unwrap();
+        store.save_bot(&cfg).unwrap();
+        let hub = Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).unwrap(),
+            "test-token".into(),
+            0,
+        );
+        hub.start().unwrap();
+        (hub, dir)
     }
 
-    #[test]
-    fn a_snapshot_from_the_newest_pause_sets_the_flag_either_way() {
-        assert!(snapshot_paused(true, 1, 1, false), "a save that saw the pause may pause");
-        assert!(!snapshot_paused(false, 1, 1, true), "and a later resume may resume");
-        assert!(snapshot_paused(true, 2, 1, false), "a newer save still wins");
+    async fn send(hub: &Arc<Hub>, text: &str) {
+        crate::api::dispatch(hub, &crate::api::devices::Caller::Local, "send", json!({"botId": "b", "text": text}))
+            .await
+            .unwrap();
+    }
+
+    async fn until(what: &str, condition: impl Fn() -> bool) {
+        let ran = tokio::time::timeout(Duration::from_secs(30), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(ran.is_ok(), "timed out waiting for {what}");
+    }
+
+    /// The agent has the prompt: the turn is past setup, with its prompt out.
+    fn prompted(dir: &std::path::Path, text: &str) -> bool {
+        std::fs::read_to_string(dir.join("b").join("prompts.jsonl")).is_ok_and(|log| log.contains(text))
+    }
+
+    fn idle(hub: &Hub) -> bool {
+        hub.runtime("b").status == BotStatus::Idle
+    }
+
+    /// The user's message sits behind a running turn.
+    fn queued(hub: &Hub, text: &str) -> bool {
+        history(hub).iter().any(|e| e.kind == "user" && e.data["text"] == text && e.data["status"] == "queued")
+    }
+
+    /// How many turns a pause stopped: each leaves one `Stopped.` notice in the bot's chat.
+    fn stopped(hub: &Hub) -> usize {
+        history(hub).iter().filter(|e| e.data["text"] == "Stopped.").count()
+    }
+
+    /// What the bot's agent answered in its chat, as the user sees it.
+    fn replies(hub: &Hub) -> Vec<String> {
+        history(hub)
+            .into_iter()
+            .filter(|e| e.kind == "agent" && e.data["final"] == true)
+            .map(|e| e.data["text"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    fn history(hub: &Hub) -> Vec<crate::store::Entry> {
+        hub.store.history("b", i64::MAX, 200).unwrap()
+    }
+
+    fn pause(hub: &Arc<Hub>, paused: bool) {
+        hub.update_bot(&json!({"id": "b", "paused": paused})).unwrap();
+    }
+
+    /// A whole config snapshot is not a pause, in either direction: the flag travels only on `Cmd::Paused`, from the
+    /// save that changed it. A lead, fallback or thread save builds one snapshot and delivers it later; here it is
+    /// built before the pause and delivered after it, while the newer pause stands.
+    #[tokio::test]
+    async fn a_snapshot_built_before_a_pause_cannot_resume_the_bot() {
+        let (hub, dir) = fixture();
+        send(&hub, "HOLD:first").await;
+        until("the first turn's prompt", || prompted(&dir, "HOLD:first")).await;
+        send(&hub, "keep me").await;
+        until("the second message to queue behind the turn", || queued(&hub, "keep me")).await;
+        // The snapshot a lead, fallback or thread save builds now: before the pause, so it says unpaused.
+        let stale = hub.store.bot("b").unwrap().unwrap().config;
+        pause(&hub, true);
+        until("the pause to stop the first turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "the pause did not stop the running turn");
+        // Delivered after the pause. Queued right behind it, so the actor reads the snapshot while the bot is paused:
+        // the newer pause is the one that stands, in the saved config and at the gate.
+        hub.send_cmd("b", Cmd::Reconfigure { base: Box::new(stale) }).unwrap();
+        assert!(hub.store.bot("b").unwrap().unwrap().config.paused, "a snapshot unpaused the saved config");
+        assert!(hub.paused("b") && hub.pause.blocked("b"), "a snapshot opened the gate");
+        // And it is not a pause of its own: the resume that follows it in the queue still starts the message that
+        // waited through the pause.
+        pause(&hub, false);
+        until("the message queued through the pause to reach the agent", || prompted(&dir, "keep me")).await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The equal-generation case: a snapshot built during a pause says paused, and arrives after the resume, where
+    /// the pause generation is the same. It must not pause the bot: it would leave the actor's flag set, so the next
+    /// pause would look unchanged and stop nothing.
+    #[tokio::test]
+    async fn a_snapshot_built_during_a_pause_cannot_pause_a_resumed_bot() {
+        let (hub, dir) = fixture();
+        send(&hub, "HOLD:first").await;
+        until("the first turn's prompt", || prompted(&dir, "HOLD:first")).await;
+        pause(&hub, true);
+        until("the pause to stop the first turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "the pause did not stop the running turn");
+        // The snapshot a lead, fallback or thread save builds now: during the pause, so it says paused.
+        let stale = hub.store.bot("b").unwrap().unwrap().config;
+        assert!(stale.paused, "the snapshot was not built during the pause");
+        pause(&hub, false);
+        send(&hub, "HOLD:second").await;
+        until("the resumed bot's second turn's prompt", || prompted(&dir, "HOLD:second")).await;
+        hub.send_cmd("b", Cmd::Reconfigure { base: Box::new(stale) }).unwrap();
+        // Nothing cancelled it, so the turn answers once it is let go.
+        std::fs::write(dir.join("b").join("release-second"), "").unwrap();
+        until("the second turn to end", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "a snapshot built during the pause stopped the turn the resume started");
+        assert!(
+            replies(&hub).iter().any(|reply| reply.contains("HOLD:second")),
+            "the second turn's answer is missing: {:?}",
+            replies(&hub)
+        );
+        assert!(
+            !hub.store.bot("b").unwrap().unwrap().config.paused && !hub.pause.blocked("b"),
+            "a snapshot built during the pause paused the resumed bot"
+        );
+        // The next pause is the actor's own flag's business, and still stops a running turn.
+        send(&hub, "HOLD:third").await;
+        until("the third turn's prompt", || prompted(&dir, "HOLD:third")).await;
+        pause(&hub, true);
+        until("the second pause to stop the third turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 2, "the next pause did not stop the running turn");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

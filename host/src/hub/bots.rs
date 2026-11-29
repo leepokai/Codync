@@ -210,8 +210,10 @@ impl Hub {
             // One generation for this save. `block` has already stored it when the save is a pause.
             let pause_epoch = self.pause.epoch(&id);
             if pause_changed {
-                // The bot's own actor learns from `Reconfigure` below; each live thread that reads its owner's
-                // pause (`Actor::paused`) is told separately, so a running thread turn stops now too.
+                // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a
+                // snapshot built before this pause, or during it and delivered after the resume, cannot move it. So
+                // the bot's own actor is told here, as each live thread that reads its owner's pause (`Actor::paused`)
+                // is, so a running turn stops now too.
                 for thread in crate::chat::work::of(&self.store, &id) {
                     if self.has_actor(&thread.id)
                         && let Err(error) = self.send_cmd(&thread.id, Cmd::Paused { paused: cfg.paused, pause_epoch })
@@ -223,7 +225,12 @@ impl Hub {
                     }
                 }
             }
-            self.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg), pause_epoch })?;
+            let paused = cfg.paused;
+            self.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg) })?;
+            // After the config, so a resume starts what waited on the setup this save brought.
+            if pause_changed {
+                self.send_cmd(&id, Cmd::Paused { paused, pause_epoch })?;
+            }
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);

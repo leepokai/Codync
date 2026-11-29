@@ -65,8 +65,7 @@ pub fn sync(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, 
             hub.store.save_bot(&cfg)?;
         }
         if hub.has_actor(&id) {
-            let pause_epoch = hub.pause.epoch(cfg.owner());
-            hub.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg.clone()), pause_epoch })?;
+            hub.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg.clone()) })?;
         }
     }
     if !hub.has_actor(&id) {
@@ -86,8 +85,7 @@ pub fn follow(hub: &Hub, member: &BotConfig) {
             let _g = hub.emit_lock.locked();
             hub.store.save_bot(&cfg)
         };
-        let pause_epoch = hub.pause.epoch(cfg.owner());
-        let reconfigure = Cmd::Reconfigure { base: Box::new(cfg.clone()), pause_epoch };
+        let reconfigure = Cmd::Reconfigure { base: Box::new(cfg.clone()) };
         if let Err(error) = saved.and_then(|_| hub.send_cmd(&cfg.id, reconfigure)) {
             tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't give a group reply thread its bot's setup");
         }

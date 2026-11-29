@@ -129,14 +129,17 @@ pub enum Cmd {
         reply: tokio::sync::oneshot::Sender<bool>,
     },
     NewSession,
-    /// `pause_epoch` is the owner's pause generation when this config was saved. A pause notice older
-    /// than the running turn's generation does not cancel that turn.
+    /// Everything about the bot except its pause: a snapshot of the saved row, taken when some save was built
+    /// (a lead change, a fallback switch, a thread's setup). Its `paused` is not read: a pause travels only on
+    /// [`Cmd::Paused`], sent by the save that changed it, so a snapshot taken before a pause and delivered after
+    /// it (or one taken during a pause and delivered after its resume) cannot move the flag.
     Reconfigure {
         base: Box<BotConfig>,
-        pause_epoch: u64,
     },
-    /// Its bot's pause changed and this actor is one of its threads: the owner's config is the one that says so.
-    /// `pause_epoch` is the generation the notice was issued under, the same value as the owner's `Reconfigure`.
+    /// The bot's pause changed: it stops the running turn, cancels its routines and closes what waits on it; a
+    /// resume lets what stayed queued go on. `pause_epoch` is the generation the notice was issued under (the one
+    /// `Pause::block` stored): a notice older than the running turn's generation does not cancel that turn. The
+    /// bot's own actor gets this as well as each of its live threads, whose admission follows its flag.
     Paused {
         paused: bool,
         pause_epoch: u64,

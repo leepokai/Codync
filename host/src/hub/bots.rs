@@ -114,6 +114,7 @@ impl Hub {
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }
+            crate::chat::group::thread::follow(self, &cfg);
             self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
         }
         self.emit_bot(&id);

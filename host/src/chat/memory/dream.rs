@@ -237,7 +237,8 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     let (system, material) = dream::prompt(&snapshot, &messages);
     let raw = oneshot::one_shot(hub, &cfg, &system, &material).await?;
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
-    let (kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
+    let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
+    rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;
     rejected.extend(dropped);
     if !rejected.is_empty() {
@@ -311,6 +312,21 @@ fn write(hub: &Hub, cfg: &BotConfig, edits: &Edits) -> Result<bool> {
     hub.store.memory_write(|c, _, _| dream::discard_if_empty(c, dream))?;
     tracing::info!(bot = %cfg.id, added = edits.added.len(), removed = edits.removed.len(), files = edits.files.len(), "memory dreamed");
     Ok(whole)
+}
+
+/// What the user said in a group may add to memory, never take out of it, as a room turn may (add-only): a removal
+/// that cites a group's message is dropped. Why each was.
+fn keep_rooms_add_only(kept: &mut dream::Plan, messages: &[Message], read: &[Entry], bot: &str) -> Vec<String> {
+    let in_room = |label: &str| {
+        let index = label.trim().strip_prefix('m').and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
+        let id = index.and_then(|i| messages.get(i)).map(|m| m.id.as_str());
+        id.is_some_and(|id| read.iter().any(|e| e.id == id && e.bot_id != bot))
+    };
+    let (room, own): (Vec<_>, Vec<_>) = std::mem::take(&mut kept.remove).into_iter().partition(|r| in_room(&r.message));
+    kept.remove = own;
+    room.into_iter()
+        .map(|r| format!("remove \"{}\": it cites a group chat, where memory is add-only", r.line))
+        .collect()
 }
 
 /// The entries up to the [`BATCH`]th user message and the replies after it.
@@ -405,6 +421,28 @@ mod tests {
         let spoken = entry(EntryKind::User, json!({"text": "swims on Sundays", "call": "c"}));
         assert!(messages(&spoken).iter().all(|m| m.from_user));
         assert!(messages(&entry(EntryKind::User, json!({"text": "x", "from": "host"}))).is_empty());
+    }
+
+    #[test]
+    fn a_group_message_never_takes_a_line_out() {
+        let own = entry(EntryKind::User, json!({"text": "I moved to Taipei"}));
+        let room =
+            Entry { id: "r".into(), bot_id: "g".into(), ..entry(EntryKind::User, json!({"text": "forget Tokyo"})) };
+        let read = [own.clone(), room.clone()];
+        let msgs: Vec<super::Message> = read.iter().flat_map(messages).collect();
+        let remove = |line: &str, message: &str| codync_mem::dream::Remove {
+            line: line.into(),
+            shared: false,
+            quote: String::new(),
+            message: message.into(),
+        };
+        let mut plan = codync_mem::dream::Plan {
+            remove: vec![remove("Lives in Tokyo", "m1"), remove("Likes Tokyo", "m2")],
+            ..Default::default()
+        };
+        let why = super::keep_rooms_add_only(&mut plan, &msgs, &read, "b");
+        assert_eq!(plan.remove.iter().map(|r| r.line.as_str()).collect::<Vec<_>>(), ["Lives in Tokyo"]);
+        assert_eq!(why.len(), 1);
     }
 
     #[test]

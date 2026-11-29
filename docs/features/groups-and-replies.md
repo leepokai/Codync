@@ -76,11 +76,12 @@ quotes itself.
   ended by the dispatcher). So the room never waits for the member's own chat, and the member's own
   chat (and its threads, routines and watchdog) never waits for the room. One thread per (member,
   group); its session goes on across room turns so it remembers the room, and starts over after 60
-  room turns (the turn that starts over reads the room's recent lines, not only those since it last
-  spoke). Removing the member from the group, deleting the member or deleting the group deletes it.
+  room turns, between them (never under an overdue reply still running). A turn whose session is
+  new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it.
   It carries the bot's instructions (`context::render_room`: who the bot is, its memory and folders,
   the room it answers) and runs on the bot's own agent and settings, copied from the bot before each
-  room turn; like any thread it gets computer use and Manage the team when the bot has them, under the
+  room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once); like any thread it gets computer use and Manage the team when the bot has them, under the
   computer lock and the team lock ([work](work.md)). Since it can't see the bot's
   chat, each prompt opens with what was said there since the member last spoke in the room (the
   newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
@@ -96,16 +97,17 @@ quotes itself.
   since, then goes on like any room turn. It starts right away when no room turn runs, or as the
   running one ends (a newer message of the user's drops it). Up to 3 late room turns follow one
   user message, and none after the group's Stop until the user writes again.
-- Stop in the member's own chat stops only that chat; the group's Stop ends the room turn and the
-  member turns in it.
+- Stop in the member's own chat stops only that chat; the group's Stop ends the room turn and
+  whatever the members' reply threads there do (the work a card they raised goes on with too).
 - A new message in the group, or Stop, ends a running room turn before its next speaker.
 - Tool calls, thoughts and permission cards of a member's group turn are written to the
   group (`author`: the member, never its thread), not to the member's own chat. A card's answer
   reaches the reply thread that asked: `work::card_actor` maps a group card's author to its thread.
   A group's `status` / `activity` are its members' reply threads'. One "done" push per room turn.
-- What the user says in a group reaches the member's dreaming as the user's words, with the member's
-  own replies there (`Store::conversation_since` reads the groups it is in), add-only as before: a
-  room turn can add to memory but not change or remove it. The member's own chat no longer holds what was
+- What the user says in a group reaches the member's dreaming as the user's words, with what the user says on its calls
+  and the member's own replies there (`Store::conversation_since` reads the groups it is in), add-only as
+  before: dreaming drops a removal that cites a group's message, so a room can add to memory but not
+  take a line out. The member's own chat no longer holds what was
   said in the room: it knows only what dreaming has recorded in memory by then.
 - Files sent to a group are kept in the group's data folder (`~/.codync/bots/<group>/uploads`);
   each member's prompt lists their paths under the user's line.

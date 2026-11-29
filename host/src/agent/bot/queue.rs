@@ -46,9 +46,11 @@ impl Actor {
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
             Cmd::CancelGroup { chat } => {
-                // Dropping a queued turn's reply tells the room it won't come.
-                self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
-                if self.active_group.as_ref().is_some_and(|g| g.lane.chat == chat) {
+                // Dropping a queued turn's reply tells the room it won't come. A group reply thread works for its room
+                // alone, so the room's Stop ends whatever it does (the work a card it raised goes on with too).
+                let room = self.cfg.is_room();
+                self.queue.retain(|q| !room && !matches!(q, Queued::Group(g) if g.lane.chat == chat));
+                if room || self.active_group.as_ref().is_some_and(|g| g.lane.chat == chat) {
                     self.cancel_turn().await;
                 }
             }

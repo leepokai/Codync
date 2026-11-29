@@ -35,7 +35,8 @@ pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String,
     let (id, saved, lost) = sync(hub, group, member)?;
     let key = turns_key(&id);
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
-    if turns >= MAX_TURNS {
+    // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
+    if turns >= MAX_TURNS && hub.runtime(&id).status == crate::hub::BotStatus::Idle {
         hub.send_cmd(&id, Cmd::NewSession)?;
         turns = 0;
     }
@@ -71,6 +72,23 @@ pub fn sync(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, 
         hub.spawn_bot(cfg);
     }
     Ok((id, saved.is_some(), lost))
+}
+
+/// `member`'s setup changed: its reply threads that run take it now (an approval turned to Ask holds at once), not
+/// at their next room turn.
+pub fn follow(hub: &Hub, member: &BotConfig) {
+    let running =
+        all(&hub.store).into_iter().filter(|t| t.thread_of.as_deref() == Some(&member.id) && hub.has_actor(&t.id));
+    for thread in running {
+        let cfg = as_thread(member, member.clone(), thread.id.clone(), thread.created_at);
+        let saved = {
+            let _g = hub.emit_lock.locked();
+            hub.store.save_bot(&cfg)
+        };
+        if let Err(error) = saved.and_then(|_| hub.send_cmd(&cfg.id, Cmd::Reconfigure(Box::new(cfg.clone())))) {
+            tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't give a group reply thread its bot's setup");
+        }
+    }
 }
 
 /// Every group reply thread on the computer.

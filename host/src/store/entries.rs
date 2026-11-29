@@ -358,8 +358,8 @@ impl Store {
     }
 
     /// Messages in `bot_id`'s chat after `after_seq`, oldest first: the
-    /// user's, final replies and voice calls' transcripts; and in the `groups` it is in, the user's messages and its
-    /// own replies (every chat shares one `seq`). Dreaming reads these.
+    /// user's, final replies and voice calls' transcripts; and in the `groups` it is in, the user's messages, calls'
+    /// transcripts and its own replies (every chat shares one `seq`). Dreaming reads these.
     pub fn conversation_since(
         &self,
         bot_id: &str,
@@ -373,6 +373,7 @@ impl Store {
                ((bot_id = ?1 AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
                   OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)))
                 OR (bot_id IN (SELECT value FROM json_each(?4)) AND (kind = 'user'
+                  OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)
                   OR (kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?1))))
              ORDER BY seq LIMIT ?3"
         ))?;

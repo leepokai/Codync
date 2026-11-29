@@ -182,6 +182,8 @@ impl Actor {
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         let slot = self.slot();
         self.ensure_turn_session(slot.as_deref()).await?;
+        let rebuilt = self.room_prompt_for_new_session();
+        let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
@@ -660,6 +662,24 @@ impl Actor {
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
         analytics::turn_finished(&self.hub, &self.cfg, TurnEnd { outcome, stop_reason, failure, source, work, ms });
+    }
+
+    /// A room turn that expected to go on in its session got a new one (a reload that failed, a new agent): its prompt
+    /// is built again to read the room's recent lines, not only those since the member last spoke.
+    fn room_prompt_for_new_session(&mut self) -> Option<String> {
+        if !self.session_fresh {
+            return None;
+        }
+        let owner = self.cfg.owner().to_owned();
+        let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
+        turn.fresh = true;
+        match crate::chat::group::refresh(&self.hub, turn, &owner) {
+            Ok(()) => Some(turn.prompt.clone()),
+            Err(error) => {
+                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a room prompt");
+                None
+            }
+        }
     }
 
     /// In a group reply thread's room turn, what the user wrote in the room that the turn answers.

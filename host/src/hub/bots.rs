@@ -6,8 +6,48 @@ use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::sync::Arc;
+
+/// Merge `before` back into `current` for every field the failed call actually changed—including dependent fields
+/// that `patch::patched` or `settle_config` derived—but leave any field a later writer has changed alone.
+fn rollback_config(before: &BotConfig, applied: &BotConfig, current: &BotConfig) -> Result<Option<BotConfig>> {
+    let before_value = serde_json::to_value(before)?;
+    let applied_value = serde_json::to_value(applied)?;
+    let current_value = serde_json::to_value(current)?;
+    let mut merged = current_value.clone();
+    let mut any = false;
+    // Include removed optional fields too: they are absent from `applied` after serialization.
+    let keys: std::collections::BTreeSet<_> =
+        [&before_value, &applied_value].into_iter().filter_map(Value::as_object).flat_map(|map| map.keys()).collect();
+    for key in keys {
+        if matches!(key.as_str(), "id" | "createdAt" | "createdBy" | "lead")
+            || before_value[key] == applied_value[key]
+            || current_value[key] != applied_value[key]
+        {
+            continue; // unchanged by this call, or a later writer now owns the field
+        }
+        // A dependent field follows a concurrently changed parent, not the failed patch's old parent.
+        if (key == "autoName" && current_value["name"] != applied_value["name"])
+            || (key == "modelOptions"
+                && (current_value["model"] != applied_value["model"]
+                    || current_value["backend"] != applied_value["backend"]))
+        {
+            continue;
+        }
+        let mut candidate = merged.clone();
+        candidate[key] = before_value[key].clone();
+        let candidate: BotConfig = serde_json::from_value(candidate)?;
+        // For example, don't re-hide a bot made lead during the upload. Only that conflicting rollback is
+        // skipped; unrelated safe fields still revert. No settling or workspace preparation is needed here.
+        if validate(&candidate).is_ok() {
+            merged = serde_json::to_value(candidate)?;
+            any = true;
+        }
+    }
+    let restored: BotConfig = serde_json::from_value(merged)?;
+    validate(&restored)?;
+    Ok(any.then_some(restored))
+}
 
 impl Hub {
     /// Makes `cfg` ready to save over `before` (none: a new bot). Called under `emit_lock`, with the save: its login
@@ -57,36 +97,20 @@ impl Hub {
         Ok(self.bot_value(&cfg.id).unwrap_or(Value::Null))
     }
 
-    /// Reverses only the fields this call changed, and only where the stored value still equals what this call
-    /// applied. A later writer keeps its value. Returns the restored config when anything was rolled back.
+    /// Reverses every field this call actually changed (including dependent fields such as `modelOptions`
+    /// cleared by a new `model` or `autoName` cleared by a rename), but only where the stored value still equals
+    /// what this call applied. A later writer keeps its value. Returns the restored config when anything was
+    /// rolled back.
     pub(crate) fn restore_bot_fields(
         &self,
         id: &str,
         before: &BotConfig,
         applied: &BotConfig,
-        changed: &BTreeSet<String>,
     ) -> Result<Option<BotConfig>> {
         let (previous, restored) = {
             let _g = self.emit_lock.locked();
             let row = self.store.bot(id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-            let before_value = serde_json::to_value(before)?;
-            let applied_value = serde_json::to_value(applied)?;
-            let mut current = serde_json::to_value(&row.config)?;
-            let mut any = false;
-            for key in changed.iter().filter(|k| !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead")) {
-                if current[key] != applied_value[key] {
-                    continue; // a later writer changed it: keep its value
-                }
-                if current[key] == before_value[key] {
-                    continue; // already the old value
-                }
-                current[key] = before_value[key].clone();
-                any = true;
-            }
-            if !any {
-                return Ok(None);
-            }
-            let restored: BotConfig = serde_json::from_value(current)?;
+            let Some(restored) = rollback_config(before, applied, &row.config)? else { return Ok(None) };
             self.store.save_bot(&restored)?;
             (row.config, restored)
         };
@@ -110,6 +134,13 @@ impl Hub {
     }
 
     pub fn update_bot(&self, patch: &Value) -> Result<Value> {
+        let (_, applied) = self.update_bot_snapshot(patch)?;
+        Ok(self.bot_value(&applied.id).unwrap_or(Value::Null))
+    }
+
+    /// Captures the exact before/applied pair under the same lock as the write. Re-reading the store after
+    /// `update_bot` returns could accidentally capture a concurrent writer's config as this call's own.
+    pub(crate) fn update_bot_snapshot(&self, patch: &Value) -> Result<(BotConfig, BotConfig)> {
         let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
         // Read, merge and save under one lock: a section rename in between would otherwise be written back.
         let (before, cfg) = {
@@ -138,11 +169,11 @@ impl Hub {
             {
                 crate::chat::work::fallbacks_changed(self, &cfg);
             }
-            self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+            self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg.clone())))?;
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);
-        Ok(self.bot_value(&id).unwrap_or(Value::Null))
+        Ok((before, cfg))
     }
 
     pub fn delete_bot(&self, id: &str) -> Result<()> {

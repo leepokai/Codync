@@ -279,28 +279,25 @@ async fn update(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Valu
     // Validate and save the whole config first: an invalid patch (e.g. hiding the lead bot) must not change the
     // icon. If the icon cannot be saved afterwards, restore the config and every hub-side effect `update_bot`
     // produced: a failed call must not leave a new icon, new settings, a reconfigured actor or a new-config event.
-    let snapshot = (!fields.is_empty()).then(|| hub.store.bot(&id)).transpose()?.and_then(|row| row.map(|r| r.config));
-    if !fields.is_empty() {
+    let snapshot = if fields.is_empty() {
+        None
+    } else {
         let mut patch = Value::Object(fields);
         patch["id"] = id.clone().into();
         let hub = hub.clone();
-        tokio::task::spawn_blocking(move || hub.update_bot(&patch)).await??;
-    }
-    let applied = if snapshot.is_some() { hub.store.bot(&id)?.map(|row| row.config) } else { None };
+        Some(tokio::task::spawn_blocking(move || hub.update_bot_snapshot(&patch)).await??)
+    };
     if let Some(change) = avatar {
         let payload = match change {
             AvatarChange::Set { data } => json!({"target": format!("bot:{id}"), "data": data}),
             AvatarChange::Remove => json!({"target": format!("bot:{id}"), "remove": true}),
         };
         if let Err(err) = crate::icons::set(hub, &payload).await {
-            if let (Some(before), Some(applied)) = (snapshot, applied) {
+            if let Some((before, applied)) = snapshot {
                 let rollback_id = id.clone();
-                let changed = changed.clone();
                 let hub = hub.clone();
-                if let Err(rollback) = tokio::task::spawn_blocking(move || {
-                    hub.restore_bot_fields(&rollback_id, &before, &applied, &changed)
-                })
-                .await?
+                if let Err(rollback) =
+                    tokio::task::spawn_blocking(move || hub.restore_bot_fields(&rollback_id, &before, &applied)).await?
                 {
                     tracing::warn!(bot = %id, error = %rollback, "failed to roll back bot settings after avatarImage save failure");
                 }

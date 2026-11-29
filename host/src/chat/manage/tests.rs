@@ -289,42 +289,96 @@ async fn create_and_update_bot_support_avatar_image_validation_persistence_and_c
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A setting changed after this call applied its patch must survive the rollback of another field.
+/// The upload handler holds the call open until the test has made a genuinely later write.
 #[tokio::test]
 async fn rollback_keeps_settings_written_after_the_failed_patch() {
     let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let hub = hub(&dir);
-    let cloud_url = mock_icon_cloud().await;
-    hub.store.kv_set("test_cloud_url", &cloud_url).unwrap();
-
-    let mut png_bytes = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgba8(4, 4).write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
-    let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png_bytes.into_inner()));
-    call(&hub, "lead", "update_bot", &json!({"botId": "dev", "avatarImage": data_url.clone()})).await.unwrap();
-    hub.store.kv_set("test_cloud_url", "").unwrap();
-
-    // The failing call applies `description`, then a later writer changes `color` before icons::set returns.
-    hub.store
-        .save_bot(&{
-            let mut cfg = hub.store.bot("dev").unwrap().unwrap().config;
-            cfg.avatar_color = "red".to_owned();
-            cfg
-        })
+    hub.update_bot(&json!({"id": "dev", "model": "sonnet", "modelOptions": {"effort": "low"},
+        "autoName": true, "hidden": true}))
         .unwrap();
-    let err = call(
-        &hub,
-        "lead",
-        "update_bot",
-        &json!({"botId": "dev", "instructions": "Partially saved", "avatarImage": data_url}),
-    )
-    .await
-    .unwrap_err();
+    let before = hub.store.bot("dev").unwrap().unwrap().config;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let router = axum::Router::new().route(
+        "/v1/host/icons/{slot}",
+        axum::routing::put({
+            let entered = entered.clone();
+            let release = release.clone();
+            move || {
+                let entered = entered.clone();
+                let release = release.clone();
+                async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    hub.store.kv_set("test_cloud_url", &format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut events = hub.events.subscribe();
+    let mut commands = hub.attach_bot_for_test("dev");
+    let notices_before = notices(&hub, "lead");
+    let pending = tokio::spawn({
+        let hub = hub.clone();
+        async move {
+            let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
+            call(
+                &hub,
+                "lead",
+                "update_bot",
+                &json!({"botId": "dev", "name": "Temporary name",
+                "model": "opus", "instructions": "Partially saved", "hidden": false,
+                "avatarImage": STANDARD.encode(svg)}),
+            )
+            .await
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.expect("upload reached the handler");
+    // This assertion fixes the ordering: the manager's settings already landed and the upload is still blocked.
+    let applied = hub.store.bot("dev").unwrap().unwrap().config;
+    assert_eq!(applied.description, "Partially saved");
+    assert_eq!(applied.model.as_deref(), Some("opus"));
+    assert!(applied.model_options.is_empty());
+    assert!(!applied.auto_name && !applied.hidden);
+    assert!(!pending.is_finished());
+    hub.update_bot(&json!({"id": "dev", "description": "A later edit", "avatarColor": "red"})).unwrap();
+    hub.make_lead("dev").unwrap();
+    release.notify_one();
+    let err = tokio::time::timeout(Duration::from_secs(5), pending).await.unwrap().unwrap().unwrap_err();
     assert!(format!("{err:#}").contains("settings were rolled back"), "{err:#}");
     let after = hub.store.bot("dev").unwrap().unwrap().config;
-    assert_eq!(after.description, "", "this call's field was rolled back");
-    assert_eq!(after.avatar_color, "red", "a later writer's field survives");
-
+    assert_eq!(after.description, "A later edit", "a later write to the same field survives");
+    assert_eq!(after.avatar_color, "red", "a later write to an unrelated field survives");
+    assert!(after.lead && !after.hidden, "rollback must not re-hide the new lead");
+    assert_eq!(after.name, before.name);
+    assert_eq!(after.auto_name, before.auto_name, "rename's dependent field is restored");
+    assert_eq!(after.model, before.model);
+    assert_eq!(after.model_options, before.model_options, "model's dependent options are restored");
+    crate::hub::validate(&after).unwrap();
+    assert_eq!(notices(&hub, "lead"), notices_before);
+    let mut last_cmd = None;
+    while let Ok(cmd) = commands.try_recv() {
+        if let Cmd::Reconfigure(cfg) = cmd {
+            last_cmd = Some(*cfg);
+        }
+    }
+    assert_eq!(serde_json::to_value(last_cmd.unwrap()).unwrap(), serde_json::to_value(&after).unwrap());
+    let mut last_event = None;
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" && event["bot"]["id"] == "dev" {
+            last_event = Some(event["bot"].clone());
+        }
+    }
+    let last_event = last_event.expect("independent bot event channel received the restored config");
+    assert_eq!(last_event["description"], "A later edit");
+    assert_eq!(last_event["modelOptions"], json!({"effort": "low"}));
+    assert_eq!(last_event["hidden"], false);
+    server.abort();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

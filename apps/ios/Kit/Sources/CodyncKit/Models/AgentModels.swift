@@ -33,12 +33,9 @@ public struct AgentModels: Decodable, Sendable {
         public var defaultLevel: Int? { level(`default`) }
         /// The level a slider shows: the chosen one, else the agent's own, else the middle one.
         public func restingLevel(_ selection: String?) -> Int { level(selection) ?? defaultLevel ?? max(0, values.count - 1) / 2 }
-        /// What picking the level at `index` saves: no override on the agent's own level (so it keeps following the
-        /// agent), else that level.
-        public func selection(at index: Int) -> String? {
-            guard values.indices.contains(index), index != defaultLevel else { return nil }
-            return values[index].id
-        }
+        /// What picking the listed level at `index` saves: no override on the agent's own level (so it keeps following
+        /// the agent), else that level.
+        public func selection(at index: Int) -> String? { index == defaultLevel ? nil : values[index].id }
     }
 
     public let models: [Model]

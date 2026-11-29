@@ -11,9 +11,9 @@ import kotlinx.serialization.Serializable
     val defaultLevel: Int? get() = level(default)
     /** The level a slider shows: the chosen one, else the agent's own, else the middle one. */
     fun restingLevel(selection: String?): Int = level(selection) ?: defaultLevel ?: ((values.size - 1).coerceAtLeast(0) / 2)
-    /** What picking the level at [index] saves: no override on the agent's own level (so it keeps following the agent),
-     *  else that level. */
-    fun selection(index: Int): String? = values.getOrNull(index)?.id?.takeIf { index != defaultLevel }
+    /** What picking the listed level at [index] saves: no override on the agent's own level (so it keeps following the
+     *  agent), else that level. */
+    fun selection(index: Int): String? = values[index].id.takeIf { index != defaultLevel }
 }
 @Serializable data class ModelOptionValue(val id: String, val name: String)
 @Serializable data class AgentModel(val id: String, val name: String, val description: String? = null, val options: List<ModelOption>? = null, val optionsError: String? = null)

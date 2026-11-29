@@ -164,7 +164,6 @@ import Testing
     #expect(effort.selection(at: 0) == "low")
     #expect(effort.selection(at: 1) == nil)
     #expect(effort.selection(at: 2) == "high")
-    #expect(effort.selection(at: 3) == nil)
     // Without a listed level of its own, every level is saved, the middle one too.
     let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]}"#)
     #expect(unlisted.selection(at: 1) == "b")

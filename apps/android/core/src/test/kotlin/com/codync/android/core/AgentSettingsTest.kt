@@ -28,7 +28,6 @@ class AgentSettingsTest {
         assertEquals("low", effort.selection(0))
         assertNull(effort.selection(1))
         assertEquals("high", effort.selection(2))
-        assertNull(effort.selection(3))
         // Without a listed level of its own, every level is saved, the middle one too.
         assertEquals("b", ModelOption("effort", "Effort", levels(listOf("a", "b", "c")), default = "max").selection(1))
     }

@@ -27,8 +27,8 @@ export function effortLevel(option: ModelOption, selection: string | undefined):
   return level ?? Math.floor(Math.max(0, option.values.length - 1) / 2)
 }
 
-/** What picking the effort level `id` saves: no override (undefined) on the agent's own level, so the bot keeps
+/** What picking the listed effort level `id` saves: no override (undefined) on the agent's own level, so the bot keeps
  *  following the agent, else that level. */
 export function effortSelection(option: ModelOption, id: string): string | undefined {
-  return option.values.some((v) => v.id === option.default) && id === option.default ? undefined : id
+  return id === option.default ? undefined : id
 }

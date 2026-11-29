@@ -1,7 +1,8 @@
 # The effort and Fast mode in a bot's model panel (docs/design/ui-conventions.md): the effort row names the level in use,
 # never "Default"; a level picked on its slider is saved to the bot, and the Fast mode switch turns it on. Claude Code's
 # catalog lists Effort (its own level is none of the listed ones, so the row shows the middle one, where the knob rests)
-# and Fast mode. Signed in and paired as for `model-chip`:
+# and Fast mode, so every level it saves stays an override: clearing on the agent's own level is covered by the unit
+# tests and the desktop's Playwright spec. Signed in and paired as for `model-chip`:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-effort \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 appId: com.pokai.Codync.ios.dev

@@ -57,8 +57,11 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
   const effortName = effortShown?.name ?? null
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
   const pickEffort = (o: ModelOption, id: string) => {
-    const others = Object.fromEntries(Object.entries(model.options).filter(([key]) => key !== o.id))
     const level = effortSelection(o, id)
+    // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own
+    // level clears a saved one the model no longer lists.
+    if (level === model.options[o.id]) return
+    const others = Object.fromEntries(Object.entries(model.options).filter(([key]) => key !== o.id))
     set({ id: model.id, options: level === undefined ? others : { ...others, [o.id]: level } })
   }
   const choose = (id: string) => (id === value ? undefined : set({ id: id || null, options: {} }))

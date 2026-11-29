@@ -31,7 +31,11 @@ import kotlin.math.roundToInt
     val last = (option.values.size - 1).coerceAtLeast(1)
     val index = option.restingLevel(value)
     val name = option.values.getOrNull(index)?.let { tr(it.name) }.orEmpty()
-    val pickCurrent by rememberUpdatedState { stop: Int -> if (stop != index) option.selection(stop).let(choose) }
+    // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own level
+    // clears a saved one the model no longer lists.
+    val pickCurrent by rememberUpdatedState { stop: Int ->
+        if (stop in option.values.indices) option.selection(stop).let { if (it != value) choose(it) }
+    }
     val position by animateFloatAsState(index.toFloat() / last, Motion.hover(), label = "Reasoning position")
     val track = Palette.background
     val ink = Palette.text
@@ -41,8 +45,8 @@ import kotlin.math.roundToInt
             Text(name, style = Type.subheadline, color = Palette.text)
         }
         if (option.values.size > 1) Canvas(Modifier.fillMaxWidth().height(36.dp)
-            .semantics { testTagsAsResourceId = true }.testTag("effort-slider")
             .semantics {
+                testTagsAsResourceId = true
                 contentDescription = option.name
                 stateDescription = name
                 progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), (last - 1).coerceAtLeast(0))
@@ -51,6 +55,7 @@ import kotlin.math.roundToInt
                     true
                 }
             }
+            .testTag("effort-slider")
             .pointerInput(option.id, option.values) {
                 fun pick(x: Float) {
                     val edge = 18.dp.toPx()

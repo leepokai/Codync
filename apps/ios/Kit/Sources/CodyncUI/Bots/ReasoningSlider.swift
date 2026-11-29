@@ -27,7 +27,10 @@ struct ReasoningSlider: View {
     }
 
     private func pick(_ index: Int) {
-        guard levels.indices.contains(index), index != shown else { return }
-        selection = option.selection(at: index)
+        guard levels.indices.contains(index) else { return }
+        // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own
+        // level clears a saved one the model no longer lists.
+        let next = option.selection(at: index)
+        if next != selection { selection = next }
     }
 }

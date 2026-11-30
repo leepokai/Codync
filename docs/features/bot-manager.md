@@ -15,7 +15,7 @@ opens a sheet, top to bottom: the agent and model picker, a search field over th
 
 ## Choosing what to apply
 
-The top section is the same picker the bot editor uses (`AgentModelPicker`, not a copy): pick the
+The top section is the same picker the bot editor uses (`ModelPicker`, not a copy): pick the
 agent first (`Search agents`), then the model (`Search models` — typing `free` lists the free
 models), and the model's own settings under it, such as the reasoning slider. Leaving the model at
 `Default` applies the agent's default to every checked bot, which every computer allows.
@@ -26,7 +26,7 @@ The list is every bot on every computer the account reaches — the sidebar's co
 computers and bots hidden from the roster don't limit it; a bot's computer is named under it when
 the account has more than one. Groups are not listed: they carry members, not a model of their own.
 The search field filters by name, description and last message, reusing the sidebar search's matcher
-(`matchBots`). `Search models too` is on, so the same field also matches the row's model path: the
+(`botItems`, matched with `matchItems`). `Search models too` is on, so the same field also matches the row's model path: the
 agent, a named login profile, and the model id, joined with `->`. `Select all` / `Unselect all` act
 on what the filter is showing. When the bots run on
 more than one agent, a provider menu beside the model-search switch narrows the list to one of them; it lists only

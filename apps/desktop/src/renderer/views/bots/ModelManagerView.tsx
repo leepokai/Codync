@@ -330,12 +330,12 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
         <input value={query} placeholder={tr(modelSearch ? 'Search bots or models' : 'Search bots')} aria-label={tr(modelSearch ? 'Search bots or models' : 'Search bots')} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <HStack gap={8} className="model-manager-filters">
-        <Switch on={modelSearch} onChange={setModelSearch} className="model-manager-model-search">Search models too</Switch>
+        <Switch on={modelSearch} onChange={setModelSearch} className="model-manager-model-search">{tr('Search models too')}</Switch>
         <Spacer />
         {providers.length > 1 ? (
           <DropdownMenu
             items={(): MenuItem[] => [
-              { title: 'All providers', icon: 'square.grid.3x3', selected: !chosenProvider, action: () => setProvider('') },
+              { title: tr('All providers'), icon: 'square.grid.3x3', selected: !chosenProvider, action: () => setProvider('') },
               ...providers.map((p) => ({
                 title: p.name,
                 verbatim: true,

@@ -68,6 +68,41 @@ data class Worktree(val branch: String, val path: String = "")
     val startedAt: Long = 0,
 )
 
+/**
+ * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): the ring in
+ * the thread's header. The host sends only a reading with a window.
+ */
+@Serializable data class WorkContext(
+    /** Tokens in the context. */
+    val used: Long,
+    /** The window's size. */
+    val size: Long,
+) {
+    /** The share of the window in use, 0 to 100. */
+    val percent: Int get() = (used * 100 / size.coerceAtLeast(1)).coerceIn(0, 100).toInt()
+
+    /** Close enough to the window's end that the ring turns amber. */
+    val nearFull: Boolean get() = percent >= NEAR_FULL
+
+    /** `176K of 200K tokens`. */
+    fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to short(used), "size" to short(size))
+
+    companion object {
+        /** Where the ring turns amber. */
+        const val NEAR_FULL = 80
+
+        /** A token count in a few characters: `950`, `176K`, `1M`, `1.5M`. */
+        fun short(tokens: Long): String = when {
+            tokens >= 1_000_000 -> {
+                val rounded = Math.round(tokens / 100_000.0) / 10.0
+                (if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()) + "M"
+            }
+            tokens >= 1_000 -> "${Math.round(tokens / 1_000.0)}K"
+            else -> tokens.toString()
+        }
+    }
+}
+
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
 data class WorkTask(
@@ -114,13 +149,27 @@ data class WorkTask(
     val background: List<BackgroundTask> = emptyList(),
     /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
     val pr: PullRequest? = null,
+    /** How full its thread's conversation is; null until its agent says (and for an agent that never does), and from an older host. */
+    val context: WorkContext? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
 
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
+
+    /** The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
+     *  bot's request, whose owner named it. */
+    val canRename: Boolean get() = source == null
 }
+
+/** The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that. */
+fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkStatus.Waiting && it.wait?.kind == WaitKind.Usage }
+
+/** The one action a thread's header keeps a tap away beside its ⋯, by how it stands (iOS `ThreadMenu.quickAction`): Try
+ *  again once it failed or was stopped. Stop is the composer's, and the rest wait in the menu. */
+fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
+    WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
 /** An ended thread from `olderThreads`: its bot ([botId], which may be the box of threads without a bot) and its task. */
 data class OlderThread(val botId: String, val task: WorkTask)
@@ -218,10 +267,13 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val model = ThreadSetup.Model.decode(fields["model"])
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val pr = pullRequest(fields["pr"])
+            val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
+                ?.takeIf { it.size > 0 }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "context")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr)
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
+                    context = context)
         }
     }
 }

@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.55.0
 ### zh-Hant
+- Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個對話的上下文已用了幾 %（agent 有回報時才出現，80% 起變成琥珀色），點一下可看用了多少 tokens、這個 agent 帳號的方案用量，以及電腦是否因接近用量上限而一次只跑一個 thread；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
 - 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。
 - 在 thread 裡點輸入框旁的模型，就能替這個 thread 換模型和 effort，跟在 bot 的聊天裡一樣；下一輪起就用新模型。
 - Thread 也能中途換 agent（例如 Claude Code 換成 Codex）或換同一個 agent 的另一個登入設定檔（例如某個帳號用量到上限時）。換 agent 會開新的會話並帶上這個 thread 的摘要；換登入設定檔時能接續原本的會話就接續，thread 裡會顯示「同一個會話」。
@@ -36,6 +37,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「網路」頁多了一份存取規則：雲端助理、這台電腦上的 session、App 和每個網路的電腦各一組，看得到誰能對哪個 bot 做什麼（拒絕、唯讀、每個請求都問、自動或允許）。規則在電腦上修改；每個 bot 的「雲端助理可聯絡」開關仍可在手機上切換。
 
 ### en-US
+- A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how full the conversation's context is (when its agent reports it, amber from 80%), which opens the tokens used, the plan usage of the agent's account, and whether your computer is running one thread at a time near a usage limit; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
 - In a thread, tap the model beside the message box to switch that thread's model and effort, as in a bot's chat; it uses the new model from its next turn.
 - A thread can also switch to another agent (say Claude Code to Codex) or to another login profile of its agent (say when one account hits its usage limit). Another agent starts a new session that gets a summary of the thread; another login carries on in the same session where it can, and the thread says Same session.

@@ -87,6 +87,44 @@ export interface WorkTask {
   model?: ThreadModel
   /** Its agent's login profile; undefined for the default login, and from an older host. */
   loginProfile?: string
+  /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
+   * does), and from an older host. */
+  context?: WorkContext
+}
+
+/** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
+export interface WorkContext {
+  used: number
+  size: number
+}
+
+/** Where a thread's context ring turns amber (iOS `WorkTask.Context.nearFull`, Android `WorkContext.NEAR_FULL`). */
+export const CONTEXT_NEAR_FULL = 80
+
+/** The share of the window in use, 0 to 100. */
+export function contextPercent(context: WorkContext): number {
+  return Math.min(100, Math.max(0, Math.floor((context.used * 100) / Math.max(context.size, 1))))
+}
+
+/** A token count in a few characters: `950`, `176K`, `1M`, `1.5M`. */
+export function shortTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`
+  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`
+  return String(tokens)
+}
+
+/** `88% full · 176K of 200K tokens`. */
+export function contextLine(context: WorkContext, tr: Translate): string {
+  const full = tr('{percent}% full').replace('{percent}', String(contextPercent(context)))
+  const tokens = tr('{used} of {size} tokens').replace('{used}', shortTokens(context.used)).replace('{size}', shortTokens(context.size))
+  return `${full} · ${tokens}`
+}
+
+/** A work row's `context`, spread into the task: left out when it doesn't read or has no window. */
+function contextOf(raw: unknown): { context?: WorkContext } {
+  if (!raw || typeof raw !== 'object') return {}
+  const { used, size } = raw as { used?: unknown; size?: unknown }
+  return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
@@ -133,7 +171,7 @@ export interface ThreadSetup {
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -169,6 +207,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
+          ...contextOf(t.context),
         }]
       : [],
   )

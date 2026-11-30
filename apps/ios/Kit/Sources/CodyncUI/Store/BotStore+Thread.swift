@@ -80,6 +80,14 @@ extension BotStore {
         try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model, login: login) }
     }
 
+    /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.
+    public var renamesThreads: Bool { hello?.renameThreads == true }
+
+    /// Names `botId`'s task `taskId` `title`; sync brings its row with it.
+    public func renameWork(botId: String, taskId: String, title: String) async throws {
+        try await withLink { try await $0.renameWork(botId: botId, taskId: taskId, title: title) }
+    }
+
     /// `taskId`'s task once sync brings it with a thread, or nil when it has none within `wait` (it waits behind
     /// others, or never came). Android's `startThread` waits as long.
     public func threadStarted(botId: String, taskId: String, wait: Duration = .seconds(10)) async -> WorkTask? {

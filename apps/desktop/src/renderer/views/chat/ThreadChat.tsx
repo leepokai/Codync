@@ -37,6 +37,7 @@ import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
+import { ContextRing } from './ContextRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
 import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
@@ -137,6 +138,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
       {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
       {pr ? <PullChip pr={pr} /> : null}
+      {task.context ? <ContextRing context={task.context} /> : null}
     </HStack>
   )
   return (

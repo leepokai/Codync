@@ -2599,5 +2599,12 @@
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "처음 일치하는 규칙이 결정합니다. 보낸 사람이나 봇 하나를 지정한 규칙이 다른 규칙보다 먼저 옵니다.",
   "Who may do what here": "여기서 누가 무엇을 할 수 있는지",
   "From": "보낸 사람",
-  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ 수준 · a 규칙 추가 · x 규칙 삭제 또는 앱 취소 · s 루틴과 워크플로 · n 새 앱 · r 갱신 · esc 닫기"
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ 수준 · a 규칙 추가 · x 규칙 삭제 또는 앱 취소 · s 루틴과 워크플로 · n 새 앱 · r 갱신 · esc 닫기",
+  "{used} of {size} tokens": "{size} 토큰 중 {used}",
+  "Context": "컨텍스트",
+  "{percent}% full": "{percent}% 사용",
+  "{agent} plan": "{agent} 요금제",
+  "Running one thread at a time: near the usage limit": "사용 한도에 가까워 스레드를 한 번에 하나만 실행 중",
+  "Rename thread": "스레드 이름 변경",
+  "Thread name": "스레드 이름"
 }

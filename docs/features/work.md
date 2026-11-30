@@ -19,7 +19,7 @@ How this fits with the chat, groups, locks and the rest: [bots, threads and work
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, replace, stop, drop, retry; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs and other bots' requests as tasks; `thread.rs`: the user's messages to a task's thread;
-`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
+`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
 `prompts.rs`: the words); the actor's side is in `host/src/agent/bot/` (`session.rs` for its session, `turn.rs` for the box in the prompt, the worktree
 and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_work.rs` and `background_tasks.rs` for [background work](#background-work-left-running)). Git is run through `host/src/git.rs`.
 
@@ -972,13 +972,44 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
   (git-pull-request, git-pull-request-draft, git-merge, git-pull-request-closed; MIT, see `NOTICE`) in GitHub's
   color for it (open green, merged purple, closed red, draft grey: `--pr-*` / `Palette.pull*`). The same paths are
   the desktop's `pull-glyphs.ts`, iOS `PullIcons.xcassets` and Android's `pull_*` drawables. The desktop shows it as
-  a button after the thread's status in the window's bar; the iPhone and Android as a glass button before Details;
+  a button after the thread's status in the window's bar; the iPhone and Android as a glass button before the header's
+  capsule ([a thread's header](#a-threads-header));
   and every Threads row of a thread with one shows it before its mark. No number shows: on the desktop hovering the
   glyph says `#n · State` (then its checks), and its accessibility label names the number, state, checks and review.
   The terminal, which has no glyphs, adds `#n state ✓` to the thread's heading and `#n` before a row's time, the
   number in the state's color, and `p` opens it. A click or tap on the glyph opens the link in the browser
   (`link_opened`, `link: pull_request`), and the thread's row menu on Threads has **Open pull request** (the row's
   glyph is hidden from screen readers, which use the menu).
+
+## A thread's header
+
+The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
+capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatView`, Android `ThreadChat`).
+
+- **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
+  action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
+  the folder path its where line, and the pull request its glyph, so nothing shows twice.
+- **The context ring**: how full the thread's conversation is, the percent inside, ink (`Palette.text`) while there is
+  room and amber (`Palette.attention`) from 80% (`nearFull`); never red. It comes from the thread's agent: each ACP
+  `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
+  `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes;
+  a new session forgets it, and so does deleting the thread. An agent that never reports one (or a host before
+  `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
+  `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
+  `176K of 200K tokens`, then the plan windows of the agent and login the thread runs on, as the computer reads them
+  for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
+  "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
+  setting, not this sheet's.
+- **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
+  as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
+  again as its box allows; Copy title and Copy folder path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
+  `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
+  run and another bot's request keep the name their owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
+  `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`).
+
+The desktop shows the same ring after the pull request in the window's bar, its tokens on hover, and keeps its
+thread actions in the Threads row's menu and the panel; renaming a thread and the Usage sheet are phone-only for now.
+The terminal adds `Context 88% full` (amber from 80%) to the thread's heading.
 
 ## Stored data from before the rename
 

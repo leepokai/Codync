@@ -605,6 +605,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 // It takes one of the bot's seats, waiting on the user too.
                 let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
+                let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
                 let planned;
                 let (runs_on, model) = if let Some(thread) = thread {
                     runs(&hub.store, thread)
@@ -619,6 +620,10 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 }
                 if !background.is_empty() {
                     row["background"] = json!(background);
+                }
+                // How full its conversation is, as its agent last said: none from an agent that doesn't.
+                if let Some(context) = context {
+                    row["context"] = context;
                 }
                 row
             })

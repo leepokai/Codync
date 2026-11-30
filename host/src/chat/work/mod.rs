@@ -21,6 +21,7 @@
 pub mod archive;
 pub mod ask;
 pub mod ask_chat;
+pub mod context_use;
 mod dispatch;
 pub mod external;
 mod fill;
@@ -28,6 +29,7 @@ pub mod plain;
 mod prompts;
 pub mod pull;
 mod recall;
+mod rename;
 mod sources;
 mod steer;
 mod sweep;
@@ -42,6 +44,7 @@ mod worktree;
 pub use dispatch::{Wait, as_thread, dispatch};
 pub use prompts::Writer;
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
+pub use rename::rename;
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]

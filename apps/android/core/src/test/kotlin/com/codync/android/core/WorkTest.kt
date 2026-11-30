@@ -464,4 +464,48 @@ class WorkTest {
         assertNull(answer("""{"pr":null}""").pr)
         assertNull(answer("""{"pr":{"number":3,"url":"http://x","state":"open"}}""").pr)
     }
+
+    @Test fun `a thread's context decodes, one without a window or unreadable is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[
+            {"id":"a","status":"done","context":{"used":176000,"size":200000}},
+            {"id":"b","status":"done","context":{"used":5,"size":0}},
+            {"id":"c","status":"done","context":"full"},
+            {"id":"d","status":"done"}]""")
+        val context = requireNotNull(bot.work[0].context)
+        assertEquals(88, context.percent)
+        assertTrue(context.nearFull)
+        assertEquals("176K of 200K tokens", context.line { it })
+        assertTrue("no window, unreadable, an older host: none", bot.work.drop(1).all { it.context == null })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+
+    @Test fun `a context reads in a few characters and turns amber near its end`() {
+        assertEquals(listOf("950", "33K", "176K", "1M", "1.5M"), listOf(950L, 33_421L, 176_000L, 1_000_000L, 1_500_000L).map(WorkContext::short))
+        assertFalse(WorkContext(159_000, 200_000).nearFull)
+        assertTrue(WorkContext(160_000, 200_000).nearFull)
+        assertEquals(100, WorkContext(300_000, 200_000).percent)
+    }
+
+    @Test fun `a thread's header offers Try again after a failure, and only routines and requests keep their names`() {
+        val failed = task("a", WorkStatus.Failed)
+        assertEquals(WorkAction.Retry, quickAction(failed, listOf(failed), null))
+        val working = task("b", WorkStatus.Working)
+        assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
+        assertTrue(failed.canRename)
+        assertFalse(failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
+    }
+
+    @Test fun `a box held for usage says so`() {
+        val waiting = task("a", WorkStatus.Waiting)
+        assertFalse(heldByUsage(listOf(waiting.copy(wait = WorkWait(WaitKind.Next)))))
+        assertTrue(heldByUsage(listOf(waiting.copy(wait = WorkWait(WaitKind.Usage)))))
+    }
+
+    @Test fun `a thread's plan reading is its agent's login`() {
+        val report = UsageReport(listOf(UsageProvider("claude", "Claude Code", listOf(UsageWindow("seven_day", "Weekly", 92.0)),
+            loginProfiles = listOf(UsageLoginProfile("work", "Work", listOf(UsageWindow("seven_day", "Weekly", 10.0)))))))
+        assertEquals(92.0, report.login("claude", null)?.second?.limits?.single()?.percent)
+        assertEquals(10.0, report.login("claude", "work")?.second?.limits?.single()?.percent)
+        assertNull(report.login("codex", null))
+    }
 }

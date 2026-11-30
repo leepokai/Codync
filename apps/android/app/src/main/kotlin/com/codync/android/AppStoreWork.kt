@@ -87,5 +87,15 @@ internal fun AppStore.setThreadModel(botId: String, taskId: String, model: Threa
         catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
     }
 
+/** Names [botId]'s task [taskId] [title] (`renameWork`); sync brings its row with it. [done] gets null, or why it didn't take. */
+internal fun AppStore.renameWork(botId: String, taskId: String, title: String, done: (String?) -> Unit = {}) =
+    action("renameWork:$botId/$taskId") {
+        try {
+            callHost("renameWork", buildJsonObject { put("botId", botId); put("taskId", taskId); put("title", title) })
+            done(null)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
+    }
+
 /** Busy while [botId]'s task [taskId] is being switched to another model. */
 internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

@@ -350,6 +350,11 @@ public extension HostClient {
         let _: Empty = try await call("setThreadModel", req)
     }
 
+    func renameWork(botId: String, taskId: String, title: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var title: String }
+        let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
+    }
+
     /// The chat read; a no-op when nothing there is unread.
     func markRead(_ id: String) async throws {
         let _: Empty = try await call("markRead", ["botId": id])

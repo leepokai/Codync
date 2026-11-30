@@ -71,6 +71,9 @@ pub struct WorkTask {
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
     /// this terminal can't read (a state it doesn't know, a link that isn't https).
     pub pr: Option<Pull>,
+    /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
+    /// until it says (and for an agent that never does), and from an older host.
+    pub context: Option<(u64, u64)>,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -126,7 +129,13 @@ impl WorkTask {
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
+            context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
         })
+    }
+
+    /// The share of its thread's context window in use, 0 to 100, when its agent says.
+    pub fn context_percent(&self) -> Option<u64> {
+        self.context.map(|(used, size)| (used.saturating_mul(100) / size.max(1)).min(100))
     }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.

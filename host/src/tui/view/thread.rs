@@ -37,6 +37,9 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
     })
 }
 
+/// Where the context reading turns amber (the phones' ring: `WorkTask.Context.nearFull`).
+const CONTEXT_NEAR_FULL: u64 = 80;
+
 /// The pull request a task's thread is tied to, for its heading: its number, then its state and its checks' mark.
 fn pull_words(pr: &Pull) -> (String, String) {
     let state = match pr.state {
@@ -174,6 +177,12 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 Span::styled(number, pull_style(pr).patch(t.panel)),
                 Span::styled(format!(" {state}"), secondary),
             ]);
+        }
+        // How full its conversation is (the phones' header ring), amber near the window's end.
+        if let Some(percent) = task.context_percent() {
+            let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
+            let style = if percent >= CONTEXT_NEAR_FULL { t.amber.patch(t.panel) } else { secondary };
+            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), style)]);
         }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
@@ -474,6 +483,39 @@ mod tests {
         }
         let (narrow, _) = heading("m", 34);
         assert!(narrow.starts_with("◷ Working · #7 Merged ✓"), "the pull request before the place: {narrow}");
+    }
+
+    #[tokio::test]
+    async fn the_heading_says_how_full_the_threads_context_is_amber_near_its_end() {
+        let mut app = test_app();
+        let task = |id: &str, used: u64| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
+                "context": {"used": used, "size": 200_000}})
+        };
+        bot(
+            &mut app,
+            &json!([task("low", 30_000), task("high", 176_000), {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
+        );
+        let heading = |id: &str| {
+            let area = Rect::new(0, 0, 100, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, &app, &sheet);
+            let y = (0..area.height)
+                .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
+                .expect("how it stands");
+            let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
+            let at = row.find("Context").map(|at| row[..at].chars().count());
+            (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
+        };
+        let t = theme();
+        let (low, fg) = heading("low");
+        assert_eq!(low, "◷ Working · Context 15% full");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg);
+        let (high, fg) = heading("high");
+        assert_eq!(high, "◷ Working · Context 88% full");
+        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near its end");
+        assert_eq!(heading("none").0, "◷ Working", "an agent that says nothing shows nothing");
     }
 
     #[tokio::test]

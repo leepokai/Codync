@@ -561,8 +561,16 @@ fn a_device_snapshot_event_names_only_its_domain_and_size() {
     assert_eq!(p["bytes"], json!(39));
     assert!(!reported.contains("private") && !reported.contains("4321") && !reported.contains("123"));
     let (_, p) = observe(&Caller::Local, "pushDeviceSnapshot", &body).unwrap();
-    let failed = failed(event, p, &anyhow::anyhow!("storage failed")).unwrap();
-    assert_eq!(failed.1["outcome"], "failed");
+    let other_fail = failed(event, p.clone(), &anyhow::anyhow!("sensitive sqlite path /tmp/secret")).unwrap();
+    assert_eq!(other_fail.1["outcome"], "failed");
+    assert_eq!(other_fail.1["error"], "other");
+    assert!(!serde_json::to_string(&other_fail.1).unwrap().contains("secret"));
+
+    let typed_err = crate::store::snapshots::SnapshotError::error("payload_too_large", "secret payload leaked");
+    let typed_fail = failed(event, p, &typed_err).unwrap();
+    assert_eq!(typed_fail.1["outcome"], "failed");
+    assert_eq!(typed_fail.1["error"], "payload_too_large");
+    assert!(!serde_json::to_string(&typed_fail.1).unwrap().contains("secret"));
     assert_eq!(
         observe(&Caller::Local, "pushDeviceSnapshot", &json!({"domain": "unknown", "payload": "{}"}))
             .unwrap()

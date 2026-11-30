@@ -478,7 +478,10 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((Event::ConnectorInstallFailed, p))
         }
         Event::DeviceSnapshotChanged => {
+            let category =
+                error.downcast_ref::<crate::store::snapshots::SnapshotError>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());
+            p.insert("error".into(), category.into());
             Some((event, p))
         }
         Event::ConnectorUpdated => {

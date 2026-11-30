@@ -365,6 +365,7 @@ mod tests {
         let db = temp_db();
         {
             let store = Store::open(&db).unwrap();
+            crate::store::snapshots::tests::authorize_device(&store, "phone", crate::store::DeviceSource::Local, None);
             store.put_snapshot("phone", SnapshotDomain::Health, "\"steps\"", 42).unwrap();
         }
         let store = Store::open(&db).unwrap();

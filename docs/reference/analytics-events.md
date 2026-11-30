@@ -90,7 +90,7 @@ host answers and sends it once the host is up.
 | `access_request_failed` | iOS, Android | The request ended without access | `reason` (`denied`/`expired`/`cancelled`) |
 | `access_request_denied` | host (`decideAccessRequest`) | The computer's owner denied a phone | `client` |
 | `device_revoked` | host (`revokeDevice`) | A phone's access was removed | `client` |
-| `device_snapshot_changed` | host | `pushDeviceSnapshot`, `listDeviceSnapshots`, `clearDeviceSnapshot` | `domain` (`calendar`/`reminders`/`health`/`contacts`, when the body names one), `bytes` (payload size on a push), `outcome` (`failed` only on failure). Never the payload, device identity, timestamp or health details |
+| `device_snapshot_changed` | host | `pushDeviceSnapshot`, `listDeviceSnapshots`, `clearDeviceSnapshot` | `domain` (`calendar`/`reminders`/`health`/`contacts`, when the body names one), `bytes` (payload size on a push), `outcome` (`failed` only on failure) and `error` (`unknown_domain`/`invalid_domain`/`invalid_timestamp`/`unauthorized_device`/`invalid_device`/`invalid_payload`/`payload_too_large`/`other`). Never the payload, device identity, timestamp or health details |
 | `phone_connected` | host | A paired phone connects, at most once per phone per UTC day | `platform`, `route` (`direct`/`relay`: how that first connection of the day came in) |
 | `notifications_answered` | iOS, Android | The system notification prompt was answered | `granted`, `source` (`settings`/`widgets`/`automatic`) |
 | `notification_opened` | iOS, Android | A Codync notification was tapped | `kind` (`done`/`needs_input`/`failed`) |

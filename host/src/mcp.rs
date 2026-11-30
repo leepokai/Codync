@@ -347,22 +347,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
             let ok = r.status().is_success();
             match r.json::<Value>().await {
                 Ok(v) if ok => {
-                    return match server {
-                        Server::Computer if v["isError"] == true => json!({"content": v["content"], "isError": true}),
-                        Server::Computer => json!({"content": v["content"]}),
-                        Server::Chat
-                        | Server::Team
-                        | Server::Manage
-                        | Server::Memory
-                        | Server::Snapshots
-                        | Server::Routines
-                        | Server::Workflows
-                        | Server::Network
-                        | Server::Connectors => {
-                            json!({"content": [{"type": "text", "text": v.to_string()}]})
-                        }
-                        Server::Composio => json!({"content": [{"type": "text", "text": v["result"].to_string()}]}),
-                    };
+                    return tool_result(server, &v);
                 }
                 Ok(v) => v["error"].as_str().unwrap_or("the Codync host refused the call").to_owned(),
                 Err(e) => format!("bad response from the Codync host: {e}"),
@@ -401,6 +386,26 @@ async fn host_call(
             }
             res => return res,
         }
+    }
+}
+
+fn tool_result(server: Server, v: &Value) -> Value {
+    match server {
+        Server::Computer | Server::Snapshots if v["isError"] == true => {
+            json!({"content": v["content"], "isError": true})
+        }
+        Server::Computer | Server::Snapshots => json!({"content": v["content"]}),
+        Server::Chat
+        | Server::Team
+        | Server::Manage
+        | Server::Memory
+        | Server::Routines
+        | Server::Workflows
+        | Server::Network
+        | Server::Connectors => {
+            json!({"content": [{"type": "text", "text": v.to_string()}]})
+        }
+        Server::Composio => json!({"content": [{"type": "text", "text": v["result"].to_string()}]}),
     }
 }
 
@@ -518,5 +523,14 @@ mod tests {
     fn the_network_server_refuses_a_bots_agent() {
         assert!(refuse_bot(Some("bot-1".into())).is_some_and(|v| v["isError"] == true));
         assert!(refuse_bot(None).is_none());
+    }
+
+    #[test]
+    fn snapshots_server_passes_through_content_and_error_status() {
+        let ok = json!({"content": [{"type": "text", "text": "{\"steps\":42}"}]});
+        assert_eq!(tool_result(Server::Snapshots, &ok), ok);
+
+        let err = json!({"content": [{"type": "text", "text": "No snapshot has been pushed yet."}], "isError": true});
+        assert_eq!(tool_result(Server::Snapshots, &err), err);
     }
 }

@@ -118,6 +118,12 @@ mod tests {
     #[test]
     fn a_read_returns_the_stored_json_and_never_the_device_key() {
         let store = temp_store();
+        crate::store::snapshots::tests::authorize_device(
+            &store,
+            "phone-secret",
+            crate::store::DeviceSource::Local,
+            None,
+        );
         store.put_snapshot("phone-secret", SnapshotDomain::Health, "{\"steps\":42}", 7).unwrap();
         let answer = read(&store, "get_health_snapshot").unwrap();
         let text = answer["content"][0]["text"].as_str().unwrap();
@@ -129,6 +135,7 @@ mod tests {
     #[test]
     fn an_oversized_stored_payload_is_shortened_before_it_reaches_the_agent() {
         let store = temp_store();
+        crate::store::snapshots::tests::authorize_device(&store, "phone", crate::store::DeviceSource::Local, None);
         let payload = format!("{{\"notes\":\"{}\"}}", "x".repeat(40_000));
         store.put_snapshot("phone", SnapshotDomain::Contacts, &payload, 1).unwrap();
         let text = read(&store, "get_contacts_snapshot").unwrap()["content"][0]["text"].as_str().unwrap().to_owned();

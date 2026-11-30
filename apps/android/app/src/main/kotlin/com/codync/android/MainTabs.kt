@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -117,7 +119,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             }
         }
     }) {
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Bots)) {
+        TabLayer(tab == AppTab.Bots) {
             // A chat's entry names its computer and bot; it keeps its state while sliding away.
             var shown by remember { mutableStateOf<AppState?>(null) }
             if (open != null) shown = open
@@ -135,8 +137,8 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
                 }
             }
         }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Threads)) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread, active = tab == AppTab.Threads) { thread = it } }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Workflows)) {
+        TabLayer(tab == AppTab.Threads) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
+        TabLayer(tab == AppTab.Workflows) {
             val shown = states.firstOrNull { it.workflow != null }
                 ?: states.firstOrNull { it.computer.id == app.currentComputerId }
                 ?: states.firstOrNull()
@@ -144,7 +146,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, states, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Settings)) { SettingsView(app, states, accounts, barSpace, status) }
+        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status) }
     }
 }
 
@@ -156,6 +158,14 @@ private const val REMOVED_CHAT = "removed"
         ScreenHeader(leading = { BackButton(back) })
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize())
     }
+}
+
+/** Whether the tab a view is in shows: every tab stays composed, the hidden ones see-through ([TabLayer]). */
+internal val LocalTabShown = compositionLocalOf { true }
+
+/** One tab's content, which knows whether it shows ([LocalTabShown]). */
+@Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().tabLayer(selected)) { CompositionLocalProvider(LocalTabShown provides selected, content) }
 }
 
 /** One tab's content: visible and interactive only while selected; the other sits under it, deaf to touches. */

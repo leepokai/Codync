@@ -77,4 +77,45 @@ class ReadingTest {
         assertEquals(NotificationDot.NeedsYou, withSeenThreads(listOf(threadOf(NotificationDot.NeedsYou)), seen)[0].work[0].dot)
         assertEquals(NotificationDot.Unread, withSeenThreads(listOf(threadOf(NotificationDot.Unread)), emptySet())[0].work[0].dot)
     }
+
+    @Test fun aThreadInAHiddenTabKeepsItsTranscriptButIsNotRead() {
+        val views = ThreadViews()
+        views.open("thread-1")
+        assertEquals(true, views.show("thread-1"))
+        assertEquals(setOf("thread-1"), views.onScreen)
+        // A notification opens another bot's chat: the Threads tab hides, its thread chat stays composed.
+        views.hide("thread-1")
+        assertEquals(emptySet<String>(), views.onScreen)
+        // Back on the tab, it is read again (and seen at once).
+        assertEquals(true, views.show("thread-1"))
+        views.hide("thread-1")
+        assertEquals(true, views.close("thread-1"))
+    }
+
+    @Test fun aThreadShownTwiceStaysReadAndHeldUntilTheLastViewGoes() {
+        val views = ThreadViews()
+        views.open("thread-1"); views.open("thread-1")
+        assertEquals(true, views.show("thread-1"))
+        assertEquals(false, views.show("thread-1"))
+        views.hide("thread-1")
+        assertEquals(setOf("thread-1"), views.onScreen)
+        views.hide("thread-1")
+        assertEquals(emptySet<String>(), views.onScreen)
+        assertEquals(false, views.close("thread-1"))
+        assertEquals(true, views.close("thread-1"))
+    }
+
+    @Test fun aThreadOpenInAHiddenTabIsNeitherReadNorSeen() {
+        val views = ThreadViews()
+        val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot")
+        views.open("thread-1")
+        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(emptyList<String>(), threadsSeen(listOf("bot", "thread-1"), views))
+        views.show("thread-1")
+        assertEquals(listOf("bot", "thread-1"), readingNow(state, views))
+        assertEquals(listOf("thread-1"), threadsSeen(listOf("bot", "thread-1"), views))
+        views.hide("thread-1")
+        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(emptyList<String>(), threadsSeen(listOf("thread-1"), views))
+    }
 }

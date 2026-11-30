@@ -116,9 +116,14 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
 /** The chat being read (iOS `ReadingConversation`): the open one, still on screen under Full conversation. */
 internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
 
-/** What is read now: the open chat, and the threads a thread chat shows (their thread bots' ids, which `markRead`
- *  takes to mark a thread seen). */
-internal val AppStore.reading: List<String> get() = state.value.readingChats + threadViews.keys
+/** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which
+ *  `markRead` takes to mark a thread seen); one in a hidden tab isn't. */
+internal val AppStore.reading: List<String> get() = readingNow(state.value, threadViews)
+
+internal fun readingNow(state: AppState, views: ThreadViews): List<String> = state.readingChats + views.onScreen
+
+/** The threads among [chats] a thread chat on screen shows: these are seen as they're read. */
+internal fun threadsSeen(chats: List<String>, views: ThreadViews): List<String> = chats.filter { it in views.onScreen }
 
 /** The chats events make unread while they're on screen: a message in one, or its bot counting unread messages. A
  *  thread on screen likewise: a message in it, or its row turning white or red (it said something, it ended); amber
@@ -174,7 +179,7 @@ internal fun readChats(events: List<MirrorEvent>, alerts: Map<String, String>): 
 internal fun AppStore.acknowledgeVisible(chats: List<String> = reading) {
     if (!foreground || channel?.state?.value !is LinkState.Ready) return
     for (chat in chats) action("read:" + chat) { channel?.call("markRead", body("botId" to chat)) }
-    val threads = chats.filter { threadViews.containsKey(it) }
+    val threads = threadsSeen(chats, threadViews)
     if (threads.isEmpty()) return
     seenThreads += threads
     mutableState.update { it.copy(bots = withSeenThreads(it.bots, seenThreads)) }

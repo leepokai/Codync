@@ -72,7 +72,7 @@ The host is authoritative, and seen on one device is seen on all ([visible conve
 A client acknowledges what is on screen with `markRead {botId}`: a bot's id for its chat (as before), a thread bot's id
 for a thread. A thread's messages are read up to its thread bot's `read_rev`, as a chat's are (`Store::badge`); how it
 ended is seen once the user looks after it ended (`Task::read_at`). Clients acknowledge a thread on screen again when
-its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
+its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. On screen means visible: a thread chat in a hidden tab (Android keeps every tab composed; iOS's `TabView` calls its `onDisappear`) acknowledges nothing until its tab shows again. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
 records `dots.since`; what came before it counts as seen.
 
 ## Push

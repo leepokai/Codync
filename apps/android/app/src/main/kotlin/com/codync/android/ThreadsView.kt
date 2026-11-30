@@ -97,7 +97,7 @@ internal data object NewThreadRoute : ThreadsRoute
  * The header's + pushes the page a new thread starts from, which the thread's chat replaces once it starts.
  */
 @Composable internal fun ThreadsView(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore,
-    bottomInset: Dp, open: ThreadsRoute?, active: Boolean, openThread: (ThreadsRoute?) -> Unit) {
+    bottomInset: Dp, open: ThreadsRoute?, openThread: (ThreadsRoute?) -> Unit) {
     val bots = threadBots(roster)
     val shown = ComputerSelection(filter.states.map { it.computer.id }, filter.hidden).shown.mapNotNull { id -> filter.states.firstOrNull { it.computer.id == id } }
     val plain = plainComputer(shown)
@@ -113,7 +113,7 @@ internal data object NewThreadRoute : ThreadsRoute
         when (page) {
             is ThreadRef -> ThreadPage(page, roster, accounts) { openThread(null) }
             NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
-            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, active, shown, bots.isNotEmpty() || plain != null, openThread)
+            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
         }
     }
 }
@@ -129,6 +129,9 @@ private data object ThreadsPage
     if (of == null || store == null) return
     var details by remember(ref) { mutableStateOf<DetailsRequest?>(null) }
     var viewing by remember(ref) { mutableStateOf<OpenArtifact?>(null) }
+    // They draw over the whole app, so they close with the tab (a notification opens another bot's chat on the Bots tab).
+    val onScreen = LocalTabShown.current
+    LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
         openArtifact = { viewing = it }, back = back)
@@ -138,7 +141,7 @@ private data object ThreadsPage
     ArtifactLayer(viewing) { open -> ArtifactViewer(open, of.bot, of.state, store) { viewing = null } }
 }
 
-@Composable private fun ThreadsList(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore, bottomInset: Dp, active: Boolean,
+@Composable private fun ThreadsList(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore, bottomInset: Dp,
     shown: List<AppState>, startsThreads: Boolean, openThread: (ThreadsRoute) -> Unit) {
     val context = LocalContext.current
     var grouping by remember { mutableStateOf(ThreadsLayout.grouping(context)) }
@@ -164,7 +167,7 @@ private data object ThreadsPage
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, openThread) }
     val scroll = rememberScrollState()
-    OlderThreadsPaging(roster, accounts, active, scroll, more)
+    OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
@@ -211,10 +214,11 @@ private data object ThreadsPage
 }
 
 /**
- * Reads the older threads of [roster]'s computers while the list shows ([active]): each one's first page once its link
+ * Reads the older threads of [roster]'s computers while the list's tab shows ([LocalTabShown]): each one's first page once its link
  * is up, then the next page of every one with more each time the list scrolls to its end (or "Show more" shows the rest).
  */
-@Composable private fun OlderThreadsPaging(roster: List<WorkingBot>, accounts: AccountStore, active: Boolean, scroll: ScrollState, showingAll: Boolean) {
+@Composable private fun OlderThreadsPaging(roster: List<WorkingBot>, accounts: AccountStore, scroll: ScrollState, showingAll: Boolean) {
+    val active = LocalTabShown.current
     val states = roster.map { it.state }.distinctBy { it.computer.id }
     val unread = if (active) states.filter { it.olderThreads == null && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }
         .map { it.computer.id } else emptyList()

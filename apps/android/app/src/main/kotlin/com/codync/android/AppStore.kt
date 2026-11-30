@@ -77,8 +77,8 @@ class AppStore internal constructor(
     internal var rewoundFor: String? = null
     /** The open chat and the few opened last load deeply; the rest keep a short preview. Not saved. */
     internal val residents = ResidentBots()
-    /** How many thread chats show each thread now: its transcript is let go as the last one closes. */
-    internal val threadViews = ConcurrentHashMap<String, Int>()
+    /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
+    internal val threadViews = ThreadViews()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
      *  thread's bot changes again (`withSeenThreads`). */
     internal val seenThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()

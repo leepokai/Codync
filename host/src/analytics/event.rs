@@ -196,6 +196,8 @@ pub enum Event {
     RemoteScreenFinished,
     ScreenTakenOver,
     ConnectorInstalled,
+    /// `installConnector` failed: its `error` category, never the message.
+    ConnectorInstallFailed,
     ConnectorsImported,
     BotsImported,
     ConnectorRemoved,
@@ -413,6 +415,7 @@ impl Event {
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",
             Self::ConnectorInstalled => "connector_installed",
+            Self::ConnectorInstallFailed => "connector_install_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
             Self::ConnectorRemoved => "connector_removed",

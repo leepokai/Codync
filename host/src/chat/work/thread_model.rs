@@ -94,7 +94,7 @@ fn switch(
         // one.
         let _g = hub.emit_lock.locked();
         let Some(row) = hub.store.bot(thread)?.filter(|row| !row.deleted) else { return Ok(Switched::default()) };
-        if tasks::runs(&hub.store, &row.config).1.is_none() {
+        if tasks::runs(&hub.store, &row.config).model.is_none() {
             let why = format!("\"{}\" runs on a fallback agent now, which keeps its own model", task.title);
             return Err(Refused::error("on_fallback", why));
         }
@@ -254,6 +254,39 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_on_a_fallback_names_the_login_it_runs_on() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
+        let fallback = |profile: Option<&str>| crate::store::Fallback {
+            backend: "claude".into(),
+            login_profile: profile.map(str::to_owned),
+            ..Default::default()
+        };
+        let thread = BotConfig {
+            thread_of: Some("b1".into()),
+            fallbacks: vec![fallback(None), fallback(Some("work"))],
+            ..bot("thread-1", "Mika", &folder())
+        };
+        hub.store.save_bot(&thread).expect("saved");
+        put(
+            &hub,
+            &json!({"id": "i1", "title": "Fix login", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1", "source": {"kind": "user"}}),
+        );
+        let runs_on_login = |step: Option<usize>| {
+            match step {
+                Some(step) => hub.store.kv_set("fallback.on.thread-1", &login(&thread, step)).expect("saved"),
+                None => hub.store.kv_delete("fallback.on.thread-1").expect("deleted"),
+            }
+            let rows = tasks::wire(&hub, &hub.store.bot("b1").expect("read").expect("there").config);
+            rows[0]["runsOnLogin"].clone()
+        };
+        assert_eq!(runs_on_login(None), Value::Null, "its own agent's login is its loginProfile");
+        assert_eq!(runs_on_login(Some(1)), Value::Null, "a fallback on the default login");
+        assert_eq!(runs_on_login(Some(2)), json!("work"));
+    }
+
+    #[test]
     fn another_bots_request_and_an_unknown_task_keep_their_model() {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
@@ -319,11 +352,13 @@ mod tests {
         let hub = box_with_a_thread();
         let codex = Agent { backend: "codex".into(), login_profile: None };
         let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
+        crate::chat::work::context_use::record(&hub, "thread-1", 176_000, 200_000);
 
         let switched = set_on(&hub, "b1", "i1", opus(), Some(codex), &agents).expect("switched");
         assert!(switched.agent && switched.login);
         let row = thread(&hub);
         assert_eq!((row.config.backend.as_str(), row.session_id), ("codex", None), "Codex can't open Claude's session");
+        assert_eq!(crate::chat::work::context_use::read(&hub.store, "thread-1"), None, "the new session starts empty");
         let owed = owed(&hub);
         assert_eq!((&owed["from"], &owed["session"], &owed["resume"]), (&json!("claude"), &json!("s1"), &json!(false)));
         let line = hub.store.entry(owed["line"].as_str().expect("a line")).expect("in the thread");
@@ -341,10 +376,15 @@ mod tests {
     #[test]
     fn another_login_of_the_same_agent_reopens_the_session_it_was_in() {
         let hub = box_with_a_thread();
+        crate::chat::work::context_use::record(&hub, "thread-1", 176_000, 200_000);
         set_on(&hub, "b1", "i1", opus(), Some(on("claude", Some("p1"))), &agents()).expect("switched");
         let row = thread(&hub);
         assert_eq!((row.config.login_profile.as_deref(), row.session_id.as_deref()), (Some("p1"), Some("s1")));
         assert_eq!(owed(&hub)["resume"], true, "the recap is only for when the session doesn't open");
+        assert!(
+            crate::chat::work::context_use::read(&hub.store, "thread-1").is_some(),
+            "the same conversation goes on"
+        );
         let rows = tasks::wire(&hub, &hub.store.bot("b1").expect("read").expect("there").config);
         assert_eq!(rows[0]["loginProfile"], "p1");
     }

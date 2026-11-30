@@ -395,7 +395,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }

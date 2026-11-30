@@ -808,6 +808,51 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(codex == ThreadPick(login: AgentLogin(backend: "codex"), model: ThreadSetup.Model(id: nil)))
 }
 
+// MARK: the thread's header
+
+@Test func aThreadsContextReadsAsSentAndOneWithoutAWindowIsNone() throws {
+    let work = try bot(#","work":[{"id":"a","title":"A","status":"done","context":{"used":176000,"size":200000}},{"id":"b","title":"B","status":"done","context":{"used":5,"size":0}},{"id":"c","title":"C","status":"done","context":"full"},{"id":"d","title":"D","status":"done"}]"#).work
+    let context = try #require(work[0].context)
+    #expect(context.percent == 88)
+    #expect(context.isNearFull)
+    #expect(context.line(english) == "176k of 200k tokens")
+    #expect(work.dropFirst().allSatisfy { $0.context == nil }, "no window, unreadable, an older host: none")
+    #expect(work.count == 4, "the task itself still reads")
+}
+
+@Test func aThreadOnAFallbackReadsTheLoginItRunsOn() throws {
+    let work = try bot(#","work":[{"id":"a","title":"A","status":"working","runsOn":"claude","runsOnLogin":"work"},{"id":"b","title":"B","status":"working","runsOn":"claude","model":{"id":"opus","options":{}},"loginProfile":"home"},{"id":"c","title":"C","status":"working","runsOn":"claude"}]"#).work
+    #expect(work.map(\.runningLogin) == ["work", "home", nil])
+}
+
+@Test func aContextTurnsAmberNearItsEnd() {
+    #expect(!WorkTask.Context(used: 159_000, size: 200_000).isNearFull)
+    #expect(WorkTask.Context(used: 160_000, size: 200_000).isNearFull)
+    #expect(WorkTask.Context(used: 300_000, size: 200_000).percent == 100)
+}
+
+@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRoutinesAndRequestsKeepTheirNames() {
+    let failed = task("a", .failed)
+    #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
+    let working = task("b", .working)
+    #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
+    #expect(failed.canRename)
+    #expect(!task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename)
+}
+
+@Test func aBoxHeldForUsageSaysSo() {
+    #expect(![task("a", .waiting, wait: WorkTask.Wait(.next))].heldByUsage)
+    #expect([task("a", .waiting, wait: WorkTask.Wait(.usage))].heldByUsage)
+}
+
+@Test func aThreadsPlanReadingIsItsAgentsLogin() throws {
+    let json = #"{"providers":[{"id":"claude","name":"Claude Code","source":"claude","updatedAt":0,"windows":[{"id":"seven_day","label":"Weekly","percent":92}],"loginProfiles":[{"id":"work","name":"Work","updatedAt":0,"windows":[{"id":"seven_day","label":"Weekly","percent":10}]}]}]}"#
+    let usage = try JSONDecoder().decode(Usage.self, from: Data(json.utf8))
+    #expect(usage.login(agent: "claude", profile: nil)?.login.limits.first?.percent == 92)
+    #expect(usage.login(agent: "claude", profile: "work")?.login.limits.first?.percent == 10)
+    #expect(usage.login(agent: "codex", profile: nil) == nil)
+}
+
 @Test func aThreadWithoutABotStartsOnWhatTheLastOneDid() throws {
     let json = #"{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"allow","mode":null}}"#
     let setup = try JSONDecoder().decode(ThreadSetup.self, from: Data(json.utf8))

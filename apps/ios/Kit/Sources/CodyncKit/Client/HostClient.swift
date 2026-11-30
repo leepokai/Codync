@@ -353,6 +353,11 @@ public extension HostClient {
         let _: Empty = try await call("setThreadModel", req)
     }
 
+    func renameWork(botId: String, taskId: String, title: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var title: String }
+        let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
+    }
+
     /// What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; nil when
     /// there was none or it can't run now.
     func lastPlainThread() async throws -> ThreadSetup? {

@@ -53,6 +53,11 @@ pub enum Reported {
         ready: bool,
         onboarding: bool,
     },
+    ComputerAccessResumed {
+        page: AccessPage,
+        /// Its permission was granted meanwhile, so setup moved on to the next page.
+        advanced: bool,
+    },
     SignInStarted {
         provider: Provider,
     },
@@ -253,6 +258,20 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// A page of the desktop's computer access setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessPage {
+    Helper,
+    Capture,
+    Input,
+    Portal,
+    Control,
+    Star,
     #[serde(other)]
     Other,
 }
@@ -675,6 +694,10 @@ mod tests {
             (
                 json!({"event": "computer_access_finished", "app": "desktop", "ready": true, "onboarding": false}),
                 Event::ComputerAccessFinished,
+            ),
+            (
+                json!({"event": "computer_access_resumed", "app": "desktop", "page": "input", "advanced": true}),
+                Event::ComputerAccessResumed,
             ),
             (json!({"event": "sign_in_started", "app": "desktop", "provider": "apple"}), Event::SignInStarted),
             (

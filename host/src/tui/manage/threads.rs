@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::app::{After, App, Editor, Entry, Focus, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
-use super::{Reply, ctrl, open_browser};
+use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
 use crate::analytics::reported::{Link, Reported};
 use crate::chat::work::pull::Pull;
 use serde::Deserialize as _;
@@ -129,9 +129,16 @@ impl ThreadSheet {
         }
     }
 
-    /// Its task as the bot's box has it; none once it was dropped.
+    /// Its task as the bot's box has it, else as its bot's Details page paged it (an older thread, past the bot's
+    /// `work`); none once it was dropped.
     pub fn task<'a>(&self, app: &'a App) -> Option<&'a WorkTask> {
-        app.bots.get(&self.bot)?.work.iter().find(|i| i.id == self.task)
+        let older = || {
+            app.overlays.iter().find_map(|o| match o {
+                Overlay::Details(l) if l.bot == self.bot => l.older.rows.iter().find(|i| i.id == self.task),
+                _ => None,
+            })
+        };
+        app.bots.get(&self.bot)?.work.iter().find(|i| i.id == self.task).or_else(older)
     }
 
     /// `tab` (`up`) or `⇧tab`: the pick moves to the next line of what the thread put in the chat, up or down; the
@@ -437,6 +444,13 @@ impl App {
                 return None;
             }
             KeyCode::Char('T') => s.full = !s.full,
+            // `R`: a new name for it, the phones' Rename (`N` denies a card).
+            KeyCode::Char('R') if task.as_ref().is_some_and(|t| self.renames(t)) => {
+                let fields = rename_fields(s.bot.clone(), task.as_ref().expect("checked above"));
+                self.overlays.push(Overlay::Thread(s));
+                self.overlays.push(Overlay::Fields(Box::new(fields)));
+                return None;
+            }
             // `p`: its pull request, in the browser.
             KeyCode::Char('p') => {
                 if let Some(pr) = s.pr(task.as_ref())
@@ -464,6 +478,50 @@ impl App {
             }
         }
         Some(Overlay::Thread(s))
+    }
+}
+
+/// `R` on a thread: its title in a field of its own.
+impl App {
+    /// The user may rename `task` here: the host takes `renameWork` (`hello.renameThreads`) and the task is theirs to name.
+    pub(in crate::tui) fn renames(&self, task: &WorkTask) -> bool {
+        self.rename_threads && task.can_rename()
+    }
+
+    /// `bot`'s task `task` took the name `title`: an older thread on its Details page, which no `work` brings again,
+    /// takes it as the computer saved it (one line, single spaces).
+    pub(in crate::tui) fn retitle_older(&mut self, bot: &str, task: &str, title: &str) {
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        for o in &mut self.overlays {
+            let Overlay::Details(l) = o else { continue };
+            if l.bot == bot
+                && let Some(row) = l.older.rows.iter_mut().find(|r| r.id == task)
+            {
+                row.title.clone_from(&title);
+            }
+        }
+    }
+}
+
+pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
+    Fields {
+        title: "Rename thread".into(),
+        note: String::new(),
+        choices: vec![],
+        choice: 0,
+        inputs: vec![Input {
+            name: "title".into(),
+            label: "Thread name".into(),
+            secret: false,
+            required: true,
+            multiline: false,
+            placeholder: String::new(),
+            ed: Editor::with(&task.title),
+        }],
+        cursor: 0,
+        error: None,
+        saving: false,
+        submit: Submit::RenameThread { bot, task: task.id.clone() },
     }
 }
 

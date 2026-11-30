@@ -1,7 +1,7 @@
 //! `codync-host analytics on|off` against a real host: the running host hears the change, a
 //! stopped one reads it when it starts, and a host running on another port is never written behind.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

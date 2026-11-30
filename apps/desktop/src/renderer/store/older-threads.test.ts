@@ -79,6 +79,19 @@ test('a dropped thread that leaves its bot\'s work is not kept, unless the drop 
   assert.deepEqual(list.shown.map((t) => t.id), ['a'])
 })
 
+test('a renamed older thread takes its name here, kept or paged, and another bot\'s of the same id keeps its own', async () => {
+  let changes = 0
+  const list = new OlderThreads(() => changes++)
+  await list.loadNext(async () => ({ threads: [row('b1', 'a', 300), row('b2', 'a', 200)], more: false }))
+  list.keep('b1', [row('b1', 'k', 900)] as never, [])
+  const before = changes
+  list.retitle('b1', 'a', ' New\n  name ')
+  list.retitle('b1', 'k', 'Also new')
+  list.retitle('b1', 'none', 'Nothing')
+  assert.deepEqual(list.shown.map((t) => [t.botId, t.id, t.title]), [['b1', 'k', 'Also new'], ['b1', 'a', 'New name'], ['b2', 'a', 'a']])
+  assert.equal(changes - before, 2, 'a task not listed changes nothing')
+})
+
 test("Delete old threads offers never, a week, a month, three months, and the computer's own number in order", () => {
   assert.deepEqual(keepChoices(0), [0, 7, 30, 90])
   assert.deepEqual(keepChoices(14), [0, 7, 14, 30, 90])

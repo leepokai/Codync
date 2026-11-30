@@ -35,7 +35,7 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
             str_arg(&b, "id")?,
             b["baseRevision"].as_i64().context("`baseRevision` is required")?,
             b["script"].as_str(),
-            triggers_of(&b)?,
+            triggers_of(&b)?.as_ref(),
         )?,
         "renameWorkflow" => hub.workflows.rename(hub, str_arg(&b, "id")?, str_arg(&b, "title")?)?,
         "deleteWorkflow" => hub.workflows.remove(hub, str_arg(&b, "id")?)?,

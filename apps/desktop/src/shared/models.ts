@@ -783,6 +783,8 @@ export interface Hello {
   threadModel?: boolean
   /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
   threadAgent?: boolean
+  /** A thread can be renamed (`renameWork`). */
+  renameThreads?: boolean
 }
 
 export interface PairingInfo {

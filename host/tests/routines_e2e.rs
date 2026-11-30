@@ -1,9 +1,9 @@
 //! Local routine lifecycle tests with real host processes and persistent fake ACP
 //! sessions. No paid provider is involved.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 #[path = "routines_e2e/follow_ups.rs"]

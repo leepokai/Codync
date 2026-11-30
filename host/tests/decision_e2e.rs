@@ -1,7 +1,7 @@
 //! A real host and its built-in `chat` MCP server, with a scripted agent: a bot asks the user to choose, the card waits
 //! like an approval card, and the user's press comes back to the bot as its answer and as their message.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

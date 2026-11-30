@@ -1,7 +1,7 @@
 //! A bot that manages the team, through a real host and its `manage` MCP process: the approval card that shows a
 //! change in full, the new bot's record of who made it, and a change the user denies.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

@@ -2,8 +2,10 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-// Key handlers read best with k (key), m / l / f / a (the sheet), n (rows).
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
+)]
 
 mod agent;
 mod all_work;
@@ -130,6 +132,12 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
+    ThreadRenamed {
+        bot: String,
+        task: String,
+        title: String,
+    },
     /// `renameSection` from a Fields sheet: saved like `FieldsSaved`, and the fold follows the name.
     SectionRenamed {
         from: String,
@@ -313,6 +321,11 @@ pub enum Submit {
     RenameArtifact {
         bot: String,
         artifact: String,
+    },
+    /// A thread's new name (`renameWork`).
+    RenameThread {
+        bot: String,
+        task: String,
     },
     /// A login profile's name, or empty for who it signs in; no `login_profile`: the agent's default one.
     RenameLoginProfile {

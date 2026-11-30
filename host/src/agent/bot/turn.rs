@@ -323,6 +323,11 @@ impl Actor {
         // here is the turn's own end, not a failed start.
         self.spent_carry = false;
         self.hub.team.wake_delivered(&self.cfg.id);
+        // The request this turn carries reached its recipient: the exchange notice says so, and a lift notice may
+        // be judged from here on. A start that failed before this line closes its lift instead (`MessageLifetime`).
+        if let Some(request) = self.active_request.as_mut() {
+            request.prompt_delivered();
+        }
         if matches!(self.host_turn, Some(HostTurn::HopLift)) {
             let action = if self.hub.team.in_control(&self.cfg.id) { "ask" } else { "reset" };
             crate::chat::team::hop_lift_finished(&self.hub, action, "applied");

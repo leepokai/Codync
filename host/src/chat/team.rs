@@ -200,6 +200,11 @@ impl BotRequest {
         self.lifetime.start();
     }
 
+    /// The agent heard the prompt: the notice this request carries reached the recipient.
+    pub fn prompt_delivered(&mut self) {
+        self.lifetime.prompt_delivered();
+    }
+
     /// The bot on this computer that sent it, if one did.
     pub fn sender(&self) -> Option<&str> {
         match &self.lifetime.back {
@@ -367,8 +372,17 @@ struct MessageLifetime {
     /// Its sender was told it is queued, so however it ends, the sender hears. A local sender whose request is
     /// refused before that hears it from its own tool call instead.
     admitted: bool,
-    started: bool,
+    progress: Progress,
     finished: bool,
+}
+
+/// How far a request got at its recipient: queued in its actor, a turn started, its prompt reached the agent.
+/// One value rather than flags, so "delivered" cannot be true while "started" is false.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Progress {
+    Queued,
+    Started,
+    Delivered,
 }
 
 impl MessageLifetime {
@@ -383,7 +397,7 @@ impl MessageLifetime {
             entries: vec![],
             target_name: target_name.to_owned(),
             hops,
-            started: false,
+            progress: Progress::Queued,
             finished: false,
         }
     }
@@ -403,7 +417,7 @@ impl MessageLifetime {
     }
 
     fn start(&mut self) {
-        self.started = true;
+        self.progress = Progress::Started;
         if let Back::Assistant { request } = &self.back {
             self.hub.assistant.started(request);
         }
@@ -415,6 +429,12 @@ impl MessageLifetime {
                 self.hub.set_entry(id, &e.data);
             }
         }
+    }
+
+    /// The recipient's agent has the prompt: its turn started and reached the model. This, not [`Self::start`],
+    /// says the notice was carried.
+    fn prompt_delivered(&mut self) {
+        self.progress = Progress::Delivered;
     }
 
     fn finish(&mut self, status: RequestStatus, detail: &str, reply: Option<&str>) {
@@ -439,9 +459,11 @@ impl MessageLifetime {
                 // The lead judges with the hop-limit tools. The blocked bot is not woken with this text.
                 Back::Local { .. } => {}
                 Back::Lift { opening } => {
-                    // Queued, never run: the lead did not judge. Same refund as a notice that
-                    // never queued. A started turn may already have approved, denied, or asked.
-                    if !self.started
+                    // The lead never got the prompt: the notice was dropped before its turn ran, or the turn
+                    // started and then failed before the agent heard it (a lead's agent that won't start).
+                    // Either way the lift was not judged, and the same refund applies: a later refusal can
+                    // notify again. A turn that did hear the prompt may already have approved, denied, or asked.
+                    if self.progress != Progress::Delivered
                         && let Some(opening) = opening
                     {
                         self.hub.team.abort_unsent_notice(&opening.actor, opening.refusal);
@@ -510,7 +532,7 @@ impl Drop for MessageLifetime {
     fn drop(&mut self) {
         // A host going down leaves its notices waiting: the next start sends it again or tells the sender (`restart`).
         if !self.finished && !self.hub.routines.stopping() {
-            let detail = if self.started {
+            let detail = if self.progress >= Progress::Started {
                 "Recipient stopped. Partial work may have happened."
             } else {
                 "Cancelled before execution."

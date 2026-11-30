@@ -660,6 +660,35 @@ async fn stopping_the_lead_before_the_lift_notice_runs_lets_a_later_refusal_noti
     f.shutdown().await;
 }
 
+/// The lead's agent cannot start: the opening notice fails after its turn began, before its prompt reached the
+/// agent. The lead never judged, so the lift closes with the notice and a later refusal can notify again.
+#[tokio::test]
+async fn a_lift_notice_the_leads_agent_never_heard_lets_a_later_refusal_notify() {
+    let f = Fixture::new();
+    f.hub.set_hop_review(true).unwrap();
+    f.hub.update_bot(&json!({"id": "c", "command": "/codync-nonexistent-test-agent"})).unwrap();
+    f.hub.make_lead("c").unwrap();
+    f.hub.team.start_turn("a", Turn::Chat(8));
+    let first = call(&f.hub, "a", "a", "message_bot", &json!({"botId": "b", "message": "stuck"})).unwrap_err();
+    assert!(first.to_string().contains("the lead was notified"), "{first}");
+    assert!(f.hub.team.lift_open("a"), "the notice is queued and the lift is open");
+    f.until_named("the failed notice closes its lift", || !f.hub.team.lift_open("a")).await;
+    let notice = f
+        .hub
+        .store
+        .history("c", i64::MAX, 100)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.data["heading"].as_str().is_some_and(|h| h.starts_with("Hop limit refusal")))
+        .expect("the failed notice");
+    assert_eq!(notice.data["status"], "failed", "the lead's agent never started");
+    assert!(f.prompts_of("c").is_empty(), "the lead was never prompted");
+    f.hub.team.start_turn("a", Turn::Chat(8));
+    let second = call(&f.hub, "a", "a", "message_bot", &json!({"botId": "b", "message": "stuck again"})).unwrap_err();
+    assert!(second.to_string().contains("the lead was notified"), "a later refusal notifies again: {second}");
+    f.shutdown().await;
+}
+
 /// A lift's in-memory refusal state is gone after a restart. Its saved notice expires, never becoming ordinary work
 /// for the lead or a reply turn that wakes the blocked bot without an approved reset.
 #[tokio::test]

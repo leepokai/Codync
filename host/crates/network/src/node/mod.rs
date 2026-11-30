@@ -75,6 +75,7 @@ struct Inner {
     changed: watch::Sender<()>,
 }
 
+#[expect(clippy::disallowed_methods, reason = "the one place this crate locks, recovering a poisoned lock")]
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }

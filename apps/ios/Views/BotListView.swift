@@ -321,6 +321,7 @@ struct BotListView: View {
             Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
             // A native menu: the bar hosts toolbar buttons outside SwiftUI's layout,
             // so an anchored Codync menu can't find where the button is.
+            // swiftlint:disable:next bare_menu
             Menu(L10n.tr("New"), systemImage: "plus") {
                 Button(L10n.tr("New bot"), systemImage: "plus", action: newBot)
                 Button(L10n.tr("New group chat"), systemImage: "person.2", action: newGroup)

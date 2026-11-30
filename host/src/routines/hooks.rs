@@ -158,7 +158,6 @@ fn github(name: &str, payload: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef";

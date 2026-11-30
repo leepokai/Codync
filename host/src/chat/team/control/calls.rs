@@ -153,7 +153,6 @@ impl Calls {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::super::clients::DAY_MS;
     use super::*;
     use crate::chat::calls::context::tests::hub;

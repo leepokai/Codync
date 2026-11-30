@@ -9,7 +9,7 @@ import { Artifacts } from './artifacts'
 import { DraftFiles } from './outgoing-files'
 import type { CallCue } from '@shared/calls'
 import type { RelayAbsence } from '@shared/ipc'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 const REFRESH_TIMEOUT = 20_000
 const DROP_GRACE = 5000

@@ -1,7 +1,7 @@
 //! The one-time move of bots that worked in a project to their own folder (`hub::projects::migrate`), against a real
 //! host whose store is set back to the old shape between two starts.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

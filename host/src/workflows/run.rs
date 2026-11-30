@@ -1,14 +1,5 @@
 //! One run: a snapshot of the graph, then steps until only a bot or a person is left.
 
-#![allow(
-    clippy::too_many_arguments,
-    clippy::map_unwrap_or,
-    clippy::needless_pass_by_value,
-    clippy::collapsible_if,
-    clippy::redundant_closure,
-    clippy::redundant_closure_for_method_calls
-)]
-
 use super::graph::BotState;
 use super::graph::loop_edges;
 use super::limits::{MAX_RUN_PAGE, MAX_STEPS, MAX_TEXT};
@@ -105,6 +96,10 @@ pub fn start(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a run request's fields, the same ones `start` hands `script_run::start_script`"
+)]
 fn start_graph(
     hub: &Hub,
     id: &str,
@@ -297,7 +292,7 @@ fn reuse(
             params![workflow, node],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
         ).optional()? else { continue };
-        let kind = graph.nodes.iter().find(|n| n.id == node).map(|n| n.kind.as_str()).unwrap_or("prompt");
+        let kind = graph.nodes.iter().find(|n| n.id == node).map_or("prompt", |n| n.kind.as_str());
         insert_step(
             tx,
             &new_id(),
@@ -394,7 +389,7 @@ fn apply(hub: &Hub, run: &RunRow, graph: &Graph, action: &Action, effects: &mut 
                 &node,
                 StepStatus::Done,
                 input,
-                Some(run.payload.clone()),
+                Some(&run.payload),
                 None,
                 *truncated,
                 None,
@@ -402,7 +397,7 @@ fn apply(hub: &Hub, run: &RunRow, graph: &Graph, action: &Action, effects: &mut 
                 now,
             ),
             NodeKind::Prompt => {
-                let text = field_str(&node.fields, "text").unwrap_or("").to_owned();
+                let text = field_str(&node.fields, "text").unwrap_or("");
                 write_terminal(
                     hub,
                     run,
@@ -425,7 +420,7 @@ fn apply(hub: &Hub, run: &RunRow, graph: &Graph, action: &Action, effects: &mut 
                     &node,
                     StepStatus::Done,
                     input,
-                    Some(input.clone()),
+                    Some(input.as_str()),
                     Some(branch),
                     *truncated,
                     None,
@@ -480,6 +475,10 @@ fn condition_branch(node: &Node, input: &str) -> Branch {
     if yes { Branch::Yes } else { Branch::No }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the `Action::Start` fields `apply` unpacks, plus the run, node and effects it writes to"
+)]
 fn finish_output(
     hub: &Hub,
     run: &RunRow,
@@ -623,24 +622,24 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
         Ok(())
     })?;
     for step in &steps {
-        if step.kind == "agent" {
-            if let Some(bot) = &step.bot {
-                let _ = hub.store.kv_delete(&run_session_key(bot, &format!("workflow-{}", step.id)));
-            }
+        if step.kind == "agent"
+            && let Some(bot) = &step.bot
+        {
+            let _ = hub.store.kv_delete(&run_session_key(bot, &format!("workflow-{}", step.id)));
         }
     }
-    if status == RunStatus::Failed {
-        if let (Some(bot), Some(error)) = (anchor(hub, run, None), error.clone()) {
-            effects.pushes.push(Push {
-                bot,
-                title: run.title.clone(),
-                body: clip(&error),
-                kind: AlertKind::Failed,
-                workflow: run.workflow.clone(),
-                run: Some(run.id.clone()),
-                step: steps.first().map(|s| s.id.clone()).unwrap_or_default(),
-            });
-        }
+    if status == RunStatus::Failed
+        && let (Some(bot), Some(error)) = (anchor(hub, run, None), error.clone())
+    {
+        effects.pushes.push(Push {
+            bot,
+            title: run.title.clone(),
+            body: clip(&error),
+            kind: AlertKind::Failed,
+            workflow: run.workflow.clone(),
+            run: Some(run.id.clone()),
+            step: steps.first().map(|s| s.id.clone()).unwrap_or_default(),
+        });
     }
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
     let _ = status;
@@ -668,13 +667,14 @@ fn outcome(stopping: bool, steps: &[StepRow]) -> (RunStatus, Option<String>) {
     (status, failed.and_then(|s| s.error.clone()))
 }
 
+#[expect(clippy::too_many_arguments, reason = "one argument per field of the step row it writes through `write_step`")]
 fn write_terminal(
     hub: &Hub,
     run: &RunRow,
     node: &Node,
     status: StepStatus,
     input: &str,
-    output: Option<String>,
+    output: Option<&str>,
     branch: Option<Branch>,
     truncated: bool,
     error: Option<&str>,
@@ -682,11 +682,12 @@ fn write_terminal(
     now: i64,
 ) -> Result<()> {
     let step = new_id();
-    write_step(&hub.store, run, node, &step, status, input, output.as_deref(), branch, truncated, error, passes, now)?;
+    write_step(&hub.store, run, node, &step, status, input, output, branch, truncated, error, passes, now)?;
     emit_step(hub, &run.workflow, Some(&run.id), &step);
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "one argument per field of the step row it writes through `write_step`")]
 fn write_open(
     hub: &Hub,
     run: &RunRow,
@@ -711,6 +712,7 @@ pub(super) fn emit_step(hub: &Hub, workflow: &str, run: Option<&str>, step: &str
     );
 }
 
+#[expect(clippy::too_many_arguments, reason = "one argument per field of the step row it writes through `insert_step`")]
 fn write_step(
     store: &Store,
     run: &RunRow,
@@ -753,6 +755,7 @@ fn write_step(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "one argument per `workflow_steps` column the INSERT binds")]
 fn insert_step(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
@@ -815,8 +818,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
 }
 
 fn step_json(step: &StepRow, graph: &Graph) -> Value {
-    let title =
-        graph.nodes.iter().find(|n| n.id == step.node_id).map(|n| step_title(n)).unwrap_or_else(|| step.kind.clone());
+    let title = graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title);
     json!({
         "id": step.id,
         "nodeId": step.node_id,
@@ -827,7 +829,7 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "status": step.status.as_str(),
         "input": clip(&step.input),
         "output": step.output.as_ref().map(|t| clip(t)),
-        "branch": step.branch.map(|b| b.as_str()),
+        "branch": step.branch.map(Branch::as_str),
         "passes": step.passes,
         "truncated": step.truncated,
         "error": step.error.as_ref().map(|t| clip(t)),
@@ -974,7 +976,6 @@ fn recorded(steps: &[StepRow]) -> Vec<Recorded> {
     steps
         .iter()
         .map(|s| Recorded {
-            id: s.id.clone(),
             node_id: s.node_id.clone(),
             status: s.status,
             output: s.output.clone().unwrap_or_default(),
@@ -1232,6 +1233,10 @@ impl MissingInput for Option<String> {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the solo step's fields `run_solo` already holds, one per `insert_step` column it fills"
+)]
 fn finish_solo_output(
     hub: &Hub,
     workflow: &str,
@@ -1302,12 +1307,12 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
         }
         return Ok(());
     }
-    if row.kind == "agent" && row.status == StepStatus::Running {
-        if let Some(bot) = &row.bot {
-            if hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step_id.to_owned() }).is_ok() {
-                return Ok(());
-            }
-        }
+    if row.kind == "agent"
+        && row.status == StepStatus::Running
+        && let Some(bot) = &row.bot
+        && hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step_id.to_owned() }).is_ok()
+    {
+        return Ok(());
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1483,8 +1488,8 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
     Ok(json!({"step": step_json(&row, &graph)}))
 }
 
-fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {
-    Ok(store::load(&hub.store, workflow)?.map(|(_, graph)| graph).unwrap_or_else(empty_graph))
+pub(super) fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {
+    Ok(store::load(&hub.store, workflow)?.map_or_else(empty_graph, |(_, graph)| graph))
 }
 
 fn empty_graph() -> Graph {

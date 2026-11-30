@@ -1,7 +1,5 @@
 //! The workflow tables. Deletes name every child table: SQLite foreign keys are off.
 
-#![allow(clippy::map_unwrap_or)]
-
 use super::graph::{self, BotState};
 use super::limits::{MAX_TITLE, MAX_VERSIONS, VERSION_GAP_MS};
 use super::model::{Graph, NodeKind, TriggerKind, VersionKind, default_graph, field_str, new_id};
@@ -320,24 +318,27 @@ pub fn owner(store: &Store, id: &str) -> Result<Option<String>> {
     })
 }
 
+/// Each workflow's summary without its script, in the order of `ids`.
+fn summaries(store: &Store, ids: &[String]) -> Result<Vec<Value>> {
+    ids.iter()
+        .map(|id| {
+            Ok(load(store, id)?.map_or(Value::Null, |(mut summary, _)| {
+                if let Some(obj) = summary.as_object_mut() {
+                    obj.remove("script");
+                }
+                summary
+            }))
+        })
+        .collect()
+}
+
 pub fn list_owned(store: &Store, bot: &str) -> Result<Vec<Value>> {
     let ids: Vec<String> = store.with_immediate(|tx| {
         let mut st = tx.prepare("SELECT id FROM workflows WHERE owner_bot_id = ?1 ORDER BY updated_at DESC, id")?;
         let ids = st.query_map([bot], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(ids)
     })?;
-    ids.into_iter()
-        .map(|id| {
-            Ok(load(store, &id)?
-                .map(|(mut summary, _)| {
-                    if let Some(obj) = summary.as_object_mut() {
-                        obj.remove("script");
-                    }
-                    summary
-                })
-                .unwrap_or(Value::Null))
-        })
-        .collect()
+    summaries(store, &ids)
 }
 
 pub fn list(store: &Store) -> Result<Vec<Value>> {
@@ -346,18 +347,7 @@ pub fn list(store: &Store) -> Result<Vec<Value>> {
         let ids = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(ids)
     })?;
-    ids.into_iter()
-        .map(|id| {
-            Ok(load(store, &id)?
-                .map(|(mut summary, _)| {
-                    if let Some(obj) = summary.as_object_mut() {
-                        obj.remove("script");
-                    }
-                    summary
-                })
-                .unwrap_or(Value::Null))
-        })
-        .collect()
+    summaries(store, &ids)
 }
 
 pub fn versions(store: &Store, id: &str) -> Result<Vec<Value>> {

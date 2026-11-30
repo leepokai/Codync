@@ -1,0 +1,14 @@
+# Only the rules below run: each one is a CLAUDE.md rule an agent would otherwise have to remember.
+# Screens use the design module (glass, sheets, menus, controls, Symbol), never Material widgets beyond Text:
+# a forbidden import means the design module has (or needs) the component.
+style:
+  active: true
+  ForbiddenImport:
+    active: true
+    forbiddenPatterns: 'androidx\.compose\.material3?\.(?!Text$|LocalContentColor$).*'
+
+console-reports:
+  exclude:
+    - ProjectStatisticsReport
+    - ComplexityReport
+    - NotificationReport

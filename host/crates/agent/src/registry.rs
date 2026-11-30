@@ -407,8 +407,10 @@ fn remove_other_versions(installed: &Path) {
 /// Blocking: unpacks `archive` into `dir` and makes `cmd` executable.
 pub(crate) fn extract(archive: &Path, dir: &Path, cmd: &Path) -> Result<()> {
     let name = archive.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    // Multi-part extensions (`.tar.gz`) rule out `Path::extension`; `name` is already lowercased.
-    #[allow(clippy::case_sensitive_file_extension_comparisons)]
+    #[expect(
+        clippy::case_sensitive_file_extension_comparisons,
+        reason = "multi-part extensions (`.tar.gz`) rule out `Path::extension`; `name` is already lowercased"
+    )]
     // Windows' bsdtar (`tar.exe`) reads zips too; it has no `unzip`.
     let status = if name.ends_with(".zip") && cfg!(unix) {
         std::process::Command::new("unzip").arg("-q").arg("-o").arg(archive).arg("-d").arg(dir).status()

@@ -35,7 +35,7 @@ import { reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
-import { resolvedLanguage } from '../renderer/lib/l10n'
+import { resolvedLanguage } from '../shared/l10n'
 
 /** macOS's user-facing computer name, else the host name. */
 function computerName() {

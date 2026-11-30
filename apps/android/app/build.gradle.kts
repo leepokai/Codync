@@ -7,6 +7,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.detekt)
+}
+
+// The screens' UI rules from CLAUDE.md as checks (config/detekt.yml).
+detekt {
+    config.setFrom(rootProject.file("config/detekt.yml"))
+    buildUponDefaultConfig = false
+    source.setFrom("src/main/kotlin")
 }
 
 // Private deployments opt in as one tuple; never silently mix account providers.

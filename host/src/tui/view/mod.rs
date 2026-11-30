@@ -1,10 +1,12 @@
 //! Drawing. Black and white: color comes only from the bots; amber means
 //! "needs you" and red means an error. Every state also has its own glyph.
 
-// Colors are written as #RRGGBB, like the apps' Theme.swift.
-#![allow(clippy::unreadable_literal)]
-// Drawing code reads best with x / y / w / t (theme) / r (rect).
-#![allow(clippy::many_single_char_names, clippy::similar_names)]
+#![allow(clippy::unreadable_literal, reason = "colors are written as #RRGGBB, like the apps' Theme.swift")]
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    reason = "drawing code reads best with x / y / w / t (theme) / r (rect)"
+)]
 
 mod activity;
 mod analytics;

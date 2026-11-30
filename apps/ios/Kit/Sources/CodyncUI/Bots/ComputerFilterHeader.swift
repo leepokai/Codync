@@ -25,6 +25,8 @@ public struct ComputerFilterHeader<Options: View>: View {
     private var summary: String { accounts.connectionSummary(hidden: hidden) }
 
     public var body: some View {
+        // A multi-select menu that stays open between taps, which DropdownMenu doesn't offer.
+        // swiftlint:disable:next bare_menu
         Menu {
             options
             Divider()

@@ -171,7 +171,6 @@ pub fn forget_account(hub: &Hub) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::now_ms;

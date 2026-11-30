@@ -6,7 +6,7 @@ import { useStoreRef } from '../../store/context'
 import { countVoiceUsage, micPCM16k, onDeviceUnavailableReason, transcribeOnHost, VoiceSettings, wav } from '../call/voice'
 import { configured, voiceStatus } from '../settings/voice-settings'
 import { Dictation, type DictationPlatform } from './dictation'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 
 /**
  * Dictation's real surroundings: the speech helper and the microphone, and with `host` a provider

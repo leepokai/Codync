@@ -2,7 +2,7 @@
 //! mid-turn, the fallback carries the same turn on with what it did, the bot goes back on request with a catch-up (a
 //! recap when its session is gone), a new session carries nothing over, and a chain that's used up says so.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

@@ -325,6 +325,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
     use crate::store::WorktreeMode;
 
     fn temp_db() -> std::path::PathBuf {
@@ -395,7 +396,7 @@ mod tests {
         // `cut` isn't JSON: the store still opens, and the row stays as it was.
         let s = Store::open(&db).unwrap();
         let cut: String =
-            s.db.lock().unwrap().query_row("SELECT data FROM entries WHERE id = 'cut'", [], |r| r.get(0)).unwrap();
+            s.db.locked().query_row("SELECT data FROM entries WHERE id = 'cut'", [], |r| r.get(0)).unwrap();
         assert_eq!(cut, "{\"task\":{\"id\":");
         let thread = s.bot("task-1").unwrap().expect("the thread bot").config;
         assert_eq!(
@@ -406,7 +407,7 @@ mod tests {
         let own = s.bot("b").unwrap().expect("the bot").config;
         assert_eq!((own.thread_of, own.max_threads, own.worktree_mode), (None, Some(2), WorktreeMode::SideBySide));
         let stored: String =
-            s.db.lock().unwrap().query_row("SELECT config FROM bots WHERE id = 'task-1'", [], |r| r.get(0)).unwrap();
+            s.db.locked().query_row("SELECT config FROM bots WHERE id = 'task-1'", [], |r| r.get(0)).unwrap();
         assert!(
             !stored.contains("taskOf")
                 && !stored.contains("maxAgents")

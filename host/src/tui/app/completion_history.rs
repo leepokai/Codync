@@ -129,7 +129,8 @@ impl App {
             let _ = tx.send(Msg::CompletionHistory { bot: id, epoch, request, replied });
         })
         .abort_handle();
-        self.completion_lookups.insert(bot.id.clone(), CompletionLookup { started_at: start.at, request, task: Some(task) });
+        self.completion_lookups
+            .insert(bot.id.clone(), CompletionLookup { started_at: start.at, request, task: Some(task) });
     }
 
     pub(super) fn completion_history_result(&mut self, id: &str, epoch: u64, request: Uuid, replied: bool) {

@@ -13,6 +13,7 @@ use super::super::md::{self, truncate, width as w};
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
 use super::style::theme;
 use super::time::{elapsed, span};
+use crate::chat::work::pull::{Pull, State};
 
 /// Draws what `bot` does in the background on the line over `bottom` (the composer); where that line starts, or
 /// `bottom` when it does nothing there.
@@ -70,6 +71,17 @@ pub(super) fn standing(task: &WorkTask) -> String {
     if time.is_empty() { status.into_owned() } else { format!("{status} · {time}") }
 }
 
+/// A pull request's number in its state's color, as GitHub colors it (a draft dim).
+pub(super) fn pull_style(pr: &Pull) -> Style {
+    let t = theme();
+    match pr.state {
+        State::Open => t.green,
+        State::Draft => t.dim,
+        State::Merged => t.purple,
+        State::Closed => t.red,
+    }
+}
+
 /// What the card of `task` waiting in `bot`'s chat (`App::card_of`) asks: an approval's title, a choice's question, the
 /// agent a sign-in waits on.
 fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
@@ -105,7 +117,7 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
 }
 
 /// A task's row on the Details page, on `base` (its background): its mark or place in line, its title, what it
-/// does or why it waits, and its time.
+/// does or why it waits, its pull request's number and its time.
 pub(in crate::tui) fn work_row(
     buf: &mut Buffer,
     inner: Rect,
@@ -123,7 +135,12 @@ pub(in crate::tui) fn work_row(
     if let Some(source) = source_mark(app, task) {
         x = put(buf, x, y, 14, &source, t.dim.patch(base)) + 1;
     }
-    let right = rput(buf, inner.right(), y, &time(task), t.dim.patch(base));
+    let mut right = rput(buf, inner.right(), y, &time(task), t.dim.patch(base));
+    // Its pull request's number in its state's color, before the time.
+    if let Some(pr) = &task.pr {
+        let gap = u16::from(right < inner.right());
+        right = rput(buf, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
+    }
     let end = right.saturating_sub(1);
     let title = if selected { t.bold } else { t.text };
     let x = put(
@@ -244,6 +261,8 @@ mod tests {
                 {"id": "q", "title": "Refactor", "status": "waiting", "wait": {"kind": "behind", "ahead": 1}},
                 {"id": "d", "title": "Old", "status": "done", "startedAt": 1000, "endedAt": 66_000, "result": "All good."},
                 {"id": "f", "title": "Broken", "status": "failed", "result": "it could not start: no agent\nmore"},
+                {"id": "p", "title": "Ship it", "status": "done", "startedAt": 1000, "endedAt": 66_000,
+                    "pr": {"number": 42, "url": "https://github.com/o/r/pull/42", "state": "merged"}},
             ]),
         );
         // A sign-in card that holds the task's message, older than the approval its running turn now waits on.
@@ -255,18 +274,21 @@ mod tests {
             "kind": "permission", "turn": 1, "data": {"status": "pending", "title": "Run tests", "options": [],
             "thread": {"id": "thread-n", "title": "Fix login"}, "task": "n"}}})));
         let work = app.bots["a"].work.clone();
-        let area = Rect::new(0, 0, 60, 5);
+        let area = Rect::new(0, 0, 60, 6);
         let rows = [
             DetailRow::Thread(&work[0]),
             DetailRow::Thread(&work[1]),
             DetailRow::Waiting(2, &work[2]),
             DetailRow::Recent(&work[3]),
             DetailRow::Recent(&work[4]),
+            DetailRow::Recent(&work[5]),
         ];
+        let mut number = None;
         let lines = screen(area, |buf| {
             for (y, row) in rows.iter().enumerate() {
                 work_row(buf, area, u(y), (false, Style::new()), &app, "a", row);
             }
+            number = (0..area.width).find(|&x| buf[(x, 5)].symbol() == "#").map(|x| buf[(x, 5)].fg);
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
         assert_eq!(lines[0], "◆ Fix login · Run tests", "what its card asks");
@@ -274,6 +296,8 @@ mod tests {
         assert_eq!(lines[2], "2 Refactor · 1 ahead");
         assert!(lines[3].starts_with("○ Old · Done") && lines[3].ends_with("1m05s"), "{lines:?}");
         assert_eq!(lines[4], "! Broken · it could not start: no agent", "why, on one line");
+        assert!(lines[5].starts_with("○ Ship it · Done") && lines[5].ends_with(" #42 1m05s"), "{lines:?}");
+        assert_eq!(number, theme().purple.fg, "its pull request's number in its state's color");
     }
 
     #[tokio::test]

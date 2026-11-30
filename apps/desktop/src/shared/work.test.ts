@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus } from './work.ts'
+import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -56,6 +57,22 @@ test('the most threads at once is a whole number from 1 to 6', () => {
   assert.equal(normalizeBot({ id: 'b', maxThreads: 9 }).maxThreads, 6)
   assert.equal(normalizeBot({ id: 'b', maxThreads: '3' as unknown as number }).maxThreads, null)
   assert.equal(draftOf(normalizeBot({ id: 'b', maxThreads: 4 })).maxThreads, 4, 'the settings form edits it')
+})
+
+test('a bot with no ceiling reads null as unlimited, never as a host without the box, and saves it as null', () => {
+  const unlimited = normalizeBot({ id: 'b', maxThreads: null })
+  assert.equal(unlimited.maxThreads, 'unlimited')
+  assert.equal(JSON.parse(JSON.stringify(draftOf(unlimited))).maxThreads, null, 'sent back as null, not dropped')
+  assert.deepEqual([threadsStep(null), threadsStep(6), threadsOfStep(UNLIMITED_STEP), threadsOfStep(6)], [UNLIMITED_STEP, 6, null, 6], 'Unlimited is the step past six')
+  const busy = [task('a'), task('b'), task('c'), task('d'), task('q', 'waiting')]
+  assert.deepEqual([workSections(busy, 'unlimited').atOnce, workSections(busy, 'unlimited').free], [null, 0], '4 / ∞, no Free rows')
+  assert.equal(canCutIn(busy, 'unlimited'), false, 'never full')
+  // The cache keeps bots in the host's shape: each reads back as it was saved.
+  for (const raw of [{ id: 'b', maxThreads: null }, { id: 'b', maxThreads: 4 }, { id: 'b' }]) {
+    const bot = normalizeBot(raw)
+    const cached = JSON.parse(JSON.stringify({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads) }))
+    assert.equal(normalizeBot(cached).maxThreads, bot.maxThreads, 'a cache round trip')
+  }
 })
 
 test('the capsule shows only while a task is live or waiting', () => {
@@ -446,4 +463,14 @@ test('a thread shows the agent it runs on, else the one it started on, else its 
   const bot = { backend: 'claude' }
   assert.deepEqual([on, waiting, started].map((t) => agentOf(t, bot)), ['codex', 'claude', 'gemini'])
   assert.equal(agentOf(waiting, { ...bot, plain: true }), null, 'the box of threads without a bot has no agent of its own')
+})
+
+test('a thread an outside app started names it, and an older host says nothing', () => {
+  const [mine, other] = normalizeWork([
+    { id: 'a', status: 'working', startedBy: { label: 'Laptop agent', client: 'c1', level: 'ask' } },
+    { id: 'b', status: 'done' },
+  ])
+  assert.equal(mine?.startedBy, 'Laptop agent')
+  assert.equal(startedByLine(mine!, (t) => t), 'Started by Laptop agent (MCP)')
+  assert.equal(startedByLine(other!, (t) => t), null)
 })

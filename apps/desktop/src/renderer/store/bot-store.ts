@@ -72,6 +72,14 @@ export class BotStore extends BotSync {
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
 
+  /** A new MCP app's command, with the token shown only once: kept here, so leaving Computers while it's made never loses it. */
+  mcpCommand: string | null = null
+
+  setMcpCommand(command: string | null) {
+    this.mcpCommand = command
+    this.changed()
+  }
+
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
     const trimmed = text.trim()
     if ((!trimmed && !files.length) || this.retired) return
@@ -264,6 +272,11 @@ export class BotStore extends BotSync {
   /** A new thread can name its place in a git project here (`startThread` with `setup.place`). */
   get startsThreadsInPlace() {
     return this.hello?.threadPlace === true
+  }
+
+  /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
+  get unlimitedThreads() {
+    return this.hello?.unlimitedThreads === true
   }
 
   /** Bots have shared folders here, linked into each new worktree of a project. */

@@ -21,6 +21,23 @@ internal fun AppStore.refreshNetwork() {
     }
 }
 
+/** Gives one of the account's cloud assistants the address [name] makes, on every computer; the view is read again. */
+internal fun AppStore.renameAssistant(clientId: String, name: String) = action("assistant:$clientId") {
+    hostQuery("renameAssistant", body("clientId" to clientId, "name" to name))
+    receiveNetworkView()
+}
+
+/** Takes one of the account's cloud assistants off the account; its address is never used again. */
+internal fun AppStore.forgetAssistant(clientId: String) = action("assistant:$clientId") {
+    hostQuery("forgetAssistant", body("clientId" to clientId))
+    receiveNetworkView()
+}
+
+private suspend fun AppStore.receiveNetworkView() {
+    val view = NetworkView.decode(hostQuery("networkView", body()))
+    mutableState.update { it.copy(network = view) }
+}
+
 /** The stream's hello carries the view (null from hosts before it); `network` events change it. */
 internal fun AppStore.receiveNetwork(events: List<MirrorEvent>) {
     when (val last = events.lastOrNull { it is MirrorEvent.Hello || it is MirrorEvent.Network }) {

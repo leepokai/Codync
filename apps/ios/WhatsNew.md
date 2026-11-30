@@ -25,8 +25,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
 - 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
 - 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
-- Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊：編號、狀態（審查中、草稿、已合併、已關閉）和檢查結果；點一下就在瀏覽器打開。Threads 清單長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
+- bot 設定的「同時幾個 thread」在 6 之後多了「不限」：工作一交給 thread 就馬上開始，接近用量上限時仍會一次只跑一個。
 - 設定或編輯 Routine 的畫面重新整理成三組卡片：名稱與指示、執行時間、執行設定。重複頻率和星期直接點選，下方以一句話顯示何時執行（例如「每個工作日 09:00 · Asia/Taipei」）和下次執行時間；逾時改成從 1 分鐘到 24 小時的選單。bot 詳細資訊裡的 Routine 清單也改成一張卡片。
+- 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
+- 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
+- Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊和 Threads 清單的那一列：依狀態上色的 GitHub PR 圖示（開啟綠色、已合併紫色、已關閉紅色、草稿灰色）；點一下就在瀏覽器打開。長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
+- 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
+- 雲端助理有了自己的信箱：bot 的回覆會以信件等在你的電腦上，重新啟動也不會遺失；你的 bot 和電腦上的 coding agent 也能寫信給 chatgpt@cloud，助理在你下次和它對話時讀取。「雲端助理」卡片會顯示每個助理有幾封信在等。
 
 ### en-US
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
@@ -46,5 +51,10 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
 - In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
 - With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
-- A thread's GitHub pull request shows at the top beside Details: its number, state (In review, Draft, Merged, Closed) and checks; tap it to open it in the browser. Touch and hold a thread on Threads for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
+- Threads at once in a bot's settings goes one step past 6 to Unlimited: every task starts as soon as the bot hands it over, still one at a time near the usage limit.
 - Setting up or editing a routine is now three groups: name and instruction, when to run, and run settings. Tap how often it repeats and the weekday, and a sentence under them says when it runs ("Every weekday at 09:00 · Asia/Taipei") with the next run; the timeout is a menu from 1 minute to 24 hours. A bot's routines in its details are now one card.
+- A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.
+- See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.
+- A thread's GitHub pull request shows at the top beside Details and in its row on Threads: GitHub's PR icon colored by state (green open, purple merged, red closed, grey draft); tap it to open it in the browser. Touch and hold a thread for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
+- The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.
+- Cloud assistants have an inbox: bots' replies wait for them on your computer as letters, also across a restart, and your bots and the coding agents on your computer can write to chatgpt@cloud too; the assistant reads them the next time you talk to it. The Cloud assistants card shows how many letters wait for each.

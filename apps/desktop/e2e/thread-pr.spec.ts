@@ -51,8 +51,23 @@ test("a thread that links a pull request shows it in the window's bar and its ro
     const pr = (await task())!.pr!
     expect(pr).toMatchObject({ url: PR, state: 'merged' })
     await expect(chip).toBeVisible()
-    await expect(chip).toContainText('#684')
-    await expect(chip).toContainText('Merged')
+    // Only its state's glyph shows (merged: the git-merge Octicon, purple), in the bar and the row; hovering it says
+    // "#684 · Merged", and the label names the rest.
+    const mark = row.locator('.pull-row-mark')
+    for (const shown of [chip, mark]) {
+      await expect(shown).toHaveText('')
+      await expect(shown).toHaveAttribute('title', /^#684 · Merged/)
+    }
+    for (const symbol of [chip.locator('.pull-state'), mark.locator('.pull-state')]) {
+      const merged = await symbol.evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('span'))
+        probe.style.color = 'var(--pr-merged)'
+        const want = getComputedStyle(probe).color
+        probe.remove()
+        return getComputedStyle(el).color === want
+      })
+      expect(merged).toBe(true)
+    }
     await expect(chip).toHaveAttribute('aria-label', /^Pull request #684, Merged/)
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })

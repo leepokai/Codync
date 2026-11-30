@@ -160,7 +160,8 @@ A VPS can be a member (the host or the standalone daemon, with its own bots or a
   turned on there, only for its own account, never on a private relay.
 - **Not end-to-end encrypted**: a hosted assistant can't hold a device key and the cloud has to speak MCP, so the
   cloud reads these calls. That is why the computer has to opt in, and the manual says so.
-- **`read_replies` instead of a callback**: MCP can't wake a hosted assistant; replies wait on the host (in memory).
+- **A mailbox instead of a callback**: MCP can't wake a hosted assistant; bots' replies and letters to it wait on
+  each computer's disk until it reads them with `check_inbox` ([mailboxes](../features/cloud-assistants.md#mailboxes)).
 - **The Worker defines the tool list** so adding the connector works while every computer is off; the host does the
   work behind each tool.
 

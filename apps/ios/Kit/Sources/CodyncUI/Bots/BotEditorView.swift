@@ -241,9 +241,12 @@ struct BotSettingsForm: View {
                 if let threads = draft.maxThreads {
                     ValueRow("Threads at once") {
                         HStack(spacing: 10) {
-                            Text(verbatim: "\(threads)").monospacedDigit().foregroundStyle(Palette.text)
-                            Stepper(L10n.tr("Threads at once"), value: Binding(get: { threads }, set: { draft.maxThreads = $0 }),
-                                    in: Bot.maxThreadsRange)
+                            Text(verbatim: ThreadLimit.atOnce(threads).map(String.init) ?? L10n.tr("Unlimited"))
+                                .monospacedDigit().foregroundStyle(Palette.text)
+                            // Unlimited is the step past six, from a host that has it.
+                            Stepper(L10n.tr("Threads at once"),
+                                    value: Binding(get: { threads.step }, set: { draft.maxThreads = ThreadLimit(step: $0) }),
+                                    in: Bot.maxThreadsRange.lowerBound...(Bot.maxThreadsRange.upperBound + (model.hello?.unlimitedThreads == true ? 1 : 0)))
                                 .labelsHidden()
                         }
                     }

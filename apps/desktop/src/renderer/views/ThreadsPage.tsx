@@ -17,6 +17,7 @@ import { CutInDialog, StopWorkDialog, WORK_MARK, WorkDot } from './chat/WorkDial
 import { threadMenuItems } from './thread-menu'
 import { ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
+import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
 import './computer-roster.css'
 import './threads-page.css'
@@ -164,8 +165,8 @@ function StatusMark({ status }: { status: WorkTask['status'] }) {
   return status === 'done' ? null : <WorkDot mark={WORK_MARK[status]} />
 }
 
-/** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started) and its mark, whose place a `…` takes while the
- * row is hovered; the `…` and a right-click open its menu. */
+/** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started), its pull request
+ * (a click opens it) and its mark, whose place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
 function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: string; task: WorkTask; agent: string | null; label: string; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
   const tr = useTr()
   const store = useStore()
@@ -178,6 +179,7 @@ function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: 
       <Open className={`thread-row ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         <Text tone="text" truncate grow>{label}</Text>
+        {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><StatusMark status={task.status} /></span>
       </Open>
       <IconButton

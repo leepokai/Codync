@@ -1,5 +1,6 @@
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
+import { DEFAULT_THREADS, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
@@ -29,7 +30,7 @@ export class FakeHost {
   ) {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const }
+      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, permission: b.permission ?? 'auto' }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -83,9 +84,9 @@ export class FakeHost {
     this.emit({ type: 'entry', rev: e.rev, entry: e })
   }
 
-  /** The host's `bot_json`: a group is busy while one of its members works in it. */
-  private botJSON(b: Bot): Bot {
-    const chat = { ...b, waiting: this.waitingCards(b.id) }
+  /** The host's `bot_json` (`maxThreads` as it sends it): a group is busy while one of its members works in it. */
+  private botJSON(b: Bot) {
+    const chat = { ...b, maxThreads: wireMaxThreads(b.maxThreads), waiting: this.waitingCards(b.id) }
     if (b.kind !== 'group') return chat
     const busy = b.members.map((m) => this.bots.get(m)).find((m) => m && m.status !== 'idle' && m.workingChat === b.id)
     return busy
@@ -180,7 +181,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
@@ -327,7 +328,11 @@ export class FakeHost {
     const id = existing?.id ?? crypto.randomUUID()
     const base = existing ?? { createdAt: Date.now(), ...('members' in draft ? { cwd: '' } : { ...home(id), worktreeMode: 'sideBySide' as const }) }
     // A bot stays in its own folder: what it works on is in its projects.
-    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id })
+    // A draft without the field keeps the stored one; a new bot starts at the host's default.
+    const maxThreads = 'members' in draft ? undefined
+      : draft.maxThreads !== undefined ? draft.maxThreads
+      : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
+    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
     this.bots.set(saved.id, saved)

@@ -33,7 +33,6 @@ MAP = {
     "arrow.right.to.line": "keyboard_tab",
     "arrow.triangle.2.circlepath": "sync",
     "arrow.triangle.branch": "call_split",
-    "arrow.triangle.merge": "merge",
     "arrow.triangle.pull": "call_merge",
     "arrow.turn.down.right": "subdirectory_arrow_right",
     "arrow.turn.right.up": "turn_right",

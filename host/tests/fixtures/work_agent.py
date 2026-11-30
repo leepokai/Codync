@@ -16,7 +16,7 @@ and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` 
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `STOP`: the workflow is stopped instead, and no such turn
 follows; `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
@@ -247,7 +247,7 @@ def work(text, session):
             send({"method": "session/update", "params": {"sessionId": session, "update": update}})
         if "JOIN" in brief:
             # It ends as this turn does: the agent's own turn begins before this one's end and goes on after it.
-            ended = workflow_end(title, False)
+            ended = workflow_end(title, False, "TURNFAILS" in brief)
             send_updates(session, ended[:2])
             threading.Thread(target=send_updates, args=(session, ended[2:], 0.5), daemon=True).start()
         else:
@@ -322,8 +322,8 @@ def run_workflow(session, name, title, stopped, after):
     send_updates(session, workflow_end(title, stopped))
 
 
-def workflow_end(title, stopped):
-    """The workflow's end, and the agent's own turn that answers it and reports (none after a stop)."""
+def workflow_end(title, stopped, fails=False):
+    """The workflow's end, and the agent's own turn that answers it and reports (none after a stop; `fails`: it fails)."""
     updates = [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "w1",
                 "state": "stopped" if stopped else "completed"}]
     if not stopped:
@@ -334,7 +334,8 @@ def workflow_end(title, stopped):
              "status": "completed"},
             {"sessionUpdate": "agent_message_chunk",
              "content": {"type": "text", "text": f"Report {title}: the workflow passed"}},
-            {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1", "state": "completed"},
+            {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1",
+             "state": "failed" if fails else "completed"},
         ]
     return updates
 

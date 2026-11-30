@@ -77,7 +77,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
 export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: WorkTask; agent: string }) {
   const tr = useTr()
   const store = useStore()
-  if (store.switchesThreadModels && task.model) return <ThreadModelPicker botId={botId} task={task} model={task.model} agent={agent} />
+  if (store.switchesThreadModels && task.model) return <ThreadModelPicker key={task.id} botId={botId} task={task} model={task.model} agent={agent} />
   return (
     <span className="thread-option static" title={tr('Agent')}>
       <AgentIcon registry={store.agentRegistry(agent)} size={14} />

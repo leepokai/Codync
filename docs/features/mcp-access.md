@@ -51,7 +51,9 @@ call's `accessLimit` (which can narrow it but never widen it).
 | Allow | the same, plus pick the agent's mode and model options, run routines and workflows | with requests approved by themselves |
 
 The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
-`message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling.
+`message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
+its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
+or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
 A thread keeps the level it was started at (`Task::started_by`): `work::access_of` turns it into the thread's
 per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. A thread the

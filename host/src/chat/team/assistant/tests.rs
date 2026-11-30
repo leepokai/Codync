@@ -262,6 +262,61 @@ fn session(kind: AgentKind, id: &str) -> Caller {
 }
 
 #[tokio::test]
+async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
+    use super::super::control::clients;
+    use codync_network::AgentKind::{ClaudeCode, Codex};
+    let f = Fixture::new();
+    let hub = &f.hub;
+    // The session itself may do anything; the token's app may only read, on no bot of this computer.
+    allow(hub, "session:*").await;
+    let grant = |v: Value| serde_json::from_value(v).unwrap();
+    let (read, token) = clients::create(hub, grant(json!({"label": "Reader", "access": "read"}))).unwrap();
+    let claude = session(ClaudeCode, "s1");
+    let hi = json!({"botId": "b", "message": "hi"});
+    let sent = local_call(hub, &claude, Some(&token), "message_bot", &hi).await.unwrap_err().to_string();
+    assert!(sent.contains("may only read"), "a Read app sends nothing, on any path: {sent}");
+    local_call(hub, &claude, Some(&token), "list_bots", &json!({})).await.unwrap();
+    let (_, off) = clients::create(hub, grant(json!({"label": "Off", "access": "deny"}))).unwrap();
+    let denied = local_call(hub, &claude, Some(&off), "check_inbox", &json!({})).await.unwrap_err().to_string();
+    assert!(denied.contains("may not use"), "{denied}");
+    // An app given some bots sees and writes to nothing else: no bot, session or cloud assistant (nor other computers,
+    // which need a network this fixture hasn't).
+    in_account(hub);
+    crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
+    local_call(hub, &session(Codex, "t1"), None, "whoami", &json!({})).await.unwrap();
+    let (_, narrow) = clients::create(hub, grant(json!({"label": "Narrow", "bots": []}))).unwrap();
+    let listed = local_call(hub, &claude, Some(&narrow), "list_bots", &json!({})).await.unwrap();
+    assert_eq!(listed["bots"], json!([]), "{listed}");
+    for to in ["b", "api-codex", "chatgpt@cloud"] {
+        let args = json!({"botId": to, "message": "hi"});
+        let sent = local_call(hub, &claude, Some(&narrow), "message_bot", &args).await.unwrap_err().to_string();
+        assert!(sent.contains("isn't open to you"), "{to}: {sent}");
+    }
+    // Its rows hold it too: an app that may only read but one bot writes to no cloud assistant.
+    let (rowed, ask_one) = clients::create(hub, grant(json!({"label": "One bot"}))).unwrap();
+    let app = format!("app:{}", rowed["id"].as_str().unwrap());
+    let rows = json!([{"from": "session:*", "to": "*", "access": "allow"},
+        {"from": app, "to": "*", "access": "read"}, {"from": app, "to": "b", "access": "ask"}]);
+    crate::access::api::set(hub, &rows).await.unwrap();
+    let to_cloud = json!({"botId": "chatgpt@cloud", "message": "hi"});
+    let sent = local_call(hub, &claude, Some(&ask_one), "message_bot", &to_cloud).await.unwrap_err().to_string();
+    assert!(sent.contains("only to read"), "{sent}");
+    clients::revoke(hub, read["id"].as_str().unwrap()).unwrap();
+    let revoked = local_call(hub, &claude, Some(&token), "whoami", &json!({})).await.unwrap_err().to_string();
+    assert!(revoked.contains("revoked"), "{revoked}");
+    assert!(local_call(hub, &claude, Some("cdy_mcp_nothing"), "list_bots", &json!({})).await.is_err());
+    // An empty token is none: the sessions' own rules still hold.
+    let off = json!([{"from": "session:*", "to": "*", "access": "deny"}]);
+    crate::access::api::set(hub, &off).await.unwrap();
+    let empty = local_call(hub, &claude, Some(""), "list_bots", &json!({})).await.unwrap_err().to_string();
+    assert!(empty.contains("don't let its sessions"), "{empty}");
+    allow(hub, "session:*").await;
+    // The session without one still reaches the bot.
+    local_call(hub, &claude, None, "message_bot", &hi).await.unwrap();
+    f.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_own_replies() {
     use codync_network::AgentKind::{ClaudeCode, Codex};
     let f = Fixture::new();

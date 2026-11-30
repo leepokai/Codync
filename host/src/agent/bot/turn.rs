@@ -396,6 +396,7 @@ impl Actor {
         self.cancel_deadline = None;
         self.exit_tail = None;
         self.agent_error = None;
+        self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
         self.plan_entry = None;

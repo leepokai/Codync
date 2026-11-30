@@ -3,7 +3,6 @@
 
 import importlib.util
 import pathlib
-import secrets
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("pr_validation", ROOT / "tools/pr-validation.py")
@@ -29,7 +28,9 @@ reworded = ticked.replace("- [x] Targets `dev`", "- [x] Aims at `dev`", 1)
 assert mod.checklist_problems(reworded) == [], "an item the template reworded since still counts"
 
 # Secrets: built at run time, so this file holds no secret-shaped string for the check itself to find.
-real = "cdy_mcp_" + secrets.token_hex(32)
+# Fixed rather than random, so a draw without digits never makes the test flaky.
+mixed = "".join(c + d for c, d in zip("aBcDeFgHiJkLmNoPqRsT", "1234567890" * 2))
+real = "cdy_mcp_" + "0123456789abcdef" * 4
 assert mod.body_secrets(f"token {real}") == ["Secret (Codync MCP token) in the PR description, line 1: mask it (at most a prefix like cdy_mcp_••••) and revoke it"]
 assert real not in "".join(mod.body_secrets(real)), "the secret itself is never printed"
 for masked in ("cdy_mcp_••••", "cdy_mcp_<redacted>", "cdy_mcp_" + "0" * 64, "sk-" + "x" * 40, "AKIA" + "IOSFODNN7EXAMPLE"):
@@ -38,10 +39,10 @@ assert mod.body_secrets(f"{real} # secret-scan: allow") == []
 patch = f"@@ -1,2 +1,3 @@\n line one\n-gone\n+key = '{real}'\n+fine"
 assert mod.file_problems([{"filename": "a.txt", "status": "modified", "patch": patch}]) == [
     'Secret (Codync MCP token) at a.txt:2: remove it and revoke it (add "secret-scan: allow" only to a made-up one)']
-for kind, value in (("OpenAI/Anthropic key", "sk-" + "ant-" + secrets.token_urlsafe(30)),
-                    ("Clerk secret key", "sk_" + "live_" + secrets.token_hex(16)),
-                    ("GitHub token", "gh" + "p_" + secrets.token_hex(18)),
-                    ("Slack token", "xox" + "b-" + secrets.token_hex(8)),
+for kind, value in (("OpenAI/Anthropic key", "sk-" + "ant-" + mixed),
+                    ("Clerk secret key", "sk_" + "live_" + mixed),
+                    ("GitHub token", "gh" + "p_" + mixed[:36]),
+                    ("Slack token", "xox" + "b-" + mixed[:12]),
                     ("AWS access key", "AK" + "IA" + "Q3EGRB7XKN2M4P6T")):
     assert mod.secrets(value) == [kind], (kind, mod.secrets(value))
 big = [{"filename": "big.json", "status": "added", "changes": 9000}, {"filename": "a.png", "status": "added", "changes": 0}]

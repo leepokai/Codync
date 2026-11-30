@@ -182,6 +182,26 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
 }
 
 #[test]
+fn a_failed_connector_install_has_its_own_event_and_category() {
+    let (event, p) = props("installConnector", &json!({"registryName": "io.github.github/github-mcp-server"})).unwrap();
+    let p = p.as_object().expect("properties").clone();
+    let reported = |error: anyhow::Error| failed(event, p.clone(), &error).map(|(e, p)| (e, Value::Object(p)));
+    let expected = |error: &str| {
+        let p = json!({"client": "local", "connector": "io.github.github/github-mcp-server", "error": error});
+        Some((Event::ConnectorInstallFailed, p))
+    };
+    assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
+    assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
+    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
+    assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
+    assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));
+    // A Composio connection is polled until it's active: its errors aren't failed installs.
+    let (event, p) = observe(&Caller::Local, "composioConnection", &json!({})).expect("tracked");
+    assert_eq!(failed(event, p, &anyhow::anyhow!("not yet")), None);
+}
+
+#[test]
 fn connectors_skills_and_agents() {
     assert_eq!(
         props("removeConnector", &json!({"id": "github"})),

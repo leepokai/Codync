@@ -443,13 +443,18 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
+        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
+            p.insert("outcome".into(), "rebuilt".into());
+        }
         _ => {}
     }
     Some(p)
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a connector edit, a login profile, a voice server, a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as
+/// `connector_install_failed`, a connector edit, a login profile, a voice server, a team
 /// change and a message to a task's thread report their category, a schedule reports `message_schedule_failed`
 /// (`stage`, `error`), and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
@@ -472,6 +477,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), category.into());
             Some((event, p))
+        }
+        // Its own event, so `connector_installed` keeps counting only installs.
+        Event::ConnectorInstalled if p.get("connector").and_then(Value::as_str) != Some("composio") => {
+            let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
+            p.insert("error".into(), category.into());
+            Some((Event::ConnectorInstallFailed, p))
         }
         Event::ConnectorUpdated => {
             let category =

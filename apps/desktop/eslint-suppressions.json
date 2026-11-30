@@ -106,7 +106,7 @@
   },
   "src/renderer/store/bot-store.ts": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 2
     }
   },
   "src/renderer/store/bot-sync.ts": {

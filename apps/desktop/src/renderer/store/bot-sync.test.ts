@@ -518,8 +518,7 @@ test('restoring a thread drops old history and late replies but keeps the unsent
   await firstRead
   assert.deepEqual(store.threadEntriesOf(threadId), [retained, discarded])
 
-  const staleRead = store.loadThread('a', threadId)
-  void staleRead.catch(() => {})
+  const staleReadRejected = assert.rejects(store.loadThread('a', threadId), /Try again/)
   store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
   await nextTurn()
   const local = store.threadEntriesOf(threadId).find((entry) => entry.id === `local-${reportNonce}`)!
@@ -536,7 +535,7 @@ test('restoring a thread drops old history and late replies but keeps the unsent
 
   reads[1]!.reply({ entries: [retained, discarded] })
   sends[0]!.reply({ entry: { ...local, id: 'abandoned-send', rev: 131, data: { ...local.data, status: 'sent' } } })
-  await assert.rejects(staleRead, /Try again/)
+  await staleReadRejected
   await nextTurn()
   assert.deepEqual(store.threadEntriesOf(threadId).map(({ id }) => id), [local.id])
   assert.equal(store.lastError, null)

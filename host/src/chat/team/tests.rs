@@ -5,6 +5,13 @@ use crate::store::Store;
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// How long a wait for a turn allows. Generous: Windows runners need several seconds to run 16 queued turns.
+const TURN: Duration = Duration::from_secs(30);
+
+/// How long a wait for an agent's first message allows: a process start and an ACP handshake, which on a loaded Windows
+/// runner has outlasted [`TURN`] on its own. Three times a turn, so a start that really hangs still fails a test soon.
+const STARTUP: Duration = Duration::from_secs(90);
+
 pub(super) struct Fixture {
     pub(super) hub: Arc<Hub>,
     dir: PathBuf,
@@ -93,8 +100,20 @@ impl Fixture {
 
     /// As [`Self::until`], with the condition named: a timeout says which wait it was, not only that one did.
     pub(super) async fn until_named(&self, condition: &str, done: impl Fn() -> bool) {
-        // Generous: Windows runners need several seconds to run 16 queued turns.
-        tokio::time::timeout(Duration::from_secs(30), async {
+        self.within(TURN, condition, done).await;
+    }
+
+    /// As [`Self::until_named`], for the first message a bot's agent takes.
+    ///
+    /// That wait is a start, not a turn: a process, an ACP `initialize`/`session/new` and the first prompt. A Windows
+    /// runner running the host suite in parallel has spent more than the turn budget on it alone (#537, 30.1 s), so a
+    /// start gets [`STARTUP`] instead of widening every turn wait in this file.
+    pub(super) async fn until_started(&self, condition: &str, done: impl Fn() -> bool) {
+        self.within(STARTUP, condition, done).await;
+    }
+
+    async fn within(&self, budget: Duration, condition: &str, done: impl Fn() -> bool) {
+        tokio::time::timeout(budget, async {
             while !done() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -884,7 +903,7 @@ async fn a_steers_answer_handled_after_the_delete_leaves_no_entry() {
     let f = Fixture::new();
     let bot = f.steerable("steer 30 2");
     f.send_to(&bot, "first").await;
-    f.until_named("its turn takes the first message", || f.asked(&bot, "session/prompt") == 1).await;
+    f.until_started("its turn takes the first message", || f.asked(&bot, "session/prompt") == 1).await;
     // The message the user steers into that turn, waiting behind it.
     let lane = Lane::main(&bot);
     let queued = f.hub.add_entry(&lane, EntryKind::User, f.hub.store.max_turn(&bot) + 1, &json!({"text": "second"}));

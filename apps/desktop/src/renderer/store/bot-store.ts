@@ -492,9 +492,9 @@ export class BotStore extends BotSync {
   updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number }) {
     // A schedule sitting below the loaded history is only in `hello.held` (`trackHeld`): putting it into the
     // transcript would leave `loadOlder` asking for rows before its seq and skipping every message between it
-    // and the window. Its edit goes to the held copy the tray shows.
-    const inTranscript = this.entries.get(entry.botId)?.some((x) => x.id === entry.id) === true
+    // and the window. Both the copy shown now and the computer's own answer go to the held copy the tray shows.
     const show = (e: Entry) => {
+      const inTranscript = this.entries.get(e.botId)?.some((x) => x.id === e.id) === true
       if (inTranscript) this.upsert(e)
       else this.trackHeld(e)
       this.changed()
@@ -505,16 +505,17 @@ export class BotStore extends BotSync {
     this.perform(
       async (c) => {
         const e = await c.updateScheduled(entry.botId, entry.id, { ...patch, expectedRev: entry.rev })
-        if (e) {
-          this.upsert(e)
-          this.changed()
-        }
+        if (e) show(e)
       },
       true,
       // Only when nothing newer arrived: a refusal because the message moved (it fired, it was taken
-      // back) leaves the newer state standing, not this snapshot.
+      // back) leaves the newer state standing, not this snapshot. A row below the window has no transcript
+      // copy, so its held copy is what goes back too (the host refused, so nothing newer came).
       () => {
-        if (this.entries.get(entry.botId)?.find((x) => x.id === entry.id)?.rev === entry.rev) show(entry)
+        const current =
+          this.entries.get(entry.botId)?.find((x) => x.id === entry.id) ??
+          this.hello?.held?.find((x) => x.id === entry.id)
+        if (!current || current.rev === entry.rev) show(entry)
       },
     )
   }

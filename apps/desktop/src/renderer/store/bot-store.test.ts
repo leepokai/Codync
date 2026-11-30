@@ -26,11 +26,19 @@ Object.assign(globalThis, {
 })
 
 const { BotStore } = await import('./bot-store.ts')
+const { HostClient } = await import('../client/host-client.ts')
 
 /** A store whose host is never reached (an edit shows before the computer answers). */
 function storeOffline() {
   const transport: HostTransport = { call: () => new Promise(() => {}), stream: () => () => {} }
   return new BotStore({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, true, () => transport, '2.55.0')
+}
+
+/** A store whose link is up on `transport`, so the computer's own answer comes back. */
+function storeWith(transport: HostTransport) {
+  const store = new BotStore({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, true, () => transport, '2.55.0')
+  Object.defineProperty(store, 'live', { get: () => new HostClient(transport) })
+  return store
 }
 
 const heldEntry = (id = 'held-1', seq = 1): Entry => ({
@@ -53,6 +61,46 @@ test('editing a schedule below the loaded window updates its held copy, not the 
     'the tray shows the edit',
   )
   assert.deepEqual(store.entries.get('b'), [newer], 'the old row does not open a gap in history paging')
+  store.retire()
+})
+
+test("the computer's own answer for a below-window edit goes to the held copy too", async () => {
+  const held = heldEntry()
+  const newer: Entry = { ...held, id: 'newer', seq: 100, rev: 5, data: { text: 'newest in the loaded window', status: 'sent' } }
+  const saved: Entry = { ...held, rev: 2, data: { ...held.data, text: 'saved outside the window' } }
+  const transport: HostTransport = {
+    call: (method) => (method === 'updateScheduled' ? Promise.resolve({ entry: saved }) : new Promise(() => {})),
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [newer])
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.55.0', scheduleSend: true, held: [held] }
+
+  store.updateScheduled(held, { text: 'saved outside the window' })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  assert.deepEqual(store.entries.get('b'), [newer], 'the answer does not open a gap either')
+  assert.equal(store.hello?.held?.[0]?.data.text, 'saved outside the window', 'the tray shows what the host saved')
+  store.retire()
+})
+
+test('a refused below-window edit puts the held copy back', async () => {
+  const held = heldEntry()
+  const newer: Entry = { ...held, id: 'newer', seq: 100, rev: 5, data: { text: 'newest in the loaded window', status: 'sent' } }
+  const transport: HostTransport = {
+    call: () => Promise.reject(new Error('the scheduled time must be at least 30 seconds out')),
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [newer])
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.55.0', scheduleSend: true, held: [held] }
+
+  store.updateScheduled(held, { notBefore: 1_000 })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  assert.equal(store.hello?.held?.[0]?.data.notBefore, held.data.notBefore, 'the tray goes back to the saved time')
+  assert.deepEqual(store.entries.get('b'), [newer])
+  assert.match(store.lastError ?? '', /at least 30 seconds/)
   store.retire()
 })
 

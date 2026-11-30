@@ -207,6 +207,17 @@ mod tests {
         fn status_of(&self, id: &str) -> String {
             self.hub.store.entry(id).unwrap().data["status"].as_str().unwrap_or_default().to_owned()
         }
+
+        /// The newest notice the chat got, once a background answer lands (bounded).
+        async fn notice(&self) -> Option<crate::store::Entry> {
+            for _ in 0..200 {
+                if let Some(notice) = self.hub.store.last_of_kind(&Lane::main("b"), EntryKind::Notice, 0) {
+                    return Some(notice);
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            None
+        }
     }
 
     #[test]
@@ -724,12 +735,47 @@ mod tests {
         let f = Fixture::new();
         let e = f.schedule("/side what did you find so far?", 1);
         assert_eq!(e.data["side"], true, "the aside is marked as one while it waits");
-        f.until(|| f.status_of(&e.id) != "scheduled").await;
+        f.until(|| f.status_of(&e.id) == "sent").await;
         let fired = f.hub.store.entry(&e.id).unwrap();
-        assert_eq!(fired.data["status"], "sent", "an aside is sent, never queued behind a turn");
         assert_eq!(fired.data["side"], true);
-        // The fixture harness can't open a session without tools, so the aside says so; either way the bot's
-        // own turn never saw the question.
+        // The aside answered — the fixture agent answers the snapshot's question — rather than being dropped on
+        // the floor: the notice is this question's answer, kept aside.
+        let notice = f.notice().await.expect("the aside is answered with a notice");
+        assert_eq!(notice.data["side"], true, "the answer is an aside too, kept out of the transcript");
+        assert!(
+            notice.data["text"].as_str().unwrap_or_default().contains("what did you find so far"),
+            "{}",
+            notice.data["text"]
+        );
+        f.hub.shutdown().await;
+        let prompts = f.prompts();
+        let _ = std::fs::remove_dir_all(&f.dir);
+        assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
+    }
+
+    /// A host that stops between the flip and the hand-on of a scheduled aside leaves the queued outbox row: the
+    /// next start answers it once and marks it sent, so a later start does not answer it again.
+    #[tokio::test]
+    async fn a_restart_recovers_a_fired_aside_once() {
+        let f = Fixture::new();
+        let e = f.schedule("/side what did you find so far?", 60_000);
+        let current = f.hub.store.entry(&e.id).unwrap();
+        let mut data = current.data.clone();
+        data["status"] = "queued".into();
+        data["scheduledFired"] = true.into();
+        if let Some(o) = data.as_object_mut() {
+            o.remove("notBefore");
+        }
+        let fired = f.hub.store.flip_scheduled(&e.id, Some(2), &data, current.rev).unwrap().expect("the fire lands");
+        assert_eq!(fired.data["status"], "queued");
+        // The host stops here, before the aside was handed on.
+        dispatch_pending(&f.hub).unwrap();
+        assert_eq!(f.status_of(&e.id), "sent", "the recovered aside stops waiting");
+        dispatch_pending(&f.hub).unwrap();
+        sweep(&f.hub).unwrap();
+        assert!(f.notice().await.is_some(), "the aside is answered");
+        // One answer, not one per start: the row is no longer the outbox's.
+        assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty());
         f.hub.shutdown().await;
         let prompts = f.prompts();
         let _ = std::fs::remove_dir_all(&f.dir);

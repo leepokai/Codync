@@ -53,6 +53,12 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
     if e.data["side"] == true {
         crate::chat::side::handle(hub, cfg, e);
+        // A fired aside is handed on here and nowhere else, and no turn of the bot's will ever move its row: it
+        // is `sent` the moment its answer starts, so a later start does not hand the same question on again
+        // (`scheduled_dispatched`, whose recovery runs through this same call).
+        if e.data["status"] == "queued" {
+            mark_sent(hub, e);
+        }
         return Ok(());
     }
     let lane = Lane::main(&cfg.id);
@@ -65,6 +71,21 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
     }
     Ok(())
+}
+
+/// The fired aside `e` stops waiting: `sent`, as a `/side` typed now is. Only while the row is still the queued one
+/// this delivery read (an edit or a reaction that landed since keeps what it wrote).
+fn mark_sent(hub: &Hub, e: &Entry) {
+    let mut data = e.data.clone();
+    data["status"] = "sent".into();
+    if let Err(error) = hub.edit_entry(&e.id, |cur| {
+        Ok(cur.rev == e.rev && cur.data["status"] == "queued" && {
+            cur.data = data.clone();
+            true
+        })
+    }) {
+        tracing::warn!(error = format!("{error:#}"), entry = %e.id, "couldn't mark a delivered aside as sent");
+    }
 }
 
 /// A message's new text (`updateScheduled`): what the user pasted stays marked only while it is still part of
@@ -114,8 +135,8 @@ pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms
 pub const SOONEST: i64 = 30_000;
 
 /// A scheduled message's time has come (`chat::schedule`): it takes its delivery-time place in the chat and
-/// enters the ordinary queue exactly as a message typed now would. Returns the queued entry, or `None` when
-/// something else (an edit, a cancel) moved it first.
+/// enters the ordinary queue exactly as a message typed now would — a `/side` question is answered off to the side
+/// instead. Returns the entry, or `None` when something else (an edit, a cancel) moved it first.
 pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
     let row = hub.store.bot(&e.bot_id)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut data = e.data.clone();
@@ -125,14 +146,12 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
     let side = is_side(&row.config, &data);
     if side {
         data["side"] = true.into();
-        // Answered off to the side the moment it fires, as a `/side` typed now is: it never waits in the queue.
-        data["status"] = "sent".into();
-    } else {
-        if let Some(o) = data.as_object_mut() {
-            o.remove("side");
-        }
-        data["status"] = "queued".into();
+    } else if let Some(o) = data.as_object_mut() {
+        o.remove("side");
     }
+    // Queued for both: a `/side` question's row is moved to `sent` by `hand_on` as its answer starts, since no
+    // turn of the bot's will ever move it, and until then the outbox below can hand it on after a restart.
+    data["status"] = "queued".into();
     // The durable outbox mark: if this host stops between the flip and `hand_on`, the next start hands this
     // message on exactly once from `dispatch_pending` instead of expiring it with ordinary live-queue sends.
     data["scheduledFired"] = true.into();

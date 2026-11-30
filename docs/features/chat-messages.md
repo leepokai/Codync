@@ -113,7 +113,11 @@ queue and no second scheduler: a scheduled message is an ordinary user Entry who
 `scheduled` with a `notBefore` epoch-ms UTC (`chat/messages::save_scheduled`); a sweep
 (`chat/schedule`, every 15 s) flips due entries to `queued` and hands them on through the ordinary
 `hand_on` path, so batching, ordering behind live sends, turn numbering and bot-state handling are
-the existing code's. The fire-time turn is allocated at fire (`max_turn + 1`), so chat order matches
+the existing code's. A `/side` question keeps that mark from `save_scheduled` and is routed by what it
+says when it fires: it is handed to `chat/side` at the chat's live turn and marked `sent` there, so it
+never queues behind a turn or enters the bot's own session — and an edit that turns a schedule into or
+out of a `/side` question moves it to where its text now belongs. The fire-time turn is allocated at
+fire (`max_turn + 1`), so chat order matches
 delivery order; a restart keeps scheduled entries while expiring queued ones (`expire_pending` only
 fails `queued`), and a host that was down delivers on its next start. Pause: a paused bot is never
 woken (the pause gate lands with its own change; the sweep will hold due messages while paused).

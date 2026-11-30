@@ -87,5 +87,14 @@ internal fun AppStore.setThreadModel(botId: String, taskId: String, model: Threa
         catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
     }
 
+/**
+ * What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; null when there
+ * was none or it can't run now. A host before it doesn't know the call: the app's own default then.
+ */
+internal suspend fun AppStore.lastPlainThread(): ThreadSetup? =
+    try { ThreadSetup.decode((callHost("lastPlainThread", buildJsonObject {}) as? JsonObject)?.get("setup")) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
+
 /** Busy while [botId]'s task [taskId] is being switched to another model. */
 internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

@@ -132,6 +132,13 @@ export interface ThreadSetup {
   workflow?: string
 }
 
+/** A new thread without a bot once its last choice (`lastPlainThread`) is in: that choice, unless the user picked an
+ *  agent, login, model or approvals already (a pick of one never mixes with another agent's others). */
+export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSetup {
+  const untouched = picked.backend === undefined && picked.loginProfile === undefined && picked.model === undefined && picked.approval === undefined
+  return untouched ? { ...last, ...picked } : picked
+}
+
 type Translate = (text: string) => string
 type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 

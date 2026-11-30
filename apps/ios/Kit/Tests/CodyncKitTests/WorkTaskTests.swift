@@ -350,7 +350,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
                 == ["bot:mac/a=\(a.name):431", "\(ThreadGrouping.noBotGroup)=No bot:zyx"])
         // An empty folder names no place: the worktree's, if any.
         #expect(WorkTask(id: "x", title: "x", status: .done, folder: "").wherePath == nil)
-        #expect(ThreadSections.working(in: roster, bot: \.bot) == 1)
         #expect(AnalyticsEvent.Screen.allWork.rawValue == "all_work")
     }
 

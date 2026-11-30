@@ -4,6 +4,10 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.MirrorEvent
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.ThreadOrigin
+import com.codync.android.core.WorkStatus
+import com.codync.android.core.WorkTask
 import com.codync.android.core.Outside
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -42,5 +46,76 @@ class ReadingTest {
         assertEquals(emptyList<String>(), readChats(listOf(MirrorEvent.BotChanged(threadAsking)), alerts))
         // A failure never counted unread; a chat with no alert has nothing to clear.
         assertEquals(emptyList<String>(), readChats(listOf(changed("failure", 0), changed("none", 0)), alerts))
+    }
+
+    private fun threadOf(dot: NotificationDot?, origin: ThreadOrigin? = ThreadOrigin.User) =
+        Bot("bot", work = listOf(WorkTask("t", status = WorkStatus.Done, thread = "thread-1", origin = origin, dot = dot)))
+
+    @Test fun aThreadOnScreenIsSeenWhenItsRowTurnsWhiteOrRedNeverAmber() {
+        val reading = listOf("thread-1")
+        assertEquals(reading, readAfter(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.Unread))), reading))
+        assertEquals(reading, readAfter(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.Failed))), reading))
+        assertEquals(emptyList<String>(), readAfter(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.NeedsYou))), reading))
+        assertEquals(emptyList<String>(), readAfter(listOf(MirrorEvent.BotChanged(threadOf(null))), reading))
+    }
+
+    @Test fun aThreadsAlertGoesWithItsDotNotWithItsBotsChat() {
+        val alerts = mapOf("bot" to "done", "thread-1" to "failed")
+        // The bot's chat read, the thread still unseen: only the chat's alert goes.
+        assertEquals(listOf("bot"), readChats(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.Failed))), alerts))
+        assertEquals(listOf("bot", "thread-1"), readChats(listOf(MirrorEvent.BotChanged(threadOf(null))), alerts))
+        // A thread's question stays while its card waits, and goes once answered.
+        val asked = mapOf("thread-1" to "needsInput")
+        assertEquals(emptyList<String>(), readChats(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.NeedsYou))), asked))
+        assertEquals(listOf("thread-1"), readChats(listOf(MirrorEvent.BotChanged(threadOf(NotificationDot.Unread))), asked))
+    }
+
+    @Test fun aThreadSeenHereLosesItsWhiteOrRedDotAtOnceButKeepsAmber() {
+        val seen = setOf("thread-1")
+        assertEquals(null, withSeenThreads(listOf(threadOf(NotificationDot.Unread)), seen)[0].work[0].dot)
+        assertEquals(null, withSeenThreads(listOf(threadOf(NotificationDot.Failed)), seen)[0].work[0].dot)
+        assertEquals(NotificationDot.NeedsYou, withSeenThreads(listOf(threadOf(NotificationDot.NeedsYou)), seen)[0].work[0].dot)
+        assertEquals(NotificationDot.Unread, withSeenThreads(listOf(threadOf(NotificationDot.Unread)), emptySet())[0].work[0].dot)
+    }
+
+    @Test fun aThreadInAHiddenTabKeepsItsTranscriptButIsNotRead() {
+        val views = ThreadViews()
+        views.open("thread-1")
+        assertEquals(true, views.show("thread-1"))
+        assertEquals(setOf("thread-1"), views.onScreen)
+        // A notification opens another bot's chat: the Threads tab hides, its thread chat stays composed.
+        views.hide("thread-1")
+        assertEquals(emptySet<String>(), views.onScreen)
+        // Back on the tab, it is read again (and seen at once).
+        assertEquals(true, views.show("thread-1"))
+        views.hide("thread-1")
+        assertEquals(true, views.close("thread-1"))
+    }
+
+    @Test fun aThreadShownTwiceStaysReadAndHeldUntilTheLastViewGoes() {
+        val views = ThreadViews()
+        views.open("thread-1"); views.open("thread-1")
+        assertEquals(true, views.show("thread-1"))
+        assertEquals(false, views.show("thread-1"))
+        views.hide("thread-1")
+        assertEquals(setOf("thread-1"), views.onScreen)
+        views.hide("thread-1")
+        assertEquals(emptySet<String>(), views.onScreen)
+        assertEquals(false, views.close("thread-1"))
+        assertEquals(true, views.close("thread-1"))
+    }
+
+    @Test fun aThreadOpenInAHiddenTabIsNeitherReadNorSeen() {
+        val views = ThreadViews()
+        val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot")
+        views.open("thread-1")
+        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(emptyList<String>(), threadsSeen(listOf("bot", "thread-1"), views))
+        views.show("thread-1")
+        assertEquals(listOf("bot", "thread-1"), readingNow(state, views))
+        assertEquals(listOf("thread-1"), threadsSeen(listOf("bot", "thread-1"), views))
+        views.hide("thread-1")
+        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(emptyList<String>(), threadsSeen(listOf("thread-1"), views))
     }
 }

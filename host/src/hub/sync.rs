@@ -72,6 +72,8 @@ impl Hub {
         v["unread"] = badge.unread.into();
         // How many of those are cards waiting on the user: the badge turns amber.
         v["waiting"] = badge.waiting.into();
+        // The one mark the roster shows for it: amber while a card waits, else white while something is unread.
+        v["dot"] = json!(crate::hub::Dot::of_chat(badge));
         let preview = last.as_ref().map(|l| match &l.author {
             // A group names who spoke.
             Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),

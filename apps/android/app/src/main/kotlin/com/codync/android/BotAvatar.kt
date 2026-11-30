@@ -25,7 +25,7 @@ import com.codync.android.design.*
 /** An agent's logo for an avatar's corner: its ACP registry id, and its name for TalkBack. */
 internal class AgentMark(val registry: String, val name: String)
 
-/** The roster's avatar, with its status dot (iOS `AvatarWithStatus`): amber needs you, the accent dot is unread.
+/** The roster's avatar, with its needs-you badge (iOS `AvatarWithStatus`); the row's dot says what is unread.
  *  [agent] puts the agent's logo in the bottom-start corner. */
 @Composable internal fun AvatarWithStatus(bot: Bot, bots: List<Bot>, size: Dp = 44.dp, agent: AgentMark? = null) {
     Box(Modifier.size(size)) {
@@ -37,7 +37,7 @@ internal class AgentMark(val registry: String, val name: String)
         if (bot.outsideStatus == "needsInput") Box(Modifier.size(size * .36f).align(if (bot.lead) Alignment.TopEnd else Alignment.BottomEnd).ring()
             .background(Palette.warning, CircleShape), contentAlignment = Alignment.Center) {
             Symbol("exclamationmark", size = size * .24f, tint = Palette.onWarning)
-        } else if (bot.unread > 0) Box(Modifier.size(size * .28f).align(if (bot.lead) Alignment.TopEnd else Alignment.BottomEnd).ring().background(Palette.accentFill, CircleShape))
+        }
         if (bot.lead) Box(Modifier.align(Alignment.BottomEnd)) { LeadAgentBadge(size * .34f) }
     }
 }

@@ -170,7 +170,7 @@ struct WorkMark: View {
             case .working: ThinkingOrb(size: 13, color: Palette.secondary)
             case .waiting: Circle().strokeBorder(Palette.tertiary, lineWidth: 1.5).frame(width: 10, height: 10)
             case .done: Circle().strokeBorder(Palette.secondary, lineWidth: 1.5).frame(width: 10, height: 10)
-            case .failed, .stopped: Circle().fill(Palette.danger).frame(width: 8, height: 8)
+            case .failed, .stopped: NotificationDotView(.failed, label: status.word)
             }
         }
         .frame(width: 16, height: 16)

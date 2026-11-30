@@ -674,13 +674,13 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   const name = `Work all e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    const count = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('.nav-rail-count')
-    const others = await count.count()
+    const dot = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('[data-dot]')
+    const others = await dot.count()
     botId = await openBot(page, name, 1)
     await addWork(page, botId, 'Long job', HOLD)
     await addWork(page, botId, 'Next job', HOLD)
-    // The rail counts what is worked on, on every bot.
-    if (!others) await expect(count).toHaveText('1')
+    // The rail counts nothing, and work a bot added never notifies (docs/design/notification-dots.md).
+    if (!others) await expect(dot).toHaveCount(0)
 
     await openPage(page, 'Threads')
     const list = page.locator('aside.sidebar')

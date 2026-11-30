@@ -33,6 +33,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
 - Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊和 Threads 清單的那一列：依狀態上色的 GitHub PR 圖示（開啟綠色、已合併紫色、已關閉紅色、草稿灰色）；點一下就在瀏覽器打開。長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
 - 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
+- 新通知統一成一個小圓點、不再顯示數字：白點是有新回覆或你開的 thread 已完成，按進去看過就消失；琥珀色是有東西等你批准或回答，回覆後才消失；柔和的珊瑚紅是你開的 thread 失敗或停止，看過後會變淡。只有你自己開的 thread 會有通知；bot 自己派出去的工作（任務、例行工作、其他 bot 的請求）只顯示狀態，不會亮點也不會推播。在一台裝置上看過，其他裝置也會一起消掉。
+- App 圖示上的數字現在只計算等你處理的項目。
 - 雲端助理有了自己的信箱：bot 的回覆會以信件等在你的電腦上，重新啟動也不會遺失；你的 bot 和電腦上的 coding agent 也能寫信給 chatgpt@cloud，助理在你下次和它對話時讀取。「雲端助理」卡片會顯示每個助理有幾封信在等。
 - 「網路」頁多了一份存取規則：雲端助理、這台電腦上的 session、App 和每個網路的電腦各一組，看得到誰能對哪個 bot 做什麼（拒絕、唯讀、每個請求都問、自動或允許）。規則在電腦上修改；每個 bot 的「雲端助理可聯絡」開關仍可在手機上切換。
 
@@ -62,5 +64,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.
 - A thread's GitHub pull request shows at the top beside Details and in its row on Threads: GitHub's PR icon colored by state (green open, purple merged, red closed, grey draft); tap it to open it in the browser. Touch and hold a thread for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
 - The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.
+- New things now show as one small dot, never a number: white for a new reply or a thread you started that finished, gone once you open it; amber when something waits for your approval or answer, gone once you answer; a soft coral red when a thread you started failed or was stopped, dimmed once you've seen it. Only threads you start notify you; work a bot sends off on its own (its tasks, routine runs, other bots' requests) shows just its status, with no dot and no notification. Seen on one device is seen on all.
+- The number on the app icon now counts only what waits for you.
 - Cloud assistants have an inbox: bots' replies wait for them on your computer as letters, also across a restart, and your bots and the coding agents on your computer can write to chatgpt@cloud too; the assistant reads them the next time you talk to it. The Cloud assistants card shows how many letters wait for each.
 - The Network page shows the access rules: cloud assistants, sessions on this computer, apps and each network's computers, with what each may do on which bot (Deny, Read only, Ask for every request, Auto or Allow). Change them on the computer; each bot's Reachable by cloud assistants switch still works from the phone.

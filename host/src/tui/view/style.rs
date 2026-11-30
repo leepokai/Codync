@@ -15,6 +15,8 @@ pub struct Theme {
     pub line: Style,
     pub amber: Style,
     pub red: Style,
+    /// The failed dot's soft coral red: not `red`, which error text and destructive actions keep.
+    pub dot_failed: Style,
     pub green: Style,
     /// A merged pull request's number (GitHub's purple).
     pub purple: Style,
@@ -66,6 +68,7 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
             line: s.add_modifier(Modifier::DIM),
             amber: s.add_modifier(Modifier::BOLD),
             red: s.add_modifier(Modifier::BOLD),
+            dot_failed: s.add_modifier(Modifier::BOLD),
             green: s,
             purple: s,
             code: s.add_modifier(Modifier::BOLD),
@@ -102,6 +105,7 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
         line: fg(line),
         amber: fg(if light { 0xB8700A } else { 0xF0A030 }),
         red: fg(red),
+        dot_failed: fg(if light { 0xC4503E } else { 0xE07A66 }),
         green: fg(green),
         purple: fg(if light { 0x8250DF } else { 0xA371F7 }),
         code: s.bg(rgb(band)),

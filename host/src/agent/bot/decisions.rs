@@ -82,8 +82,8 @@ impl Actor {
             r.status = BotStatus::NeedsInput;
             r.activity = format!("Asks: {question}");
         });
-        // Tapping it opens where the card is: its bot's chat, for a thread.
-        let chat = self.chat_of(&card);
+        // Tapping it opens where the card is: the thread the user started, else its bot's chat.
+        let chat = self.alert_target(self.chat_of(&card));
         push::notify(&self.hub, &chat, None, &chat.name, &acp::truncate(question, 120), AlertKind::NeedsInput, None);
         analytics::capture(
             &self.hub,

@@ -18,13 +18,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.AgentSetup
+import com.codync.android.core.NotificationDot
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 /**
  * Above the agents (iOS `SetupNotices`): an install that ended or asks something while its sheet was closed, until the
- * user opens it or puts it away. Failing and asking bring the user back; a finished one just says so. [open] opens the
+ * user opens it or puts it away. Failing and asking bring the user back; a finished one just says so, and a failed one
+ * carries the coral notification dot. [open] opens the
  * install: an agent's sheet on its progress, or Node.js's sheet (null).
  */
 @Composable internal fun SetupNotices(state: AppState, store: AppStore, open: (AgentBackend?) -> Unit) {
@@ -66,6 +68,8 @@ import com.kyant.shapes.RoundedRectangle
             Text(tr(title).replace("{name}", backend?.name ?: "Node.js"), style = Type.subheadline.semibold, color = Palette.text)
             Text(tr(detail).replace("{computer}", computer), style = Type.caption, color = Palette.secondary)
         }
+        // A failed install is news until it's opened or put away: the coral dot, as on the desktop.
+        if (failed) NotificationDotView(NotificationDot.Failed)
         if (notice.state != AgentSetup.State.Done) {
             Text(tr(if (failed) "Details" else "Answer"), Modifier.clip(Capsule()).background(if (failed) Palette.bubbleAgent else Palette.accentFill)
                 .plainButton(action = open).padding(horizontal = 14.dp, vertical = 7.dp),

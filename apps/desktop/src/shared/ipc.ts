@@ -130,7 +130,7 @@ export interface TraySummary {
 export type WindowCommand =
   | { kind: 'openBot'; ref: string }
   /** A system notification was clicked: opens its workflow, or else its bot (`desktop_notification_opened`). */
-  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string }
+  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string; threadId?: string }
   | { kind: 'stopBot'; ref: string }
   | { kind: 'reviewApprovals' }
   | { kind: 'confirmReset' }

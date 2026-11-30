@@ -50,7 +50,7 @@ use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
 
-use crate::agent::shim::Kept;
+use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
 use crate::chat::group::GroupTurn;
 use crate::chat::memory;
@@ -270,8 +270,8 @@ enum Reacted {
     Refused,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum SegKind {
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SegKind {
     Text,
     Thought,
 }
@@ -475,7 +475,7 @@ impl Actor {
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
         if let Some(run) = self.hub.routines.recovery(&self.cfg.id) {
             if let Some(kept) = &kept {
-                crate::agent::shim::stop(kept).await;
+                self.drop_kept(kept, Unkept::Routine).await;
             }
             self.active_routine = Some(run.id.clone());
             self.routine_deadline = Some(Instant::now() + self.hub.routines.timeout(&run.id));
@@ -483,7 +483,7 @@ impl Actor {
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = &kept {
-            crate::agent::shim::stop(kept).await;
+            self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
             tokio::select! {
@@ -496,6 +496,10 @@ impl Actor {
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
+                    // The agent's shim holds only what this host hasn't handled yet.
+                    if let Some(conn) = &self.conn {
+                        conn.acp.ack(&conn.rx).await;
+                    }
                     self.expire_abandoned().await;
                     if self.routine_completion.is_some() && self.retry_routine_completion() {
                         self.set_inflight(false);

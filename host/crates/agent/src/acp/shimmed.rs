@@ -1,9 +1,9 @@
 //! An agent a shim holds ([`crate::shim`]): reached on the shim's socket instead of its own stdio, so the app can
 //! [`detach`](Acp::detach) and leave it running, and a later app [`attach`](Acp::attach) to it again.
 
-use super::{Acp, Answer, EXIT_GRACE, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch};
+use super::{Acp, Answer, Attached, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit};
 use crate::LockExt;
-use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame};
+use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -16,17 +16,6 @@ use tokio::task::JoinHandle;
 
 /// Inbox messages whose line number is kept, for [`Acp::detach`] to find the first one not handled yet.
 const NUMBERED: usize = 65_536;
-/// stderr lines kept to explain a crash, as for an agent of this process's own.
-const STDERR_TAIL_LINES: usize = 24;
-
-/// An agent a shim holds again, as [`Acp::attach`] found it.
-pub struct Attached {
-    pub acp: Arc<Acp>,
-    pub inbox: mpsc::UnboundedReceiver<Incoming>,
-    /// The answer to the request the app asked to adopt, when the agent hasn't answered it yet or the app that left
-    /// never read the answer. `None`: the app that left read it.
-    pub answer: Option<Answer>,
-}
 
 /// The connection to an agent's shim.
 pub(super) struct Link {
@@ -46,9 +35,12 @@ impl Link {
             return None;
         }
         let mut closed = self.closed.clone();
-        let grace = EXIT_GRACE + crate::process::UNWIND + ANSWER;
+        // A detach that failed stopped reading: nothing learns when the shim ends then.
+        let reading = self.reader.locked().is_some();
         Some(async move {
-            let _ = tokio::time::timeout(grace, closed.wait_for(|closed| *closed)).await;
+            if reading {
+                let _ = tokio::time::timeout(stop_grace(), closed.wait_for(|closed| *closed)).await;
+            }
         })
     }
 }
@@ -56,8 +48,10 @@ impl Link {
 /// The numbers of the lines that put a message in the inbox, as far as the app may not have handled them.
 #[derive(Default)]
 struct Numbers {
-    /// The last line read.
+    /// The last line read, or the last one the app before this one handled.
     last: u64,
+    /// The last line the shim was told was handled ([`Acp::ack`]).
+    acked: u64,
     /// One per inbox message, oldest first: its line's number, or `None` for one sent again (an agent's request
     /// the app before this one never answered, which the shim sends to every app until one does).
     queued: VecDeque<Option<u64>>,
@@ -79,6 +73,15 @@ impl Numbers {
         let skip = self.queued.len().saturating_sub(unread);
         self.queued.iter().skip(skip).flatten().next().map_or(self.last, |seq| seq - 1)
     }
+
+    /// The last line handled, as [`handled`](Self::handled), when it moved past what the shim was last told.
+    fn advanced(&mut self, unread: usize) -> Option<u64> {
+        let handled = self.handled(unread);
+        (handled > self.acked).then(|| {
+            self.acked = handled;
+            handled
+        })
+    }
 }
 
 impl Writer {
@@ -99,6 +102,14 @@ impl Writer {
         socket.flush().await?;
         sink.take();
         Ok(())
+    }
+
+    /// Tells a shim that every line up to `ack` was handled, so it holds only what came after.
+    async fn ack(&self, ack: u64) {
+        let mut sink = self.0.lock().await;
+        if let Some(Sink::Shim(socket)) = sink.as_mut() {
+            let _ = socket.write_all(&frame(&ToShim::Ack { ack })).await;
+        }
     }
 }
 
@@ -150,7 +161,8 @@ impl Acp {
         });
         let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Shim(write)))));
         let (tx, inbox) = mpsc::unbounded_channel();
-        let numbers = Arc::default();
+        // Every line up to `ack` was handled, until this app reads one.
+        let numbers = Arc::new(std::sync::Mutex::new(Numbers { last: ack, acked: ack, ..Numbers::default() }));
         let (closed_tx, closed) = watch::channel(false);
         let mut started = STARTED.locked();
         anyhow::ensure!(!started.closed, "the host is stopping");
@@ -185,11 +197,18 @@ impl Acp {
 
     /// Leaves the agent running in its shim for a later app to [`attach`](Self::attach) to: stops reading it, and
     /// returns the shim's socket and the last line handled, which `inbox`'s unread messages tell. Its waiting
-    /// requests are dropped unanswered here and answered by no one: the agent still waits on them. `None`: it has no
-    /// shim, is being stopped, or the shim couldn't be told; [`kill`](Self::kill) it then.
-    pub async fn detach(&self, inbox: &mut mpsc::UnboundedReceiver<Incoming>) -> Option<(PathBuf, u64)> {
+    /// requests are dropped unanswered here and answered by no one: the agent still waits on them. `waiting`: one of
+    /// them a later app takes over, so not left once its answer arrived (the answer isn't held for the next app).
+    /// `None`: it has no shim, is being stopped, `waiting` was answered, or the shim couldn't be told;
+    /// [`kill`](Self::kill) it then.
+    pub async fn detach(
+        &self,
+        inbox: &mut mpsc::UnboundedReceiver<Incoming>,
+        waiting: Option<i64>,
+    ) -> Option<(PathBuf, u64)> {
         let Owner::Shim(link) = &self.owner else { return None };
-        if link.let_go.swap(true, Ordering::SeqCst) {
+        let answered = || waiting.is_some_and(|id| !self.pending.locked().contains_key(&id));
+        if answered() || link.let_go.swap(true, Ordering::SeqCst) {
             return None;
         }
         let reader = link.reader.locked().take();
@@ -198,13 +217,30 @@ impl Acp {
             let _ = reader.await;
         }
         let ack = link.numbers.locked().handled(inbox.len());
-        if let Err(error) = self.writer.detach(ack).await {
+        // Read before the reader stopped, if not already.
+        let detached =
+            if answered() { Err(anyhow::anyhow!("its answer arrived")) } else { self.writer.detach(ack).await };
+        if let Err(error) = detached {
             tracing::warn!(error = format!("{error:#}"), "couldn't leave an agent to its shim");
             link.let_go.store(false, Ordering::SeqCst);
             return None;
         }
         self.pending.locked().clear();
         Some((link.socket.clone(), ack))
+    }
+
+    /// Tells the shim what was handled so far, `inbox`'s unread messages aside, so it lets go of what it holds for a
+    /// later app; while it's attached, it holds every line until then.
+    pub async fn ack(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) {
+        let Owner::Shim(link) = &self.owner else { return };
+        // The inbox is counted under the lock: a line the reader queues meanwhile only holds the number back.
+        let advanced = {
+            let mut numbers = link.numbers.locked();
+            numbers.advanced(inbox.len())
+        };
+        if let Some(ack) = advanced {
+            self.writer.ack(ack).await;
+        }
     }
 }
 
@@ -219,7 +255,7 @@ fn read_shim(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut calls = calls::Calls::default();
-        let mut tail = VecDeque::<String>::with_capacity(STDERR_TAIL_LINES);
+        let mut tail = VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES);
         while let Ok(Some(msg)) = lines.next_line().await {
             match serde_json::from_str::<FromShim>(&msg) {
                 Ok(FromShim::Line { seq, line }) => {
@@ -228,10 +264,7 @@ fn read_shim(
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
-                    if tail.len() == STDERR_TAIL_LINES {
-                        tail.pop_front();
-                    }
-                    tail.push_back(line);
+                    exit::push_tail(&mut tail, line);
                 }
                 Ok(FromShim::Closed) => break,
                 Ok(FromShim::Hello(_)) => {}
@@ -262,6 +295,18 @@ mod tests {
         assert_eq!(numbers.handled(1), 3);
         assert_eq!(numbers.handled(2), 2);
         assert_eq!(numbers.handled(3), 0);
+    }
+
+    #[test]
+    fn an_app_that_attaches_starts_from_what_the_one_before_it_handled() {
+        let mut numbers = Numbers { last: 57, acked: 57, ..Numbers::default() };
+        // The agent's request the last app never answered, sent again: it reads no further.
+        numbers.read(0, true);
+        assert_eq!(numbers.handled(1), 57);
+        assert_eq!(numbers.handled(0), 57);
+        assert_eq!(numbers.advanced(0), None, "the shim knows that much already");
+        numbers.read(58, true);
+        assert_eq!(numbers.advanced(0), Some(58));
     }
 
     #[test]

@@ -36,13 +36,19 @@ a socket path uses `codync-shims-<hash>` in the user's runtime or temporary fold
 
 One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 
-- The shim numbers every line the agent writes and holds what the host hasn't confirmed. `Attach { ack }` replays
-  what came after `ack`; before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
+- The shim numbers every line the agent writes and holds what the host hasn't confirmed: the host confirms what it
+  handled every 300 ms (`Ack { ack }`, sent when it moved on), so an attached shim holds only the last moment's
+  lines. An `ack` lower than one already given changes nothing. `Attach { ack }` replays what came after `ack`;
+  before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read.
 - The agent's requests that no host answered (a permission card) are sent again to every host that attaches, until
-  one answers.
+  one answers. The shim puts back what the agent said of a tool call before into each tool call update and
+  permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
+  diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
   dropped the agent) stops it, so a crash never leaves an agent behind and the next host resumes the turn as before.
+- A write to a host that fails as it closes reads what the host sent last first: a `Detach` still unread leaves the
+  agent running.
 - A detached shim waits `UNATTENDED` (10 minutes) for a host to attach again, then stops its agent. An agent that ends
   while no host is attached is reported to the next one that attaches within that time.
 - `Kill` stops the agent and its tree, then the shim exits and removes its socket.
@@ -56,9 +62,10 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   turn of the agent's own, and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
   turn's `session/prompt` id, the `initialize` answer and what the turn has shown so far (tool entries, plan, sent
-  messages). The record is written after the detach; a failed save stops the agent.
+  messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
+  left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
-  names is stopped. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
+  names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
@@ -71,14 +78,19 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
 listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
 
-`turn_kept` (analytics) counts each turn left (`left`), taken over (`adopted`) or resumed instead (`failed`).
+`turn_kept` (analytics) counts each turn left (`left`), taken over (`adopted`) or not (`failed`, with why), and
+a host whose bots' agents run without shims (`unavailable`).
 
-`codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way.
+`codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
+working bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 
 ## Tests
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
-restarted mid-turn, two hours in, a permission asked again, a crash that resumes as before), plus
+restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
+through two restarts, a crash that resumes as before, a record for another agent or one that can't be read stopping
+the kept agent before the turn resumes), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
+`mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`.
 
 Not carried over: the host's dev servers stop with it, as before; the agent sees them gone.

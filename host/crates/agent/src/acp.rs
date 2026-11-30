@@ -20,13 +20,9 @@ use tokio::sync::{mpsc, oneshot};
 mod shimmed;
 #[cfg(not(unix))]
 mod unshimmed;
-#[cfg(unix)]
-pub use shimmed::Attached;
-#[cfg(not(unix))]
-pub use unshimmed::Attached;
 
 pub mod auth;
-mod calls;
+pub(crate) mod calls;
 mod capabilities;
 pub mod claude;
 pub mod codebuddy;
@@ -45,8 +41,6 @@ pub(crate) fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// stderr lines kept to explain a crash: enough to reach the error line above a Bun stack trace (oh-my-pi's).
-const STDERR_TAIL_LINES: usize = 24;
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
 pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(10);
 
@@ -337,13 +331,7 @@ impl Acp {
         cwd: &str,
         env: &[(String, String)],
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
-        let mut process = crate::shell::exec(command).tokio();
-        crate::shell::apply_env(process.as_std_mut(), env);
-        // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
-        crate::proxy::apply(process.as_std_mut());
-        process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        // So `kill` can stop everything it started.
-        super::process::own_tree(&mut process);
+        let mut process = agent_command(command, cwd, env);
         // Held until it is noted: `stop_all` either sees it or has already closed the list.
         let mut started = STARTED.locked();
         anyhow::ensure!(!started.closed, "the host is stopping");
@@ -363,18 +351,14 @@ impl Acp {
         let pending = Pending::default();
         let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(stdin)))));
 
-        let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(STDERR_TAIL_LINES)));
+        let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES)));
         let stderr_read = {
             let tail = tail.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::debug!(target: "agent", stderr = %line);
-                    let mut t = tail.locked();
-                    if t.len() == STDERR_TAIL_LINES {
-                        t.pop_front();
-                    }
-                    t.push_back(line);
+                    exit::push_tail(&mut tail.locked(), line);
                 }
             })
         };
@@ -516,6 +500,28 @@ impl Acp {
         let turn = self.opening.locked().take();
         drop(turn);
     }
+}
+
+/// How an agent starts, here or in its shim (`shim::serve`): through the shell so user-provided commands (npx, env vars)
+/// just work, with `env` off the command line (it can hold API keys), its stdio piped, and its whole process tree its
+/// own, so stopping it stops everything it started.
+pub(crate) fn agent_command(command: &str, cwd: &str, env: &[(String, String)]) -> tokio::process::Command {
+    let mut process = crate::shell::exec(command).tokio();
+    crate::shell::apply_env(process.as_std_mut(), env);
+    // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
+    crate::proxy::apply(process.as_std_mut());
+    process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::process::own_tree(&mut process);
+    process
+}
+
+/// An agent a shim holds again, as [`Acp::attach`] found it (never on Windows).
+pub struct Attached {
+    pub acp: Arc<Acp>,
+    pub inbox: mpsc::UnboundedReceiver<Incoming>,
+    /// The answer to the request the app asked to adopt, when the agent hasn't answered it yet or the app that left
+    /// never read the answer. `None`: the app that left read it.
+    pub answer: Option<Answer>,
 }
 
 /// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to

@@ -3,7 +3,7 @@
 //! its turn is resumed as before.
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 
@@ -84,6 +84,10 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     let history = entries(&host, &bot).await;
     let count = |text| history.iter().filter(|e| says(text)(e)).count();
     assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "{history:#?}");
+    // The reply it was streaming as the host stopped goes on in the same message, which ends the turn.
+    let reply = history.iter().find(|e| says("Finished.")(e)).unwrap();
+    assert!(says("Started.")(reply), "{history:#?}");
+    assert_eq!(reply["data"]["final"], true, "{reply}");
     assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
 
     // The next turn starts a process this host sets up, on the same session.
@@ -106,7 +110,10 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     let first = wait_for(&host, &bot, "the card", pending).await;
 
     host.restart(|_| {}).await;
-    let card = wait_for(&host, &bot, "the card again", move |e| pending(e) && e["id"] != first["id"]).await;
+    let again = wait_for(&host, &bot, "the card again", move |e| pending(e) && e["id"] != first["id"]).await;
+    // Unanswered through a second restart too.
+    host.restart(|_| {}).await;
+    let card = wait_for(&host, &bot, "the card a third time", move |e| pending(e) && e["id"] != again["id"]).await;
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
     assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
@@ -132,4 +139,32 @@ async fn a_host_that_crashes_leaves_no_agent_and_its_turn_resumes() {
     let started = starts(&folder);
     assert_eq!(started.len(), 2, "{started:?}");
     assert!(!common::alive(&pid));
+}
+
+#[tokio::test]
+async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
+    if common::python_missing() {
+        return;
+    }
+    // The bot runs another agent now; the record can't be read.
+    for change in [
+        "UPDATE kv SET v = json_set(v, '$.backend', 'other') WHERE k LIKE 'agent.kept.%'",
+        "UPDATE kv SET v = 'x' WHERE k LIKE 'agent.kept.%'",
+    ] {
+        let mut host = kept_host().await;
+        let (bot, folder) = kept_bot(&host).await;
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+        let pid = starts(&folder)[0].clone();
+
+        host.restart(|home| {
+            let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+            assert_eq!(db.execute(change, []).unwrap(), 1, "{change}");
+        })
+        .await;
+        wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+        idle(&host, &bot).await;
+        assert!(!common::alive(&pid), "{change}: the kept agent stopped before the turn resumed");
+        assert_eq!(starts(&folder).len(), 2, "{change}");
+    }
 }

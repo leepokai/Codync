@@ -8,7 +8,7 @@
 //! shim waits [`UNATTENDED`] for an app to attach again, then stops the agent too.
 
 // Windows has no shim: only its public face ([`kill`], [`serve`], [`sockets`]) is there, for apps to call alike.
-#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+#![cfg_attr(not(unix), allow(dead_code, unused_imports, reason = "only the Unix shim uses them"))]
 
 #[cfg(unix)]
 mod serve;
@@ -33,6 +33,8 @@ const FIRST_ATTACH: Duration = Duration::from_secs(30);
 pub(crate) const ANSWER: Duration = Duration::from_secs(15);
 /// The longest socket path every Unix takes (macOS's `sun_path` holds 104 bytes with its terminator).
 const MAX_SOCKET_PATH: usize = 100;
+/// A socket's name in its folder: 16 hex digits and `.sock`.
+const SOCKET_NAME_LEN: usize = 16 + ".sock".len();
 
 /// How the app starts shims: a program and arguments that end up in [`serve`] (the app's own executable, a
 /// subcommand of its own), and the folder their sockets go in.
@@ -59,6 +61,8 @@ pub(crate) enum ToShim {
     Attach { version: u32, ack: u64 },
     /// A line for the agent's stdin.
     Line { line: String },
+    /// The app has read every line up to `ack`: the shim holds only what came after.
+    Ack { ack: u64 },
     /// The app has read every line up to `ack` and leaves: the agent keeps running.
     Detach { ack: u64 },
     /// Stop the agent and everything it started.
@@ -102,12 +106,21 @@ pub(crate) fn frame(msg: &impl Serialize) -> Vec<u8> {
     line
 }
 
+/// Whether `dir` is short enough for the sockets shims make in it.
+pub fn fits(dir: &Path) -> bool {
+    dir.as_os_str().len() + 1 + SOCKET_NAME_LEN <= MAX_SOCKET_PATH
+}
+
 /// A new socket path in `dir`; `None` when it would be too long to bind.
 #[cfg(unix)]
 fn new_socket(dir: &Path) -> Option<PathBuf> {
     let name = uuid::Uuid::new_v4().simple().to_string();
-    let socket = dir.join(format!("{}.sock", &name[..16]));
-    (socket.as_os_str().len() <= MAX_SOCKET_PATH).then_some(socket)
+    fits(dir).then(|| dir.join(format!("{}.sock", &name[..16])))
+}
+
+/// How long stopping an agent through its shim may take: the agent's own grace, its tree's unwinding, the shim's answer.
+pub(crate) fn stop_grace() -> Duration {
+    crate::acp::EXIT_GRACE + crate::process::UNWIND + ANSWER
 }
 
 /// The shims' sockets in `dir`.
@@ -127,8 +140,7 @@ pub async fn kill(socket: &Path) {
         while lines.next_line().await?.is_some() {}
         anyhow::Ok(())
     };
-    let grace = crate::acp::EXIT_GRACE + crate::process::UNWIND + ANSWER;
-    match tokio::time::timeout(grace, stopped).await {
+    match tokio::time::timeout(stop_grace(), stopped).await {
         Ok(Ok(())) => {}
         Ok(Err(_)) => {
             let _ = std::fs::remove_file(socket);

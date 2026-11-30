@@ -1,18 +1,11 @@
 //! Windows has no shim (`crate::shim`): the same calls, with agents that end with the app.
 #![allow(clippy::unused_async, clippy::unused_async_trait_impl, reason = "the same signatures as on Unix")]
 
-use super::{Acp, Answer, Incoming};
+use super::{Acp, Attached, Incoming};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::mpsc;
-
-/// An agent a shim holds again; never on Windows.
-pub struct Attached {
-    pub acp: Arc<Acp>,
-    pub inbox: mpsc::UnboundedReceiver<Incoming>,
-    pub answer: Option<Answer>,
-}
 
 impl Acp {
     /// [`spawn`](Self::spawn): no shim on Windows.
@@ -33,7 +26,13 @@ impl Acp {
         None
     }
 
-    pub async fn detach(&self, _inbox: &mut mpsc::UnboundedReceiver<Incoming>) -> Option<(PathBuf, u64)> {
+    pub async fn detach(
+        &self,
+        _inbox: &mut mpsc::UnboundedReceiver<Incoming>,
+        _waiting: Option<i64>,
+    ) -> Option<(PathBuf, u64)> {
         None
     }
+
+    pub async fn ack(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) {}
 }

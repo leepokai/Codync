@@ -1,48 +1,65 @@
 //! Bots' agents outlive a host restart: each one runs under a shim (`codync_agent::shim`), so a host that stops
 //! mid-turn (an update, a restart) leaves the agent working, and the next host takes the turn over where it is
-//! (`Actor::adopt_turn`). A record per bot says which shim holds the turn it left.
+//! (`Actor::adopt_turn`). Here: how shims start; the turns left to them are [`kept`].
 
-use crate::LockExt;
-use crate::store::Store;
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+mod kept;
+
+pub use kept::Adoptions;
+pub(crate) use kept::{Keeping, Kept, OpenSeg, Unkept, left_running, report, save, stop};
+
+use crate::hub::Hub;
+use codync_agent::acp::Acp;
 use sha2::Digest as _;
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 static SHIM: OnceLock<codync_agent::shim::Shim> = OnceLock::new();
 
-/// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
-const UNCLAIMED: Duration = Duration::from_mins(2);
-const RECORD: &str = "agent.kept.";
-
 /// Bots' agents start under shims from now on: the running host only, so tests and one-off commands keep theirs.
-pub fn enable() {
+pub fn enable(hub: &Hub) {
     // The test suite's hosts keep their agents as their children (`tests/common`), so a stopped one leaves none behind.
     if !cfg!(unix) || std::env::var_os("CODYNC_AGENT_SHIMS").is_some_and(|v| v == "off") {
         return;
     }
-    match std::env::current_exe().and_then(|exe| program(&exe)) {
+    let folder = crate::service::data_dir().join("shim");
+    match std::env::current_exe().and_then(|exe| program(&exe, &folder)) {
         Ok(program) => {
             let _ = SHIM.set(codync_agent::shim::Shim { program, args: vec![SUBCOMMAND.into()], dir: dir() });
         }
-        Err(error) => tracing::warn!(%error, "agents won't outlive the host: its executable couldn't be copied"),
+        Err(error) => {
+            tracing::warn!(%error, "agents won't outlive the host: its executable couldn't be copied");
+            report(hub, Keeping::Unavailable(Unavailable::NoCopy), None);
+        }
     }
 }
 
-/// The program shims run: a copy of this host's executable in its data folder, so an install that replaces the
-/// installed one (or, on Linux, can't write it while it runs) never touches a running shim. The copy before it goes; a
-/// shim still running it keeps it readable until it ends.
-fn program(exe: &Path) -> std::io::Result<PathBuf> {
+/// Why bots' agents run without shims (`turn_kept`'s `unavailable`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unavailable {
+    /// The host's executable couldn't be copied for shims to run.
+    NoCopy,
+    /// A shim didn't start: the agent started without one.
+    NoStart,
+}
+
+/// Notes an agent started for a bot: one that should run under a shim but doesn't is reported, once per host.
+pub(crate) fn started(hub: &Hub, backend: &str, acp: &Acp) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    if shim().is_some() && acp.socket().is_none() && !REPORTED.swap(true, Ordering::SeqCst) {
+        report(hub, Keeping::Unavailable(Unavailable::NoStart), Some(backend));
+    }
+}
+
+/// The program shims run: a copy of this host's executable in `folder`, so an install that replaces the installed one
+/// (or, on Linux, can't write it while it runs) never touches a running shim. The copy before it goes; a shim still
+/// running it keeps it readable until it ends.
+fn program(exe: &Path, folder: &Path) -> std::io::Result<PathBuf> {
     let meta = std::fs::metadata(exe)?;
     let stamp = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let name = format!("codync-host-{}-{stamp}", meta.len());
-    let folder = crate::service::data_dir().join("shim");
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir_all(folder)?;
     let copy = folder.join(&name);
     if !copy.exists() {
         // Whole or not at all: a copy cut short is never run.
@@ -50,7 +67,7 @@ fn program(exe: &Path) -> std::io::Result<PathBuf> {
         std::fs::copy(exe, &part)?;
         std::fs::rename(&part, &copy)?;
     }
-    for old in std::fs::read_dir(&folder)?.flatten().map(|e| e.path()).filter(|p| *p != copy) {
+    for old in std::fs::read_dir(folder)?.flatten().map(|e| e.path()).filter(|p| *p != copy) {
         let _ = std::fs::remove_file(old);
     }
     Ok(copy)
@@ -71,10 +88,12 @@ fn enabled() -> bool {
 /// Where shims' sockets go: this host's own data folder, so a Dev or sandbox host never takes another's agents. A data
 /// folder too deep for a socket path gets a folder of its own in this user's temporary folder instead.
 fn dir() -> PathBuf {
-    let data = crate::service::data_dir();
+    sockets_dir(&crate::service::data_dir())
+}
+
+fn sockets_dir(data: &Path) -> PathBuf {
     let own = data.join("shims");
-    // A socket's name (`<16 hex>.sock`) and its slash, under the length every Unix takes.
-    if own.as_os_str().len() + 22 <= 100 {
+    if codync_agent::shim::fits(&own) {
         return own;
     }
     let digest = sha2::Sha256::digest(data.as_os_str().as_encoded_bytes());
@@ -85,101 +104,40 @@ fn dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(name)
 }
 
-/// A bot's turn the host left running in its agent's shim as it stopped.
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub(crate) struct Kept {
-    pub socket: PathBuf,
-    /// The last line of the agent's the host handled.
-    pub ack: u64,
-    /// The turn's `session/prompt`.
-    pub prompt: i64,
-    pub session: String,
-    pub backend: String,
-    pub command: String,
-    /// The agent's `initialize` answer.
-    pub init: Value,
-    /// What the turn had shown so far, for what the agent says next to land on it: its tool calls' entries by call
-    /// id, its plan's entry, the messages it sent, its last text, and the user's message it answers.
-    pub tools: HashMap<String, String>,
-    pub plan_entry: Option<String>,
-    pub sent: Vec<String>,
-    pub last_text: Option<String>,
-    pub message: Option<String>,
-    /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
-    pub renamed: Option<codync_agent::mcp_names::Renamed>,
-}
-
-/// Saves `kept` for `bot`'s next actor.
-pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
-    store.kv_set(&record(bot), &serde_json::to_string(kept)?)
-}
-
-/// The turns the last host left running, until each bot's actor takes its own.
-#[derive(Default, Clone)]
-pub struct Adoptions(Arc<Mutex<HashMap<String, Kept>>>);
-
-impl Adoptions {
-    /// Reads the records the last host left, and stops every shim none of them names. Before any actor starts.
-    pub fn restore(&self, hub: &Arc<crate::hub::Hub>) {
-        let store = &hub.store;
-        let mut kept = HashMap::new();
-        for key in store.kv_prefix(RECORD) {
-            match key.strip_prefix(RECORD).zip(store.kv_get(&key).and_then(|v| serde_json::from_str::<Kept>(&v).ok())) {
-                Some((bot, record)) if enabled() => {
-                    kept.insert(bot.to_owned(), record);
-                }
-                _ => forget(store, &key),
-            }
-        }
-        let named: std::collections::HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
-        let orphans: Vec<PathBuf> =
-            codync_agent::shim::sockets(&dir()).into_iter().filter(|socket| !named.contains(socket)).collect();
-        *self.0.locked() = kept;
-        let (unclaimed, hub) = (self.clone(), hub.clone());
-        tokio::spawn(async move {
-            for socket in orphans {
-                codync_agent::shim::kill(&socket).await;
-            }
-            tokio::time::sleep(UNCLAIMED).await;
-            let left: Vec<(String, Kept)> = unclaimed.0.locked().drain().collect();
-            for (bot, kept) in left {
-                forget(&hub.store, &record(&bot));
-                codync_agent::shim::kill(&kept.socket).await;
-            }
-        });
-    }
-
-    /// `bot`'s kept turn, once.
-    pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
-        let kept = self.0.locked().remove(bot)?;
-        forget(store, &record(bot));
-        Some(kept)
-    }
-}
-
-/// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
-pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
-    store.kv_get(&record(bot)).is_some()
-}
-
-fn record(bot: &str) -> String {
-    format!("{RECORD}{bot}")
-}
-
-fn forget(store: &Store, key: &str) {
-    if let Err(error) = store.kv_delete(key) {
-        tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
-    }
-}
-
 /// Stops every agent a shim keeps (`codync-host uninstall`).
 pub async fn stop_all() {
-    for socket in codync_agent::shim::sockets(&dir()) {
-        codync_agent::shim::kill(&socket).await;
-    }
+    futures::future::join_all(codync_agent::shim::sockets(&dir()).iter().map(|s| codync_agent::shim::kill(s))).await;
 }
 
-/// Stops the agent `kept` names.
-pub(crate) async fn stop(kept: &Kept) {
-    codync_agent::shim::kill(&kept.socket).await;
+#[cfg(test)]
+mod tests {
+    use super::{program, sockets_dir};
+    use std::path::Path;
+
+    #[test]
+    fn shims_run_one_copy_of_the_latest_build() {
+        let root = std::env::temp_dir().join(format!("codync-shim-copy-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("shim");
+        std::fs::create_dir_all(&root).expect("root");
+        let exe = root.join("codync-host");
+        std::fs::write(&exe, "one").expect("exe");
+        let first = program(&exe, &folder).expect("copied");
+        assert_eq!(std::fs::read_to_string(&first).expect("copy"), "one");
+        assert_eq!(program(&exe, &folder).expect("again"), first, "the same build is copied once");
+        std::fs::write(&exe, "a newer one").expect("exe");
+        let second = program(&exe, &folder).expect("copied");
+        assert_ne!(second, first);
+        let left: Vec<_> = std::fs::read_dir(&folder).expect("folder").flatten().map(|e| e.path()).collect();
+        assert_eq!(left, [second], "the copy before it goes");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_data_folder_too_deep_for_a_socket_gets_a_short_one() {
+        assert_eq!(sockets_dir(Path::new("/home/a/.codync")), Path::new("/home/a/.codync/shims"));
+        let deep = Path::new("/").join("d".repeat(120));
+        let short = sockets_dir(&deep);
+        assert!(codync_agent::shim::fits(&short), "{}", short.display());
+        assert_eq!(short, sockets_dir(&deep), "the same folder each time");
+    }
 }

@@ -437,6 +437,42 @@ pub async fn serve_local(connector: String, port: u16) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn a_call_waits_for_a_host_that_isnt_listening_yet() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let host = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await;
+            stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}").await.unwrap();
+        });
+        let res =
+            host_call(port, "t", "x", &json!({}), Duration::from_secs(5)).await.expect("the call goes once it's back");
+        assert!(res.status().is_success());
+        host.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_call_the_host_received_is_never_sent_again() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let received = Arc::new(AtomicUsize::new(0));
+        let counted = received.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                // It read the call and went away without an answer.
+                let _ = stream.read(&mut [0; 4096]).await;
+            }
+        });
+        assert!(host_call(port, "t", "x", &json!({}), Duration::from_secs(5)).await.is_err());
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(received.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_threads_chat_server_lists_only_what_a_thread_may_call() {

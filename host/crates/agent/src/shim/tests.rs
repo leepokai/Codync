@@ -60,7 +60,7 @@ async fn an_agent_keeps_working_while_no_app_is_attached() {
     let answer = acp.send("slow", json!({"seconds": 0.5})).await.expect("send");
     let id = answer.id();
     drop(answer);
-    let (left_on, ack) = acp.detach(&mut inbox).await.expect("detach");
+    let (left_on, ack) = acp.detach(&mut inbox, None).await.expect("detach");
     assert_eq!(left_on, socket);
     drop(acp);
     drop(inbox);
@@ -111,7 +111,7 @@ async fn kill_stops_a_detached_agent() {
     let attached = Acp::attach(&socket, 0, None).await.expect("attach");
     let (acp, mut inbox) = (attached.acp, attached.inbox);
     let pid = acp.pid().expect("pid");
-    acp.detach(&mut inbox).await.expect("detach");
+    acp.detach(&mut inbox, None).await.expect("detach");
     drop(acp);
     assert!(alive(pid));
     super::kill(&socket).await;
@@ -126,10 +126,20 @@ async fn an_agent_that_quits_leaves_its_last_words() {
     let spec = Spec { command: "echo signed out >&2; exit 3".into(), cwd: dir.display().to_string(), env: vec![] };
     let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
     tokio::spawn(agent.run(listener));
-    let mut attached = Acp::attach(&socket, 0, None).await.expect("attach");
-    let closed = tokio::time::timeout(Duration::from_secs(10), attached.inbox.recv()).await.expect("it ends");
-    let Some(Incoming::Closed { stderr_tail }) = closed else { panic!("{closed:?}") };
-    assert_eq!(stderr_tail, "signed out");
+    // Before it ends and after: an app that attaches once it's gone still learns how it went.
+    for wait in [0, 500] {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        let mut attached = Acp::attach(&socket, 0, None).await.expect("attach");
+        let closed = tokio::time::timeout(Duration::from_secs(10), attached.inbox.recv()).await.expect("it ends");
+        let Some(Incoming::Closed { stderr_tail }) = closed else { panic!("{closed:?}") };
+        assert_eq!(stderr_tail, "signed out");
+        if wait > 0 {
+            break;
+        }
+        // The first app it told is the last: start another shim for the second.
+        let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
+        tokio::spawn(agent.run(listener));
+    }
 }
 
 #[tokio::test]

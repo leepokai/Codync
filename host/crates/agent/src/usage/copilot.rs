@@ -53,9 +53,14 @@ pub async fn collect(app: &dyn App, held: impl FnOnce() -> bool) -> Outcome {
         return last.between_starts(held());
     }
     let Some(bin) = super::command::program("copilot") else { return Outcome::Failed };
-    let windows = reading::guarded(app, "copilot", read(&bin)).await;
-    *LAST_READ.locked() = Some(LastRead { at: now, windows: windows.clone() });
-    windows.into()
+    let outcome = reading::guarded(app, "copilot", None, read(&bin)).await;
+    let windows = match &outcome {
+        Outcome::Read(windows) => Some(windows.clone()),
+        Outcome::Skipped => return Outcome::Skipped,
+        Outcome::Failed => None,
+    };
+    *LAST_READ.locked() = Some(LastRead { at: now, windows });
+    outcome
 }
 
 async fn read(bin: &Path) -> Result<Vec<Window>, Stage> {
@@ -230,17 +235,18 @@ mod tests {
             fn start<'a>(
                 &'a self,
                 _: &'a str,
+                _: Option<&'a str>,
                 _: &'a [(&'a str, &'a str)],
             ) -> futures::future::BoxFuture<'a, Result<super::super::Started>> {
                 Box::pin(async { bail!("not started between reads") })
             }
-            fn kept_session(&self, _: &str) -> Option<String> {
+            fn kept_session(&self, _: &str, _: Option<&str>) -> Option<String> {
                 None
             }
-            fn keep_session(&self, _: &str, _: &str) -> Result<()> {
+            fn keep_session(&self, _: &str, _: Option<&str>, _: &str) -> Result<()> {
                 Ok(())
             }
-            fn report(&self, _: &str, _: Result<(), Stage>) {
+            fn report(&self, _: &str, _: Option<&str>, _: Result<(), Stage>) {
                 panic!("nothing is checked between reads");
             }
         }

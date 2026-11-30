@@ -94,7 +94,7 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
         SignedIn::Lists { args, none } => backends::run_cli(h, args, &env)
             .await
             .map(|out| out.status.success() && !String::from_utf8_lossy(&out.stdout).contains(none)),
-        SignedIn::File(_) | SignedIn::Logins(_) => None,
+        SignedIn::Files(_) | SignedIn::Logins(_) => None,
     };
     let (on_disk, email) =
         tokio::task::spawn_blocking(move || (agent.signed_in_on_disk(&dir), agent.identity(&dir))).await?;

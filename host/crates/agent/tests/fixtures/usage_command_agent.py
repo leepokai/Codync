@@ -5,6 +5,7 @@ import json, os, sys
 
 log = os.environ["USAGE_AGENT_LOG"]
 command = os.environ["USAGE_AGENT_COMMAND"]
+report = os.environ.get("USAGE_AGENT_REPORT", "the report")
 
 
 def send(message):
@@ -45,5 +46,5 @@ for line in sys.stdin:
         answer(request, {})
         advertise("s1")
     elif method == "session/prompt":
-        update("s1", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "the report"}})
+        update("s1", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": report}})
         answer(request, {"stopReason": "end_turn"})

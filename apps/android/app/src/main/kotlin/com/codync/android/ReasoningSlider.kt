@@ -15,8 +15,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -35,8 +37,13 @@ import kotlin.math.roundToInt
     val name = option.values.getOrNull(index)?.let { tr(it.name) }.orEmpty()
     // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own level
     // clears a saved one the model no longer lists.
+    val haptics = LocalHapticFeedback.current
     val pickCurrent by rememberUpdatedState { stop: Int ->
-        if (stop in option.values.indices) option.selection(stop).let { if (it != value) choose(it) }
+        if (stop in option.values.indices) {
+            // A tick each time the knob reaches another level.
+            if (stop != index) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            option.selection(stop).let { if (it != value) choose(it) }
+        }
     }
     val position by animateFloatAsState(index.toFloat() / last, Motion.hover(), label = "Reasoning position")
     val track = Palette.field

@@ -8,10 +8,10 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.55.1
 ### zh-Hant
-- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道。
+- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
 
 ### en-US
-- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track.
+- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
 
 ## 2.55.0
 ### zh-Hant

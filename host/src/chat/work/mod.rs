@@ -51,7 +51,7 @@ pub use tasks::{
 };
 pub use tell::Passed;
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
-pub use thread_model::set_model as set_thread_model;
+pub use thread_model::{Agent as ThreadAgent, set_model as set_thread_model};
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};

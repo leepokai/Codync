@@ -314,20 +314,43 @@ With the rest:
 
 ### A thread's model
 
-The user switches the model one of their threads runs on, with that model's settings (effort…), from the model chip
-in the thread's message box (`setThreadModel {botId, taskId, model: {id, options}}`, `chat::work::thread_model`), as
-a bot's chat switches the bot's. Only that thread changes: the task's `setup.model` takes it, so a thread still
-waiting starts on it, and a thread already there is saved and reconfigured, which starts its agent again on that model
-after a turn that runs (the conversation goes on, as in a chat). Its agent and login stay the ones it started on. A
-routine's run and another bot's request are refused (`read_only`), as their messages are. A thread that ended over a
-week ago comes back from the archive first, as a message to it does. Each task's row names the model its thread runs
-on, or will (`model`, `loginProfile`), an older thread's row too (`olderThreads`); `hello.threadModel: true` on a host
-that takes the switch. A thread on a fallback agent keeps that step's model (`Cmd::Reconfigure`): its row names no
-`model` until it is back on its own, so the clients show only the agent, and a switch then is refused
-(`on_fallback`). The switch is saved under the box's lock, and a new thread starts from its row as saved under that
-lock (`dispatch::begin`), so a switch made while it starts reaches it. The terminal shows no model chip in a thread, as
-it shows none in a bot's chat: a bot's model is set in its setup form there, and a thread has none.
-Event: `thread_model_switched`.
+The user switches what one of their threads runs on from the model chip in the thread's message box
+(`setThreadModel {botId, taskId, model: {id, options}, backend?, loginProfile?}`, `chat::work::thread_model`), as a
+bot's chat switches the bot's: the model with its settings (effort…), and with `backend` the agent and its login
+(`loginProfile`, none or empty: the agent's default login). The panel lists the models of the thread's agent, and in
+its rail (desktop) or agent menu (phones) every installed agent's signed-in logins, as a bot's chat does: another login
+of the same agent is a choice of its own there ("Claude Code · Work"), for a thread that hit one account's usage limit.
+Another agent starts on its default model; another login of the same agent keeps the model. Only that thread changes:
+the task's `setup` takes it (`backend`, `loginProfile`, `model`), so a thread still waiting starts on it, and a
+thread already there is saved (`Setup::over`: another agent runs without the bot's fallbacks, command or Fast mode)
+and reconfigured, which starts its agent again on it after a turn that runs. The conversation goes on:
+
+- **Another model on the same login**: a new session told the thread so far as its own (`Change::Model`).
+- **Another agent**: a new session told a recap of the thread (the user's words, what it did, the ledger), as a bot's
+  chat after the user switches its agent ([agent fallback](agent-fallback.md), `handoff.rs`), with the same
+  `agentSwitch` line in the thread ("Context handoff pending: Claude Code → Codex", then "Context handed off").
+- **Another login of the same agent**, whose logins share their sessions (`Agent::shares_sessions`: every agent but
+  OpenCode and Devin): the agent starts again on that login and reopens the session it was in (`Owed::resume`); the
+  line ends as "Same session" (`agentSwitch.resumed`). When the session doesn't open there, the new session hears the
+  thread so far instead (a thread's own pick-up of its work, `work::picked_up`, where it gives one) and the line
+  doesn't say "Same session".
+
+What is owed is kept (`fallback.handoff.<thread>`), so a host restart in between still carries it. A thread whose
+actor isn't running (it ended, or came back from the archive) owes the same when it is switched
+(`agent::bot::owe_switch`): its saved session is let go for another agent, kept for another login of the same one; one whose worktree went
+moves back to its task's folder first, as a message to it does.
+Refused, with nothing changed: a routine's run and another bot's request (`read_only`), as their messages are; an agent
+that isn't installed (`not_installed`); a login known to be signed out (`signed_out`: the computer's last check, so a
+login that expired since fails at its next turn and asks to sign in there, as any turn does); a login profile of
+another agent. A thread that ended over a week ago comes back from the archive first, as a message to it does. Each
+task's row names the model its thread runs on, or will (`model`, `loginProfile`), an older thread's row too
+(`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
+takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent keeps that
+step's model (`Cmd::Reconfigure`): its row names no `model` until it is back on its own, so the clients show only
+the agent, and a switch then is refused (`on_fallback`). The switch is saved under the box's lock, and a new thread
+starts from its row as saved under that lock (`dispatch::begin`), so a switch made while it starts reaches it. The
+terminal shows no model chip in a thread, as it shows none in a bot's chat: a bot's model is set in its setup form
+there, and a thread has none. Event: `thread_model_switched` (with `agentChanged`, `loginChanged`).
 
 ## How a thread's session begins
 
@@ -514,8 +537,10 @@ Turning it on in the apps starts the threads on the bot's own agent, model and f
 - **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain, and
   Auto for a mode the chat's agent named (the chat's Fast mode only on the same agent). Every thread starts from it,
   routine runs and other bots' requests too.
-- **A thread keeps the agent it started on.** Turning Advisor mode on or off, or picking another threads' agent,
-  reaches new threads; running ones keep theirs, and their chain follows the one that starts there.
+- **A change of the threads' agent leaves threads already started on theirs.** Turning Advisor mode on or off, or
+  picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
+  starts there. The user can still move one thread to another agent or login from its model chip
+  ([a thread's model](#a-threads-model)).
 - **Both chains count**: the host validates the threads' chain as a bot's own (each login once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
 - `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
@@ -899,8 +924,8 @@ only recalled, never listed.
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
   `setup.place` (`here` | `worktree`, `hello.threadPlace: true`) is where it works in a git repository, over the
   bot's [worktree mode](#worktrees); an older host ignores it.
-- `setThreadModel {botId, taskId, model: {id, options}}` → `{}`: [a thread's model](#a-threads-model)
-  (`hello.threadModel: true`).
+- `setThreadModel {botId, taskId, model: {id, options}, backend?, loginProfile?}` → `{agentChanged, loginChanged}`:
+  [a thread's model](#a-threads-model) (`hello.threadModel: true`; `backend` with `hello.threadAgent: true`).
 - `threadEntries {botId, threadId}` → `{thread: {id, title, status, startedAt, endedAt, start}, entries}` (newest 500):
   `threadId` is a task's `thread`; `title`, `status` and the times are of the task it works on, else the last it
   worked on. A user entry there is what the thread was told (`data.from: "host"`: a task, as its thread read it) or the

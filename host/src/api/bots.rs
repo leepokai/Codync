@@ -210,13 +210,19 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
-        // The user switches the model one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat.
+        // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
+        // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
         "setThreadModel" => {
             let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
             let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
+                backend: backend.to_owned(),
+                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+            });
             let hub = hub.clone();
-            tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model)).await??;
-            json!({})
+            let switched =
+                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login})
         }
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.

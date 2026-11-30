@@ -386,6 +386,8 @@ public struct Hello: Codable, Sendable {
     public var unlimitedThreads: Bool?
     /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
     public var threadModel: Bool?
+    /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.
+    public var threadAgent: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?

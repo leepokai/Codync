@@ -336,10 +336,18 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
-    /// Puts `botId`'s task `taskId` on `model`: its thread runs on it from its next turn, its bot's setup stays.
-    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
-        struct Req: Encodable { var botId: String; var taskId: String; var model: ThreadSetup.Model }
-        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId, model: model))
+    /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
+    /// next turn, its bot's setup stays.
+    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var model: ThreadSetup.Model
+            var backend: String?
+            var loginProfile: String?
+        }
+        let req = Req(botId: botId, taskId: taskId, model: model, backend: login?.backend, loginProfile: login?.loginProfile)
+        let _: Empty = try await call("setThreadModel", req)
     }
 
     /// The chat read; a no-op when nothing there is unread.

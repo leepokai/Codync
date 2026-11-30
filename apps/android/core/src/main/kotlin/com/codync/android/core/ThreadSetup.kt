@@ -41,14 +41,6 @@ data class ThreadSetup(
             /** The model [agent] runs on, with its settings. */
             fun of(agent: Fallback) = of(agent.model, agent.modelOptions)
 
-            /**
-             * The pick a thread's model chip sends next (iOS `ThreadModelChip.autosave`), or null: none while the
-             * computer is away or the last save is still out ([saving]: saves reach the host in the order picked), nor
-             * the one the last save sent ([sent], or the thread's row, [saved]), nor one the host refused ([failed]).
-             */
-            fun toSend(draft: Model, saved: Model, sent: Model?, failed: Model?, saving: Boolean, online: Boolean): Model? =
-                draft.takeIf { online && !saving && it != (sent ?: saved) && it != failed }
-
             /** Lenient: a model with no settings, or settings this app can't read, reads as the model alone; anything else that isn't an object is none. */
             fun decode(value: JsonElement?): Model? {
                 val fields = value as? JsonObject ?: return null
@@ -89,6 +81,22 @@ data class ThreadSetup(
 
         /** A thread with a bot, changing from its setup only the folder and model picked (null: the bot's); null when it changes nothing. */
         fun withBot(cwd: String?, model: Model?): ThreadSetup? = if (cwd == null && model == null) null else ThreadSetup(cwd = cwd, model = model)
+    }
+}
+
+/** What a thread runs on as its model chip picks it (iOS `ThreadPick`): the agent and login, and the model with its settings. */
+data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
+    /** On [login]: another login of the same agent keeps the model, another agent starts on its default one. */
+    fun picked(login: Login) = ThreadPick(login, if (login.backend == this.login.backend) model else ThreadSetup.Model())
+
+    companion object {
+        /**
+         * The pick a thread's model chip sends next (iOS `ThreadModelChip.autosave`), or null: none while the
+         * computer is away or the last save is still out ([saving]: saves reach the host in the order picked), nor
+         * the one the last save sent ([sent], or the thread's row, [saved]), nor one the host refused ([failed]).
+         */
+        fun toSend(draft: ThreadPick, saved: ThreadPick, sent: ThreadPick?, failed: ThreadPick?, saving: Boolean, online: Boolean): ThreadPick? =
+            draft.takeIf { online && !saving && it != (sent ?: saved) && it != failed }
     }
 }
 

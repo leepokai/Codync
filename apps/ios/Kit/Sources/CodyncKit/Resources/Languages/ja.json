@@ -2476,6 +2476,7 @@
   "{count} min": "{count} 分",
   "Context handoff pending": "コンテキストの引き継ぎ待ち",
   "Context handed off": "コンテキストを引き継ぎました",
+  "Same session": "同じセッション",
   "Switched": "切り替えました",
   "No threads right now": "現在スレッドはありません",
   "Tasks your bots work on show up here.": "ボットが取り組んでいるタスクがここに表示されます。",

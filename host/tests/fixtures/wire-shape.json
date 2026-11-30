@@ -292,6 +292,7 @@
     "hello.schema": "number",
     "hello.signKey": "string",
     "hello.startThread": "bool",
+    "hello.threadAgent": "bool",
     "hello.threadFiles": "bool",
     "hello.threadFolders": "bool",
     "hello.threadKeepDays": "number",

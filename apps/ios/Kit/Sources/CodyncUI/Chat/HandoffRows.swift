@@ -110,7 +110,8 @@ struct UserSwitchRow: View {
     }
 
     private var state: String? {
-        switch change.state {
+        if change.state != nil, change.resumed == true { return "Same session" }
+        return switch change.state {
         case .pending: "Context handoff pending"
         case .handedOff: "Context handed off"
         case .switched: "Switched"

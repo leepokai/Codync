@@ -89,7 +89,7 @@ impl Hub {
         // ends, so a resume that runs meanwhile cannot unblock a bot this save then re-blocks, leaving the stored
         // flag and the gate disagreeing. Taken before the save, like `update_bot`, and released before `spawn_bot`,
         // which takes the transition itself.
-        let _transition = (!cfg.is_group() && cfg.paused).then(|| self.pause.transition());
+        let transition = (!cfg.is_group() && cfg.paused).then(|| self.pause.transition());
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
@@ -105,7 +105,7 @@ impl Hub {
             if cfg.paused {
                 self.pause.block(&cfg.id);
             }
-            drop(_transition);
+            drop(transition);
             self.spawn_bot(cfg.clone());
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }

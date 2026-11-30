@@ -336,13 +336,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         // The first listing may wait for the other computers.
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
-    let res = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/{method}"))
-        .bearer_auth(token)
-        .json(&body)
-        .timeout(timeout)
-        .send()
-        .await;
+    let res = host_call(port, token, method, &body, timeout).await;
     let error = match res {
         Ok(r) => {
             let ok = r.status().is_success();
@@ -371,6 +365,37 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Err(e) => format!("can't reach the Codync host: {e}"),
     };
     json!({"content": [{"type": "text", "text": error}], "isError": true})
+}
+
+/// How long a call waits for the host to come back: an update restarts it while its agents keep working
+/// (`agent::shim`).
+const HOST_RESTART: Duration = Duration::from_mins(2);
+
+/// One call to the host. A host that isn't listening is waited for: a call that never reached it can't have done
+/// anything, so it goes again once the host is back.
+async fn host_call(
+    port: u16,
+    token: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> reqwest::Result<reqwest::Response> {
+    let gave_up = std::time::Instant::now() + HOST_RESTART;
+    loop {
+        let res = crate::http()
+            .post(format!("http://127.0.0.1:{port}/api/{method}"))
+            .bearer_auth(token)
+            .json(body)
+            .timeout(timeout)
+            .send()
+            .await;
+        match res {
+            Err(e) if e.is_connect() && std::time::Instant::now() < gave_up => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            res => return res,
+        }
+    }
 }
 
 /// Inject secrets into the connector process, never the agent's MCP definition.

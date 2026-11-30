@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// How long an exited agent's last stderr lines get to be read before its exit is reported.
-pub(super) const STDERR_FLUSH: Duration = Duration::from_secs(1);
+pub(crate) const STDERR_FLUSH: Duration = Duration::from_secs(1);
 
 /// What an agent that failed with `e` printed to stderr, when `e` is its process going away: the reader reports
 /// the tail right after it fails the waiters. `None` when it's still running or says nothing in time.

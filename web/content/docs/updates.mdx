@@ -43,7 +43,7 @@ codync-host update --status    # progress of an update
 codync-host update --auto off  # turn automatic updates off (on to turn them back on)
 ```
 
-A manual update won't interrupt a bot that's working unless you add `--force`; interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
+A manual update won't interrupt a bot that's working unless you add `--force`. On macOS and Linux, a bot that's working when the host restarts keeps working: its agent keeps running through the restart, and the new host carries on with its reply. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
 
 ## A computer's version and its update
 

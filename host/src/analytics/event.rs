@@ -15,6 +15,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
+    /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
+    TurnKept,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -306,6 +309,7 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",

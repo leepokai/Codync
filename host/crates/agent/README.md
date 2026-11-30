@@ -75,6 +75,10 @@ cargo add codync-agent --features usage
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).
   Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS the
   system proxy (which `urllib` would otherwise send even `localhost` to) is passed on as variables, as it is then.
+- **`shim`** (macOS and Linux) keeps an agent running while the app that drives it restarts: a small process of its own
+  (your app's binary running `shim::serve`) holds the agent's stdio on a Unix socket; start it with
+  `Acp::spawn_shimmed`, leave it with `Acp::detach` and reach it again from the next process with `Acp::attach`. A
+  connection that ends without `Detach` stops the agent, so a crashed app never leaves one behind.
 - **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to.
 - **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the

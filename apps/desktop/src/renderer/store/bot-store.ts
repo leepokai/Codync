@@ -68,6 +68,8 @@ export class BotStore extends BotSync {
   override retire() { this.fileDownloads.retire(); super.retire() }
 
   private outgoingFiles = new Map<string, OutgoingFile[]>()
+  /** Each task's last model save, which its next one waits for. */
+  private readonly threadModelSaves = new Map<string, Promise<boolean>>()
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
@@ -656,9 +658,18 @@ export class BotStore extends BotSync {
   }
 
   /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
-   *  after the current turn, keeping the conversation. */
-  setThreadModel(botId: string, taskId: string, model: ThreadModel) {
-    this.perform((c) => c.call('setThreadModel', { botId, taskId, model }))
+   *  after the current turn, keeping the conversation. One task's saves reach the host one at a time, in order. */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel): Promise<boolean> {
+    const save = (this.threadModelSaves.get(taskId) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model })))
+    this.threadModelSaves.set(taskId, save)
+    void save.then(() => { if (this.threadModelSaves.get(taskId) === save) this.threadModelSaves.delete(taskId) })
+    return save
+  }
+
+  /** Whether a model save of the task is still on its way. */
+  savingThreadModel(taskId: string) {
+    return this.threadModelSaves.has(taskId)
   }
 
   /** Moves a waiting task to the front of the box. */

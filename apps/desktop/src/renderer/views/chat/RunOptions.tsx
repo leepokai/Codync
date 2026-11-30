@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { approvals, withApproval } from '@shared/approvals'
 import { withBackend } from '@shared/fallbacks'
 import { draftOf, type Bot } from '@shared/models'
@@ -77,7 +77,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
 export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: WorkTask; agent: string }) {
   const tr = useTr()
   const store = useStore()
-  if (store.switchesThreadModels && task.model) return <ThreadModelPicker botId={botId} task={task} model={task.model} agent={agent} />
+  if (store.switchesThreadModels && task.model) return <ThreadModelPicker key={task.id} botId={botId} task={task} model={task.model} agent={agent} />
   return (
     <span className="thread-option static" title={tr('Agent')}>
       <AgentIcon registry={store.agentRegistry(agent)} size={14} />
@@ -86,15 +86,28 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
   )
 }
 
-/** The model panel for one thread: its agent and login stay the ones it runs on, the rail's one seat. */
+/** A pick as text, the same for the same model and settings in any order. */
+const pickKey = (m: ModelPick) => JSON.stringify([m.id, Object.entries(m.options).sort()])
+
+/** The model panel for one thread: its agent and login stay the ones it runs on, the rail's one seat. The panel shows
+ * the last pick until the thread's row names it, so quick picks build on each other. */
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()
+  const [draft, setDraft] = useState<ModelPick | null>(null)
+  // The row naming the pick, or changing once every save is done (another device), is what shows.
+  const shown = pickKey(model)
+  useEffect(() => { setDraft((d) => (d && (pickKey(d) === shown || !store.savingThreadModel(task.id)) ? null : d)) }, [shown])
+  const pick = (m: ModelPick) => {
+    setDraft(m)
+    // A refused save shows the row again (the store reports why).
+    void store.setThreadModel(botId, task.id, m).then((saved) => { if (!saved) setDraft(null) })
+  }
   const login = { backend: agent, loginProfile: task.loginProfile ?? null }
   const models = useAgentModels(agent, login.loginProfile)
   // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
   const seats = agent === 'custom'
     ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }]
     : readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: () => {} }).filter((s) => s.on)
-  return <ModelPicker backend={agent} model={model} models={models} set={(m) => store.setThreadModel(botId, task.id, m)} seats={seats} />
+  return <ModelPicker backend={agent} model={draft ?? model} models={models} set={pick} seats={seats} />
 }

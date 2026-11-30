@@ -138,8 +138,7 @@ impl Principal {
     }
 
     pub fn reaches(&self, bot: &BotConfig) -> bool {
-        self.level_on(bot) >= Level::Read
-            && self.bots.as_ref().is_none_or(|ids| ids.iter().any(|id| id == "*" || *id == bot.id))
+        self.level_on(bot) >= Level::Read && listed(self.bots.as_deref(), Some(&bot.id))
     }
 
     /// Whether `bot` is one of the bots it may use (start threads on, run routines of): a bot of the user's list it
@@ -151,6 +150,11 @@ impl Principal {
     pub fn may(&self, scope: Scope) -> bool {
         self.scopes.contains(&scope)
     }
+}
+
+/// Whether an app's list of bots (`None`: every one) holds the bot `id`, or, for `None`, every bot (`*`).
+pub fn listed(bots: Option<&[String]>, id: Option<&str>) -> bool {
+    bots.is_none_or(|ids| ids.iter().any(|b| b == "*" || id == Some(b.as_str())))
 }
 
 fn hash(token: &str) -> String {

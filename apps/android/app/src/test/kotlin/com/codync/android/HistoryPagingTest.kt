@@ -2,6 +2,8 @@ package com.codync.android
 
 import com.codync.android.core.Entry
 import com.codync.android.core.WireJson
+import com.codync.android.core.call
+import com.codync.android.core.hidingCalls
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
@@ -609,6 +611,77 @@ class HistoryPagingTest {
         assertTrue("the card is marked as kept past the budget's edge", card.isBeyondWindow)
         assertTrue("the chat still stops at the budget's edge", kept.size < conversation.size + 1)
         assertEquals("only the card is past the edge", 1, kept.count { it.isBeyondWindow })
+    }
+
+    @Test fun `an approval whose status sits in the middle the walk cannot read is still a candidate`() {
+        // The host writes `status` after `command`, `detail` and `diffs`, then the thread marker, so a long request
+        // followed by a long marker leaves `status` in neither the head nor the tail the bounded walk keeps.
+        val approval = row(1, "permission").copy(createdAt = 1, botId = "b", data = buildJsonObject {
+            put("title", "npm test")
+            put("toolKind", "execute")
+            put("command", "c".repeat(40_000))
+            put("detail", "d".repeat(4_000))
+            put("status", "pending")
+            putJsonObject("thread") { put("id", "t".repeat(200)); put("title", "t".repeat(200)) }
+        })
+        val payload = WireJson.encodeToString(approval)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertFalse("the head does not reach its status", "\"status\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertFalse("the tail does not reach it either", "\"status\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val conversation = (2L..301L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        }
+        // Newest first, as SQLite hands the rows over: the approval is past the rows that fill the budget.
+        val kept = newestWindow((listOf(payload) + conversation).reversed().asSequence(), Residency.DEFAULT_WINDOW, 160_000)
+        val card = kept.singleOrNull { it.kind == "permission" }
+        assertNotNull("a card the computer waits on joins even with no status to read", card)
+        assertNull("the stub itself could not see the status", card!!.status)
+        assertTrue("it is kept past the budget's edge, from the approval reserve", card.isBeyondWindow)
+        // The bounded whole-row read settles it, so the card that reaches the chat is the pending one.
+        val thread = "t".repeat(200)
+        val answered = answerableRows(listOf(KeptRow(card, 100, thread)), 480_000) { _, _ -> payload }.single().entry
+        assertEquals("pending", answered.status)
+        assertEquals(1L, answered.seq)
+        assertTrue("a card kept past the edge keeps its marker when it is read whole", answered.isBeyondWindow)
+    }
+
+    @Test fun `a stubbed reply keeps the call it was said in`() {
+        // The host marks a call's replies with a small `call` id, and `hidingCalls` reads it to keep them out of the
+        // main transcript. A stub that dropped it would show there as an unrelated placeholder.
+        val reply = row(3, "agent").copy(data = buildJsonObject {
+            put("text", "R".repeat(PER_MESSAGE_CHARS))
+            put("call", "call-17")
+            put("final", true)
+        })
+        val payload = WireJson.encodeToString(reply)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        assertTrue(kept.isStoredStub)
+        assertEquals("call-17", kept.call)
+        assertEquals("a call's reply stays in the call, not in the main chat", 0, listOf(kept).hidingCalls().size)
+        assertEquals("the id is counted in what the stub costs",
+            kept.storedStubSentence()!!.length + "call-17".length + "true".length, retainedStubChars(kept))
+    }
+
+    @Test fun `a stored approval and a long plan open with the text they asked with`() {
+        val approval = row(2, "permission").copy(data = buildJsonObject {
+            put("title", "npm test")
+            put("toolKind", "execute")
+            put("command", "npm test -- --watch")
+            put("detail", "Runs the whole suite")
+        })
+        val shown = approval.storedDisplayText()
+        assertTrue("the sheet carries the request, not only the title", shown.contains("npm test -- --watch"))
+        assertTrue(shown.contains("Runs the whole suite"))
+
+        // A plan over the stub limit shows its steps from `data.entries[].content`, where the host writes them.
+        val plan = row(3, "plan").copy(data = buildJsonObject {
+            put("entries", buildJsonArray {
+                add(buildJsonObject { put("content", "Read the failing test"); put("status", "completed") })
+                add(buildJsonObject { put("content", "Fix the window edge"); put("status", "in_progress") })
+            })
+        })
+        assertEquals("Read the failing test\nFix the window edge", plan.storedDisplayText())
     }
 
     @Test fun `a quoted group reply keeps its author past its body`() {

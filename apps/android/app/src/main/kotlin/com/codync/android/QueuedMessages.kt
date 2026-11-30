@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
-import java.io.IOException
 
 /** While the bot works (anywhere: a room, a routine), the user's waiting messages show above the composer instead of in
  *  the chat (iOS `queue(working:)`), oldest first. A bot that isn't working starts them at once. */
@@ -47,19 +46,6 @@ internal fun queuedMessages(chat: List<Entry>, working: Boolean): List<Entry> =
  */
 internal fun Entry.opensQueuedStoredMessage(): Boolean =
     isQueued && isStoredStub && id.isNotBlank() && botId.isNotBlank()
-
-/**
- * The text that open yields, from the stored row's [payload] via the sheet's own read ([storedTextOfPayload]).
- * Null when the row must not open, or the payload is missing, unreadable, or blank: the row then stays the line it is.
- */
-internal fun queuedStoredText(entry: Entry, payload: String?): String? {
-    if (!entry.opensQueuedStoredMessage() || payload == null) return null
-    return try {
-        storedTextOfPayload(payload, entry.id, complete = true)
-    } catch (_: IOException) {
-        null
-    }
-}
 
 /** The first host version that takes a queued message now (`steer`) or back (`unqueue`). */
 private const val STEER_HOST = "2.39.0"

@@ -13,7 +13,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -115,7 +114,7 @@ class QueuedMessagesTest {
         assertEquals(emptyList<ChatItem>(), chatItems(entries, pending, busy = true).filterNot { it is ChatItem.Separator })
     }
 
-    @Test fun `a queued placeholder carrying a stored stub opens onto its stored text`() {
+    @Test fun `a queued placeholder carrying a stored stub opens onto the text the chat's reader gives`() {
         val body = "Read this before sending.\n" + "detail ".repeat(40)
         val stored = user("waiting", 2, "queued", nonce = "n-waiting").let { row ->
             row.copy(data = buildJsonObject {
@@ -131,15 +130,20 @@ class QueuedMessagesTest {
             put("storedOnly", true)
             put("clientNonce", "n-waiting")
         })
-        assertEquals(body, queuedStoredText(stub, payload))
-        // Not a stub, or the stored row is gone, unreadable, or blank: no open.
-        assertNull(queuedStoredText(user("waiting", 2, "queued"), payload))
-        assertNull(queuedStoredText(stub, null))
-        assertNull(queuedStoredText(stub, "{"))
-        assertNull(queuedStoredText(stub, WireJson.encodeToString(stored.copy(data = buildJsonObject {
-            put("text", "   ")
-            put("status", "queued")
-        }))))
-        assertNull(queuedStoredText(stub.copy(id = ""), payload))
+        assertTrue(stub.opensQueuedStoredMessage())
+        // The row opens through the sheet's own reader (StoredMessages), so that is the one this checks.
+        assertEquals(body, storedTextOfPayload(payload, stub.id, complete = true))
+        // Only a queued stored stub with a row to read offers the open.
+        assertFalse(user("waiting", 2, "queued").opensQueuedStoredMessage())
+        assertFalse(stub.copy(id = "").opensQueuedStoredMessage())
+        assertFalse(stub.copy(botId = "").opensQueuedStoredMessage())
+        // A row that is unreadable or blank says so instead of opening an empty sheet.
+        assertTrue(runCatching { storedTextOfPayload("{", stub.id, complete = true) }.isFailure)
+        assertTrue(runCatching {
+            storedTextOfPayload(WireJson.encodeToString(stored.copy(data = buildJsonObject {
+                put("text", "   ")
+                put("status", "queued")
+            })), stub.id, complete = true)
+        }.isFailure)
     }
 }

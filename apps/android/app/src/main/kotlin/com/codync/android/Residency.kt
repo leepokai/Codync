@@ -167,7 +167,13 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 controlFlags = row.controlFlags,
                 author = row.author,
             )?.threadNamed() ?: continue
-            if (!entry.isApprovalStub || entry.status != "pending") continue
+            if (!entry.isApprovalStub) continue
+            // The host writes `status` after `command`, `detail` and `diffs`, and after them the thread marker, so a long
+            // request followed by a long marker hides it from the head and the tail alike while the whole approval still
+            // fits the reserve. A stub with no status stays a candidate: the bounded whole-row read ([answerableRows])
+            // settles whether the card is still pending, and a card the computer waits on must not be left out of the
+            // snapshot for want of a field the walk could not see.
+            if (entry.status != null && entry.status != "pending") continue
             val cost = retainedStubChars(entry)
             if (cost > reserve) continue
             decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
@@ -306,10 +312,12 @@ private fun boundedEntry(
  * it is: [Entry.isChat] shows a reply only when it is final, and [Entry.isWorkingStep] counts a tool only when it
  * is not the bot's bookkeeping. They are read from the whole row, not only from the head or the tail, so a large
  * member written after them cannot drop them ([STUB_FLAG_KEYS]). `author` is the bot a group reply came from:
- * dropped, a large reply would name no one (or the wrong bot) in a group's chat.
+ * dropped, a large reply would name no one (or the wrong bot) in a group's chat. `call` is the call a message was
+ * said in: it is a small id, and [hidingCalls] reads it to keep a call's replies out of the main chat, so a stubbed
+ * reply that lost it would show there as an unrelated placeholder.
  */
 private val STUB_KEPT_KEYS = setOf(
-    "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping",
+    "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
 )
 
 /**
@@ -681,15 +689,22 @@ internal fun Entry.withApprovalReadFailure(): Entry =
 private const val APPROVAL_READ_FAILED = "approvalReadFailed"
 
 /**
- * Text to show for one decoded payload: the message, a tool row's output, or the patches it made. A patch-only row
- * would otherwise open an empty sheet.
+ * Text to show for one decoded payload: the message, a tool row's output, the request a permission row asks, a plan's
+ * steps, or the patches a row made. A patch-only row would otherwise open an empty sheet, and so would a permission row
+ * (its request sits in `command` and `detail`, not its text) and a plan longer than [PER_MESSAGE_CHARS] (its steps sit in
+ * `data.entries[].content`).
  */
 internal fun Entry.storedDisplayText(): String {
     if (text.isNotBlank()) return text
     fun field(key: String) = (data[key] as? JsonPrimitive)?.contentOrNull
     val output = field("output")?.takeIf { it.isNotBlank() }
+    val request = listOfNotNull(field("command")?.takeIf { it.isNotBlank() }, field("detail")?.takeIf { it.isNotBlank() })
+        .joinToString("\n\n").takeIf { it.isNotEmpty() }
+    val steps = (data["entries"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.text("content") }
+        .filter { it.isNotBlank() }.joinToString("\n").takeIf { it.isNotEmpty() }
     val patches = (data["diffs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull(::patchText)
-    val body = listOfNotNull(output, patches.joinToString("\n\n").takeIf { it.isNotEmpty() }).joinToString("\n\n")
+    val body = listOfNotNull(output, request, steps, patches.joinToString("\n\n").takeIf { it.isNotEmpty() })
+        .joinToString("\n\n")
     return body.ifEmpty { field("title").orEmpty() }
 }
 

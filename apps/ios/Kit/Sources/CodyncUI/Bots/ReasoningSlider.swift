@@ -84,6 +84,8 @@ struct ReasoningSlider: View {
 
     private func pick(_ index: Int) {
         guard levels.indices.contains(index) else { return }
+        // A tick each time the knob reaches another level.
+        if index != shown { UISelectionFeedbackGenerator().selectionChanged() }
         // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own
         // level clears a saved one the model no longer lists.
         let next = option.selection(at: index)

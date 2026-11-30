@@ -9,10 +9,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.1
 ### zh-Hant
-- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了。
+- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
 
 ### en-US
-- The Effort slider's track now shows when picking a model in a bot's Settings.
+- The Effort slider's track now shows when picking a model in a bot's Settings, and each level gives a haptic tick as you drag.
 
 ## 2.55.0
 ### zh-Hant

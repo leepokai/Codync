@@ -69,7 +69,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "hello" => {
             let port = hub.port;
             let icons = crate::icons::snapshot(&hub.store)?;
-            json!({
+            let mut hello = json!({
                 "hostId": hub.host_id,
                 "computerId": hub.identity.computer_id(),
                 "signKey": hub.identity.sign_pub_b64(),
@@ -96,6 +96,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "rev": hub.store.current_rev(),
                 "screen": hub.screen.state(),
                 "analytics": hub.analytics.state(),
+            });
+            // What this host's clients may do is a second literal: `json!` nests once per key, and
+            // the whole hello object in one literal passes the compiler's recursion limit.
+            let capabilities = json!({
                 // The user can start a thread with a bot themselves (`startThread`).
                 "startThread": true,
                 // A thread may start without a bot, on an agent the user names (`startThread` without `botId`).
@@ -142,7 +146,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 // Every message still held for later, in any chat: the client's tray shows them without
                 // loading each chat's whole transcript (an old held message sits outside its window).
                 "held": hub.store.scheduled_pending()?,
-            })
+            });
+            merge_keys(&mut hello, capabilities);
+            hello
         }
         "refreshBackends" => {
             tokio::task::spawn_blocking(backends::hydrate_path).await?;
@@ -363,6 +369,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+/// Adds every key of `src` to the object `dst`, for a payload built from more than one `json!`.
+fn merge_keys(dst: &mut Value, src: Value) {
+    if let (Some(dst), Value::Object(src)) = (dst.as_object_mut(), src) {
+        dst.extend(src);
+    }
 }
 
 /// The agents this computer can run, each with its login profiles.

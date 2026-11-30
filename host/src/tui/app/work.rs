@@ -8,6 +8,7 @@ use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
+use crate::chat::work::pull::Pull;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -63,8 +64,13 @@ pub struct WorkTask {
     /// It takes one of the bot's seats, as the host says (a thread the user started takes none); none from an
     /// older host, where every live task takes one ([`Self::takes_seat`]).
     pub seat: Option<bool>,
+    /// The outside app that started it over MCP, by the name the user gave it.
+    pub started_by: Option<String>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
+    /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
+    /// this terminal can't read (a state it doesn't know, a link that isn't https).
+    pub pr: Option<Pull>,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -117,7 +123,9 @@ impl WorkTask {
             talk: v["talk"] == true,
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
+            started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
+            pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
         })
     }
 
@@ -176,14 +184,52 @@ impl WorkTask {
     }
 }
 
-/// A bot's `maxThreads`, within 1 to 6; none from a host before the box.
-pub(in crate::tui) fn max_threads(v: &Value) -> Option<u8> {
-    v.as_u64().map(|n| u8::try_from(n.clamp(1, u64::from(MAX_THREADS))).unwrap_or(MAX_THREADS))
+/// A bot's `maxThreads`: at most 1 to 6 threads at once, or no ceiling (`null` on the wire, `hello.unlimitedThreads`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Threads {
+    AtMost(u8),
+    Unlimited,
 }
 
-/// How many threads a bot with this `maxThreads` may run at once.
-pub fn threads_at_once(max_threads: Option<u8>) -> usize {
-    usize::from(max_threads.unwrap_or(DEFAULT_THREADS))
+impl Threads {
+    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 6; none from a host before the box.
+    pub(in crate::tui) fn parse(v: Option<&Value>) -> Option<Self> {
+        match v? {
+            Value::Null => Some(Self::Unlimited),
+            v => v
+                .as_u64()
+                .map(|n| Self::AtMost(u8::try_from(n.clamp(1, u64::from(MAX_THREADS))).unwrap_or(MAX_THREADS))),
+        }
+    }
+
+    /// Where it sits on the settings' stepper: Unlimited is the step past six.
+    pub fn step(self) -> u8 {
+        match self {
+            Self::AtMost(n) => n,
+            Self::Unlimited => MAX_THREADS + 1,
+        }
+    }
+
+    /// What a step of the settings' stepper stands for.
+    pub fn of_step(step: u8) -> Self {
+        if step > MAX_THREADS { Self::Unlimited } else { Self::AtMost(step) }
+    }
+
+    /// As the host reads it: Unlimited is null.
+    pub fn to_wire(self) -> Value {
+        match self {
+            Self::AtMost(n) => n.into(),
+            Self::Unlimited => Value::Null,
+        }
+    }
+}
+
+/// How many threads a bot with this `maxThreads` may run at once; `None` with no ceiling.
+pub fn threads_at_once(max_threads: Option<Threads>) -> Option<usize> {
+    match max_threads.unwrap_or(Threads::AtMost(DEFAULT_THREADS)) {
+        Threads::AtMost(n) => Some(usize::from(n)),
+        Threads::Unlimited => None,
+    }
 }
 
 fn count(work: &[WorkTask], status: WorkStatus) -> usize {
@@ -202,11 +248,11 @@ pub fn counts(work: &[WorkTask]) -> String {
 
 /// Every thread is busy, so the task first in line can only start now if a thread gives way, and one may. Not one
 /// that follows unfinished work or waits for usage: a freed thread wouldn't start it.
-pub fn can_cut_in(work: &[WorkTask], max_threads: Option<u8>) -> bool {
+pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
     let first = work.iter().find(|i| i.status == WorkStatus::Waiting);
     first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage)))
         && work.iter().any(WorkTask::gives_way)
-        && work.iter().filter(|i| i.takes_seat()).count() >= threads_at_once(max_threads)
+        && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
 /// The Details page's sections of tasks, each in the order its rows show.
@@ -284,6 +330,7 @@ pub fn is_shared(e: &Entry) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::Threads::AtMost;
     use super::*;
     use serde_json::json;
 
@@ -321,15 +368,32 @@ mod tests {
         assert_eq!((c.status, c.ended_at, c.result.as_str()), (WorkStatus::Failed, Some(9), "it could not start"));
         assert!(a.status.live() && !b.status.live() && c.status.ended());
 
-        assert_eq!(max_threads(&Value::Null), None);
+        let parse = |v: Value| Threads::parse(Some(&v));
+        assert_eq!(Threads::parse(None), None, "a host from before the box");
+        assert_eq!(parse(Value::Null), Some(Threads::Unlimited), "no ceiling");
         assert_eq!(
-            (max_threads(&json!(2)), max_threads(&json!(0)), max_threads(&json!(9))),
-            (Some(2), Some(1), Some(6))
+            (parse(json!(2)), parse(json!(0)), parse(json!(9))),
+            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(6)))
         );
-        assert_eq!((threads_at_once(None), threads_at_once(Some(1))), (3, 1), "no maxThreads from the host counts 3");
+        assert_eq!(parse(json!("many")), None);
+        assert_eq!(
+            (threads_at_once(None), threads_at_once(Some(AtMost(1))), threads_at_once(Some(Threads::Unlimited))),
+            (Some(3), Some(1), None),
+            "no maxThreads from the host counts 3"
+        );
         let three = work(&["working", "needsYou", "working", "waiting"]);
-        assert!(can_cut_in(&three, None) && !can_cut_in(&three, Some(4)) && can_cut_in(&three[1..], Some(2)));
+        assert!(
+            can_cut_in(&three, None)
+                && !can_cut_in(&three, Some(AtMost(4)))
+                && can_cut_in(&three[1..], Some(AtMost(2)))
+        );
         assert!(!can_cut_in(&three[..3], None), "nothing waits");
+        assert!(!can_cut_in(&three, Some(Threads::Unlimited)), "no ceiling: never full");
+        assert_eq!(
+            (Threads::Unlimited.step(), AtMost(6).step(), Threads::of_step(7), Threads::of_step(6)),
+            (7, 6, Threads::Unlimited, AtMost(6))
+        );
+        assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
     }
 
     #[test]
@@ -375,12 +439,12 @@ mod tests {
             v["wait"] = json!({"kind": kind});
             v
         };
-        assert!(can_cut_in(&boxed(vec![own(), waits("next")]), Some(1)));
-        assert!(!can_cut_in(&boxed(vec![run(), waits("next")]), Some(1)), "a routine's run never gives way");
-        assert!(can_cut_in(&boxed(vec![run(), own(), waits("next")]), Some(2)));
-        assert!(!can_cut_in(&boxed(vec![own(), waits("after")]), Some(1)), "it follows unfinished work");
-        assert!(!can_cut_in(&boxed(vec![own(), waits("usage")]), Some(1)), "it waits for usage");
-        assert!(!can_cut_in(&boxed(vec![own(), waits("next")]), Some(2)), "a thread is free");
+        assert!(can_cut_in(&boxed(vec![own(), waits("next")]), Some(AtMost(1))));
+        assert!(!can_cut_in(&boxed(vec![run(), waits("next")]), Some(AtMost(1))), "a routine's run never gives way");
+        assert!(can_cut_in(&boxed(vec![run(), own(), waits("next")]), Some(AtMost(2))));
+        assert!(!can_cut_in(&boxed(vec![own(), waits("after")]), Some(AtMost(1))), "it follows unfinished work");
+        assert!(!can_cut_in(&boxed(vec![own(), waits("usage")]), Some(AtMost(1))), "it waits for usage");
+        assert!(!can_cut_in(&boxed(vec![own(), waits("next")]), Some(AtMost(2))), "a thread is free");
         assert!(boxed(vec![waits("next")])[0].open() && !with("done", Value::Null).open());
     }
 

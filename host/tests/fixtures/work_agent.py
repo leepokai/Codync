@@ -33,7 +33,9 @@ What the chat passes on to a working task's thread is a turn of its own unless i
 
 What the user writes to a thread is a turn of its own: it answers `Thread <their words>: <notes>`, where the
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
-and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does.
+and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does. Words of no command (an agent on its own hears
+the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
+does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
@@ -172,9 +174,9 @@ def relayed(text):
     return "Relayed: " + " | ".join(body.strip() or head for head, _, body in parts)
 
 
-def hold(text):
-    """Works until its `release-<name>` file is there, or it is stopped."""
-    name = re.search(r"HOLD:(\w+)", text)
+def hold(text, word="HOLD"):
+    """Works until its `release-<name>` file is there (`<word>:<name>` in `text`), or it is stopped."""
+    name = re.search(word + r":(\w+)", text)
     while name and not pathlib.Path("release-" + name.group(1)).exists() and not cancel.wait(0.01):
         pass
 
@@ -352,7 +354,8 @@ def send_updates(session, updates, after=0):
 
 def thread(text):
     """A thread's turn on what the user wrote to its thread."""
-    words = re.findall(r"^\[Codync: message [^\]]+\]\n([^\n]*)", text, re.M)
+    # An outside app's message (MCP) opens with a line naming the app, before its words.
+    words = re.findall(r"^\[Codync: message [^\]]+\]\n(?:\[Codync: a message from [^\]]+\]\n)?([^\n]*)", text, re.M)
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
@@ -430,8 +433,10 @@ def answer(text, session):
         # so a test can queue more work behind it. No `HOLD:` and this returns at once.
         # A reply turn quotes the request, which may itself say HOLD:. The profile mentions the
         # reply header without a request id, so only a real reply is skipped.
+        # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         if not re.search(r"replied to your message_bot request [0-9a-f]{8}-", text):
             hold(text)
+            hold(text, "PAUSE")
         return "reply: " + text.strip().splitlines()[-1]
     name, rest = command.groups()
     if name == "ADD":
@@ -542,6 +547,9 @@ for line in sys.stdin:
     elif method == "session/set_mode" and HAS_MODES:
         modes[params["sessionId"]] = params["modeId"]
         log("modes.jsonl", {"session": params["sessionId"], "mode": params["modeId"], "inTurn": running > 0})
+        send({"id": message["id"], "result": {}})
+    elif method == "session/set_model":
+        log("models.jsonl", {"session": params["sessionId"], "model": params["modelId"]})
         send({"id": message["id"], "result": {}})
     elif method == "session/close":
         log("closed.jsonl", {"session": params.get("sessionId"), "prompts": prompted})

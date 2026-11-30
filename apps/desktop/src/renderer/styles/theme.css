@@ -27,6 +27,10 @@
   --attention: #936000;
   --code-background: #f4f4f4;
   --added: #2e7d32;
+  /* A pull request's state, on its symbol only (PullChip): GitHub's colors, so it reads at a glance. */
+  --pr-open: #1f883d;
+  --pr-merged: #8250df;
+  --pr-closed: #cf222e;
   --removed: #c62828;
   /* Floating menus and account panel. */
   --panel: #ffffff;
@@ -124,6 +128,9 @@
     --code-background: #111111;
     --attention: #ecaf52;
     --added: #8fd18b;
+    --pr-open: #3fb950;
+    --pr-merged: #a371f7;
+    --pr-closed: #f85149;
     --removed: #f0a7a7;
     --panel: #2d2d2d;
     --chat-agent: #262626;

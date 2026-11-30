@@ -2,6 +2,7 @@
 
 import { checkHostFloor, urgentUpdate } from "../app-versions";
 import { b64url, computerIdFor, fromB64url, randomId, sha256 } from "../auth";
+import * as assistants from "../assistant-clients";
 import { machineFor, nameComputer } from "../cloud-machines";
 import { finishClaim } from "./account";
 import {
@@ -198,9 +199,35 @@ export async function hostState(c: Ctx) {
       createdAt: r.created_at,
       expiresAt: r.expires_at,
     })),
+    // The account's cloud assistant apps, with their addresses (the same on every computer).
+    assistants: owner ? (await assistants.list(c.env, owner.user_id)).map(assistants.assistantView) : [],
     // A cloud computer's name, and its update that can't wait (`remote::managed` on the host installs it at once).
     ...(await cloudFor(c, comp)),
   };
+}
+
+/** `POST /v1/host/assistants/rename {clientId, name}`: any device of the computer's may rename one of the account's
+ * cloud assistants (an account name, not access). Every computer of the account hears of it. */
+export async function hostRenameAssistant(c: Ctx) {
+  const user = await ownerOf(c);
+  const b = body(c);
+  const done = await assistants.rename(c.env, user, str(b, "clientId", 2048), str(b, "name", 200));
+  if (!done.ok) throw new ApiError("conflict", done.error);
+  return { assistant: assistants.assistantView(done.assistant) };
+}
+
+/** `POST /v1/host/assistants/forget {clientId}`: its address stays retired; a later call registers it anew. */
+export async function hostForgetAssistant(c: Ctx) {
+  const user = await ownerOf(c);
+  await assistants.forget(c.env, user, str(body(c), "clientId", 2048));
+  return {};
+}
+
+/** The account of the calling computer: assistants are the account's. */
+async function ownerOf(c: Ctx): Promise<string> {
+  const comp = await host(c);
+  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in a Codync account.");
+  return comp.owner_user_id;
 }
 
 async function cloudFor(c: Ctx, comp: Awaited<ReturnType<typeof host>>) {

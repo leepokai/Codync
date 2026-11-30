@@ -13,7 +13,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics::NetworkStage;
 use crate::hub::Hub;
 use crate::network::Target;
-use crate::network::sessions::Session;
+use crate::network::sessions::{Mail, Session};
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
@@ -266,7 +266,7 @@ fn to_session(hub: &Arc<Hub>, session: &Session, m: &Message, back: &Return) -> 
     }
     // Named with its network while this computer is in several, so the session can answer it.
     let from = hub.network.address_text(&Target { network: back.network.clone(), address: m.from.clone() });
-    super::mailbox::post(hub, session, Some(&m.id), &from, &m.body, m.reply_to.as_deref())?;
+    super::mailbox::post(hub, session, Mail::new(Some(&m.id), &from, &m.body, m.reply_to.as_deref()))?;
     Ok(())
 }
 
@@ -404,7 +404,7 @@ pub(super) fn to_local_session(
     let failed = || crate::analytics::network_session(hub, crate::analytics::SessionAction::AskFailed, to.kind);
     let (entry, heading) =
         open_request(hub, source, &id, &to.address, &to.address, message, session).inspect_err(|_| failed())?;
-    if let Err(error) = super::mailbox::post(hub, to, Some(&id), &from, message, None) {
+    if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
         return Err(fail_request(hub, &id, &entry, error));
     }
@@ -469,6 +469,7 @@ pub(super) fn dropped_unread(hub: &Hub, to: &Session, ids: &[String]) {
 pub(super) fn ask_for_replies(
     hub: &Arc<Hub>,
     asker: &str,
+    mailbox: &str,
     from: &str,
     to: &Target,
     message: &str,
@@ -481,7 +482,7 @@ pub(super) fn ask_for_replies(
     // so the reply record that may push out older ones (and their routes) never outlives its own.
     expire(hub);
     awaits_in_replies(hub, &id, &peer, message, wait_until(hub, to));
-    let reply = super::assistant::Reply::queued(asker, &id, &peer, message);
+    let reply = super::assistant::Reply::queued(asker, mailbox, &id, &peer, &hub.network.address_text(to), message);
     // Refused before the letter goes when there's no room to track its reply.
     if let Err(error) = keep_reply(hub, if offers_bot(hub, to) { reply } else { reply.unlimited() }) {
         hub.waiting.take(&id);
@@ -495,7 +496,7 @@ pub(super) fn ask_for_replies(
             Err(error) => {
                 hub.waiting.take(&request);
                 crate::analytics::network_failed(&hub, NetworkStage::Send);
-                hub.assistant.answered(&request, Err(format!("{error:#}")));
+                super::assistant::answered(&hub, &request, Err(format!("{error:#}")));
             }
         }
     });
@@ -519,6 +520,15 @@ pub(super) fn keep_reply(hub: &Hub, reply: super::assistant::Reply) -> Result<()
         hub.waiting.take(&forgotten);
     }
     Ok(())
+}
+
+/// The computer changed its account: the cloud assistants' requests are forgotten with their waits, so no reply of
+/// the old account's lands in a mailbox of the next one's (`remote::assistants::forget_account`).
+pub fn forget_cloud_requests(hub: &Hub) {
+    let clouds: Vec<String> = hub.network.sessions.clouds(&hub.store).into_iter().map(|s| s.key).collect();
+    for request in hub.assistant.forget(|mailbox| clouds.iter().any(|c| c == mailbox)) {
+        hub.waiting.take(&request);
+    }
 }
 
 /// The answer to letter `id` goes to its asker's replies.
@@ -637,9 +647,9 @@ fn replied(
     let peer = &waiter.peer;
     let ReplyTo::Bot { id: sender, entry } = waiter.to else {
         match status {
-            Some(RequestStatus::Cancelled) => hub.assistant.cancelled(id),
-            Some(RequestStatus::Failed) => hub.assistant.answered(id, Err(body.to_owned())),
-            _ => hub.assistant.answered(id, Ok(truncate(body, MAX_MESSAGE_BYTES))),
+            Some(RequestStatus::Cancelled) => super::assistant::cancelled(hub, id),
+            Some(RequestStatus::Failed) => super::assistant::answered(hub, id, Err(body.to_owned())),
+            _ => super::assistant::answered(hub, id, Ok(truncate(body, MAX_MESSAGE_BYTES))),
         }
         return;
     };

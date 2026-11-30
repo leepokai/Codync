@@ -106,7 +106,7 @@ pub struct Bot {
     /// last day. Its own `status` stays the chat's.
     pub work: Vec<WorkTask>,
     /// The most threads it runs at once; `None` from a host before the box.
-    pub max_threads: Option<u8>,
+    pub max_threads: Option<work::Threads>,
     /// How it stands outside its chat (`bot.outside.status`); `None` from a host before it.
     pub outside: Option<Status>,
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
@@ -334,7 +334,7 @@ impl Bot {
             members: strs(&v["members"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
-            max_threads: work::max_threads(&v["maxThreads"]),
+            max_threads: work::Threads::parse(v.get("maxThreads")),
             thread_worktrees: v["threadWorktrees"].as_bool(),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,

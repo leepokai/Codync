@@ -214,8 +214,10 @@ folder…" keeps doing what the user meant; it shows **Own folder** afterwards a
 - Bot settings, **Workspace** → **Projects**: the list (add with the folder picker and its recent workspaces, remove,
   make default) and the [worktree mode](#worktree-mode) under it when a project is a git repository. **Own folder** is
   no longer a choice; the home path shows read-only with a copy action.
-- New thread (desktop Threads page; phones and TUI once they start threads): the folder chip lists the bot's projects
-  first, then recent, then browse.
+- New thread (desktop Threads page, and built on the phones: `NewThreadView`, `NewThread.kt`; the TUI once it starts
+  threads): the folder chip lists the bot's projects first, then recent, then browse. The phones list the bot's
+  projects and its own folder (without a bot, a folder of its own), then **Browse other folders**, the folder picker
+  with the computer's recent folders.
 - Desktop, iPhone, Android, terminal UI; user manual (`web/content/docs/bots.mdx` "Workspace", `working-folders`,
   `conversations.mdx`), and the site's mockups of bot settings.
 

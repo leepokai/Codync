@@ -368,7 +368,7 @@ pub(crate) mod tests {
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
-            max_threads: 3,
+            max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             lead: false,
             created_at: 0,

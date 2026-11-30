@@ -3,6 +3,7 @@
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
 import { fill } from './fill.ts'
+import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import type { Entry } from './models'
 import { isTold } from './threads.ts'
 
@@ -16,6 +17,13 @@ const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage'] satisfies 
 export const MAX_THREADS = 6
 /** How many a bot runs at once unless the user changed it: what a client counts with when the host names none. */
 export const DEFAULT_THREADS = 3
+/** A bot's `maxThreads`: 1 to 6, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
+ * before the box. */
+export type MaxThreads = number | 'unlimited' | null
+/** The editor's stepper runs 1 to 6, then Unlimited one step past (a draft's `null`) on a host that has it. */
+export const UNLIMITED_STEP = MAX_THREADS + 1
+export const threadsStep = (draft: number | null) => draft ?? UNLIMITED_STEP
+export const threadsOfStep = (step: number) => (step > MAX_THREADS ? null : step)
 
 /** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, or the agent's usage limit. */
 export interface WorkWait {
@@ -67,9 +75,24 @@ export interface WorkTask {
   seat: boolean | null
   /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
   runsOn: string | null
+  /** The outside app that started it over MCP (the name the user gave it); null for any other, and from an older host. */
+  startedBy?: string | null
   /** What its thread's agent runs in the background (a command, a workflow, a monitor), oldest first: the task waits
    * on it. Empty from an older host, and for an agent that doesn't say. */
   background: BackgroundTask[]
+  /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
+  pr: PullRequest | null
+  /** The model its thread runs on with that model's settings (for a waiting task, the one it will start on), which
+   * `setThreadModel` switches; undefined from a host before it (`hello.threadModel`). */
+  model?: ThreadModel
+  /** Its agent's login profile; undefined for the default login, and from an older host. */
+  loginProfile?: string
+}
+
+/** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
+export interface ThreadModel {
+  id: string | null
+  options: Record<string, string>
 }
 
 /** A piece of work a thread's agent reports running in the background. */
@@ -81,6 +104,10 @@ export interface BackgroundTask {
   activity: string | null
   startedAt: number
 }
+
+/** "Started by <app> (MCP)" for a thread an outside app started, else null. */
+export const startedByLine = (task: WorkTask, tr: Translate): string | null =>
+  task.startedBy ? tr('Started by {name} (MCP)').replace('{name}', task.startedBy) : null
 
 /** The agent a task's thread runs on, or will: its own, else the one it was started on, else its bot's (none for the
  * box of threads without a bot). */
@@ -99,14 +126,14 @@ export interface ThreadSetup {
   cwd?: string
   /** In a git project: its own worktree or the project itself; left out, the bot's worktree mode decides. */
   place?: ThreadPlace
-  model?: { id: string | null; options: Record<string, string> }
+  model?: ThreadModel
   approval?: { permission: string; mode: string | null }
   /** A thread opened beside a workflow to build it by talking: its workflow tools reach that one only. */
   workflow?: string
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'background'>> & { background?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -136,10 +163,22 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           talkFiles: t.talkFiles ?? false,
           seat: typeof t.seat === 'boolean' ? t.seat : null,
           runsOn: typeof t.runsOn === 'string' && t.runsOn ? t.runsOn : null,
+          ...(typeof t.startedBy?.label === 'string' && t.startedBy.label ? { startedBy: t.startedBy.label } : {}),
           background: normalizeBackground(t.background),
+          pr: normalizePullRequest(t.pr),
+          // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
+          ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
+          ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
         }]
       : [],
   )
+}
+
+/** A work row's `model`, a setting that isn't text left out. */
+function normalizeModel(raw: object): ThreadModel {
+  const { id, options } = raw as { id?: unknown; options?: unknown }
+  const entries = options && typeof options === 'object' ? Object.entries(options).filter((e): e is [string, string] => typeof e[1] === 'string') : []
+  return { id: typeof id === 'string' && id ? id : null, options: Object.fromEntries(entries) }
 }
 
 function normalizeBackground(raw: unknown): BackgroundTask[] {
@@ -167,9 +206,12 @@ export function backgroundLabel(task: WorkTask): { text: string; since: number }
   return { text, since: first.startedAt }
 }
 
-/** `bot.maxThreads`, within 1 to 6; null from a host before the box. */
-export const normalizeMaxThreads = (raw: unknown): number | null =>
-  typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
+/** `bot.maxThreads`, within 1 to 6, or `unlimited` for `null`; null from a host before the box (no field). */
+export const normalizeMaxThreads = (raw: unknown): MaxThreads =>
+  raw === null ? 'unlimited' : typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
+
+/** `maxThreads` as the host sends it, which `normalizeMaxThreads` reads back: null for `unlimited`, no field for none. */
+export const wireMaxThreads = (maxThreads: MaxThreads) => (maxThreads === 'unlimited' ? null : (maxThreads ?? undefined))
 
 /** A thread has it: working, or waiting on the user's approval. */
 export const isLive = (task: WorkTask) => task.status === 'working' || task.status === 'needsYou'
@@ -298,8 +340,9 @@ export interface WorkSections {
   threads: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
-  /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered). */
-  atOnce: number
+  /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered); null with
+   * no ceiling (`2 / ∞`, no Free rows). */
+  atOnce: number | null
   /** The threads not in use, a `Free` row each. */
   free: number
   /** The event box, what waits for a thread: waiting tasks in the order they will be taken. */
@@ -308,16 +351,16 @@ export interface WorkSections {
   recent: WorkTask[]
 }
 
-export function workSections(work: WorkTask[], maxThreads: number | null): WorkSections {
+export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSections {
   const of = (status: WorkStatus) => work.filter((t) => t.status === status)
   const threads = [...of('needsYou'), ...of('working')]
-  const atOnce = maxThreads ?? DEFAULT_THREADS
+  const atOnce = maxThreads === 'unlimited' ? null : (maxThreads ?? DEFAULT_THREADS)
   const inUse = work.filter(takesSeat).length
   return {
     threads,
     inUse,
     atOnce,
-    free: Math.max(0, atOnce - inUse),
+    free: atOnce === null ? 0 : Math.max(0, atOnce - inUse),
     box: of('waiting'),
     recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
   }
@@ -438,10 +481,11 @@ export const givesWay = (task: WorkTask) => isLive(task) && task.source === null
 
 /** Every seat is taken, so the task first in line can only start now if a thread gives way, and one may. Not one that
  * follows unfinished work or waits for usage: a freed thread wouldn't start it. */
-export function canCutIn(work: WorkTask[], maxThreads: number | null): boolean {
+export function canCutIn(work: WorkTask[], maxThreads: MaxThreads): boolean {
   const first = work.find((t) => t.status === 'waiting')
   const held = first?.wait?.kind === 'after' || first?.wait?.kind === 'usage'
-  return !!first && !held && work.some(givesWay) && work.filter(takesSeat).length >= (maxThreads ?? DEFAULT_THREADS)
+  const full = maxThreads !== 'unlimited' && work.filter(takesSeat).length >= (maxThreads ?? DEFAULT_THREADS)
+  return !!first && !held && work.some(givesWay) && full
 }
 
 /** A card of a thread's waiting in the chat for the user: an approval, a choice, or a sign-in its agent needs. */

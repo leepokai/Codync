@@ -124,6 +124,8 @@ pub struct Hub {
     pub ceilings: crate::chat::team::Ceilings,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
+    /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
+    pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
     /// Pause transactions and prompt admission (see [`pause`]).
     pub pause: Pause,
@@ -205,6 +207,7 @@ impl Hub {
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
             team_writes: crate::chat::manage::Writes::default(),
+            control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             pause: Pause::default(),
             groups: crate::chat::group::Rooms::default(),

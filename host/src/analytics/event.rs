@@ -126,6 +126,9 @@ pub enum Event {
     /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
     /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
     WorkHeld,
+    /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
+    /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
+    ThreadPrChecked,
     /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
     /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
     ThreadBackground,
@@ -145,8 +148,14 @@ pub enum Event {
     ThreadsDeleted,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
+    McpClientCreated,
+    McpClientRevoked,
+    McpCall,
+    McpThreadLaunched,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
+    /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
+    ThreadModelSwitched,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -258,6 +267,10 @@ pub enum Event {
     ApprovalsSyncFailed,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
+    /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
+    AssistantClient,
+    /// A cloud assistant or a session here called one of the Codync tools (`assistant_tool`: the tool and how it went).
+    AssistantTool,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
     /// Error tracking (`errors`): a panic or an uncaught error.
@@ -347,6 +360,7 @@ impl Event {
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::WorkHeld => "work_held",
+            Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::WorkTold => "work_told",
@@ -356,7 +370,12 @@ impl Event {
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
+            Self::McpClientCreated => "mcp_client_created",
+            Self::McpClientRevoked => "mcp_client_revoked",
+            Self::McpCall => "mcp_call",
+            Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
+            Self::ThreadModelSwitched => "thread_model_switched",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -422,6 +441,8 @@ impl Event {
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
+            Self::AssistantClient => "assistant_client",
+            Self::AssistantTool => "assistant_tool",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",
         }

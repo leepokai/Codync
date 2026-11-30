@@ -12,6 +12,39 @@ public struct NetworkView: Codable, Hashable, Sendable {
     public var assistantsAvailable: Bool?
     /// This computer's coding agents' sessions with a Network address; hosts before them send none.
     public var sessions: [Session]?
+    /// The account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer; hosts before them send none.
+    public var cloudAssistants: [CloudAssistant]?
+
+    /// One of the account's cloud assistant apps, with its address on the account.
+    public struct CloudAssistant: Codable, Hashable, Sendable, Identifiable {
+        /// Its OAuth client, as the cloud names it.
+        public var clientId: String
+        /// Its address name: `chatgpt` is `chatgpt@cloud`.
+        public var address: String
+        /// Its name, always shown beside its domain (the label is its own claim, the domain isn't).
+        public var label: String
+        public var domain: String?
+        /// Its last call (Unix ms).
+        public var lastSeenAt: Double?
+        /// Letters waiting for it on this computer (a count, never their text); hosts before mailboxes send none.
+        public var unread: Int?
+
+        public var id: String { clientId }
+
+        public init(clientId: String, address: String, label: String, domain: String?, lastSeenAt: Double? = nil, unread: Int? = nil) {
+            self.clientId = clientId
+            self.address = address
+            self.label = label
+            self.domain = domain
+            self.lastSeenAt = lastSeenAt
+            self.unread = unread
+        }
+
+        /// Under its name: its address and the domain it comes from.
+        public var detail: String {
+            ["\(address)@cloud", domain].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
 
     /// A coding agent's session on the computer (`codync-host mcp network`). `kind` and `tier` stay
     /// strings: a newer host may send ones this app doesn't know.
@@ -164,8 +197,10 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var name: String
     }
 
-    /// Worth showing: in a network, cloud assistants can reach this computer's bots, or it has coding agents' sessions.
+    /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions, or
+    /// the account has cloud assistant apps.
     public var hasContent: Bool {
         joined || (assistantsAvailable == true && assistants == true) || !(sessions ?? []).isEmpty
+            || !(cloudAssistants ?? []).isEmpty
     }
 }

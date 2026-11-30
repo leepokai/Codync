@@ -206,6 +206,16 @@ public extension HostClient {
     /// The computer's network, read-only (hosts before it: "unknown method").
     func networkView() async throws -> NetworkView { try await call("networkView") }
 
+    /// Gives one of the account's cloud assistants the address `name` makes, on every computer. A name, not access.
+    func renameAssistant(clientId: String, name: String) async throws {
+        let _: Empty = try await call("renameAssistant", ["clientId": clientId, "name": name])
+    }
+
+    /// Takes one of the account's cloud assistants off the account; its address is never used again.
+    func forgetAssistant(clientId: String) async throws {
+        let _: Empty = try await call("forgetAssistant", ["clientId": clientId])
+    }
+
     /// Updates a computer that's behind this app to the latest release (`Hello.canUpdate`).
     func installHostUpdate() async throws {
         let _: Empty = try await call("installHostUpdate")
@@ -238,6 +248,11 @@ public extension HostClient {
         struct Res: Decodable { var entries: [Entry] }
         let res: Res = try await call("threadEntries", ["botId": botId, "threadId": threadId])
         return res.entries
+    }
+
+    /// Asks the computer to look a shown thread's pull request up again; it comes in the bot's `work[].pr`.
+    func refreshThreadPr(botId: String, threadId: String) async throws -> ShownPull {
+        try await call("refreshThreadPr", ["botId": botId, "threadId": threadId], timeout: 60)
     }
 
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
@@ -319,6 +334,12 @@ public extension HostClient {
         struct Res: Decodable { var botId: String; var taskId: String }
         let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup))
         return (res.botId, res.taskId)
+    }
+
+    /// Puts `botId`'s task `taskId` on `model`: its thread runs on it from its next turn, its bot's setup stays.
+    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var model: ThreadSetup.Model }
+        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId, model: model))
     }
 
     /// The chat read; a no-op when nothing there is unread.

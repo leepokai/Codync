@@ -9,3 +9,12 @@ import Testing
     #expect(WrapLayout.split(Array(repeating: 48, count: 3), spacing: 6, width: 362) == [0..<3])
     #expect(WrapLayout.split([], spacing: 6, width: 362).isEmpty)
 }
+
+@Test func greedyWrapLayoutFillsEachLineBeforeStartingTheNext() {
+    // Repeat's chips on a narrow row: as many as fit, left to right, the rest on the next line.
+    #expect(WrapLayout.lines([60, 50, 80, 70, 70], spacing: 6, width: 210) == [0..<3, 3..<5])
+    #expect(WrapLayout.lines([60, 50], spacing: 6, width: 200) == [0..<2])
+    // One wider than the line still gets a line of its own.
+    #expect(WrapLayout.lines([250, 40], spacing: 6, width: 200) == [0..<1, 1..<2])
+    #expect(WrapLayout.lines([], spacing: 6, width: 200).isEmpty)
+}

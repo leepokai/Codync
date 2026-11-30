@@ -15,27 +15,24 @@ struct RoutineWebhookPanel: View {
     @State private var rotating = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if let webhook {
-                Field(webhook.url == nil ? "Local URL" : "URL") {
-                    value(webhook.url ?? webhook.localUrl, copy: "url")
-                }
-                Field("Key") {
-                    value(showKey ? webhook.key : String(repeating: "•", count: 16), copy: "key") {
-                        IconButton(showKey ? "Hide key" : "Show key", systemImage: showKey ? "eye.slash" : "eye") {
-                            withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { showKey.toggle() }
-                        }
-                        IconButton("Replace key", systemImage: "arrow.triangle.2.circlepath") { confirmRotate = true }
-                            .disabled(rotating || model.isOffline)
+                value(webhook.url == nil ? "Local URL" : "URL", webhook.url ?? webhook.localUrl, copy: "url")
+                Hairline()
+                value("Key", showKey ? webhook.key : String(repeating: "•", count: 16), copy: "key") {
+                    IconButton(showKey ? "Hide key" : "Show key", systemImage: showKey ? "eye.slash" : "eye") {
+                        withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { showKey.toggle() }
                     }
+                    IconButton("Replace key", systemImage: "arrow.triangle.2.circlepath") { confirmRotate = true }
+                        .disabled(rotating || model.isOffline)
                 }
-                Text(note(webhook))
-                    .font(.caption).foregroundStyle(Palette.secondary).padding(.leading, 4)
+                Text(L10n.tr(note(webhook)))
+                    .font(.caption).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let error {
-                Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).padding(.leading, 4)
+                Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger)
             } else {
-                Text(L10n.tr("Loading webhook…")).font(.caption).foregroundStyle(Palette.secondary).padding(.leading, 4)
+                Text(L10n.tr("Loading webhook…")).font(.caption).foregroundStyle(Palette.secondary)
             }
         }
         .task(id: routineId) { await load(rotate: false) }
@@ -55,15 +52,19 @@ struct RoutineWebhookPanel: View {
             + "Deliveries wait up to 72 hours while this computer is off. They pass through the Codync cloud, which can read them."
     }
 
-    /// A selectable monospaced value with a copy button, plus any extra buttons.
-    private func value(_ text: String, copy: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(text)
-                .font(.callout.monospaced())
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    /// A row of the trigger's group: its label over the selectable monospaced value, then its buttons and copy.
+    private func value(_ label: String, _ text: String, copy: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.tr(label)).font(.caption).foregroundStyle(Palette.tertiary)
+                Text(text)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             extra()
             IconButton(copied == copy ? "Copied" : "Copy", systemImage: copied == copy ? "checkmark" : "doc.on.doc") {
                 guard let webhook else { return }
@@ -71,10 +72,7 @@ struct RoutineWebhookPanel: View {
                 withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { copied = copy }
             }
         }
-        .padding(.vertical, 8)
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.trailing, -8)
     }
 
     private func load(rotate: Bool) async {

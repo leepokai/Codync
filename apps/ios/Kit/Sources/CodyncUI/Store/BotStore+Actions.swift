@@ -547,6 +547,13 @@ extension BotStore {
         usageOrderSending = nil
     }
 
+    /// Asks the computer to look a shown thread's pull request up again (it keeps to once a minute); a computer
+    /// from before pull requests doesn't know the call, and nothing changes.
+    public func refreshThreadPr(_ botId: String, thread: String) async -> ShownPull? {
+        guard !retired, let client else { return nil }
+        return try? await client.refreshThreadPr(botId: botId, threadId: thread)
+    }
+
     public func refreshUsage() async {
         guard !retired, let client else { return }
         if let u = try? await client.usage(refresh: true), !Task.isCancelled { setUsage(u) }
@@ -557,6 +564,43 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Renames one of the account's cloud assistants; the network is read again.
+    public func renameAssistant(_ clientId: String, name: String) async {
+        await attempt { client in
+            try await client.renameAssistant(clientId: clientId, name: name)
+            await refreshNetwork()
+        }
+    }
+
+    /// Forgets one of the account's cloud assistants; the network is read again.
+    public func forgetAssistant(_ clientId: String) async {
+        await attempt { client in
+            try await client.forgetAssistant(clientId: clientId)
+            await refreshNetwork()
+        }
+    }
+
+    /// Reads the apps given MCP access again (the sheet opening). A failure shows in the dialog and keeps the list.
+    public func loadMcpApps() async {
+        await attempt { try await readMcpApps($0) }
+    }
+
+    /// Its token stops working right away; the list is read again.
+    public func revokeMcpApp(_ id: String) async {
+        await attempt { client in
+            try await client.revokeMcpApp(id: id)
+            try await readMcpApps(client)
+        }
+    }
+
+    /// Only the newest read shows: one started before a revoke that answers after it never brings the app back.
+    private func readMcpApps(_ client: HostClient) async throws {
+        mcpAppsRead += 1
+        let read = mcpAppsRead
+        let apps = try await client.mcpApps().active
+        if read == mcpAppsRead { mcpApps = apps }
     }
 
     public func loadOlder(_ botId: String) async {

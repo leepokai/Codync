@@ -43,9 +43,11 @@ computer is the permission.
 The iPhone and Android apps read the network from the event stream's hello and through `networkView` (allowed for
 paired devices over the encrypted channel): the computers with their roles, presence and offered bots, and whether
 cloud assistants are on (`assistants`) and can reach the computer at all (`assistantsAvailable`: it's in a Codync
-account). Never an invite or the recovery code. The **Network** row on the computer's card in Manage computers (and its long-press menu) opens it; it's
-hidden when the host is older (no `network` in the hello) or the computer is neither in a network nor has cloud
-assistants on that can reach it.
+account), its coding agents' sessions (`sessions`) and the account's cloud assistant apps (`cloudAssistants`, which
+phones may rename or forget through `renameAssistant` / `forgetAssistant`; none while the account's cloud can't be
+reached). Never an invite or the recovery code. The **Network** row on the computer's card in Manage computers (and its long-press menu) opens it; it's
+hidden when the host is older (no `network` in the hello) or the computer is in no network, has no cloud assistants
+on that can reach it, no coding agents' sessions and no cloud assistant apps on the account.
 
 **Live**: the node ticks a change hook (`Node::changes`, a `watch` channel) when members, roles, names, presence or
 offered agents change; the host sends a `network` event (`{"type":"network","network": <networkView>}`) to every
@@ -152,8 +154,9 @@ that was off learns of a removal.
   `codync-host mcp network` (stdio MCP, local API `agentCall`, loopback only; [sessions](#coding-agents-sessions)).
   They get the cloud assistant's tools (`chat/team/assistant.rs`) under their address ("Message from api-claude (this
   computer)"), with their own replies and no cloud switch or per-bot cloud scope; letters elsewhere are sent as
-  `<address>@<computer>`. They also get `whoami`, `set_name` and `check_inbox` (`chat/team/mailbox.rs`). Added by
-  `codync-host network setup` (below).
+  `<address>@<computer>`. They also get `whoami`, `set_name` and `check_inbox` (`chat/team/mailbox.rs`), and the
+  thread, routine and workflow tools of [MCP access](mcp-access.md), at the computer's level for sessions here, or
+  as an app when started with its token (`--token`, `CODYNC_MCP_TOKEN`). Added by `codync-host network setup` (below).
 - Agents that aren't Codync bots use the same letters: the standalone `codync-network` daemon offers Claude Code
   sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README. It keeps its own key in
   `~/.codync-network` (the host's are `~/.codync/network` and `network-…`, one per network), so beside a host it is a computer of its own.
@@ -180,7 +183,11 @@ that was off learns of a removal.
   another session lists it, never stored. Display only.
 - **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `message_bot` to a session's address leaves a letter;
   `check_inbox` (`waitSecs` up to 50) returns them, each inside a random boundary with a note that they aren't the
-  user's words, and counts them read. Every tool result carries `you` (the address) and, with mail waiting,
+  user's words, with a `cursor`; they stay until the session's MCP server, once it wrote the result, acknowledges the
+  read (`ack_inbox`, `network/sessions/inbox.rs`). A read never acknowledged (the agent was gone) comes back once,
+  marked `again`, and goes a day later. Bots' replies to the session's own requests are letters too (`status`,
+  `replyTo` = the request); `read_replies` is a deprecated alias. A session may also write to the account's cloud
+  assistants (`chatgpt@cloud`, [mailboxes](cloud-assistants.md#mailboxes)), whose answers come to its inbox. Every tool result carries `you` (the address) and, with mail waiting,
   `unread` (a count, never text). The tier is `pull`, `turn` once its agent runs our hook, or `push` once its MCP server waits (below); it only rises.
 - **Turn tier** (`codync-host network hook <codex|copilot|grok>`, local API `networkHook`, loopback only): the
   agent's `PostToolUse` and `Stop` hooks run it with the hook's JSON on stdin (`hook_event_name`, `session_id`,
@@ -351,7 +358,7 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 - Shared networks (other people's computers): rules are per network, but which bots are offered is one switch per
   bot for all networks; a per-network list of offered bots comes with networks shared with other people.
 - Bots can't reach Claude Code or Codex sessions on another computer through the host (the standalone daemon can);
-  those sessions reach the bots with `codync-host mcp network`, and the replies wait for `read_replies`.
+  those sessions reach the bots with `codync-host mcp network`, and the replies wait in their inbox (`check_inbox`).
 - Each computer's share of the roster is capped (256 entries) and keeps its oldest: an owner or admin that has
   made 256 admissions, promotions and removals can't make more. Hellos sending changes since the last one, instead
   of the whole roster, would lift the cap.

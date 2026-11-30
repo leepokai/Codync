@@ -54,7 +54,7 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, Folder, MAX_THREADS, Sections, Source, WorkStatus, WorkTask, can_cut_in, counts, is_shared,
+    Background, Folder, MAX_THREADS, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared,
     threads_at_once, word,
 };
 
@@ -200,6 +200,8 @@ pub struct App {
     pub projects: bool,
     /// `hello.worktreeFill`: a git project's shared folders are linked into each new worktree (`sharedFolders`).
     pub worktree_fill: bool,
+    /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
+    pub unlimited_threads: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -282,6 +284,7 @@ impl App {
             routine_folder: false,
             projects: false,
             worktree_fill: false,
+            unlimited_threads: false,
             seen: analytics::Seen::default(),
         }
     }
@@ -470,7 +473,7 @@ impl App {
         }
     }
 
-    /// Drops expired toasts and keeps the viewed bot marked read.
+    /// Drops expired toasts, keeps the viewed bot marked read and the shown thread's pull request fresh.
     pub fn tick(&mut self) {
         if self.selected.is_none()
             && let Some(id) = self.roster().first().map(|b| b.id.clone())
@@ -495,6 +498,7 @@ impl App {
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }
+        self.refresh_shown_thread_pr();
     }
 
     fn load_history(&mut self) {

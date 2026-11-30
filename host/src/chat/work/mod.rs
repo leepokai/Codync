@@ -22,15 +22,18 @@ pub mod archive;
 pub mod ask;
 pub mod ask_chat;
 mod dispatch;
+pub mod external;
 mod fill;
 pub mod plain;
 mod prompts;
+pub mod pull;
 mod recall;
 mod sources;
 mod steer;
 mod sweep;
 mod tasks;
 mod thread;
+mod thread_model;
 mod tools;
 mod watch;
 mod worktree;
@@ -41,8 +44,11 @@ pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routin
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
-pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
+pub use tasks::{
+    Approval, Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+};
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
+pub use thread_model::set_model as set_thread_model;
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -177,6 +183,8 @@ pub struct Work {
     asks: Mutex<HashMap<String, ask::Pending>>,
     /// Thread → its question to its bot that waits for the answer (`ask_chat`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Thread → its pull request's last look (`pull`).
+    pulls: pull::Looks,
 }
 
 impl Work {
@@ -482,6 +490,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         }
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
+    // Its turn may have opened or changed a pull request.
+    pull::refresh(hub, bot, &cfg.id, pull::TURN_EVERY);
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => next(hub),

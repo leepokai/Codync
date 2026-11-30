@@ -133,6 +133,83 @@ pub enum SessionAction {
     WakeLimited,
     /// Its MCP server couldn't write a notice to it (its inbox socket didn't take it).
     PushFailed,
+    /// A read it was given was acknowledged (its MCP server wrote it, or the cloud passed the cursor back).
+    Acked,
+    /// Letters a read returned without an acknowledgment came back once more.
+    Redelivered,
+    /// A bot's reply to its request couldn't become a letter: its mailbox went meanwhile (`kind` `other`), or saving
+    /// the letter failed.
+    ReplyLost,
+}
+
+/// What happened to one of the account's cloud assistant apps (`remote::assistants`).
+#[derive(Clone, Copy)]
+pub enum AssistantAction {
+    /// This computer first saw it in the account.
+    Registered,
+    /// A device renamed it here.
+    Renamed,
+    /// A device forgot it here.
+    Forgotten,
+}
+
+/// The app's family, never its address or label; a rename or forget that failed (`error`) reports its category:
+/// `taken` (the name was refused: taken, retired or without letters), `no_account`, `refused` (another cloud refusal) or `other` (the cloud
+/// off or unreachable).
+pub fn assistant_client(
+    hub: &Hub,
+    action: AssistantAction,
+    family: crate::remote::assistants::AssistantFamily,
+    error: Option<&anyhow::Error>,
+) {
+    use crate::remote::assistants::AssistantFamily;
+    let action = match action {
+        AssistantAction::Registered => "registered",
+        AssistantAction::Renamed => "renamed",
+        AssistantAction::Forgotten => "forgotten",
+    };
+    let family = match family {
+        AssistantFamily::Chatgpt => "chatgpt",
+        AssistantFamily::Claude => "claude",
+        AssistantFamily::Grok => "grok",
+        AssistantFamily::Other => "other",
+    };
+    let mut p = Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]);
+    if let Some(error) = error {
+        let category = match error.downcast_ref::<crate::remote::cloud::CloudError>().map(|e| e.code.as_str()) {
+            Some("conflict") => "taken",
+            Some("forbidden") => "no_account",
+            Some(_) => "refused",
+            None => "other",
+        };
+        p.insert("outcome".into(), "failed".into());
+        p.insert("error".into(), category.into());
+    }
+    capture(hub, Event::AssistantClient, p);
+}
+
+/// Who called a Codync tool (`assistant_tool`).
+#[derive(Clone, Copy)]
+pub enum ToolCaller {
+    Cloud,
+    Session,
+}
+
+/// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
+/// and `ok` or `failed`. Tracks `read_replies` against `check_inbox` for its removal.
+pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
+    let known =
+        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let caller = match caller {
+        ToolCaller::Cloud => "cloud",
+        ToolCaller::Session => "session",
+    };
+    let p = Map::from_iter([
+        ("tool".into(), (if known { tool } else { "unknown" }).into()),
+        ("caller".into(), caller.into()),
+        ("outcome".into(), (if ok { "ok" } else { "failed" }).into()),
+    ]);
+    capture(hub, Event::AssistantTool, p);
 }
 
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
@@ -152,6 +229,9 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::Pushed => "pushed",
         SessionAction::WakeLimited => "wake_limited",
         SessionAction::PushFailed => "push_failed",
+        SessionAction::Acked => "acked",
+        SessionAction::Redelivered => "redelivered",
+        SessionAction::ReplyLost => "reply_lost",
     };
     capture(
         hub,

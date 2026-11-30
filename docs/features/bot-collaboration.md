@@ -13,8 +13,14 @@ The host records each exchange as one notice in both chats. Every client shows i
 When this computer is in a network with the user's other computers, `list_bots` also lists their bots (ids
 `name@computer`) and `message_bot` reaches them: the request travels as a letter, runs in that bot's chat on its
 computer, and the reply comes back as the same reply turn. `list_bots` takes `query`, `computer`, `online`, `kind`
-(`codync`, `claude-code`, `codex`, `terminal`, `other`), `limit` and `cursor`. Notices for such an exchange carry
+(`codync`, `claude-code`, `codex`, `terminal`, `cloud`, `other`), `limit` and `cursor`. Notices for such an exchange carry
 `botMessage.peerName`. Setup, roles and limits: [codync-network](codync-network.md).
+
+`list_bots` also lists the account's cloud assistants (`chatgpt@cloud`, kind `cloud`). `message_bot` to one leaves a
+letter in its mailbox on this computer (never crossing to other computers), and its answer comes back as the same
+reply turn. A bare name resolves to a bot here, then a session here, then a cloud assistant here, and only then to a
+bot on another computer; `x@cloud` and `name@computer` are never ambiguous:
+[mailboxes](cloud-assistants.md#mailboxes).
 
 ## Notice data
 

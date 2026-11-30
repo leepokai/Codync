@@ -63,4 +63,7 @@ export const network = {
     changing(store, () => call(store, 'networkRemove', { network, computer, cascade })),
   recover: (store: BotStore, network: string, code: string) => changing(store, () => call(store, 'networkRecover', { network, code: code.trim() })),
   setRules: (store: BotStore, network: string, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network, rules })),
+  /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
+  renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
+  forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),
 }

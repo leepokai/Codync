@@ -31,6 +31,31 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
 @Suite struct WorkTaskTests {
     // MARK: the wire
 
+    @Test func aThreadsPullRequestReadsAsSentAndOneItCantReadIsNone() throws {
+        let work = try bot(#","work":[{"id":"a","title":"A","status":"done","pr":{"number":684,"url":"https://github.com/o/r/pull/684","state":"merged","checks":"passing","review":"approved"}},{"id":"b","title":"B","status":"done","pr":{"number":7,"url":"https://github.com/o/r/pull/7","state":"draft","checks":"weird"}},{"id":"c","title":"C","status":"done","pr":{"number":8,"url":"javascript:x","state":"open"}},{"id":"d","title":"D","status":"done","pr":{"number":9,"url":"https://github.com/o/r/pull/9","state":"reopened"}},{"id":"e","title":"E","status":"done"}]"#).work
+        let url = try #require(URL(string: "https://github.com/o/r/pull/684"))
+        #expect(work[0].pr == PullRequest(number: 684, url: url, state: .merged, checks: .passing, review: .approved))
+        #expect(work[1].pr?.state == .draft)
+        #expect(work[1].pr?.checks == nil, "checks it doesn't know read as none")
+        #expect(work.dropFirst(2).allSatisfy { $0.pr == nil }, "a link that isn't https, an unknown state and an older host: none")
+        #expect(work.count == 5, "the task itself still reads")
+    }
+
+    @Test func refreshThreadPrsAnswerGivesThePullRequestOrNone() throws {
+        let answer = { (json: String) in try JSONDecoder().decode(ShownPull.self, from: Data(json.utf8)) }
+        #expect(try answer(#"{"pr":{"number":3,"url":"https://github.com/o/r/pull/3","state":"closed"}}"#).pr?.state == .closed)
+        #expect(try answer(#"{"pr":null}"#).pr == nil)
+        #expect(try answer(#"{"pr":{"number":3,"url":"http://x","state":"open"}}"#).pr == nil, "one it can't read is none")
+    }
+
+    @Test func aPullRequestsLabelNamesItsStateChecksAndReview() throws {
+        let url = try #require(URL(string: "https://github.com/o/r/pull/7"))
+        let pr = PullRequest(number: 7, url: url, state: .open, checks: .failing, review: .changesRequested)
+        #expect(pr.label(english) == "Pull request #7, In review, Checks failing, Changes requested")
+        #expect(pr.label(traditional) == "PR #7，審查中, 檢查失敗, 需要修改")
+        #expect(PullRequest(number: 8, url: url, state: .merged).label(english) == "Pull request #8, Merged")
+    }
+
     @Test func aThreadsBackgroundWorkReadsAsSentAndItsCapsuleSaysWhatRuns() throws {
         let work = try bot(#","work":[{"id":"t","title":"Review","status":"working","background":[{"id":"w1","kind":"workflow","name":"after-change","activity":"Review: diff","startedAt":7},{"id":"b1","kind":"future","name":"npm test","startedAt":9},{"name":"no id"}]},{"id":"o","title":"Old","status":"working"}]"#).work
         #expect(work[0].background == [
@@ -65,6 +90,15 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(owner.work[1].agent(of: plain) == nil, "the box of threads without a bot has no agent of its own")
     }
 
+    @Test func aThreadAnOutsideAppStartedSaysWhichOne() throws {
+        let work = try bot(#","work":[{"id":"a","status":"working","startedBy":{"label":"Cursor","client":"c1","level":"ask"}},{"id":"b","status":"working","startedBy":{"label":""}},{"id":"c","status":"working"}]"#).work
+        #expect(work.map(\.startedBy?.label) == ["Cursor", nil, nil])
+        #expect(work[0].startedByLine(english) == "Started by Cursor (MCP)")
+        #expect(work[2].startedByLine(english) == nil, "the user's own thread says nothing")
+        let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(work[0]))
+        #expect(copy.startedBy?.label == "Cursor", "it survives this app's own copy")
+    }
+
     @Test func aTaskSaysWhetherItWorksInItsOwnFolder() throws {
         let owner = try bot(#","work":[{"id":"o","status":"working","folder":"/h/.codync/threads/1","ownFolder":true},{"id":"p","status":"working","folder":"/h/p"}]"#)
         #expect(owner.work.map(\.ownFolder) == [true, false], "an older host sends no flag")
@@ -93,9 +127,10 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     @Test func aBotSaysHowManyThreadsRunAtOnce() throws {
         #expect(try bot(#","maxThreads":4"#).maxThreads == 4)
         #expect(try bot(#","maxThreads":"many""#).maxThreads == nil)
-        #expect(try bot(#","maxThreads":null"#).maxThreads == nil)
+        // Null is no ceiling (`hello.unlimitedThreads`), never a host without the box (no field).
+        #expect(try bot(#","maxThreads":null"#).maxThreads == .unlimited)
         // Out of range reads as the nearest the setting allows.
-        #expect(try bot(#","maxThreads":0"#).maxThreads == 1)
+        #expect(try bot(#","maxThreads":-2"#).maxThreads == 1)
         #expect(try bot(#","maxThreads":40"#).maxThreads == 6)
     }
 
@@ -112,6 +147,28 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         // A host without the box is never sent one.
         let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(""))))) as? [String: Any]
         #expect(old?["maxThreads"] == nil)
+        // No ceiling goes back as null, never as the number the draft holds for it.
+        let unlimited = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(#","maxThreads":null"#))))) as? [String: Any]
+        #expect(unlimited?.keys.contains("maxThreads") == true && unlimited?["maxThreads"] is NSNull)
+        // A template (and a new bot) goes the same way.
+        let template = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotDraft(try bot(#","maxThreads":null"#)))) as? [String: Any]
+        #expect(template?["maxThreads"] is NSNull)
+        #expect(ThreadLimit.unlimited.step == 7 && ThreadLimit.count(6).step == 6)
+        #expect(ThreadLimit(step: 7) == .unlimited && ThreadLimit(step: 6) == 6)
+    }
+
+    @Test func aBotWithNoCeilingHasNoFreeRowsAndIsNeverFull() {
+        let work = sections(task("a"), task("b"), task("c"), task("d"), task("w", .waiting))
+        #expect(work.free(maxThreads: .unlimited) == 0)
+        #expect(!work.isFull(maxThreads: .unlimited) && !work.canCutIn(maxThreads: .unlimited))
+        #expect(work.threadsCount(maxThreads: .unlimited) == "4 / ∞")
+    }
+
+    @Test func aBotWithNoCeilingKeepsItInTheAppsOwnCopy() throws {
+        let unlimited = try bot(#","maxThreads":null"#)
+        let copy = try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(unlimited))
+        #expect(copy.maxThreads == .unlimited)
+        #expect(try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(try bot(""))).maxThreads == nil)
     }
 
     @Test func aThreadEntryEventCarriesItsThreadAndEntry() throws {
@@ -182,7 +239,7 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     @Test func aRowOffersWhatItsTaskAllows() {
         let work = sections(task("a"), task("b", .needsYou), task("c", .waiting), task("d", .waiting), task("e", .done),
                             task("f", .failed), task("g", .stopped))
-        func actions(_ id: String, max: Int?) -> [WorkAction] {
+        func actions(_ id: String, max: ThreadLimit?) -> [WorkAction] {
             work.actions(for: (work.live + work.waiting + work.recent).first { $0.id == id }!, maxThreads: max)
         }
         #expect(actions("a", max: 3) == [.stop])

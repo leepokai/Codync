@@ -2495,7 +2495,7 @@
   "Those settings aren't available on {computer}": "Эти параметры недоступны на {computer}",
   "Couldn't check {computer}'s models": "Не удалось проверить модели {computer}",
   "Selected: {n}": "Выбрано: {n}",
-  "Bots hidden by the filter: {n} (no action touches them)": "Скрытые фильтром боты: {n} (никакое действие их не меняет)",
+  "Hidden by the filter: {n} (no action touches them)": "Скрытые фильтром: {n} (никакое действие их не меняет)",
   "Resize width": "Изменить ширину",
   "Resize height": "Изменить высоту",
   "Context handoff pending": "Передача контекста ожидается",

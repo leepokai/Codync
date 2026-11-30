@@ -2495,7 +2495,7 @@
   "Those settings aren't available on {computer}": "這些設定在 {computer} 上無法使用",
   "Couldn't check {computer}'s models": "無法檢查 {computer} 的模型",
   "Selected: {n}": "已選取：{n} 個",
-  "Bots hidden by the filter: {n} (no action touches them)": "被篩選隱藏的機器人：{n} 個（任何操作都不會變更它們）",
+  "Hidden by the filter: {n} (no action touches them)": "被篩選隱藏的機器人：{n} 個（任何操作都不會變更它們）",
   "Resize width": "調整寬度",
   "Resize height": "調整高度",
   "Context handoff pending": "脈絡交接待進行",

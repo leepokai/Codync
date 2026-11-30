@@ -367,7 +367,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
         </HStack>
       </HStack>
       {targets.hiddenCount > 0 ? (
-        <Text size="caption" tone="attention">{tr('Bots hidden by the filter: {n} (no action touches them)').replace('{n}', () => String(targets.hiddenCount))}</Text>
+        <Text size="caption" tone="attention">{tr('Hidden by the filter: {n} (no action touches them)').replace('{n}', () => String(targets.hiddenCount))}</Text>
       ) : null}
       <div className="palette-list model-manager-list">
         {shown.map((item) => {

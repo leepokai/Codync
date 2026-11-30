@@ -2495,7 +2495,7 @@
   "Those settings aren't available on {computer}": "Esos ajustes no están disponibles en {computer}",
   "Couldn't check {computer}'s models": "No se pudieron comprobar los modelos de {computer}",
   "Selected: {n}": "Selección: {n}",
-  "Bots hidden by the filter: {n} (no action touches them)": "Bots ocultos por el filtro: {n} (ninguna acción los cambia)",
+  "Hidden by the filter: {n} (no action touches them)": "Ocultos por el filtro: {n} (ninguna acción los cambia)",
   "Resize width": "Cambiar el ancho",
   "Resize height": "Cambiar la altura",
   "Context handoff pending": "Transferencia de contexto pendiente",

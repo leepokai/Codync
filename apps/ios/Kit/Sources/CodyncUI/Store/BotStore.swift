@@ -125,8 +125,9 @@ public final class BotStore {
     /// The remote screen viewer (iPhone); `codync://screen` opens it.
     public var screenRequest: ScreenRequest?
 
-    /// A bot whose details its conversation should open (from the view of all bots' work), consumed by it.
-    public internal(set) var detailsRequest: String?
+    /// A bot whose details its conversation should open (from the view of all bots' work), on which page, consumed
+    /// by it.
+    public internal(set) var detailsRequest: (botId: String, tab: DetailsTab)?
 
     /// A task whose card its bot's conversation should bring into view, consumed by it.
     public internal(set) var cardRequest: (botId: String, task: WorkTask)?

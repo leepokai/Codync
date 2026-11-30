@@ -39,7 +39,7 @@ struct ThreadsTab: View {
                                message: "Tasks your bots work on show up here.")
                 } else {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
-                               openDetails: openDetails,
+                               openDetails: { openDetails($0, on: $1) },
                                openChat: { item, task in
                                    if task.status == .needsYou { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
                                    accounts.selection = item.ref
@@ -52,7 +52,7 @@ struct ThreadsTab: View {
             .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) })
             .navigationDestination(isPresented: $newThread) {
                 NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
-                              item: { accounts.item($0, botId: $1) }, openDetails: openDetails)
+                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) })
                     .toolbar(.hidden, for: .tabBar)
             }
             .navigationTitle(L10n.tr("Threads"))
@@ -121,8 +121,8 @@ struct ThreadsTab: View {
         ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
     }
 
-    private func openDetails(_ item: RosterItem) {
-        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id)
+    private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
+        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
         accounts.selection = item.ref
     }
 

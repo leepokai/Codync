@@ -635,7 +635,14 @@ function ChatSplitView() {
                 </div>
               ) : (
                 <div className="roster">
-                  <ThreadList roster={threadRoster} picked={picked} pick={setPicked} start={startThread} openChat={(ref) => { app.select(ref); setPage('bots') }} />
+                  <ThreadList
+                    roster={threadRoster}
+                    picked={picked}
+                    pick={setPicked}
+                    start={startThread}
+                    openChat={(ref) => { app.select(ref); setPage('bots') }}
+                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                  />
                 </div>
               )}
             </div>

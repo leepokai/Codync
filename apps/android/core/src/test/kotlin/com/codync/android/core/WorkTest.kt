@@ -68,6 +68,8 @@ class WorkTest {
         assertEquals(WorkWait(WaitKind.Next), wait("""{"kind":"next"}"""))
         assertEquals(WorkWait(WaitKind.Behind, 1), wait("""{"kind":"behind"}"""))
         assertEquals(WorkWait(WaitKind.Usage), wait("""{"kind":"usage","ahead":null}"""))
+        // The agent near its limit, by name; an older host's names none.
+        assertEquals(WorkWait(WaitKind.Usage, agent = "Claude Code"), wait("""{"kind":"usage","agent":"Claude Code"}"""))
         for (malformed in listOf("\"next\"", """{"kind":"soon"}""", "{}", "7", """{"kind":"behind","ahead":"two"}""")) assertNull(malformed, wait(malformed))
     }
 
@@ -164,6 +166,33 @@ class WorkTest {
         assertEquals(listOf(WorkAction.Retry, WorkAction.Drop), actions("f"))
         assertEquals(listOf(WorkAction.Retry, WorkAction.Drop), actions("g"))
         assertEquals(listOf(WorkAction.Stop, WorkAction.Drop), WorkAction.entries.filter { it.destructive })
+    }
+
+    @Test fun `a task waiting for usage starts anyway or opens the setting, first in line or not`() {
+        val first = task("u", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage, agent = "Claude Code"))
+        val behind = task("v", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage))
+        val work = listOf(task("a", WorkStatus.Working), first, behind)
+        for (maxThreads in listOf(1, 3, UNLIMITED_THREADS)) {
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop), workActions(first, work, maxThreads, true))
+            // Behind another, it may still go first.
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads, false))
+            // An older host has neither (its cut-in would close a thread): the row offers what any waiting one does.
+            assertEquals(listOf(WorkAction.Drop), workActions(first, work, maxThreads))
+            assertEquals(listOf(WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads))
+        }
+        assertEquals("play.fill", WorkAction.StartAnyway.symbol)
+        assertEquals("gearshape", WorkAction.Settings.symbol)
+    }
+
+    @Test fun `slowing down near the usage limit is the bot's setting, never sent to a host without it`() {
+        assertNull(bot().slowNearLimit)
+        assertNull(BotDraft.from(bot()).slowNearLimit)
+        assertFalse("slowNearLimit" in BotDraft.from(bot()).body())
+        val slow = bot(""","slowNearLimit":true""")
+        assertEquals(true, slow.slowNearLimit)
+        assertEquals("false", BotDraft.from(slow).copy(slowNearLimit = false).body().getValue("slowNearLimit").toString())
+        val base = BotDraft.from(slow)
+        assertEquals(false, base.rebased(base, BotDraft.from(bot(""","slowNearLimit":false"""))).slowNearLimit)
     }
 
     @Test fun `the threads list puts what needs you first, groups folders and routines, and keeps the rest newest first`() {

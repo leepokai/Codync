@@ -239,7 +239,7 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
             work::retry(&hub2, &bot, &task)
         }
         Steer::Drop => work::drop_task(&hub2, &bot, &task),
-        Steer::Now | Steer::Replace => Err(invalid(HOW)),
+        Steer::Now | Steer::Replace | Steer::Anyway => Err(invalid(HOW)),
     })
     .await??;
     let status = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).map(|t| t.status);

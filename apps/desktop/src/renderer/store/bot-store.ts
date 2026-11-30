@@ -688,9 +688,16 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
-  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later. */
-  workCutIn(botId: string, taskId: string, insteadOf: string) {
-    this.perform((c) => c.call('workCutIn', { botId, taskId, insteadOf }))
+  /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
+   * gives way to it. */
+  workStartAnyway(botId: string, taskId: string) {
+    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+  }
+
+  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
+   * the one that started last). */
+  workCutIn(botId: string, taskId: string, insteadOf?: string) {
+    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */

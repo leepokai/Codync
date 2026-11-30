@@ -4,9 +4,9 @@
 use serde_json::Value;
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, s, theme, u};
-use crate::tui::app::can_cut_in;
+
 use crate::tui::l10n::{fill, tr};
-use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Page, WorkAct};
+use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
 use crate::tui::md::truncate;
 use crate::tui::view::{when_future, work_row};
 
@@ -53,13 +53,13 @@ fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>
 }
 
 /// The keys of the picked row, for the page's last line.
-fn keys(picked: Option<&DetailRow<'_>>, full: bool) -> String {
+fn keys(picked: Option<&DetailRow<'_>>, offers: Offers) -> String {
     match picked {
         Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc".into(),
         Some(DetailRow::Routine(_)) => {
             "n new · ↵ edit · space on/off · r run now · w copy webhook · W new key · x delete · esc".into()
         }
-        Some(row) => WorkAct::keys(row, full).into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · "),
+        Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · "),
         None => "n new · esc".into(),
     }
 }
@@ -115,7 +115,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
         Part::Row(at, row) if *at == l.cursor => Some(*row),
         _ => None,
     });
-    footer(buf, inner, None, &keys(picked, can_cut_in(work, max_threads)));
+    footer(buf, inner, None, &keys(picked, Offers::of(app.bots.get(&l.bot))));
 }
 
 /// A follow-up the bot set for itself: a clock where a routine has its on/off dot, and when it happens.

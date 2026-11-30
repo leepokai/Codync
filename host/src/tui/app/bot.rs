@@ -114,6 +114,8 @@ pub struct Bot {
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
     /// before worktrees.
     pub thread_worktrees: Option<bool>,
+    /// One thread at a time near its agent's usage limit (`slowNearLimit`); `None` from a host without the setting.
+    pub slow_near_limit: Option<bool>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
     pub git_repo: bool,
     /// The host can run git; true from a host that doesn't say.
@@ -338,6 +340,7 @@ impl Bot {
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
             thread_worktrees: v["threadWorktrees"].as_bool(),
+            slow_near_limit: v["slowNearLimit"].as_bool(),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
             projects: strs(&v["projects"]),

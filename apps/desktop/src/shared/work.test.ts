@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -20,6 +20,7 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
     { id: 'i2', status: 'waiting', wait: { kind: 'behind', ahead: 2 } },
     { id: 'i3', status: 'waiting', wait: { kind: 'someday' } },
     { id: 'i4', status: 'waiting', wait: { kind: 'behind' } },
+    { id: 'i7', status: 'waiting', wait: { kind: 'usage', ahead: 0, agent: 'Claude Code' } },
     { id: 'i5', status: 'paused' },
     { id: 'i6' },
     { title: 'no id', status: 'working' },
@@ -31,6 +32,7 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
     { id: 'i2', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 2 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
     { id: 'i3', title: '', status: 'waiting', activity: '', thread: null, wait: null, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
     { id: 'i4', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 1 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
+    { id: 'i7', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'usage', ahead: 0, agent: 'Claude Code' }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null },
   ], 'a status this app does not know, or none, leaves the task out; a reason it does not know reads as none')
 })
 
@@ -152,12 +154,26 @@ test("the tray menu and the notch island say a bot's line in the roster row's or
   assert.equal(summaryLine(bot('idle', work), hant), '2 進行中 · 1 等待中')
 })
 
+test('only a task held by the usage guard can start anyway', () => {
+  const usage = { kind: 'usage', ahead: 0, agent: 'Claude Code' } as const
+  const bot = { slowNearLimit: true }
+  assert.equal(waitsForUsage(bot, task('a', 'waiting', { wait: usage })), true)
+  assert.equal(waitsForUsage({ slowNearLimit: false }, task('a', 'waiting', { wait: usage })), true, 'the guard was on as it waited')
+  assert.equal(waitsForUsage({ slowNearLimit: null }, task('a', 'waiting', { wait: usage })), false, 'a host without the setting')
+  assert.equal(waitsForUsage(bot, task('a', 'waiting', { wait: { kind: 'next', ahead: 0 } })), false)
+  assert.equal(waitsForUsage(bot, task('a', 'waiting')), false, 'no reason from the host')
+  assert.equal(waitsForUsage(bot, task('a', 'working', { wait: usage })), false, 'it started already')
+})
+
 test('a waiting task says why it waits', () => {
   const waiting = (change: Partial<WorkTask>) => task('a', 'waiting', change)
   assert.equal(waitText(waiting({ wait: { kind: 'next', ahead: 0 } }), same), 'Next up')
   assert.equal(waitText(waiting({ wait: { kind: 'behind', ahead: 3 } }), same), '3 ahead')
   assert.equal(waitText(waiting({ wait: { kind: 'after', ahead: 0 } }), same), 'Follows what it works on')
-  assert.equal(waitText(waiting({ wait: { kind: 'usage', ahead: 0 } }), same), 'Near the usage limit: one at a time')
+  assert.equal(waitText(waiting({ wait: { kind: 'usage', ahead: 0, agent: 'Claude Code' } }), same), 'Waiting: Claude Code usage near limit')
+  assert.equal(waitText(waiting({ wait: { kind: 'usage', ahead: 0 } }), same), 'Waiting: usage near limit', 'an older host names no agent')
+  const hant = (text: string) => (text === 'Waiting: {agent} usage near limit' ? '等待中：{agent} 用量接近上限' : text)
+  assert.equal(waitText(waiting({ wait: { kind: 'usage', ahead: 0, agent: 'Codex' } }), hant), '等待中：Codex 用量接近上限')
   assert.equal(waitText(waiting({ wait: { kind: 'next', ahead: 0 }, cutIn: true }), same), 'Was cut in on; starts again')
   assert.equal(waitText(waiting({}), same), 'Waiting', 'no reason from the host')
   assert.equal(waitText(waiting({ wait: { kind: 'behind', ahead: 2 } }), (text) => (text === '{count} ahead' ? '前面還有 {count} 件' : text)), '前面還有 2 件')

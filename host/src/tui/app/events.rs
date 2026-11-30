@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::api::CATCH_UP_PER_BOT;
 
 use super::bot::CompletionReply;
-use super::completion_history::{LegacyReply, ObservedReply};
+use super::completion_history::{LegacyReply, LegacyTurnStart, ObservedReply};
 use super::{
     After, App, Bot, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SendReceiptCheck, Status, merge_toggles,
 };
@@ -23,7 +23,7 @@ fn keep_legacy_reply(bot: &Bot, reply: &LegacyReply) -> bool {
     // Catch-up can already hold the next reply when a buffered Idle arrives.
     matches!(bot.completion_reply, CompletionReply::Legacy)
         && chat_turn_started_at(bot)
-            .map_or_else(|| bot.rev.is_none_or(|rev| reply.rev > rev), |started_at| reply.created_at > started_at)
+            .map_or_else(|| bot.rev.is_none_or(|rev| reply.rev > rev), |started_at| reply.created_at >= started_at)
 }
 
 fn keep_legacy_observation(bot: Option<&Bot>, observed: &mut ObservedReply, outside: bool) -> bool {
@@ -500,17 +500,19 @@ impl App {
         if self.completion_lookups.get(&idle.id).is_some_and(|lookup| lookup.started_at >= started_at) {
             return false;
         }
-        let completes = |reply: LegacyReply| reply.completes_turn(started_at, idle_rev);
-        let replied = self
-            .legacy_replies
-            .get(&idle.id)
+        let start = LegacyTurnStart { at: started_at, rev: old.legacy_start_rev };
+        let completes = |reply: LegacyReply| reply.completes_turn(start, idle_rev);
+        let observations = self.legacy_replies.get(&idle.id);
+        let replied = observations
             .is_some_and(|replies| replies.values().filter_map(|observed| observed.reply).any(completes))
-            || self
-                .entries
-                .get(&idle.id)
-                .is_some_and(|entries| entries.values().rev().filter_map(LegacyReply::from_entry).any(completes));
+            || self.entries.get(&idle.id).is_some_and(|entries| {
+                entries.iter().rev().any(|(seq, entry)| {
+                    observations.is_none_or(|replies| !replies.contains_key(seq))
+                        && LegacyReply::from_entry(entry).is_some_and(completes)
+                })
+            });
         if !replied {
-            self.look_up_legacy_completion(idle, started_at, idle_rev);
+            self.look_up_legacy_completion(idle, start, idle_rev);
         }
         replied
     }
@@ -521,13 +523,21 @@ impl App {
             self.remove_bot(id);
             return;
         }
-        let Some(new) = Bot::parse(v) else { return };
+        let Some(mut new) = Bot::parse(v) else { return };
         if !self.can_show_legacy_completion(&new)
             && let Some(lookup) = self.completion_lookups.get_mut(id)
         {
             lookup.cancel();
         }
         let previous = self.bots.get(id);
+        if matches!(new.completion_reply, CompletionReply::Legacy)
+            && let Some(started_at) = chat_turn_started_at(&new)
+        {
+            new.legacy_start_rev = previous
+                .filter(|old| chat_turn_started_at(old) == Some(started_at))
+                .and_then(|old| old.legacy_start_rev)
+                .or(new.rev.filter(|&rev| rev > 0));
+        }
         // Marked read once per change.
         if previous.is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
@@ -1379,6 +1389,27 @@ mod tests {
             app.on_event(&reply);
             app.on_event(&idle);
             assert!(app.toasts.is_empty(), "repeated entry and idle events stay quiet");
+        }
+    }
+
+    #[test]
+    fn a_legacy_reply_with_the_turn_start_timestamp_requires_a_new_reply() {
+        for fresh_reply in [true, false] {
+            let mut app = test_app();
+            let old = entry_at_rev(final_reply_event(1, 200, "Same reply"), 7);
+            app.on_event(&old);
+            app.on_event(&legacy_bot_event(8, Some(200), 200, "You: New turn"));
+            let latest = if fresh_reply {
+                entry_at_rev(final_reply_event(2, 200, "Same reply"), 9)
+            } else {
+                let mut edited = entry_at_rev(old, 9);
+                edited["entry"]["data"]["text"] = "Edited old reply".into();
+                edited
+            };
+            app.on_event(&latest);
+            app.on_event(&legacy_bot_event(10, Some(200), 200, "Same reply"));
+            app.on_event(&legacy_bot_event(11, None, 200, "Same reply"));
+            assert_eq!(app.toasts.len(), usize::from(fresh_reply));
         }
     }
 
@@ -2725,6 +2756,24 @@ mod tests {
         turn.manual_page(11, &rows).await;
         assert_eq!(turn.app.oldest("a"), Some(10));
         assert!(turn.app.toasts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_legacy_history_reply_with_the_turn_start_timestamp_requires_a_new_reply() {
+        for fresh_reply in [true, false] {
+            let mut turn = history_turn(11, 200).await;
+            let rev = turn.idle["rev"].as_i64().unwrap();
+            turn.idle["rev"] = (rev + 1).into();
+            turn.idle["bot"]["rev"] = (rev + 1).into();
+            turn.idle().await;
+
+            let reply_rev = if fresh_reply { rev } else { rev - 2 };
+            let saved = entry_at_rev(final_reply_event(10, 200, "Same reply"), reply_rev);
+            let rows = stored_history([saved["entry"].clone()], 211);
+            let history_requests = served_completion_history(&mut turn, &rows).await;
+            assert_eq!(history_requests, 1, "the reply is outside the snapshot");
+            assert_eq!(turn.app.toasts.len(), usize::from(fresh_reply));
+        }
     }
 
     #[tokio::test]

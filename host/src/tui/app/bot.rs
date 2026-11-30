@@ -108,6 +108,7 @@ pub struct Bot {
     pub status: Status,
     pub activity: String,
     pub started_at: Option<i64>,
+    pub(super) legacy_start_rev: Option<i64>,
     pub(super) completion_reply: CompletionReply,
     pub unread: i64,
     /// How many of `unread` are cards waiting on the user.
@@ -347,6 +348,7 @@ impl Bot {
             outside: status(&v["outside"]["status"]),
             activity: s("activity"),
             started_at: v["startedAt"].as_i64(),
+            legacy_start_rev: None,
             completion_reply: match v.get("completionReplyId") {
                 Some(reply) => CompletionReply::Exact(reply.as_str().map(str::to_owned)),
                 None => CompletionReply::Legacy,

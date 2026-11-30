@@ -121,6 +121,7 @@ fn exchange_entry(status: &str) -> Entry {
         kind: Kind::Notice,
         rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({
             "text": "Messaged b: Please review the secret plan\nCompleted.", "style": "info", "status": status,
             "heading": "Messaged b: Please review the secret plan",
@@ -227,6 +228,7 @@ fn a_reply_shows_the_message_it_answers() {
         kind: Kind::User,
         rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({"text": "why?", "replyTo": {"id": "e", "author": "a", "text": "## Plan\n- ready"}}),
     };
     let mut out = Built::default();
@@ -243,6 +245,7 @@ fn a_reply_shows_the_message_it_answers() {
         kind: Kind::Agent,
         rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({"text": "Because.", "final": true, "replyTo": {"id": "u", "author": "user", "text": "why?"}}),
     };
     let mut out = Built::default();

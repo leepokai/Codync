@@ -271,6 +271,7 @@ pub struct Entry {
     pub kind: Kind,
     pub data: Value,
     pub created_at: i64,
+    pub(in crate::tui) updated_at: Option<i64>,
 }
 
 impl Entry {
@@ -296,6 +297,7 @@ impl Entry {
                 kind,
                 data: v["data"].clone(),
                 created_at: v["createdAt"].as_i64().unwrap_or(0),
+                updated_at: v["updatedAt"].as_i64(),
             },
         ))
     }
@@ -471,6 +473,7 @@ mod tests {
             ]}),
             rev: None,
             created_at: 0,
+            updated_at: None,
         };
         assert!(e.pending());
         let kinds: Vec<String> = e.options().into_iter().map(|o| o.2).collect();

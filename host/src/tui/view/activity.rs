@@ -85,6 +85,7 @@ mod tests {
             data: json!({"title": "rg TODO", "bookkeeping": false}),
             rev: None,
             created_at: 0,
+            updated_at: None,
         }];
         app.steps_open = Some(("bot".into(), 1));
         let (text, buttons) = render_with(&app, &entries, false);
@@ -101,7 +102,16 @@ mod tests {
             "id": "bot", "name": "Bot", "activity": "Searching files…"
         }})));
         let entries = [
-            Entry { id: "old".into(), seq: 1, turn: 1, kind: Kind::Tool, data: json!({}), rev: None, created_at: 0 },
+            Entry {
+                id: "old".into(),
+                seq: 1,
+                turn: 1,
+                kind: Kind::Tool,
+                data: json!({}),
+                rev: None,
+                created_at: 0,
+                updated_at: None,
+            },
             Entry {
                 id: "tool".into(),
                 seq: 2,
@@ -110,6 +120,7 @@ mod tests {
                 data: json!({"title": "rg TODO", "bookkeeping": false}),
                 rev: None,
                 created_at: 0,
+                updated_at: None,
             },
             Entry {
                 id: "thought".into(),
@@ -119,6 +130,7 @@ mod tests {
                 data: json!({"text": "Looking for the parser"}),
                 rev: None,
                 created_at: 0,
+                updated_at: None,
             },
             Entry {
                 id: "queued".into(),
@@ -128,6 +140,7 @@ mod tests {
                 data: json!({"status": "queued"}),
                 rev: None,
                 created_at: 0,
+                updated_at: None,
             },
         ];
         let (folded, buttons) = render(&app, &entries);
@@ -159,6 +172,7 @@ mod tests {
             data: json!({"text": "hi"}),
             rev: None,
             created_at: 0,
+            updated_at: None,
         }];
         let (folded, buttons) = render(&app, &entries);
         assert!(folded.contains("Thinking…  >") && folded.contains("> show") && !folded.contains("Nothing yet."));
@@ -180,6 +194,7 @@ mod tests {
             data,
             rev: None,
             created_at: 0,
+            updated_at: None,
         };
         let entries = [
             tool(

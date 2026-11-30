@@ -164,6 +164,13 @@ pub struct Hub {
     /// Held while a bot is marked deleted and its actor stopped, and while an actor is started from a saved row
     /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
     actors: Mutex<()>,
+    /// Bots mid-deletion (refcounted). Checked by `make_lead` under `emit_lock`, so a lead pick can't land in the
+    /// unlocked thread-cleanup window and leave a lead in the store whose runtime is already torn down.
+    deleting: Mutex<HashMap<String, usize>>,
+    /// Test only: taken and run once after the delete mark is set and `emit_lock` is released,
+    /// before cleanup. Lets a test call `make_lead` while the mark is held and cleanup has not started.
+    #[cfg(test)]
+    pub(crate) cleanup_gate: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
@@ -213,6 +220,23 @@ fn entry_event(e: &Entry) -> Value {
 }
 
 impl Hub {
+    /// Whether `id` is marked mid-deletion (see [`Hub::deleting`]). Test-only: the check lives inside `save_lead`.
+    #[cfg(test)]
+    pub(crate) fn is_deleting(&self, id: &str) -> bool {
+        self.deleting.locked().contains_key(id)
+    }
+
+    /// Marks/unmarks `id` for the deterministic lead-refusal test, without racing a real delete.
+    #[cfg(test)]
+    pub(crate) fn mark_deleting_for_test(&self, id: &str, on: bool) {
+        let mut deleting = self.deleting.locked();
+        if on {
+            deleting.insert(id.to_owned(), 1);
+        } else {
+            deleting.remove(id);
+        }
+    }
+
     /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
     /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
     pub fn busy(&self) -> bool {
@@ -252,6 +276,9 @@ impl Hub {
             events,
             emit_lock: Mutex::new(()),
             actors: Mutex::new(()),
+            deleting: Mutex::default(),
+            #[cfg(test)]
+            cleanup_gate: Mutex::default(),
             bots: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),

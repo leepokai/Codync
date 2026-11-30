@@ -1,3 +1,4 @@
+import { compactCount } from '../../../shared/compact-count.ts'
 import type { Entry, Subagent } from '../../../shared/models.ts'
 
 /** A bot's entries grouped by turn, oldest turn first, each turn's entries in their order. */
@@ -71,14 +72,6 @@ export function subagentLine(s: Subagent | undefined, tr: (key: string) => strin
   if (s.tokens !== undefined) parts.push(tr('{tokens} tokens').replaceAll('{tokens}', () => compactCount(s.tokens!)))
   if (s.durationMs !== undefined) parts.push(duration(s.durationMs, tr))
   return parts.join(' · ')
-}
-
-/** 812, 42.3k, 1.2M. */
-function compactCount(n: number): string {
-  if (n < 1000) return String(n)
-  const [div, unit] = n < 1_000_000 ? [1000, 'k'] : [1_000_000, 'M']
-  const tenths = Math.round(n / (div / 10))
-  return `${tenths < 1000 ? tenths / 10 : Math.round(n / div)}${unit}`
 }
 
 /** 6 s, 2 min. */

@@ -36,6 +36,11 @@ pub fn backend(cfg: &BotConfig, step: usize) -> &str {
     fallback_at(cfg, step).map_or(&cfg.backend, |f| &f.backend)
 }
 
+/// The login profile of step `step`'s fallback; `None` on the bot's own agent and on a fallback's default login.
+pub fn login_profile(cfg: &BotConfig, step: usize) -> Option<&str> {
+    fallback_at(cfg, step).and_then(|f| f.login_profile.as_deref())
+}
+
 /// The bot as step `step` runs it: that step's agent and model, everything else the bot's.
 pub fn effective(cfg: &BotConfig, step: usize) -> BotConfig {
     fallback_at(cfg, step).map_or_else(|| cfg.clone(), |f| on(cfg, f))

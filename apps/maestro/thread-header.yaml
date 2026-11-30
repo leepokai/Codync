@@ -1,0 +1,126 @@
+# A thread's header on the phones (Claude's): beside its pull request, one capsule with Try again after a failure, the
+# ring of how full its conversation is (`thread-usage`, its percent inside; only when its agent says), and ⋯
+# (`thread-more`) with Rename, Details, Stop and the rest. A tap on the ring opens Usage: the context used of its window.
+# Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere. The phone must already be signed in and paired with the host (a worktree's
+# sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-header \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-header
+onFlowComplete:
+  - runScript:
+      file: thread-header.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-header.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.bot.task}.*"
+    timeout: 20000
+# Its task takes a thread and ends within a moment: the row opens the thread only once it has one.
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.bot.task}.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+# The ring, 88% full, and no Try again on a thread that is done.
+- extendedWaitUntil:
+    visible:
+      id: "thread-usage"
+    timeout: 10000
+- assertNotVisible:
+    id: "thread-quick-action"
+- takeScreenshot: thread-header-ring
+- tapOn:
+    id: "thread-usage"
+- extendedWaitUntil:
+    visible: "88% full"
+    timeout: 10000
+- assertVisible: "176k of 200k tokens"
+- takeScreenshot: thread-header-usage
+- tapOn: "Close"
+- waitForAnimationToEnd
+# ⋯: Rename, Details, copy and Drop.
+- tapOn:
+    id: "thread-more"
+- extendedWaitUntil:
+    visible: "Rename"
+    timeout: 10000
+- assertVisible: "Details"
+- assertVisible: "Copy title"
+- assertVisible: "Drop"
+- takeScreenshot: thread-header-menu
+- tapOn: "Rename"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "thread-rename-field"
+          timeout: 10000
+- eraseText: 60
+- inputText: ${output.bot.renamed}
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "${output.bot.renamed}"
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml
+# Its row has the new name too.
+- assertVisible: ".*${output.bot.renamed}.*"
+# The row's touch and hold renames it too.
+- longPressOn: ".*${output.bot.renamed}.*"
+- extendedWaitUntil:
+    visible: "Rename"
+    timeout: 10000
+- takeScreenshot: thread-header-row-menu
+- tapOn: "Rename"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "thread-rename-field"
+          timeout: 10000
+- eraseText: 60
+- inputText: ${output.bot.renamedInRow}
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: ".*${output.bot.renamedInRow}.*"
+    timeout: 10000
+# A thread that was stopped offers Try again beside the ring's place.
+- runScript:
+    file: thread-header.js
+    env:
+      STOP: "true"
+- extendedWaitUntil:
+    visible: ".*${output.bot.held}.*"
+    timeout: 10000
+- tapOn: ".*${output.bot.held}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-quick-action"
+    timeout: 20000
+- assertNotVisible:
+    id: "thread-usage"
+- takeScreenshot: thread-header-try-again
+- runFlow: subflows/thread-back.yaml

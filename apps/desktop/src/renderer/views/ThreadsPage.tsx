@@ -16,6 +16,7 @@ import { relativeTime } from './chat/chat-items'
 import { foldedGroupMark, threadMark } from '../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './chat/WorkDialogs'
 import { ThreadStatusMark } from './chat/ThreadStatusMark'
+import { NameDialog, type Naming } from './NameDialog'
 import { threadMenuItems } from './thread-menu'
 import { ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
@@ -39,7 +40,8 @@ const SHOWN_RECENT = 8
  * A row is a thread's title and one mark at its end for how it stands; a group's heading folds it, and a bot's has a
  * `+` that starts a thread with it (`start`). A row of a task a thread has or had shows its thread beside the list
  * (`pick`). A row's `…` (shown on hover) and its right-click open its menu (`threadMenuItems`): the thread, its bot's
- * chat (`openChat`), another thread with the bot, what its bot's Details does with it, and copying its title or folder.
+ * chat (`openChat`), another thread with the bot, renaming it, what its bot's Details does with it, and copying its title
+ * or folder.
  */
 export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   roster: RosterItem[]
@@ -60,6 +62,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   const [more, setMore] = useState(false)
   // A thread's menu asks before Stop and Cut in, with its bot's dialogs.
   const [asking, setAsking] = useState<{ of: RosterItem; task: WorkTask; kind: 'stop' | 'cutIn' } | null>(null)
+  const [naming, setNaming] = useState<Naming | null>(null)
   const { needsYou, groups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, { status: byStatus, active: byActivity })
   const row = ({ of, task }: { of: RosterItem; task: WorkTask }, label = task.title) => (
     <StoreContext.Provider key={`${refKey(of.ref)}/${task.id}`} value={of.store}>
@@ -74,6 +77,9 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           open: () => pick({ ref: of.ref, taskId: task.id }),
           openChat: () => openChat(of.ref),
           startAnother: () => start(of.ref),
+          rename: of.store.renamesThreads
+            ? () => setNaming({ title: 'Rename thread', name: task.title, save: (title) => of.store.renameWork(of.bot.id, task.id, title) })
+            : undefined,
           stop: () => setAsking({ of, task, kind: 'stop' }),
           cutIn: () => setAsking({ of, task, kind: 'cutIn' }),
           startAnyway: () => of.store.workStartAnyway(of.bot.id, task.id),
@@ -151,6 +157,8 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           <CutInDialog bot={asking.of.bot} task={asking.kind === 'cutIn' ? asking.task : null} onClose={() => setAsking(null)} />
         </StoreContext.Provider>
       ) : null}
+      <NameDialog naming={naming} placeholder="Thread name" limit={(typed) => typed}
+        clean={(typed) => (typed.trim() && typed.trim() !== naming?.name ? typed.trim() : null)} onClose={() => setNaming(null)} />
     </>
   )
 }

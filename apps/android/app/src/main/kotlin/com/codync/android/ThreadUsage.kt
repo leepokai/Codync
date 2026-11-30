@@ -48,7 +48,8 @@ import com.codync.android.design.*
                 }
             }
             reading?.let { (provider, login) ->
-                CardSection(fill(tr("{agent} plan"), "agent" to provider.name)) {
+                // A reading the computer couldn't refresh says so, as the Usage tab does.
+                CardSection(fill(tr("{agent} plan"), "agent" to provider.name), footer = "Out of date".takeIf { login.isOutOfDate }) {
                     for (window in login.limits) row { PlanWindow(window) }
                 }
             }

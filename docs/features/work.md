@@ -1022,7 +1022,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   reopen its session), and so does deleting the thread. An agent that never reports one (or a host before
   `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
   `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
-  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on (on a fallback, its `runsOnLogin`), as the computer reads them
+  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on (on a fallback, its `runsOnLogin`; **Out of date** under them when the computer couldn't refresh them), as the computer reads them
   for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
   "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
   setting, not this sheet's.

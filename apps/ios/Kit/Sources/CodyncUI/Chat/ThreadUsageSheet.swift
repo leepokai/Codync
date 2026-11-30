@@ -33,7 +33,9 @@ struct ThreadUsageSheet: View {
                 }
                 if let bot, let agent = task.agent(of: bot),
                    let reading = model.usage.login(agent: agent, profile: task.runningLogin), !reading.login.limits.isEmpty {
-                    CardSection(L10n.fill(L10n.tr("{agent} plan"), ["agent": reading.provider.name])) {
+                    // A reading the computer couldn't refresh says so, as the Usage tab does.
+                    CardSection(L10n.fill(L10n.tr("{agent} plan"), ["agent": reading.provider.name]),
+                                footer: reading.login.isOutOfDate ? "Out of date" : nil) {
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(reading.login.limits) { window in PlanWindowRow(window: window) }
                         }

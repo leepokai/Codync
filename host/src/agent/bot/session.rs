@@ -133,17 +133,20 @@ impl Actor {
                 .filter_map(|c| c.acp(&exe, port))
                 .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
-        // A thread on the bot's own work or the user's gets neither `routines`, `snapshots` nor `team`; a routine's run
-        // and a request keep them, as that turn had them in the chat (a run saves its progress, sets follow-ups and may
-        // ask a bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
+        // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a
+        // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
+        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
         let bots_own = !self.cfg.is_thread() || !self.task_source.own();
+        // A background task thread added by a bot (`add_task`) gets only coding tools; the user's chat, routine runs,
+        // requests and threads the user starts themselves (`startThread`) all get device snapshots.
+        let has_snapshots = !self.cfg.is_thread() || !self.task_source.is_bot();
         let builtin = [
             Some("connectors"),
             Some("chat"),
             bots_own.then_some("team"),
             self.cfg.manage_team.then_some("manage"),
             Some("memory"),
-            bots_own.then_some("snapshots"),
+            has_snapshots.then_some("snapshots"),
             bots_own.then_some("routines"),
             Some("workflows"),
             self.cfg.computer.then_some("computer"),

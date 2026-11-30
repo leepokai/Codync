@@ -770,3 +770,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     codex.pick(AgentLogin(backend: "codex"))
     #expect(codex == ThreadPick(login: AgentLogin(backend: "codex"), model: ThreadSetup.Model(id: nil)))
 }
+
+@Test func aThreadWithoutABotStartsOnWhatTheLastOneDid() throws {
+    let json = #"{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"allow","mode":null}}"#
+    let setup = try JSONDecoder().decode(ThreadSetup.self, from: Data(json.utf8))
+    #expect(ThreadPick(last: setup) == ThreadPick(login: AgentLogin(backend: "codex"), model: ThreadSetup.Model(id: "gpt-5", options: ["effort": "high"])))
+    #expect(setup.approval == ThreadSetup.Approval(permission: "allow", mode: nil))
+    let started = ThreadSetup.plain(AgentLogin(backend: "codex"), home: nil, model: "gpt-5", options: [:], approval: setup.approval)
+    #expect(started.approval == setup.approval, "its approvals go with it")
+    #expect(ThreadPick(last: try JSONDecoder().decode(ThreadSetup.self, from: Data(#"{"model":{"id":"x"}}"#.utf8))) == nil)
+}

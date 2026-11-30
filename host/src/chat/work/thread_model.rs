@@ -134,6 +134,13 @@ fn check(hub: &Hub, was: &BotConfig, run: &BotConfig, agents: &[Value]) -> Resul
     Ok(switched)
 }
 
+/// Whether `run` can start here now: its login profile is its agent's, the agent is installed and the login isn't
+/// known to be signed out.
+pub(super) fn runs_here(hub: &Hub, run: &BotConfig, agents: &[Value]) -> bool {
+    crate::agent::login_profiles::of_bot(&hub.store, &run.backend, run) == run.login_profile.as_deref()
+        && ready(hub, run, agents).is_ok()
+}
+
 /// Refused unless `run`'s agent is installed and its login isn't known to be signed out (a check can be stale: only a
 /// known "no" refuses). A custom command is the user's to run.
 fn ready(hub: &Hub, run: &BotConfig, agents: &[Value]) -> Result<()> {

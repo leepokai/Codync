@@ -11,7 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。
 - Thread 的 GitHub PR 依狀態上色顯示，點一下打開。
-- 新 thread 可選資料夾，也能換模型、agent、登入。
+- 新 thread 可選資料夾，也能換模型、agent、登入；無 bot 的 thread 沿用上次的 agent 和模型。
 - 背景工作顯示在輸入框上方。
 - 資料夾選擇器有最近資料夾和「取消」；「快速模式」改成開關。
 - 無 bot 的 thread 歸在「No bot」；新訊息不再和輸入框重疊。
@@ -21,12 +21,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「網路」頁列出雲端助理、它的信與存取規則。
 
 ### en-US
-- Dots, not numbers: white for a reply, amber when it waits on you, coral when your thread failed; only your threads notify.
+- Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.
 - Threads show their PR by state; tap to open.
 - Threads: pick folder, model, agent, login.
-- Background work shows above the message box.
-- Folder recents, Cancel; Fast mode switch; one No bot group.
+- Background work shows above the box.
+- Folder recents, Cancel; Fast mode switch.
+- No bot threads: one group, last agent/model.
 - Login profiles; `/side` for busy bots.
-- Background installs; simpler routines; Unlimited threads.
+- Background installs; simple routines; no thread cap.
 - MCP threads name their app.
-- Network: assistants, mail, access rules.
+- Network: assistants, mail, access.

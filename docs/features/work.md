@@ -670,6 +670,16 @@ keep it out of every list of bots and list its threads on the Threads page, unde
 an app from before it lists it among the hidden bots. The reply names it (`{botId, taskId}`) and the task's wire row
 carries `agent`, the agent it runs on.
 
+**The last choice.** A new thread without a bot starts on what the user's last one on that computer started on: its
+agent, login profile, model and its settings, and approvals (the folder is each thread's own). The host keeps it in kv
+`plain.lastThread` (`plain::remember`), saved as the user adds such a thread (not an outside app over MCP), and
+answers it with `lastPlainThread` (`{setup}`, null when there was none or its agent isn't installed now, its login is
+signed out or gone, or the profile is no longer that agent's: `plain::last`, as `setThreadModel` checks an agent).
+Each app's New thread page asks for it when No bot is picked on a computer and fills it in unless the user picked
+already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, asking in Auto
+mode). A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
+setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
+
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot-profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `[Codync: …]` notes on
 the user's messages; the user's words reach the agent as written. Its approval and choice cards and sign-in go to

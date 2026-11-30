@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads } from './work.ts'
+import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
@@ -472,4 +472,13 @@ test('a thread an outside app started names it, and an older host says nothing',
   assert.equal(mine?.startedBy, 'Laptop agent')
   assert.equal(startedByLine(mine!, (t) => t), 'Started by Laptop agent (MCP)')
   assert.equal(startedByLine(other!, (t) => t), null)
+})
+
+test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {
+  const last = { backend: 'codex', loginProfile: '', model: { id: 'gpt-5', options: {} }, approval: { permission: 'allow', mode: null } }
+  assert.deepEqual(withLastChoice({}, last), last)
+  assert.deepEqual(withLastChoice({ cwd: '/p' }, last), { ...last, cwd: '/p' }, 'a folder is its own')
+  const login = { backend: 'claude', loginProfile: 'work' }
+  assert.deepEqual(withLastChoice(login, last), login, "another login keeps none of another agent's")
+  assert.deepEqual(withLastChoice({ model: { id: 'opus', options: {} } }, last), { model: { id: 'opus', options: {} } })
 })

@@ -210,6 +210,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
+        // What the last thread without a bot started on (`{setup}`, null when none or it can't run now): the next one
+        // starts on it.
+        "lastPlainThread" => {
+            let hub = hub.clone();
+            json!({"setup": tokio::task::spawn_blocking(move || work::plain::last(&hub)).await??})
+        }
         // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
         // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
         "setThreadModel" => {

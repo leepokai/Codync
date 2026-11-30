@@ -40,6 +40,8 @@ pub enum Event {
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
+    /// A member chip in a group composer was clicked (desktop).
+    ChatMentionChipClicked,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -331,6 +333,7 @@ impl Event {
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
+            Self::ChatMentionChipClicked => "chat_mention_chip_clicked",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",

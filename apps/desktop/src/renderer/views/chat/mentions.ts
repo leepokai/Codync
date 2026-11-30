@@ -25,37 +25,59 @@ export function withMention(draft: string, member: Bot): string {
   return `${draft.slice(0, draft.lastIndexOf('@'))}@${member.name} `
 }
 
-/** The leading explicit `@name ` (or `@all`/`@everyone`) in a draft, if any. */
-function leadingMention(draft: string, members: Bot[]): string | null {
+/** Ways to `@`-mention `member` on the host (`host/src/chat/group.rs`): full name, spaceless, or first word. */
+function memberHandles(member: Bot): string[] {
+  const lower = member.name.trim().toLowerCase()
+  if (!lower) return []
+  const words = lower.split(/\s+/)
+  return [...new Set([lower, words.join(''), words[0]!])]
+}
+
+interface LeadingMention {
+  handle: string
+  member: Bot | null
+  exact: boolean
+}
+
+/** The leading explicit `@handle` (or `@all`/`@everyone`) in a draft, matching the host's boundary rules. */
+function leadingMention(draft: string, members: Bot[]): LeadingMention | null {
   const lowered = draft.toLowerCase()
-  let leading: string | null = null
+  let leading: LeadingMention | null = null
   for (const member of members) {
-    const name = member.name.toLowerCase()
-    const rest = lowered.slice(name.length + 1)
-    if (lowered.startsWith(`@${name}`) && (rest === '' || /^[ \t]/.test(rest)) && name.length > (leading?.length ?? -1)) leading = name
+    const full = member.name.trim().toLowerCase()
+    for (const handle of memberHandles(member)) {
+      const rest = lowered.slice(handle.length + 1)
+      if (!lowered.startsWith(`@${handle}`) || (rest !== '' && /^[a-z0-9_]/.test(rest))) continue
+      const exact = handle === full
+      if (!leading || handle.length > leading.handle.length || (handle.length === leading.handle.length && exact && !leading.exact)) {
+        leading = { handle, member, exact }
+      }
+    }
   }
-  const all = /^@(all|everyone)(?:[ \t]|$)/.exec(lowered)
-  return leading ?? (all ? all[1]! : null)
+  const all = /^@(all|everyone)(?![a-z0-9_])/.exec(lowered)
+  if (all && (!leading || all[1]!.length > leading.handle.length)) return { handle: all[1]!, member: null, exact: false }
+  return leading
 }
 
 /**
  * Puts `member` at the front of `draft` as the group's explicit recipient. A trailing `@partial` is completed first
- * by [`withMention`] (the chip is pressed while the `@` menu is open); an existing leading mention, including
- * `@all`, is replaced so repeated presses stay idempotent.
+ * by [`withMention`] when it matches at least one member (the `@` menu is open); an existing leading mention,
+ * including `@all` or a host alias, is replaced so repeated presses stay idempotent.
  */
 export function withMentionChip(draft: string, members: Bot[], member: Bot): string {
-  const query = mentionQuery(draft, members)
-  if (query !== null && (!/\s/.test(query) || members.some((m) => m.name.toLowerCase().includes(query)))) return withMention(draft, member)
+  if (mentionSuggestions(draft, members).length > 0) return withMention(draft, member)
   const leading = leadingMention(draft, members)
-  if (leading === member.name.toLowerCase()) return draft
-  const rest = leading === null ? draft : draft.slice(leading.length + 1).replace(/^[ \t]+/, '')
-  return `@${member.name} ${rest}`
+  if (leading && leading.member?.id === member.id && leading.handle === member.name.trim().toLowerCase()) return draft
+  if (leading === null) return `@${member.name} ${draft}`
+  const rest = draft.slice(leading.handle.length + 1)
+  if (!rest) return `@${member.name} `
+  if (/^[ \t]/.test(rest)) return `@${member.name} ${rest.replace(/^[ \t]+/, '')}`
+  return `@${member.name}${rest}`
 }
 
 /** The member named at the front of `draft`, for the chip's active state. */
 export function selectedMention(draft: string, members: Bot[]): Bot | null {
-  const leading = leadingMention(draft, members)
-  return leading === null ? null : members.find((m) => m.name.toLowerCase() === leading) ?? null
+  return leadingMention(draft, members)?.member ?? null
 }
 
 /**

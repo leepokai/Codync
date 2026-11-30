@@ -12,6 +12,7 @@ import { HStack, VStack } from '../../components/Stack'
 import { useModel } from '../../lib/observable'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
+import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
 import { ComposerField } from './ComposerField'
@@ -130,6 +131,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const selected = selectedMention(draft, members)
   const pickChip = (member: Bot) => {
     setDraft(withMentionChip(draft, members, member))
+    analytics.track({ event: 'chat_mention_chip_clicked' })
     field.current?.focus()
   }
 

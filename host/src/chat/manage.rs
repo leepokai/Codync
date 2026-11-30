@@ -358,8 +358,12 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
-    // The card says the settings go only when this change actually moves the model.
+    // The card says the settings go only when this change actually moves the model and the bot has settings to
+    // clear: a bot on the model's defaults loses nothing, and a card that said it did would ask the user to
+    // approve a reset that never happens. The audit below reads the same two facts off the same row.
     let model_moves = !fields.contains_key("modelOptions") && model != target.model.as_deref();
+    let clears_settings =
+        model_moves && target.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
     let fallbacks: Vec<Fallback> =
         serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
@@ -403,7 +407,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     }
     checked?;
     let seen = writes::Seen::of(hub, &target);
-    let detail = describe(&hub.store, &fields, &lines, model_moves);
+    let detail = describe(&hub.store, &fields, &lines, clears_settings);
     approve(hub, &manager.caller, format!("Change bot {}", target.name), detail, deadline).await?;
     let audited_fields = fields.clone();
     let mut changed: Vec<String> =
@@ -677,7 +681,7 @@ fn describe(
     store: &crate::store::Store,
     fields: &Map<String, Value>,
     routines: &[String],
-    model_moves: bool,
+    clears_settings: bool,
 ) -> String {
     let mut lines: Vec<String> = FIELDS
         .iter()
@@ -706,8 +710,8 @@ fn describe(
         lines.push(format!("Routines:\n{}", routines.join("\n")));
     }
     // A model change clears the saved settings (`hub::patch`) though no field names them: the card says so, or the
-    // user approves a reset it never showed.
-    if model_moves {
+    // user approves a reset it never showed. `clears_settings` is false when the bot had none to lose.
+    if clears_settings {
         lines.push("Model settings: default (a model change clears the saved ones)".to_owned());
     }
     if let Some(instructions) = fields.get("description").and_then(Value::as_str) {

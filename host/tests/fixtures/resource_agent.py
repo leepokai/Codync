@@ -13,7 +13,29 @@ import uuid
 
 root = pathlib.Path.cwd()
 state_file = root / 'resource-sessions.json'
-sessions = json.loads(state_file.read_text()) if state_file.exists() else {}
+
+
+def read_state():
+    """What earlier processes recorded, tolerating a file a kill left mid-write.
+
+    Two starts here follow one another closely (the host restarts an agent that can't close its session), and the
+    previous process may be killed between the truncate and the write of `save` below. An empty or partial file is
+    then not a failure of this start: the state is only a record of conversations the test reads back.
+    """
+    try:
+        return json.loads(state_file.read_text() or '{}')
+    except (ValueError, OSError):
+        return {}
+
+
+def save():
+    """Replaces the state file in one step, so a kill never leaves it half-written."""
+    partial = state_file.with_suffix('.json.tmp')
+    partial.write_text(json.dumps(sessions))
+    os.replace(partial, state_file)
+
+
+sessions = read_state()
 workers = {}
 
 
@@ -49,7 +71,7 @@ for line in sys.stdin:
     elif method in ('session/new', 'session/load', 'session/resume'):
         sid = params.get('sessionId') or str(uuid.uuid4())
         sessions.setdefault(sid, [])
-        state_file.write_text(json.dumps(sessions))
+        save()
         allocate(sid)
         log(method, session=sid)
         answer(req, dict(sessionId=sid) if method == 'session/new' else {})
@@ -66,7 +88,7 @@ for line in sys.stdin:
         sid = params['sessionId']
         text = params['prompt'][0]['text']
         sessions[sid].append(text)
-        state_file.write_text(json.dumps(sessions))
+        save()
         log('prompt', session=sid, count=len(sessions[sid]), text=text)
         while 'HOLD' in text and not (root / 'release').exists():
             time.sleep(0.05)

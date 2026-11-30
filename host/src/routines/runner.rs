@@ -298,9 +298,13 @@ impl Routines {
     /// webhook delivery whose sender was already acknowledged, and a run that came due while it is paused. The
     /// routine's schedule keeps its next trigger, so resuming starts nothing from this pause.
     pub fn cancel_for_pause(&self, store: &Store, bot: &str) -> Result<()> {
-        self.change(store, |s| {
+        let recovered = self.change(store, |s| {
+            let mut recovered = Vec::new();
             for run in s.runs.iter_mut().filter(|r| r.bot_id == bot && r.status.active()) {
                 let running = run.status != Status::Pending;
+                if run.status == Status::Recovering && !run.boxed {
+                    recovered.push(run.bot_id.clone());
+                }
                 cancel_run(run);
                 run.not_before = None;
                 run.retry_at = None;
@@ -308,8 +312,10 @@ impl Routines {
                     run.detail = Some("the bot is paused".into());
                 }
             }
-            Ok(())
-        })
+            Ok(recovered)
+        })?;
+        self.release_recovered(&recovered);
+        Ok(())
     }
 
     /// Ends the named runs the way [`Self::cancel_for_pause`] does. A run that is not named stays, including one
@@ -318,9 +324,13 @@ impl Routines {
         if ids.is_empty() {
             return Ok(());
         }
-        self.change(store, |s| {
+        let recovered = self.change(store, |s| {
+            let mut recovered = Vec::new();
             for run in s.runs.iter_mut().filter(|run| ids.iter().any(|id| id == &run.id) && run.status.active()) {
                 let running = run.status != Status::Pending;
+                if run.status == Status::Recovering && !run.boxed {
+                    recovered.push(run.bot_id.clone());
+                }
                 cancel_run(run);
                 run.not_before = None;
                 run.retry_at = None;
@@ -328,8 +338,10 @@ impl Routines {
                     run.detail = Some("the bot is paused".into());
                 }
             }
-            Ok(())
-        })
+            Ok(recovered)
+        })?;
+        self.release_recovered(&recovered);
+        Ok(())
     }
 
     /// Closing a pause: every run that was made while the bot was paused is discarded, and a trigger that came due in
@@ -337,9 +349,13 @@ impl Routines {
     /// between this cleanup and admission opening again.
     pub fn resume_after_pause(&self, store: &Store, bot: &str) -> Result<()> {
         let now = now_ms();
-        self.change(store, |s| {
+        let recovered = self.change(store, |s| {
+            let mut recovered = Vec::new();
             for run in s.runs.iter_mut().filter(|r| r.bot_id == bot && r.status.active()) {
                 let running = run.status != Status::Pending;
+                if run.status == Status::Recovering && !run.boxed {
+                    recovered.push(run.bot_id.clone());
+                }
                 cancel_run(run);
                 run.not_before = None;
                 run.retry_at = None;
@@ -363,8 +379,25 @@ impl Routines {
                     }
                 }
             }
-            Ok(())
-        })
+            Ok(recovered)
+        })?;
+        self.release_recovered(&recovered);
+        Ok(())
+    }
+
+    /// Gives back the slot [`Self::restore`] took for a run it marked `Recovering`. That run's bot is reserved in
+    /// `active` until the run reaches `complete`, which a pause can prevent: the cleanup above cancels the run
+    /// before the bot's actor ever looks for it, so nothing is left to complete it and every later unboxed run of
+    /// that bot waits in `Pending` for good. Only the bot whose recovering run this cleanup cancelled is released —
+    /// a newer run cannot own the slot, since `active.insert` refuses while it is held.
+    fn release_recovered(&self, bots: &[String]) {
+        if bots.is_empty() {
+            return;
+        }
+        let mut active = self.active.locked();
+        for bot in bots {
+            active.remove(bot);
+        }
     }
 
     pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {

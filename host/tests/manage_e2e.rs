@@ -88,6 +88,7 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
 
     // The lead changes its own model: the turn that asked for it finishes, then the agent starts afresh.
     let reply = manage(&host, &lead, "update_bot", &json!({"botId": lead, "model": "fixture-2"}), "allow", |detail| {
+        // The card names no settings reset: this bot has none saved, so the change clears nothing.
         assert_eq!(detail, "Model: fixture-2");
     })
     .await;
@@ -279,6 +280,7 @@ async fn update_bot_checks_the_model_on_the_login_profile_the_bot_runs_on() {
     let target = made["bot"]["id"].as_str().unwrap().to_owned();
     let reply =
         manage(&host, &lead, "update_bot", &json!({"botId": target, "model": "default-flash"}), "allow", |detail| {
+            // It was just made on that agent's default and saved no settings, so the model change clears none.
             assert_eq!(detail, "Model: default-flash");
         })
         .await;

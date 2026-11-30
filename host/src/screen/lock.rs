@@ -34,6 +34,8 @@ pub(super) struct Holder {
     /// Its computer calls still running, which keep the computer its until they end (an approval card or a stop
     /// meanwhile doesn't free it). On a claim: how many that claim adds.
     calls: usize,
+    /// Its turn gave the computer back while a call still ran: the last of them to end frees it.
+    released: bool,
 }
 
 impl Holder {
@@ -76,26 +78,44 @@ impl Screen {
         Ok(if fresh { Claim::Fresh } else { Claim::Held })
     }
 
-    /// `session`'s turn ended or stopped: it gives the computer back, once its running calls end (it then lapses).
+    /// `session`'s turn ended or stopped: it gives the computer back, now or, while its calls still run, when the last
+    /// of them ends (`Holder::released`).
     pub fn release(&self, session: &str) {
-        let released = {
+        let freed = {
             let mut c = self.control.locked();
-            let held = c.agent.as_ref().is_some_and(|h| h.session == session && h.calls == 0);
-            if held {
-                c.agent = None;
+            match c.agent.as_mut().filter(|h| h.session == session) {
+                Some(h) if h.calls > 0 => {
+                    h.released = true;
+                    false
+                }
+                Some(_) => {
+                    c.agent = None;
+                    true
+                }
+                None => false,
             }
-            held
         };
-        if released {
+        if freed {
             self.emit();
         }
     }
 
-    /// One of `session`'s computer calls ended: its hold runs from now.
+    /// One of `session`'s computer calls ended: its hold runs from now, or ends with it when its turn already gave
+    /// the computer back.
     fn call_ended(&self, session: &str) {
-        if let Some(h) = self.control.locked().agent.as_mut().filter(|h| h.session == session) {
+        let freed = {
+            let mut c = self.control.locked();
+            let Some(h) = c.agent.as_mut().filter(|h| h.session == session) else { return };
             h.calls = h.calls.saturating_sub(1);
             h.at = Instant::now();
+            let freed = h.calls == 0 && h.released;
+            if freed {
+                c.agent = None;
+            }
+            freed
+        };
+        if freed {
+            self.emit();
         }
     }
 
@@ -137,6 +157,7 @@ fn holder(hub: &Hub, cfg: &BotConfig) -> Holder {
         name: crate::chat::work::session_name(&hub.store, cfg),
         at: Instant::now(),
         calls: 1,
+        released: false,
     }
 }
 
@@ -264,6 +285,7 @@ mod tests {
             name: format!("Bot {session}"),
             at: Instant::now(),
             calls: 0,
+            released: false,
         }
     }
 
@@ -318,9 +340,15 @@ mod tests {
         s.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
         assert_eq!(s.claim(me("b"), false, dead).unwrap(), Claim::Busy("Bot a".into()), "its long call still runs");
         drop(Call { screen: &s, session: "a".into() });
-        assert_eq!(s.claim(me("b"), false, dead).unwrap(), Claim::Busy("Bot a".into()), "held from the call's end");
-        s.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
-        assert_eq!(s.claim(me("b"), false, dead).unwrap(), Claim::Fresh, "then it lapses");
+        assert!(s.state()["agentBot"].is_null(), "the release asked for meanwhile frees it when the call ends");
+        // Without a release meanwhile, a live turn keeps it after its call ends; a new call takes back a pending one.
+        assert_eq!(s.claim(Holder { calls: 2, ..me("a") }, false, |_| true).unwrap(), Claim::Fresh);
+        s.release("a");
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, |_| true).unwrap(), Claim::Held);
+        for _ in 0..3 {
+            drop(Call { screen: &s, session: "a".into() });
+        }
+        assert_eq!(s.claim(me("b"), false, |_| true).unwrap(), Claim::Busy("Bot a".into()), "held by its live turn");
     }
 
     #[tokio::test]

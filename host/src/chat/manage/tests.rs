@@ -133,13 +133,13 @@ fn a_card_lists_the_routines_before_the_instructions() {
         describe(
             &Store::open(std::path::Path::new(":memory:")).unwrap(),
             &fields,
-            &["â€¢ Scan (Every 30 minutes): Scan it".into()]
+            &["• Scan (Every 30 minutes): Scan it".into()]
         ),
-        "Name: Scout\nRoutines:\nâ€¢ Scan (Every 30 minutes): Scan it\nInstructions:\nWatches the repo."
+        "Name: Scout\nRoutines:\n• Scan (Every 30 minutes): Scan it\nInstructions:\nWatches the repo."
     );
 }
 
-/// #395: a manager sets a bot's model settings (effortâ€¦) the way it sets its model; a card shows them. Checking a
+/// #395: a manager sets a bot's model settings (effort…) the way it sets its model; a card shows them. Checking a
 /// value against the agent's model list (`acp::models::check_options`) starts the agent, so the calls here set them empty;
 /// `a_model_change_checks_the_options_the_patch_will_leave` covers which effective settings that check receives.
 #[tokio::test]

@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { api, attach, setPref, steerBot } from './sandbox.ts'
 
 type Hello = { backends: { id: string; name: string; available?: boolean; installed?: boolean }[] }

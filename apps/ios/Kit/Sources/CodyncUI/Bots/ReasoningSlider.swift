@@ -62,7 +62,7 @@ struct ReasoningSlider: View {
             // Nothing is picked on touch-down: a tap picks where it lands, and only a sideways drag moves the knob, so a
             // vertical swipe that starts on the track still scrolls the page or pulls the sheet down.
             .onTapGesture { location in pickAt(location.x) }
-            .gesture(DragGesture(minimumDistance: 10).onChanged { gesture in
+            .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { gesture in
                 guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
                 pickAt(gesture.location.x)
             })

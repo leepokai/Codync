@@ -685,19 +685,20 @@ async fn pausing_a_member_cancels_its_running_group_room_turn() {
     }
     let host = Host::start().await;
     let member = host.fixture_bot("Mika", "team_agent.py", "").await;
-    let group = host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let group =
+        host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
     host.call("send", json!({"botId": group, "text": "@Mika BLOCK hold the room"})).await;
     wait_for("the member's room turn to start", async || prompt_blob(&host).contains("BLOCK")).await;
 
     host.call("updateBot", json!({"id": member, "paused": true})).await;
     wait_for("the room turn the pause stopped", async || {
         let history = host.call("history", json!({"botId": group})).await;
-        history["entries"].as_array().is_some_and(|entries| {
-            entries.iter().any(|e| e["kind"] == "notice" && e["data"]["text"] == "Stopped.")
-        })
+        history["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|e| e["kind"] == "notice" && e["data"]["text"] == "Stopped."))
     })
     .await;
 

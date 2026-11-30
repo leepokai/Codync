@@ -253,9 +253,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 /// left an in-flight room turn running. `of` stays the box's own list for the callers that work its tasks.
 pub fn pause_targets(store: &Store, bot: &str) -> Vec<BotConfig> {
     let mut threads = of(store, bot);
-    threads.extend(
-        crate::chat::group::thread::all(store).into_iter().filter(|c| c.thread_of.as_deref() == Some(bot)),
-    );
+    threads.extend(crate::chat::group::thread::all(store).into_iter().filter(|c| c.thread_of.as_deref() == Some(bot)));
     threads.sort_by_key(|c| c.created_at);
     threads
 }

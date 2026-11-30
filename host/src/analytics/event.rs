@@ -131,9 +131,9 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A bot's `tell_task` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
-    /// A bot's `ask_task` finished (`outcome`): the thread answered in time, later, or the question was refused.
+    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
     TaskAsked,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,

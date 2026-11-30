@@ -170,6 +170,11 @@ mod tests {
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
 
+    /// A folder that exists on every OS (switching a thread's login validates its workspace folder).
+    fn folder() -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+
     fn put(hub: &Hub, task: &Value) {
         let task = serde_json::from_value(task.clone()).expect("a task");
         tasks::change(hub, "b1", |tasks| {
@@ -186,8 +191,8 @@ mod tests {
     #[test]
     fn a_threads_model_is_its_own_and_its_bots_stays() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder()) };
         hub.store.save_bot(&thread).expect("saved");
         put(
             &hub,
@@ -218,11 +223,11 @@ mod tests {
     #[tokio::test]
     async fn a_running_thread_is_reconfigured_and_one_on_a_fallback_keeps_its_model() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
         let thread = BotConfig {
             thread_of: Some("b1".into()),
             fallbacks: vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }],
-            ..bot("thread-1", "Mika", "/tmp")
+            ..bot("thread-1", "Mika", &folder())
         };
         hub.store.save_bot(&thread).expect("saved");
         put(
@@ -251,7 +256,7 @@ mod tests {
     #[test]
     fn another_bots_request_and_an_unknown_task_keep_their_model() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
         put(
             &hub,
             &json!({"id": "r1", "title": "Asked", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0,
@@ -282,8 +287,8 @@ mod tests {
     /// Bot b1 with thread bot `thread-1` (on Claude Code, in session `s1`) working task i1, and task i2 waiting.
     fn box_with_a_thread() -> std::sync::Arc<Hub> {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder()) };
         hub.store.save_bot(&thread).expect("saved");
         hub.store.set_session("thread-1", Some("s1")).expect("saved");
         put(
@@ -347,12 +352,13 @@ mod tests {
     #[test]
     fn a_thread_whose_worktree_went_moves_back_to_its_folder_on_another_agent() {
         let hub = box_with_a_thread();
-        let gone = BotConfig { cwd: "/tmp/codync-no-such-worktree".into(), ..thread(&hub).config };
+        let missing = std::env::temp_dir().join(format!("codync-no-such-worktree-{}", uuid::Uuid::new_v4()));
+        let gone = BotConfig { cwd: missing.to_string_lossy().into_owned(), ..thread(&hub).config };
         hub.store.save_bot(&gone).expect("saved");
         let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
         set_on(&hub, "b1", "i1", opus(), Some(on("codex", None)), &agents).expect("switched");
         let row = thread(&hub);
-        assert_eq!((row.config.backend.as_str(), row.config.cwd.as_str()), ("codex", "/tmp"));
+        assert_eq!((row.config.backend.as_str(), row.config.cwd.as_str()), ("codex", folder().as_str()));
     }
 
     #[tokio::test]

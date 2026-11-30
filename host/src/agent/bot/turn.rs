@@ -548,13 +548,19 @@ impl Actor {
         } else {
             false
         };
-        let completion_reply_id =
-            self.completion_reply_id.take().filter(|_| reply.is_ok() && !compacting && (own_chat || routine_reported));
+        let saved_reply = self.completion_reply_id.take().filter(|_| reply.is_ok() && !compacting);
+        let (completion_reply_id, group_reply_id) = if self.active_group.is_some() {
+            (None, saved_reply)
+        } else {
+            (saved_reply.filter(|_| own_chat || routine_reported), None)
+        };
         self.complete_request(reply, stopped);
         self.complete_group(if stopped || failed || stop_reason != "end_turn" {
             Err(anyhow!("turn did not complete ({stop_reason})"))
         } else {
-            Ok(final_text.clone())
+            Ok(final_text
+                .clone()
+                .map(|text| crate::chat::group::GroupReply { text, completion_reply_id: group_reply_id }))
         });
         let goes_on = self.end_task(|| {
             if stopped {
@@ -645,7 +651,8 @@ impl Actor {
 
 impl Actor {
     pub(super) fn record_completion_reply(&mut self, entry: &Entry) {
-        if entry.bot_id == self.cfg.id && entry.data["final"] == true && entry.data["call"].is_null() {
+        let in_group = self.active_group.as_ref().is_some_and(|turn| turn.lane.chat == entry.bot_id);
+        if (entry.bot_id == self.cfg.id || in_group) && entry.data["final"] == true && entry.data["call"].is_null() {
             self.completion_reply_id = Some(entry.id.clone());
         }
     }

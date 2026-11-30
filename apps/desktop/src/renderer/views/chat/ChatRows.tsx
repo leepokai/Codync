@@ -217,15 +217,10 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
       return <Text size="caption2" tone="tertiary">{tr(`Sending…`)}</Text>
     case 'failed':
       return (
-        <HStack as="span" gap={2} wrap={entry.data.replyUnavailable} justify="flex-end">
-          <Text size="caption2" weight="semibold" tone="danger" className="user-status-error">
-            {entry.data.replyUnavailable ? tr('Quoted message is unavailable') : tr(`Failed to send`)}
-          </Text>
+        <HStack as="span" gap={2}>
+          <Text size="caption2" weight="semibold" tone="danger" className="user-status-error">{tr(`Failed to send`)}</Text>
           <IconButton title="Resend" icon="arrow.clockwise" size={24} onClick={() => store.retry(entry)} />
           <IconButton title="Delete" icon="trash" size={24} onClick={() => store.discard(entry)} />
-          {entry.data.replyUnavailable ? (
-            <Button kind="secondary" onClick={() => store.retry(entry, { withoutQuote: true })}>Send without quote</Button>
-          ) : null}
         </HStack>
       )
     case 'cancelled':

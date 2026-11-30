@@ -89,6 +89,7 @@ impl App {
                 self.floors.clear();
                 self.legacy_replies.clear();
                 self.completion_lookups.clear();
+                self.streamed_completions.clear();
                 self.reply = None;
                 self.pick = None;
                 self.find = None;
@@ -184,9 +185,8 @@ impl App {
                 self.replayed_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
-                    self.completions_before_live.extend(
-                        self.bots.values().filter_map(|bot| bot.completion_reply.exact_id().map(str::to_owned)),
-                    );
+                    self.completions_before_live
+                        .extend(self.streamed_completions.values().filter_map(|(_, reply)| reply.clone()));
                 }
                 self.snapshot_floors();
                 self.network = v["network"].clone();
@@ -240,12 +240,12 @@ impl App {
         let recovering = self.replay_sends.is_some();
         let deleted = bot["deleted"] == true;
         let refreshing = !live && !deleted && self.replay_chats.is_some();
-        if replaying && let Some(reply) = bot["completionReplyId"].as_str() {
-            self.completions_before_live.insert(reply.to_owned());
-        }
         if let Some(id) = bot["id"].as_str() {
             let bot_rev = rev.or_else(|| bot["rev"].as_i64());
             let deletion_rev = self.replayed_deletions.get(id).copied();
+            if !deleted && deletion_rev.is_none_or(|deleted| bot_rev.is_some_and(|incoming| incoming > deleted)) {
+                self.note_streamed_completion(id, bot, bot_rev, live);
+            }
             let held_rev = self.bots.get(id).and_then(|bot| bot.rev);
             let previous_rev = held_rev.max(deletion_rev);
             if (catch_up_left == Some(0) || recovering || deletion_rev.is_some())
@@ -270,6 +270,32 @@ impl App {
             }
         }
         self.apply_bot_event(bot, live);
+    }
+
+    fn note_streamed_completion(&mut self, id: &str, bot: &Value, rev: Option<i64>, live: bool) {
+        let Some(reply) = bot.get("completionReplyId").map(Value::as_str) else { return };
+        if !live && let Some(reply) = reply {
+            self.completions_before_live.insert(reply.to_owned());
+        }
+        let (seen_rev, seen_reply) = self.streamed_completions.entry(id.to_owned()).or_default();
+        if rev.zip(*seen_rev).is_some_and(|(incoming, seen)| incoming <= seen) {
+            return;
+        }
+        *seen_rev = (*seen_rev).max(rev);
+        let Some(reply) = reply.filter(|&reply| seen_reply.as_deref() != Some(reply)) else { return };
+        *seen_reply = Some(reply.to_owned());
+        if !live || self.completions_before_live.contains(reply) || self.watching_chat(id) {
+            return;
+        }
+        let Some(held) = self.bots.get(id) else { return };
+        let (name, notify) = if held.rev > rev {
+            (held.name.as_str(), held.notify)
+        } else {
+            (bot["name"].as_str().unwrap_or_default(), bot["notify"].as_bool().unwrap_or(true))
+        };
+        if notify {
+            self.toast(format!("{name} is done"), false);
+        }
     }
 
     fn apply_bot_event(&mut self, bot: &Value, live: bool) {
@@ -574,16 +600,14 @@ impl App {
             return;
         }
         let away = old.away().is_some() || new.away().is_some();
-        if live && new.status == Status::Idle {
-            let replied = match &new.completion_reply {
-                CompletionReply::Exact(reply) => reply.as_deref().is_some_and(|reply| {
-                    old.completion_reply.exact_id() != Some(reply) && !self.completions_before_live.contains(reply)
-                }),
-                CompletionReply::Legacy => !away && old.status == Status::Working && self.legacy_turn_replied(old, new),
-            };
-            if replied {
-                self.toast(format!("{} is done", new.name), false);
-            }
+        if live
+            && matches!(new.completion_reply, CompletionReply::Legacy)
+            && new.status == Status::Idle
+            && !away
+            && old.status == Status::Working
+            && self.legacy_turn_replied(old, new)
+        {
+            self.toast(format!("{} is done", new.name), false);
         }
         if away {
             return;
@@ -604,6 +628,7 @@ impl App {
         self.pending_history.remove(id);
         self.history_done.remove(id);
         self.floors.remove(id);
+        self.streamed_completions.remove(id);
         self.legacy_replies.remove(id);
         self.completion_lookups.remove(id);
         self.drafts.remove(id);
@@ -1564,6 +1589,20 @@ mod tests {
     }
 
     #[test]
+    fn a_report_can_toast_while_another_turn_is_working() {
+        let mut app = test_app();
+        let bot = |rev, status, reply| {
+            json!({"type":"bot", "rev":rev, "bot": {
+                "id":"a", "rev":rev, "name":"Alpha", "status":status, "notify":true, "completionReplyId":reply,
+            }})
+        };
+        app.on_event(&bot(1, "working", None));
+        app.on_event(&bot(2, "working", Some("saved-report")));
+        app.on_event(&bot(3, "idle", Some("saved-report")));
+        assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), ["Alpha is done"]);
+    }
+
+    #[test]
     fn a_legacy_turn_with_paged_history_and_a_queued_message_stays_quiet() {
         let mut app = test_app();
         app.on_event(&entry_event(5));
@@ -1658,6 +1697,23 @@ mod tests {
         app.toasts.clear();
         app.on_event(&event);
         assert!(app.toasts.is_empty(), "the same completion only toasts once");
+    }
+
+    #[test]
+    fn a_settings_save_cannot_swallow_a_live_completion() {
+        let mut app = test_app();
+        app.on_event(&json!({"type": "hello", "rev": 10, "catchUp": 0}));
+        app.on_msg(completion_event("a", 11, "working", None));
+        app.on_msg(Msg::Reply(
+            After::Saved(app.mirror_epoch),
+            Ok(json!({"bot": {"id": "a", "name": "Renamed", "rev": 13, "status": "idle", "completionReplyId": "saved"}})),
+        ));
+        assert!(app.toasts.is_empty());
+
+        app.on_msg(completion_event("a", 12, "idle", Some("saved")));
+        app.on_msg(completion_event("a", 13, "idle", Some("saved")));
+        assert_eq!(app.bots["a"].name, "Renamed");
+        assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), ["Renamed is done"]);
     }
 
     fn completion_event(id: &str, rev: i64, status: &str, reply: Option<&str>) -> Msg {

@@ -234,6 +234,7 @@ pub struct App {
     catch_up_left: Option<u64>,
     replayed_deletions: HashMap<String, i64>,
     completions_before_live: HashSet<String>,
+    streamed_completions: HashMap<String, (Option<i64>, Option<String>)>,
     legacy_replies: HashMap<String, HashMap<i64, completion_history::ObservedReply>>,
     completion_lookups: HashMap<String, completion_history::CompletionLookup>,
     /// Each retained chat starts here, so rewrites of earlier rows wait for paging.
@@ -340,6 +341,7 @@ impl App {
             catch_up_left: None,
             replayed_deletions: HashMap::new(),
             completions_before_live: HashSet::new(),
+            streamed_completions: HashMap::new(),
             legacy_replies: HashMap::new(),
             completion_lookups: HashMap::new(),
             floors: HashMap::new(),

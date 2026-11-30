@@ -501,8 +501,6 @@ export interface EntryData {
   author?: string
   /** user: the message this one replies to. */
   replyTo?: ReplyQuote
-  /** Local failed send: the host no longer has the quoted message. */
-  replyUnavailable?: boolean
   reactions?: string[]
   /** The bots' reactions, one per bot, oldest first. */
   botReactions?: BotReaction[]

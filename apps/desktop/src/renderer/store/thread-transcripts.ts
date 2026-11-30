@@ -34,6 +34,10 @@ export class ThreadTranscripts {
     if (held) this.hold(threadId, mergeThreadEntries(held, entries))
   }
 
+  keepLocal(entry: Entry) {
+    this.hold(entry.botId, mergeThreadEntries(this.of(entry.botId), [entry]))
+  }
+
   clearHostEntries() {
     for (const [threadId, entries] of this.held) {
       const unsent = unsentEntries(entries).map((entry): Entry => entry.data.status === 'sending'

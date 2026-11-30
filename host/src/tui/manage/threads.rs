@@ -154,7 +154,7 @@ pub struct ThreadSheet {
     /// Files dragged onto the terminal while typing, sent with the next message (`⌫` on an empty draft drops the last).
     pub files: Vec<PathBuf>,
     /// The send in flight or available to retry with the same nonce.
-    pub(in crate::tui) sending: Option<ThreadSend>,
+    pub(in crate::tui) sending: Option<Box<ThreadSend>>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
     pub pick: Option<String>,
     /// When its pull request was last looked up again (`refreshThreadPr`).
@@ -639,7 +639,7 @@ impl App {
             connection: self.confirmed_thread_connection(),
         });
         let task = self.send_message(body, files.clone(), after);
-        s.sending = Some(ThreadSend {
+        s.sending = Some(Box::new(ThreadSend {
             text: s.draft.text.clone(),
             files,
             returned_files: 0,
@@ -648,7 +648,7 @@ impl App {
             request,
             receipt: None,
             task: Some(task),
-        });
+        }));
         s.scroll.set(0);
     }
 
@@ -764,7 +764,8 @@ impl App {
             KeyCode::Esc => s.typing = false,
             KeyCode::Enter if newline => s.draft.insert("\n"),
             KeyCode::Char('j') if ctrl(k) => s.draft.insert("\n"),
-            KeyCode::Enter => self.send_to_thread(s),
+            KeyCode::Enter if k.kind == crossterm::event::KeyEventKind::Press => self.send_to_thread(s),
+            KeyCode::Enter => {}
             KeyCode::Backspace if s.draft.text.is_empty() => {
                 s.files.pop();
                 if let Some(sent) = &mut s.sending {
@@ -1000,7 +1001,7 @@ mod tests {
         open_draft(app, "", file);
         let Some(Overlay::Thread(thread)) = app.overlays.last_mut() else { panic!("no thread") };
         thread.typing = false;
-        thread.sending = Some(ThreadSend {
+        thread.sending = Some(Box::new(ThreadSend {
             text: String::new(),
             files: std::mem::take(&mut thread.files),
             returned_files: 0,
@@ -1009,7 +1010,7 @@ mod tests {
             request: Uuid::nil(),
             receipt: None,
             task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
-        });
+        }));
     }
 
     fn append_file(app: &mut App, file: PathBuf) {
@@ -1189,6 +1190,10 @@ mod tests {
         assert!(sheet(&app).sending.is_none(), "a bot snapshot alone doesn't confirm the replay");
         assert_eq!(sheet(&app).files, std::slice::from_ref(&file));
         app.on_msg(Msg::ReplayComplete);
+        app.on_key(KeyEvent::new_with_kind(KeyCode::Enter, KeyModifiers::NONE, KeyEventKind::Repeat));
+        assert!(sheet(&app).sending.is_none(), "holding Enter does not send the restored draft");
+        assert_eq!(sheet(&app).draft.text, "draftq");
+        assert_eq!(sheet(&app).files, std::slice::from_ref(&file));
         app.on_key(KeyEvent::from(KeyCode::Enter));
         let sent = sheet(&app).sending.as_ref().expect("the restored draft sends");
         assert_eq!(sent.text, "draftq");
@@ -1286,7 +1291,7 @@ mod tests {
             let file = PathBuf::from("draft.txt");
             let mut thread = ThreadSheet::new("a".into(), "1".into(), "thread-1".into());
             thread.draft.insert("keep this draft");
-            thread.sending = Some(ThreadSend {
+            thread.sending = Some(Box::new(ThreadSend {
                 text: thread.draft.text.clone(),
                 files: vec![file.clone()],
                 returned_files: 0,
@@ -1295,7 +1300,7 @@ mod tests {
                 request: Uuid::new_v4(),
                 receipt: None,
                 task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
-            });
+            }));
             app.overlays.push(Overlay::Thread(thread));
             let reply = send_reply(&app);
             let entry = delivery(&app);

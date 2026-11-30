@@ -49,9 +49,14 @@ pub struct GroupTurn {
     /// The reply thread's session is new: the prompt shows the room's recent lines, not only those since it spoke.
     pub fresh: bool,
     /// The reply the room sees, or `None` for a pass.
-    pub reply: oneshot::Sender<Result<Option<String>>>,
+    pub reply: oneshot::Sender<Result<Option<GroupReply>>>,
     /// The user's message the room turn answers: one a voice call carried makes the reply the call's (`chat::calls`).
     pub answers: Vec<String>,
+}
+
+pub struct GroupReply {
+    pub text: String,
+    pub completion_reply_id: Option<String>,
 }
 
 /// Existing, distinct agent bots (not groups, not the group itself).
@@ -123,7 +128,7 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
 
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
     let mut replies = 0;
-    let mut last_reply: Option<(String, String, String)> = None;
+    let mut last_reply: Option<(String, String, GroupReply)> = None;
     'rounds: for round in 0..MAX_ROUNDS {
         let group = group(hub, group_id)?;
         let members = members(hub, &group);
@@ -173,10 +178,10 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             // A failed or cancelled member turn counts as a pass; its error shows in the room.
             let mut answer = answer;
             match tokio::time::timeout(hub.groups.member_timeout(), &mut answer).await {
-                Ok(Ok(Ok(Some(text)))) => {
+                Ok(Ok(Ok(Some(reply)))) => {
                     spoke += 1;
                     replies += 1;
-                    last_reply = Some((member.id.clone(), member.name.clone(), text));
+                    last_reply = Some((member.id.clone(), member.name.clone(), reply));
                 }
                 Ok(_) => {}
                 // Overdue: the room stops waiting, but the member's answer still lands in the lane.
@@ -189,8 +194,13 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             break;
         }
     }
-    if let Some((from, name, text)) = last_reply {
-        alert(hub, group_id, &from, &name, &text)?;
+    if let Some((from, name, reply)) = last_reply {
+        if let Some(id) = reply.completion_reply_id
+            && hub.groups.record_completion(lane, turn.epoch, id)
+        {
+            hub.emit_bot(group_id);
+        }
+        alert(hub, group_id, &from, &name, &reply.text)?;
     }
     Ok(())
 }
@@ -201,11 +211,11 @@ async fn answered_late(
     hub: Arc<Hub>,
     lane: Lane,
     member: BotConfig,
-    answer: oneshot::Receiver<Result<Option<String>>>,
+    answer: oneshot::Receiver<Result<Option<GroupReply>>>,
 ) {
-    let Ok(Ok(Some(text))) = answer.await else { return };
+    let Ok(Ok(Some(reply))) = answer.await else { return };
     let Ok(group) = group(&hub, &lane.chat) else { return };
-    let named = named_by(&members(&hub, &group), &member.id, &text).next().is_some();
+    let named = named_by(&members(&hub, &group), &member.id, &reply.text).next().is_some();
     // ponytail: the answer is placed by its `seq`, taken when it began streaming; a teammate that spoke while it
     // streamed counts as having seen it. Rare (an overdue answer's last few seconds); place by `rev` if it bites.
     if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id)) {

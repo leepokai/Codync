@@ -23,17 +23,8 @@ pub enum OwnMemory {
 
 #[derive(Clone, Debug)]
 pub(super) enum CompletionReply {
-    Exact(Option<String>),
+    Exact,
     Legacy,
-}
-
-impl CompletionReply {
-    pub(super) fn exact_id(&self) -> Option<&str> {
-        match self {
-            Self::Exact(reply) => reply.as_deref(),
-            Self::Legacy => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -349,9 +340,10 @@ impl Bot {
             activity: s("activity"),
             started_at: v["startedAt"].as_i64(),
             legacy_start_rev: None,
-            completion_reply: match v.get("completionReplyId") {
-                Some(reply) => CompletionReply::Exact(reply.as_str().map(str::to_owned)),
-                None => CompletionReply::Legacy,
+            completion_reply: if v.get("completionReplyId").is_some() {
+                CompletionReply::Exact
+            } else {
+                CompletionReply::Legacy
             },
             unread: v["unread"].as_i64().unwrap_or(0),
             waiting: v["waiting"].as_i64().unwrap_or(0),

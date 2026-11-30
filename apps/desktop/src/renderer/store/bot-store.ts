@@ -75,6 +75,13 @@ interface PendingSend {
   paged?: PagedSend
 }
 
+interface UnstreamedSend {
+  readonly rev: number
+  readonly local: Entry
+  readonly files?: OutgoingFile[]
+  readonly threadBotId?: string
+}
+
 interface ThreadSendReceipt {
   botId: string
   local: Entry
@@ -95,6 +102,7 @@ export class BotStore extends BotSync {
   override retire() {
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
+    this.unstreamedSends.clear()
     this.outgoingFiles.clear()
     this.fileDownloads.retire()
     super.retire()
@@ -103,6 +111,7 @@ export class BotStore extends BotSync {
   private outgoingFiles = new Map<string, OutgoingFile[]>()
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
+  private readonly unstreamedSends = new Map<string, UnstreamedSend>()
 
   private checkMirror(epoch: number) {
     if (epoch !== this.mirrorEpoch || this.retired) throw new Error(trNow('Try again'))
@@ -155,7 +164,29 @@ export class BotStore extends BotSync {
     }
   }
 
+  protected override needsRewind(hostRev: number) {
+    return super.needsRewind(hostRev) || [...this.unstreamedSends.values()].some(({ rev }) => rev > hostRev)
+  }
+
+  protected override bump(rev: number) {
+    super.bump(rev)
+    if (this.currentEventStream?.caughtUp) this.releaseStreamedSends()
+  }
+
+  private releaseStreamedSends() {
+    for (const [nonce, { rev }] of this.unstreamedSends) {
+      if (rev <= this.rev) this.unstreamedSends.delete(nonce)
+    }
+  }
+
+  private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, threadBotId?: string) {
+    const nonce = local.data.clientNonce
+    if (!nonce || (stream.caughtUp && entry.rev <= this.rev)) return
+    this.unstreamedSends.set(nonce, { rev: entry.rev, local, files: this.outgoingFiles.get(nonce), threadBotId })
+  }
+
   protected override afterEventCatchUp() {
+    this.releaseStreamedSends()
     const stream = this.currentEventStream
     for (const [nonce, pending] of this.pendingSends) {
       const { paged } = pending
@@ -166,13 +197,25 @@ export class BotStore extends BotSync {
     for (const [nonce, pending] of this.threadSendReceipts) void this.settleThreadSend(nonce, pending)
   }
 
-  protected override clearSyncedChats() {
+  protected override clearSyncedChats(restoredThrough?: number) {
+    if (restoredThrough !== undefined) {
+      for (const [nonce, { rev, local, files, threadBotId }] of this.unstreamedSends) {
+        if (rev <= restoredThrough) continue
+        if (files) this.outgoingFiles.set(nonce, files)
+        if (threadBotId) this.threadTranscripts.keepLocal(local)
+        else super.upsert(local)
+      }
+    }
+    this.unstreamedSends.clear()
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
     super.clearSyncedChats()
   }
 
   protected override clearDeletedBot(id: string) {
+    for (const [nonce, { local, threadBotId }] of this.unstreamedSends) {
+      if ((threadBotId ?? local.botId) === id) this.unstreamedSends.delete(nonce)
+    }
     for (const entry of this.entries.get(id) ?? []) {
       if (entry.id.startsWith('local-') && entry.data.clientNonce) this.forgetPendingSend(entry.data.clientNonce)
     }
@@ -299,16 +342,17 @@ export class BotStore extends BotSync {
         if (this.pendingSends.get(nonce) !== pending) return
         const local = this.pendingSendFor(entry)
         if (!local || entry.botId !== botId || entry.data.clientNonce !== nonce) throw new Error(trNow('Try again'))
-        if (stream === this.currentEventStream) this.confirmSendReceipt(entry, local)
-        else {
+        if (stream === this.currentEventStream) {
+          this.keepUnstreamedSend(entry, local, stream)
+          this.confirmSendReceipt(entry, local)
+        } else {
           pending.receipt ??= { entry, hostId: stream.hostId }
           void this.settleSendReceipt(nonce, pending)
         }
       } catch (error) {
         if (this.pendingSends.get(nonce) !== pending || pending.receipt) return
-        const replyUnavailable = !!replyTo && error instanceof HostError && error.status === 400 && error.message === 'unknown message'
-        if (!replyUnavailable && this.outgoingFiles.has(nonce)) this.lastError = `Couldn't send the files: ${error instanceof Error ? error.message : error}`
-        this.markSendFailed(nonce, pending, replyUnavailable)
+        if (this.outgoingFiles.has(nonce)) this.lastError = `Couldn't send the files: ${error instanceof Error ? error.message : error}`
+        this.markSendFailed(nonce, pending)
       }
     })()
   }
@@ -323,14 +367,13 @@ export class BotStore extends BotSync {
     })
   }
 
-  retry(entry: Entry, { withoutQuote = false } = {}) {
-    if (withoutQuote && (!entry.data.replyUnavailable || !this.entries.get(entry.botId)?.includes(entry))) return
+  retry(entry: Entry) {
     const files = filesToResend(entry, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const text = entry.data.text ?? ''
     if (!text && !files.length) return
     this.dropEntry(entry)
-    this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: withoutQuote ? null : entry.data.replyTo })
+    this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: entry.data.replyTo })
   }
 
   discard(entry: Entry) {
@@ -344,7 +387,7 @@ export class BotStore extends BotSync {
     this.entries.set(entry.botId, (this.entries.get(entry.botId) ?? []).filter((e) => e.id !== entry.id))
   }
 
-  private markSendFailed(nonce: string, { botId, generation, paged }: PendingSend, replyUnavailable = false) {
+  private markSendFailed(nonce: string, { botId, generation, paged }: PendingSend) {
     const list = this.entries.get(botId)
     const i = list?.findIndex((e) => e.id === localEntryId(nonce)) ?? -1
     if (!list || i < 0) {
@@ -355,7 +398,7 @@ export class BotStore extends BotSync {
     this.pendingSends.set(nonce, { botId, generation, paged })
     const next = [...list]
     const entry = next[i]!
-    next[i] = { ...entry, data: { ...entry.data, status: 'failed', ...(replyUnavailable ? { replyUnavailable } : {}) } }
+    next[i] = { ...entry, data: { ...entry.data, status: 'failed' } }
     this.entries.set(botId, next)
     this.changed()
     this.scheduleSave()
@@ -715,8 +758,12 @@ export class BotStore extends BotSync {
     }, true).then(
       ({ entry, stream }) => {
         if (epoch !== this.mirrorEpoch || this.retired) return
-        if (this.currentEventStream === stream) this.confirmThreadSend(threadId, nonce, entry)
-        else {
+        if (this.currentEventStream === stream) {
+          if (this.threadEntriesOf(threadId).some((entry) => entry.id === local.id && !entry.data.removed)) {
+            this.keepUnstreamedSend(entry, local, stream, thread.botId)
+          }
+          this.confirmThreadSend(threadId, nonce, entry)
+        } else {
           const receipt = { botId: thread.botId, local, entry, hostId: stream.hostId }
           this.threadSendReceipts.set(nonce, receipt)
           void this.settleThreadSend(nonce, receipt)

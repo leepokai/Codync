@@ -290,7 +290,7 @@ export class BotSync extends BotMirror {
         await new Promise<void>((resolve, reject) => {
           // A refetch the link cut short starts over: only one whole catch-up says what the computer still has.
           if (this.refetched) {
-            if (this.restoring && this.requestedSince === 0) this.clearSyncedChats()
+            if (this.restoring && this.requestedSince === 0) this.clearSyncedChats(0)
             this.refetchAll()
           }
           this.requestedSince = this.rev
@@ -385,6 +385,10 @@ export class BotSync extends BotMirror {
     this.hostVersion = next
   }
 
+  protected needsRewind(hostRev: number) {
+    return hostRev < this.requestedSince
+  }
+
   private apply(event: HostEvent) {
     const catchUpLeft = this.catchUpLeft
     const replaying = catchUpLeft !== null && catchUpLeft > 0
@@ -405,9 +409,9 @@ export class BotSync extends BotMirror {
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror()
-        else if (this.hostId === event.hostId && event.rev < this.requestedSince) {
+        else if (this.hostId === event.hostId && this.needsRewind(event.rev)) {
           this.restoring = true
-          this.clearSyncedChats()
+          this.clearSyncedChats(event.rev)
           this.refetchAll()
           this.scheduleSave()
           this.restartEvents()
@@ -601,17 +605,15 @@ export class BotSync extends BotMirror {
     this.saveCache()
   }
 
-  protected clearSyncedChats() {
+  protected clearSyncedChats(_restoredThrough?: number) {
     this.mirrorEpoch++
     this.bots = new Map()
     this.threadTranscripts.clearHostEntries()
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))
     for (const [id, entries] of this.entries) {
-      this.entries.set(id, entries.map((e) => {
-        if (e.data.status !== 'sending' && !e.data.replyUnavailable) return e
-        const { replyUnavailable: _unavailable, ...data } = e.data
-        return { ...e, data: { ...data, status: e.data.status === 'sending' ? 'failed' : e.data.status } }
-      }))
+      this.entries.set(id, entries.map((e) => e.data.status === 'sending'
+        ? { ...e, data: { ...e.data, status: 'failed' } }
+        : e))
     }
     this.onRosterChanged?.()
     this.changed()
@@ -771,7 +773,7 @@ export class BotSync extends BotMirror {
     return isOutsideLoadedWindow(this.floors.get(e.botId), held, e)
   }
 
-  private bump(r: number) {
+  protected bump(r: number) {
     this.rev = Math.max(this.rev, r)
   }
 

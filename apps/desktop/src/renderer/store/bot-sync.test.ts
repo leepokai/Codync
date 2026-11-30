@@ -598,6 +598,48 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   assert.equal(store.lastError, null)
 })
 
+test('a restored task recovers an acknowledged thread send even after its panel closes', { timeout: 5000 }, async (t) => {
+  const uploads: Record<string, unknown>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const { store, connect, requests, send, update } = storeWithStream(t, async (method, params) => {
+    const body = params as Record<string, unknown>
+    if (method === 'upload') uploads.push(body)
+    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    return hostHello
+  })
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'thread'
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  const closePanel = store.watchThread(threadId)
+  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+  await nextTurn()
+  const [local] = store.threadEntriesOf(threadId)
+  assert.ok(local)
+  const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 130, data: { ...local.data, status: 'sent' } }
+  sends[0]!.reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+  closePanel()
+
+  await connect(129, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 128, 0])
+  send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+  update('a', 128, 'idle')
+  t.after(store.watchThread(threadId))
+  const [failed] = store.threadEntriesOf(threadId)
+  assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+  assert.equal(sends.length, 1)
+  store.resendToThread(thread, failed!)
+  await nextTurn()
+  assert.equal(uploads.length, 2)
+  assert.equal(sends.length, 2)
+  const uploadId = uploads[1]?.uploadId
+  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+})
+
 test('a late thread receipt is confirmed when a normal reconnect can read the saved row', { timeout: 5000 }, async (t) => {
   const reads: DeferredCall<{ entries: Entry[] }>[] = []
   const sends: DeferredCall<{ entry: Entry }>[] = []
@@ -2024,6 +2066,36 @@ for (const echoFirst of [true, false]) {
   })
 }
 
+test('a restore at the event cursor recovers the files of an RPC-confirmed send', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, update, nextStream, requests, uploads, sends } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [entry])
+  const epoch = store.syncEpoch
+
+  await disconnect()
+  await reopen()
+  const rebuild = nextStream()
+  send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 0 })
+  assert.equal(store.syncEpoch, epoch + 1, 'the acknowledged send was newer than the restored host')
+  await rebuild
+  assert.deepEqual(requests, [0, 128, 0], 'the RPC receipt did not advance the event cursor')
+  send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 1 })
+  update('a', 127, 'idle')
+  const [failed] = store.allEntries('a')
+  assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+  assert.equal(sends.length, 1, 'recovery does not automatically resend')
+
+  store.retry(failed!)
+  await nextTurn()
+  assert.equal(uploads.length, 2)
+  assert.equal(sends.length, 2)
+  const uploadId = uploads[1]?.uploadId
+  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+})
+
 test('a new host hello rejects a send success from the previous host', { timeout: 5000 }, async (t) => {
   const { store, startSend, disconnect, reopen, send, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
   t.after(() => storage.clear())
@@ -2090,7 +2162,7 @@ test('a restored chat ignores abandoned send and bot replies and can resend with
 })
 
 for (const quoteExists of [true, false]) {
-  const name = quoteExists ? 'a restored retry keeps a quote outside the loaded chat' : 'a restored retry drops a missing quote only when asked'
+  const name = quoteExists ? 'a restored retry keeps a quote outside the loaded chat' : 'a failed retry preserves the draft when its quote is missing'
   test(name, async (t) => {
     const { store, send, connect, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
     const replyTo = { id: 'older-message', author: 'a', text: 'selected part', part: true }
@@ -2109,33 +2181,25 @@ for (const quoteExists of [true, false]) {
     store.retry(local)
     await nextTurn()
 
-    const retry = sends[1]!
-    assert.equal(retry.body.replyTo, replyTo.id)
-    assert.equal(retry.body.replyPart, replyTo.text)
-    if (!quoteExists) {
-      retry.reject(new HostError(400, 'unknown message'))
-      await nextTurn()
-      const [failed] = store.allEntries('a')
-      assert.equal(failed?.data.status, 'failed')
-      assert.deepEqual(failed.data.replyTo, replyTo)
-      assert.equal(failed.data.replyUnavailable, true)
-      assert.equal(sends.length, 2, 'no automatic resend without the quote')
-      store.retry(failed, { withoutQuote: true })
-      await nextTurn()
-      assert.equal(sends.length, 3)
-      assert.equal(sends[2]?.body.replyTo, undefined)
-      assert.equal(sends[2]?.body.replyPart, undefined)
-    }
-
-    const { body, reply } = sends.at(-1)!
+    const { body, reply, reject } = sends[1]!
+    const uploadId = uploads.at(-1)!.uploadId as string
+    assert.equal(body.replyTo, replyTo.id)
+    assert.equal(body.replyPart, replyTo.text)
     assert.equal(body.text, reportText)
     assert.equal(body.clientNonce, reportNonce)
-    const uploadId = uploads.at(-1)!.uploadId as string
     assert.deepEqual(body.attachments, [uploadId])
     assert.equal(uploads.at(-1)?.data, 'AEH/')
+    if (!quoteExists) {
+      reject(new HostError(400, 'unknown message'))
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a').map(({ data }) => data), [local.data])
+      assert.equal(sends.length, 2, 'no automatic resend without the quote')
+      return
+    }
+
     const saved = restoredEntry('saved-reply', 27, reportText, reportNonce)
     saved.data.attachments = [{ ...reportAttachment, id: uploadId }]
-    if (quoteExists) saved.data.replyTo = replyTo
+    saved.data.replyTo = replyTo
     send({ type: 'entry', entry: saved })
     reply({ entry: saved })
     await nextTurn()

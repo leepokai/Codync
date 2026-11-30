@@ -215,6 +215,10 @@ impl App {
                 self.flash("Saved");
                 self.refresh_sheets();
             }
+            Reply::ThreadRenamed { bot, task, title } => {
+                self.retitle_older(&bot, &task, &title);
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
+            }
             Reply::SectionRenamed { from, to } => {
                 rename_fold(&mut self.folded, &from, to.as_deref());
                 self.rename_section_order(&from, to.as_deref());

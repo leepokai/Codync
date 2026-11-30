@@ -1076,7 +1076,8 @@ The desktop shows the same ring after the pull request in the window's bar, its 
 thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the
 panel. Its ring stays a tooltip rather than the Usage sheet: the desktop's plan windows are on its Usage page and in
 the menu bar/tray, a click away at all times. The terminal adds `Context 88% full` (amber from 80%) to the thread's
-heading, and `R` on the thread page renames it.
+heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
+bot's Details page too, its paged row taking the new name).
 
 ## Stored data from before the rename
 

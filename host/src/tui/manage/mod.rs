@@ -130,6 +130,12 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
+    ThreadRenamed {
+        bot: String,
+        task: String,
+        title: String,
+    },
     /// `renameSection` from a Fields sheet: saved like `FieldsSaved`, and the fold follows the name.
     SectionRenamed {
         from: String,

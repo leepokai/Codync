@@ -213,7 +213,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         inner.x,
         foot,
         inner.width,
-        &thread_keys(live, s.pr(task).is_some(), task.is_some_and(WorkTask::can_rename), keys),
+        &thread_keys(live, s.pr(task).is_some(), task.is_some_and(|t| app.renames(t)), keys),
         t.dim.patch(t.panel),
     );
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
@@ -554,8 +554,10 @@ mod tests {
             lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
         };
         let mut own = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
-        let lines = draw(&app, &own);
         let at = |lines: &[String], text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at(&draw(&app, &own), "R renames").is_none(), "a host before renameWork has no R");
+        app.rename_threads = true;
+        let lines = draw(&app, &own);
         assert!(at(&lines, "◷ Working · ~/code/app").is_some(), "where it works: {lines:?}");
         assert!(at(&lines, "you").is_some_and(|row| lines[row].contains("use tabs")), "what was sent is a step");
         let waits = at(&lines, "› and the tests").expect("what waits, over the composer");

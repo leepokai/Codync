@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
 import { analytics } from '../../store/analytics'
-import { composerEnter } from './composer-keyboard'
+import { composerEnter, pageUpFindsChatScrollable } from './composer-keyboard'
 
 /**
  * A message box's text field: it grows with its text up to eight lines. Return sends, Shift-Return adds a line, and
@@ -55,11 +55,7 @@ export function ComposerField({ field, value, placeholder, label, onChange, onSe
         onCompositionEnd={() => { composing.current = false }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          // The bug this guards against left the composer's hidden measuring copy spilling out of
-          // the field and made `.chat-view` keyboard-scrollable. A PageUp is when a user met it.
-          // Report it once per box so a version that brings it back is visible in PostHog.
-          const view = e.currentTarget.closest<HTMLElement>('.chat-view')
-          if (e.key === 'PageUp' && !reportedPageUpScroll.current && view && view.scrollHeight - view.clientHeight > 1) {
+          if (!reportedPageUpScroll.current && pageUpFindsChatScrollable(e.key, e.currentTarget.closest('.chat-view'))) {
             reportedPageUpScroll.current = true
             analytics.track({ event: 'composer_pageup_scrolled_chat' })
           }

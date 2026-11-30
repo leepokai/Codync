@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, holdTask, setPref, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, echoBot, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /**
  * Where the two scrollers are, read from the box nearest `scope`.
@@ -10,9 +10,8 @@ import { api, attach, echoBot, holdTask, setPref, withPrefs, workBot } from './s
  */
 const read = (page: Page, scope = '') => page.evaluate((selector) => {
   const root: ParentNode = selector ? document.querySelector(selector) ?? document : document
-  const field = root.querySelector<HTMLElement>('.composer-field textarea')
-  if (!field) return null
-  const textarea = field as HTMLTextAreaElement
+  const textarea = root.querySelector<HTMLTextAreaElement>('.composer-field textarea')
+  if (!textarea) return null
   const wrapper = textarea.closest<HTMLElement>('.composer-field')!
   const measure = wrapper.querySelector<HTMLElement>('.composer-measure')
   const dock = textarea.closest<HTMLElement>('.composer-dock')!
@@ -25,7 +24,6 @@ const read = (page: Page, scope = '') => page.evaluate((selector) => {
     fieldMax: Math.round(textarea.scrollHeight - textarea.clientHeight),
     fieldHeight: Math.round(textarea.getBoundingClientRect().height),
     measureHeight: measure ? Math.round(measure.getBoundingClientRect().height) : 0,
-    fieldOverflow: getComputedStyle(wrapper).overflowY,
     lines: textarea.value.split('\n').length,
     size: getComputedStyle(document.documentElement).getPropertyValue('--conversation').trim(),
   }
@@ -47,17 +45,6 @@ const caretToEnd = (page: Page, scope = '') => page.evaluate((selector) => {
   field.setSelectionRange(field.value.length, field.value.length)
   field.focus()
 }, scope)
-
-/** A window that came back after a restart, with whatever it put up on the way. */
-const settle = async (page: Page) => {
-  for (let i = 0; i < 40; i++) {
-    const s = await page.evaluate(() => ({ c: !!document.querySelector('.welcome-continue'), nav: document.querySelectorAll('.bot-row').length, w: !!document.querySelector('.welcome') }))
-    if (s.c) { await page.evaluate(() => document.querySelector<HTMLElement>('.welcome-continue')!.click()); await page.waitForTimeout(2500); continue }
-    if (s.nav > 0 && !s.w) return
-    await page.waitForTimeout(500)
-  }
-  throw new Error('The sandbox never left its welcome screen.')
-}
 
 /**
  * Waits for the box's own height transition to finish, so a reading taken straight after a paste is
@@ -83,6 +70,22 @@ const paste = async (page: Page, lines: number, scope = '') => {
   return settled(page, scope)
 }
 
+/** Pages up the box's own text to its top, checking at every press that the view behind it and the box never move. */
+const pageUpToTop = async (page: Page, grown: { dockTop: number }, scope = '') => {
+  let pressed = 0
+  let now = (await read(page, scope))!
+  while (now.fieldTop > 0 && pressed < 80) {
+    await page.keyboard.press('PageUp')
+    await page.waitForTimeout(120)
+    pressed++
+    now = (await read(page, scope))!
+    expect(now.viewTop, 'PageUp chained out of the box into the conversation').toBe(0)
+    expect(now.viewRoom, 'the conversation became scrollable while paging the box').toBeLessThanOrEqual(1)
+    expect(Math.abs(now.dockTop - grown.dockTop), 'the box jumped away from the bottom').toBeLessThanOrEqual(6)
+  }
+  expect(now.fieldTop, 'the field reached the top of its own text').toBe(0)
+}
+
 /**
  * The reported sequence, in the reporter's own words: paste a large block into the message box, keep
  * the caret in it, press PageUp.
@@ -106,7 +109,6 @@ const paste = async (page: Page, lines: number, scope = '') => {
 test('a very large paste never lets PageUp scroll the chat behind the box', async () => {
   test.setTimeout(300_000)
   const { page } = await attach()
-  await settle(page)
   const name = `Composer page up ${Date.now()}`
   // The test changes the text size, so it puts back the size the window had: a run must not leave a saved
   // setting on whatever the test used last.
@@ -147,18 +149,7 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
 
       // Then pages of the box's own text, one after another, down to its top. Each is the field's,
       // and the box holds its place the whole way.
-      let pressed = 0
-      let now = (await read(page))!
-      while (now.fieldTop > 0 && pressed < 80) {
-        await page.keyboard.press('PageUp')
-        await page.waitForTimeout(120)
-        pressed++
-        now = (await read(page))!
-        expect(now.viewTop, 'PageUp chained out of the box into the conversation').toBe(0)
-        expect(now.viewRoom, 'the conversation became scrollable while paging the box').toBeLessThanOrEqual(1)
-        expect(Math.abs(now.dockTop - grown.dockTop), 'the box jumped away from the bottom').toBeLessThanOrEqual(6)
-      }
-      expect(now.fieldTop, 'the field reached the top of its own text').toBe(0)
+      await pageUpToTop(page, grown)
 
       // And PageDown comes back down the field's own text, as it did before.
       await page.keyboard.press('PageDown')
@@ -192,20 +183,16 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
 test('a very large paste in the side chat leaves its own view unscrollable', async () => {
   test.setTimeout(300_000)
   const { page } = await attach()
-  await settle(page)
   const name = `Side chat page up ${Date.now()}`
   const title = 'Side chat paste'
   let botId: string | undefined
   try {
     botId = (await workBot(page, name)).id
     await holdTask(page, botId, title)
-    await page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).click()
+    await openPage(page, 'Threads')
     await page.locator(`[data-thread-row="${title}"]`).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
-    const panel = page.locator('.side-panel:not([inert])').filter({ visible: true })
-    await expect(panel).toBeVisible()
-    await panel.getByRole('button', { name: 'Open a view', exact: true }).click()
-    await panel.locator('.panel-choice').filter({ hasText: 'Side chat' }).click()
+    await showView(sidePanel(page), 'Side chat')
     await expect(page.locator('.side-chat .composer-field textarea')).toBeVisible()
 
     const scope = '.side-chat'
@@ -214,18 +201,7 @@ test('a very large paste in the side chat leaves its own view unscrollable', asy
     expect(grown.viewRoom, 'the paste left the side chat scrollable from the keyboard').toBeLessThanOrEqual(1)
     expect(grown.viewTop, 'the paste scrolled the side chat').toBe(0)
 
-    let pressed = 0
-    let now = (await read(page, scope))!
-    while (now.fieldTop > 0 && pressed < 80) {
-      await page.keyboard.press('PageUp')
-      await page.waitForTimeout(120)
-      pressed++
-      now = (await read(page, scope))!
-      expect(now.viewTop, 'PageUp chained out of the side chat box into its conversation').toBe(0)
-      expect(now.viewRoom, 'the side chat became scrollable while paging the box').toBeLessThanOrEqual(1)
-      expect(Math.abs(now.dockTop - grown.dockTop), 'the side chat box jumped away from the bottom').toBeLessThanOrEqual(6)
-    }
-    expect(now.fieldTop, 'the side chat field reached the top of its own text').toBe(0)
+    await pageUpToTop(page, grown, scope)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
   }

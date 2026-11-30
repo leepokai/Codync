@@ -1,6 +1,6 @@
 import type { RosterItem } from '../../store/app-model'
 import { refKey } from '../../store/bot-ref.ts'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 
 /** One agent, one model and its options, applied to every bot the user checked. */
 export interface ApplyPlan {

@@ -292,6 +292,7 @@
     "hello.name": "string",
     "hello.os": "string",
     "hello.projects": "bool",
+    "hello.renameThreads": "bool",
     "hello.rev": "number",
     "hello.routineFolder": "bool",
     "hello.scheduleSend": "bool",

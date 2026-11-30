@@ -402,6 +402,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
             json!({"agentChanged": switched.agent, "loginChanged": switched.login})
         }
+        // The user renames one of their threads (`title`), from its ⋯ menu.
+        "renameWork" => {
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let (hub, title) = (hub.clone(), str_arg(&b, "title")?.to_owned());
+            tokio::task::spawn_blocking(move || work::rename(&hub, &bot, &task, &title)).await??;
+            json!({})
+        }
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.
         "olderThreads" => {

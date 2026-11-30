@@ -3,7 +3,7 @@
 //! agent's job holds every worker, and a worker that isn't Codync's keeps its agent (`background_work`).
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

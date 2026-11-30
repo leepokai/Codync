@@ -1,0 +1,50 @@
+package com.codync.android
+
+import com.codync.android.core.Bot
+import com.codync.android.core.WorkAction
+import com.codync.android.core.WorkStatus
+import com.codync.android.core.WorkTask
+import com.codync.android.core.wherePath
+import com.codync.android.core.workActions
+import com.codync.android.design.MenuItem
+
+/**
+ * Where a thread's menu goes and what it runs. A place leaves out what it shows already (null): the thread's page has no
+ * Open thread or Open chat, the Threads row no Details.
+ */
+internal class ThreadMenuActions(
+    val enabled: Boolean,
+    val openThread: (() -> Unit)? = null,
+    val openChat: (() -> Unit)? = null,
+    val details: (() -> Unit)? = null,
+    val rename: (() -> Unit)? = null,
+    val openLink: (String) -> Unit,
+    val run: (WorkAction) -> Unit,
+    val copy: (String) -> Unit,
+)
+
+/**
+ * What can be done to a thread, in its row's touch-and-hold menu and its page's ⋯ (iOS `ThreadMenu`, the desktop's
+ * `threadMenuItems` as far as the phone goes): where it goes (its thread, its pull request in the browser, its bot's chat
+ * and details) and renaming it, what its bot's box does with it, what can be copied, and Drop last.
+ */
+internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): List<MenuItem> {
+    val go = listOfNotNull(
+        on.openThread?.let { MenuItem("Open thread", icon = "arrow.triangle.branch", action = it) },
+        on.rename?.takeIf { task.canRename }?.let { MenuItem("Rename", icon = "pencil", enabled = on.enabled, action = it) },
+        task.pr?.let { pr -> MenuItem("Open pull request", icon = "arrow.triangle.pull") { on.openLink(pr.url) } },
+        // The box of threads without a bot has no chat of its own.
+        on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
+        on.details?.takeIf { !bot.plain }?.let { MenuItem("Details", icon = "sidebar.right", action = it) },
+    )
+    val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
+    val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->
+        MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0 && go.isNotEmpty(), enabled = on.enabled) { on.run(action) }
+    }
+    val copies = listOfNotNull(MenuItem("Copy title", icon = "doc.on.doc", divider = true) { on.copy(task.title) },
+        task.wherePath?.let { MenuItem("Copy folder path", icon = "folder") { on.copy(it) } })
+    // Drop takes it out of the box for good: last, apart, in red.
+    val drop = listOfNotNull(MenuItem("Drop", icon = "xmark", destructive = true, divider = true, enabled = on.enabled) { on.run(WorkAction.Drop) }
+        .takeIf { WorkAction.Drop in actions })
+    return go + inBox + copies + drop
+}

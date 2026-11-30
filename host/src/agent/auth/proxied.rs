@@ -124,7 +124,7 @@ pub fn save(store: &Store, slot: &str, changes: &[(String, Option<String>)]) -> 
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
     use super::super::{env_slot, env_without, saved_env};
     use super::*;
     use std::collections::BTreeMap;

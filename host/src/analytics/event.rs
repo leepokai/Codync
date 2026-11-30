@@ -14,6 +14,8 @@ pub enum Event {
     HostRestartedStuck,
     OnboardingCompleted,
     ComputerAccessFinished,
+    /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
+    ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
     SignedIn,
@@ -179,6 +181,8 @@ pub enum Event {
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
     ThreadModelSwitched,
+    /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
+    ThreadRenamed,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -309,6 +313,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
+            Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
@@ -409,6 +414,7 @@ impl Event {
             Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
+            Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",

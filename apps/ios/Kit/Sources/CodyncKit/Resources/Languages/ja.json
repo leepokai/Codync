@@ -2612,5 +2612,13 @@
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "最初に一致したルールで決まります。送信者やボットを1つ指定したルールが他より先になります。",
   "Who may do what here": "ここで誰が何をできるか",
   "From": "送信元",
-  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ レベル · a ルールを追加 · x ルール削除またはアプリ取り消し · s ルーティンとワークフロー · n 新しいアプリ · r 更新 · esc 閉じる"
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ レベル · a ルールを追加 · x ルール削除またはアプリ取り消し · s ルーティンとワークフロー · n 新しいアプリ · r 更新 · esc 閉じる",
+  "{used} of {size} tokens": "{size} トークン中 {used}",
+  "Context": "コンテキスト",
+  "{percent}% full": "{percent}% 使用",
+  "{agent} plan": "{agent} のプラン",
+  "Running one thread at a time: near the usage limit": "使用上限が近いため、スレッドは一度に1つ",
+  "Rename thread": "スレッド名を変更",
+  "Thread name": "スレッド名",
+  "R renames": "R で名前を変更"
 }

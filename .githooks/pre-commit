@@ -126,9 +126,9 @@ fi
 # The desktop tests also check the iPhone, Android and terminal tr() phrases against the catalogs (#488).
 if touches "^(apps/desktop/|$shared_text|apps/ios/.*\.swift$|apps/android/app/src/main/.*\.kt$|host/src/tui/)"; then
     staged_copy
-    echo "Checking the desktop app (typecheck, test)..."
+    echo "Checking the desktop app (typecheck, lint, test)..."
     ln -sfn "$repo/apps/desktop/node_modules" "$snapshot/apps/desktop/node_modules"
-    (cd "$snapshot/apps/desktop" && npm run typecheck && npm test)
+    (cd "$snapshot/apps/desktop" && npm run typecheck && npm run lint && npm test)
 fi
 
 if touches '^web/'; then
@@ -152,9 +152,9 @@ if touches '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/t
     jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
     if [ -n "$jdk" ]; then
         staged_copy
-        echo "Checking the Android app (unit tests, compile, instrumentation tests compile)..."
+        echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
         (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" ./gradlew --console=plain -q --build-cache \
-            :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
+            :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
     else
         echo "Skipping the Android checks (needs JDK 21)."
     fi
@@ -171,6 +171,16 @@ if touches '^apps/screen-linux/'; then
     staged_copy
     echo "Checking Linux screen helper formatting..."
     cargo fmt --manifest-path "$snapshot/apps/screen-linux/Cargo.toml" -- --check
+fi
+
+if touches '^apps/ios/.*(\.swift|\.swiftlint\.yml)$'; then
+    if command -v swiftlint >/dev/null 2>&1; then
+        staged_copy
+        echo "Checking the iPhone app's UI rules (SwiftLint)..."
+        (cd "$snapshot/apps/ios" && swiftlint lint --strict --quiet)
+    else
+        echo "Skipping the iPhone app's SwiftLint check (brew install swiftlint)."
+    fi
 fi
 
 if touches '^apps/screen-macos/'; then

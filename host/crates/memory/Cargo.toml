@@ -1,6 +1,6 @@
 [package]
 name = "codync-mem"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.89"
 description = "Memory for coding-agent bots: one store, the rules for who may write it, and what each session sees"
@@ -40,4 +40,6 @@ must_use_candidate = "allow"
 module_name_repetitions = "allow"
 unwrap_used = "warn"
 dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
 todo = "warn"

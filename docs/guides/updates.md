@@ -126,7 +126,7 @@ be reinstalled on the Mac mini, not on the computer displaying its SSH entry.
 
 ### Desktop updater regression tests
 
-Run `cd apps/desktop && npm run typecheck && npm test`. The updater tests load the
+Run `cd apps/desktop && npm run typecheck && npm run lint && npm test`. The updater tests load the
 actual main-process modules with fake Electron, service commands, network and
 timers; they never stop a real host or replace an installed app. Coverage includes
 manual and idle installation, renderer state broadcasts, download errors, repeated

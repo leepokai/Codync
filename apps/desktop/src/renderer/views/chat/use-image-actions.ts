@@ -9,7 +9,7 @@ import type { BotStore } from '../../store/bot-store'
 import { useStoreRef } from '../../store/context'
 import type { ImageSource } from './Attachments'
 import { copiedPicture } from './message-copy'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 
 /** How long the copy button's check mark (or failure) shows. */
 const FLASH_MS = 1500

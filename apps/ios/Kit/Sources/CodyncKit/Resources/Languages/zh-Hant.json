@@ -2612,5 +2612,13 @@
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "第一條符合的規則決定：指名某個寄件者或 bot 的規則排在其他規則前面。",
   "Who may do what here": "誰能在這裡做什麼",
   "From": "來自",
-  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ 等級 · a 新增規則 · x 刪除規則或撤銷 App · s routine 和 workflow · n 新 App · r 續期 · esc 關閉"
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ 等級 · a 新增規則 · x 刪除規則或撤銷 App · s routine 和 workflow · n 新 App · r 續期 · esc 關閉",
+  "{used} of {size} tokens": "已用 {used} / {size} tokens",
+  "Context": "上下文",
+  "{percent}% full": "已用 {percent}%",
+  "{agent} plan": "{agent} 方案",
+  "Running one thread at a time: near the usage limit": "接近用量上限：一次只跑一個 thread",
+  "Rename thread": "重新命名 thread",
+  "Thread name": "Thread 名稱",
+  "R renames": "R 重新命名"
 }

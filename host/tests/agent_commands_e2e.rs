@@ -1,7 +1,7 @@
 //! The agent's own `/` commands, through a real host and a fixture agent that lists some: the apps get the list
 //! with the bot, and a message that starts with one reaches the agent as typed, so the agent runs it.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

@@ -2,7 +2,7 @@
 //! (#508), through a real host and a fixture agent: the next turn starts it again and reopens the session with them,
 //! but not while that would end something it runs detached.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

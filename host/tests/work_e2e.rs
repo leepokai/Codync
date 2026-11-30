@@ -2,7 +2,7 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 
@@ -2818,6 +2818,24 @@ async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends()
     assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent);
     assert_eq!(views(), 2, "the link it had is the same one: asked once");
     let _ = std::fs::remove_dir_all(&bin);
+}
+
+#[tokio::test]
+async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Read the logs|CONTEXT:176000/200000").await;
+    let done = task(&host, &bot, "Read the logs", "done").await;
+    assert_eq!(done["context"], json!({"used": 176_000, "size": 200_000}), "{done}");
+
+    host.call("renameWork", json!({"botId": bot, "taskId": id(&done), "title": " Read the  server logs "})).await;
+    let renamed = task(&host, &bot, "Read the server logs", "done").await;
+    assert_eq!(id(&renamed), id(&done));
+    assert_eq!(renamed["context"], done["context"], "a new name keeps the conversation");
+
+    host.reply(&bot, "ADD Quiet one|Nothing to say").await;
+    let quiet = task(&host, &bot, "Quiet one", "done").await;
+    assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
 }
 
 /// Slow down near usage limit is on for a new bot, and the user turns it off and on again (`slowNearLimit`). What it

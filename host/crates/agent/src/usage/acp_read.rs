@@ -167,6 +167,7 @@ fn can_resume(init: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
     use futures::future::BoxFuture;
 
     #[test]
@@ -188,11 +189,11 @@ mod tests {
         }
 
         fn kept_session(&self, backend: &str) -> Option<String> {
-            self.sessions.lock().unwrap().get(backend).cloned()
+            self.sessions.locked().get(backend).cloned()
         }
 
         fn keep_session(&self, backend: &str, id: &str) -> Result<()> {
-            self.sessions.lock().unwrap().insert(backend.to_owned(), id.to_owned());
+            self.sessions.locked().insert(backend.to_owned(), id.to_owned());
             Ok(())
         }
 

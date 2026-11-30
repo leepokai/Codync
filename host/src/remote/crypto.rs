@@ -325,7 +325,6 @@ pub fn request_sig_header(key: &SigningKey, ts: i64, nonce: &str, input: &str) -
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use serde_json::Value;
 
@@ -493,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::many_single_char_names)] // vector sections, named as in the JSON
+    #[expect(clippy::many_single_char_names, reason = "vector sections, named as in the JSON")]
     fn sas_offer_claim_and_request_sig_vectors() {
         let v = vectors();
         let k = keys(&v);

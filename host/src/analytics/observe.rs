@@ -138,6 +138,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched
         }
+        // Never the name: only how long it is.
+        "renameWork" => {
+            p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            Event::ThreadRenamed
+        }
         // Send now and Remove on a message that waits in a task's thread.
         "steer" | "unqueue" if b["taskId"].is_string() => {
             p.insert("how".into(), (if method == "steer" { "sendNow" } else { "remove" }).into());
@@ -420,6 +425,9 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
         }
+        Event::ThreadRenamed => {
+            p.insert("outcome".into(), "renamed".into());
+        }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
             for key in ["reopened", "queued"] {
@@ -475,7 +483,8 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
-        Event::WorkMessaged | Event::ThreadModelSwitched => {
+        // `empty`, `too_long`: the name it was given.
+        Event::WorkMessaged | Event::ThreadModelSwitched | Event::ThreadRenamed => {
             let category = error.downcast_ref::<crate::chat::work::ThreadRefused>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), category.into());

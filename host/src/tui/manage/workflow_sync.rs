@@ -40,7 +40,6 @@ impl App {
                     base: body["revision"].as_i64().unwrap_or(1),
                     graph,
                     source: text(&body, "source"),
-                    script: text(&body, "script"),
                     phases: body["phases"]
                         .as_array()
                         .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
@@ -348,7 +347,6 @@ pub(super) fn edit_from_detail(sheet: &WorkflowSheet) -> Option<WorkflowEdit> {
         base: d.body.as_ref().and_then(|b| b["revision"].as_i64()).unwrap_or(1),
         graph,
         source,
-        script: d.body.as_ref().map(|b| text(b, "script")).unwrap_or_default(),
         phases: d
             .body
             .as_ref()

@@ -85,6 +85,11 @@ impl Hub {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
             }
         }
+        // A paused creation is one pause transaction: the flag is saved and admission closes before the transition
+        // ends, so a resume that runs meanwhile cannot unblock a bot this save then re-blocks, leaving the stored
+        // flag and the gate disagreeing. Taken before the save, like `update_bot`, and released before `spawn_bot`,
+        // which takes the transition itself.
+        let _transition = (!cfg.is_group() && cfg.paused).then(|| self.pause.transition());
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
@@ -100,6 +105,7 @@ impl Hub {
             if cfg.paused {
                 self.pause.block(&cfg.id);
             }
+            drop(_transition);
             self.spawn_bot(cfg.clone());
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }
@@ -213,8 +219,9 @@ impl Hub {
                 // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a
                 // snapshot built before this pause, or during it and delivered after the resume, cannot move it. So
                 // the bot's own actor is told here, as each live thread that reads its owner's pause (`Actor::paused`)
-                // is, so a running turn stops now too.
-                for thread in crate::chat::work::of(&self.store, &id) {
+                // is, so a running turn stops now too. The room threads count: a member's in-flight group turn is a
+                // turn of its reply thread there, outside the box (`work::pause_targets`).
+                for thread in crate::chat::work::pause_targets(&self.store, &id) {
                     if self.has_actor(&thread.id)
                         && let Err(error) = self.send_cmd(&thread.id, Cmd::Paused { paused: cfg.paused, pause_epoch })
                     {

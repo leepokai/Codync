@@ -676,6 +676,42 @@ async fn a_message_that_arrived_during_a_pause_is_refused_after_resume() {
     );
 }
 
+/// A paused member's in-flight group-room turn is cancelled too: the room runs it in the member's reply thread,
+/// outside its box, so the pause notice has to reach that thread as well (`work::pause_targets`).
+#[tokio::test]
+async fn pausing_a_member_cancels_its_running_group_room_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let member = host.fixture_bot("Mika", "team_agent.py", "").await;
+    let group = host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.call("send", json!({"botId": group, "text": "@Mika BLOCK hold the room"})).await;
+    wait_for("the member's room turn to start", async || prompt_blob(&host).contains("BLOCK")).await;
+
+    host.call("updateBot", json!({"id": member, "paused": true})).await;
+    wait_for("the room turn the pause stopped", async || {
+        let history = host.call("history", json!({"botId": group})).await;
+        history["entries"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| e["kind"] == "notice" && e["data"]["text"] == "Stopped.")
+        })
+    })
+    .await;
+
+    // Released after the pause, the stopped turn must not answer the room.
+    std::fs::write(host.workspace(&member).join("release"), "").unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let history = host.call("history", json!({"botId": group})).await;
+    let entries = history["entries"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !entries.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true),
+        "a paused member's group-room turn answered the room: {entries:?}"
+    );
+}
+
 /// Resume, a second pause and another resume all commit while the actor is still finishing the
 /// previous turn. The turn those resumes start must not be cancelled by the older pause notice,
 /// and the message must still be answered.

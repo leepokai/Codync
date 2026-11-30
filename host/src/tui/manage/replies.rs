@@ -227,6 +227,10 @@ impl App {
                 self.flash("Saved");
                 self.refresh_sheets();
             }
+            Reply::ThreadRenamed { bot, task, title } => {
+                self.retitle_older(&bot, &task, &title);
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
+            }
             Reply::SectionRenamed { from, to } => {
                 rename_fold(&mut self.folded, &from, to.as_deref());
                 self.rename_section_order(&from, to.as_deref());
@@ -312,13 +316,15 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::FieldsSaved | Reply::SectionRenamed { .. } => match self.overlays.last_mut() {
-                Some(Overlay::Fields(f)) => {
-                    f.saving = false;
-                    f.error = Some(e);
+            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
+                match self.overlays.last_mut() {
+                    Some(Overlay::Fields(f)) => {
+                        f.saving = false;
+                        f.error = Some(e);
+                    }
+                    _ => self.flash(&e),
                 }
-                _ => self.flash(&e),
-            },
+            }
             Reply::LoginKeys(_) => self.login_keys_failed(e),
             Reply::ShellVariables(login_profile) => self.shell_variables(login_profile, Err(e)),
             Reply::Auth(backend) | Reply::LoginProfiles(backend) | Reply::LoginProfileAdded(backend) => {

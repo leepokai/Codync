@@ -2,6 +2,7 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
@@ -90,11 +91,48 @@ export interface WorkTask {
   model?: ThreadModel
   /** Its agent's login profile; undefined for the default login, and from an older host. */
   loginProfile?: string
+  /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
+   * does), and from an older host. */
+  context?: WorkContext
   /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
    * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
   origin: 'user' | 'bot'
   /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
   dot: Dot | null
+}
+
+/** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
+export interface WorkContext {
+  used: number
+  size: number
+}
+
+/** Where a thread's context ring turns amber (iOS `WorkTask.Context.nearFull`, Android `WorkContext.NEAR_FULL`). */
+export const CONTEXT_NEAR_FULL = 80
+
+/** The share of the window in use, 0 to 100. */
+export function contextPercent(context: WorkContext): number {
+  return Math.min(100, Math.max(0, Math.floor((context.used * 100) / Math.max(context.size, 1))))
+}
+
+/** `88% full · 176k of 200k tokens`. */
+export function contextLine(context: WorkContext, tr: Translate): string {
+  const full = tr('{percent}% full').replace('{percent}', String(contextPercent(context)))
+  const tokens = tr('{used} of {size} tokens').replace('{used}', compactCount(context.used)).replace('{size}', compactCount(context.size))
+  return `${full} · ${tokens}`
+}
+
+/** A work row's `context`, spread into the task: left out when it doesn't read or has no window. */
+function contextOf(raw: unknown): { context?: WorkContext } {
+  if (!raw || typeof raw !== 'object') return {}
+  const { used, size } = raw as { used?: unknown; size?: unknown }
+  return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
+}
+
+/** The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+ * bot's request, whose owner named it. */
+export function canRename(task: WorkTask): boolean {
+  return !task.source
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
@@ -148,7 +186,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -184,6 +222,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
+          ...contextOf(t.context),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]

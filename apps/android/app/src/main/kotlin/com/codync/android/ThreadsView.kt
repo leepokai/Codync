@@ -50,15 +50,12 @@ import com.codync.android.core.ThreadGroup
 import com.codync.android.core.ThreadGroupKind
 import com.codync.android.core.ThreadGrouping
 import com.codync.android.core.ThreadRow
-import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.foldedMark
 import com.codync.android.core.threadMark
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
-import com.codync.android.core.wherePath
-import com.codync.android.core.workActions
 import com.codync.android.design.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -150,6 +147,8 @@ private data object ThreadsPage
     var folded by remember { mutableStateOf(ThreadsLayout.folded(context)) }
     var more by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
+    // A thread renamed from its row's menu.
+    var naming by remember { mutableStateOf<Naming?>(null) }
     // The search field is open, and what it finds threads by.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -165,7 +164,7 @@ private data object ThreadsPage
         layoutOption("Sort by last active", byActivity) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     )
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity)
-    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, openThread) }
+    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
@@ -211,6 +210,7 @@ private data object ThreadsPage
         }
     }
     WorkQuestionDialogs(question) { question = null }
+    NameDialog(naming, "Thread name", { naming = null })
 }
 
 /**
@@ -292,10 +292,11 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 }
 
 /**
- * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([threadMark]). Stop and Cut in [ask] first; its thread chat opens over
- * the list ([openThread]).
+ * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([threadMark]). Stop and Cut in [ask] first, Rename
+ * asks for the name ([name]); its thread chat opens over the list ([openThread]).
  */
-@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit, openThread: (ThreadRef) -> Unit) {
+@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
+    name: (Naming) -> Unit, openThread: (ThreadRef) -> Unit) {
     val (of, task) = row
     val store = accounts.store(of.state.computer.id) ?: return
     val bot = of.bot
@@ -313,9 +314,11 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     }
     val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenu(task, bot, enabled, showThread, openChat, openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } }) { text ->
+        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
+            rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
+            openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } }) { text ->
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
-        }
+        })
     // The row is one element, so UI tests find its mark by the row.
     }.semantics { testTagsAsResourceId = true }.testTag(task.threadMark?.accessibilityId ?: "thread-row").padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // The coding agent it runs on; its place kept without one, so titles line up.
@@ -326,26 +329,3 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     }
 }
 
-/**
- * A thread's touch-and-hold menu (the desktop's `threadMenuItems` as far as the phone goes, iOS `ThreadList.menu`): where
- * it goes (its thread, its pull request in the browser, its bot's chat), what its bot's box does with it, what can be copied, and Drop last.
- */
-private fun threadMenu(task: WorkTask, bot: Bot, enabled: Boolean, showThread: () -> Unit, openChat: () -> Unit, openLink: (String) -> Unit,
-    run: (WorkAction) -> Unit, copy: (String) -> Unit): List<MenuItem> {
-    val go = listOfNotNull(
-        MenuItem("Open thread", icon = "arrow.triangle.branch") { showThread() }.takeIf { task.thread != null },
-        task.pr?.let { pr -> MenuItem("Open pull request", icon = "arrow.triangle.pull") { openLink(pr.url) } },
-        // The box of threads without a bot has no chat of its own.
-        MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left") { openChat() }.takeIf { !bot.plain },
-    )
-    val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
-    val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->
-        MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0, enabled = enabled) { run(action) }
-    }
-    val copies = listOfNotNull(MenuItem("Copy title", icon = "doc.on.doc", divider = true) { copy(task.title) },
-        task.wherePath?.let { MenuItem("Copy folder path", icon = "folder") { copy(it) } })
-    // Drop takes it out of the box for good: last, apart, in red.
-    val drop = listOfNotNull(MenuItem("Drop", icon = "xmark", destructive = true, divider = true, enabled = enabled) { run(WorkAction.Drop) }
-        .takeIf { WorkAction.Drop in actions })
-    return go + inBox + copies + drop
-}

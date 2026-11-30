@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
+import com.codync.android.core.compactCount
 import com.codync.android.core.Entry
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonArray
@@ -106,15 +107,6 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
             else tr("{count} min").replace("{count}", Math.round(seconds / 60.0).toString())
     }
     return parts.joinToString(" · ")
-}
-
-/** 812, 42.3k, 1.2M. */
-private fun compactCount(n: Long): String {
-    if (n < 1000) return "$n"
-    val (div, unit) = if (n < 1_000_000) 1000.0 to "k" else 1_000_000.0 to "M"
-    val tenths = Math.round(n / (div / 10))
-    if (tenths >= 1000) return "${Math.round(n / div)}$unit"
-    return (if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}") + unit
 }
 
 /** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */

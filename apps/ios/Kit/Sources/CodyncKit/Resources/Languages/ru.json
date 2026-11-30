@@ -2604,5 +2604,13 @@
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "Решает первое подходящее правило: правило для одного отправителя или бота идёт раньше остальных.",
   "Who may do what here": "Кто что может здесь",
   "From": "От",
-  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ уровень · a добавить правило · x удалить правило или отозвать приложение · s рутины и workflow · n новое приложение · r продлить · esc закрывает"
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ уровень · a добавить правило · x удалить правило или отозвать приложение · s рутины и workflow · n новое приложение · r продлить · esc закрывает",
+  "{used} of {size} tokens": "{used} из {size} токенов",
+  "Context": "Контекст",
+  "{percent}% full": "Заполнено на {percent}%",
+  "{agent} plan": "Тариф {agent}",
+  "Running one thread at a time: near the usage limit": "По одному потоку: лимит использования близко",
+  "Rename thread": "Переименовать поток",
+  "Thread name": "Название потока",
+  "R renames": "R переименовывает"
 }

@@ -3050,6 +3050,24 @@ async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends()
     let _ = std::fs::remove_dir_all(&bin);
 }
 
+#[tokio::test]
+async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Read the logs|CONTEXT:176000/200000").await;
+    let done = task(&host, &bot, "Read the logs", "done").await;
+    assert_eq!(done["context"], json!({"used": 176_000, "size": 200_000}), "{done}");
+
+    host.call("renameWork", json!({"botId": bot, "taskId": id(&done), "title": " Read the  server logs "})).await;
+    let renamed = task(&host, &bot, "Read the server logs", "done").await;
+    assert_eq!(id(&renamed), id(&done));
+    assert_eq!(renamed["context"], done["context"], "a new name keeps the conversation");
+
+    host.reply(&bot, "ADD Quiet one|Nothing to say").await;
+    let quiet = task(&host, &bot, "Quiet one", "done").await;
+    assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
+}
+
 /// Slow down near usage limit is on for a new bot, and the user turns it off and on again (`slowNearLimit`). What it
 /// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
 #[tokio::test]

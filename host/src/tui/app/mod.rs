@@ -259,6 +259,8 @@ pub struct App {
     pub worktree_fill: bool,
     /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
     pub unlimited_threads: bool,
+    /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
+    pub rename_threads: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -355,6 +357,7 @@ impl App {
             projects: false,
             worktree_fill: false,
             unlimited_threads: false,
+            rename_threads: false,
             seen: analytics::Seen::default(),
         }
     }

@@ -45,7 +45,9 @@ struct LibraryView: View {
             }
             loaded = true
         }
-        .codyncSheet(item: $renaming) { ArtifactRenameSheet(artifact: $0) }
+        .codyncSheet(item: $renaming) { artifact in
+            RenameSheet("Rename artifact", prompt: "Artifact title", name: artifact.title) { try await model.renameArtifact(artifact, title: $0) }
+        }
         .artifactShareSheet($sharing)
         .imageViewer($viewing)
         // The picture viewer presents a download that finishes while it's open.

@@ -2604,5 +2604,13 @@
   "The first rule that matches decides: a rule naming one sender or bot comes before the others.": "Decide la prima regola che corrisponde: una regola che nomina un mittente o un bot viene prima delle altre.",
   "Who may do what here": "Chi può fare cosa qui",
   "From": "Da",
-  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ livello · a aggiungi regola · x elimina regola o revoca app · s routine e workflow · n nuova app · r rinnova · esc chiude"
+  "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes": "←/→ livello · a aggiungi regola · x elimina regola o revoca app · s routine e workflow · n nuova app · r rinnova · esc chiude",
+  "{used} of {size} tokens": "{used} di {size} token",
+  "Context": "Contesto",
+  "{percent}% full": "Pieno al {percent}%",
+  "{agent} plan": "Piano {agent}",
+  "Running one thread at a time: near the usage limit": "Un thread alla volta: vicino al limite di utilizzo",
+  "Rename thread": "Rinomina thread",
+  "Thread name": "Nome del thread",
+  "R renames": "R rinomina"
 }

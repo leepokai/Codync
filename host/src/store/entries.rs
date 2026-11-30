@@ -286,7 +286,8 @@ impl Store {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent') AND {NOT_REMOVED}
-               AND {NOT_SIDE} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
+               AND {NOT_SIDE} AND {NOT_SCHEDULED}
+               AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
              ORDER BY seq DESC LIMIT ?2"
         ))?;
         let mut rows: Vec<Entry> = st.query_map(params![bot_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
@@ -695,6 +696,7 @@ mod tests {
         assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), std::slice::from_ref(&seen.id), "dreaming");
         assert!(s.search_messages("b1", &["reveal".to_owned()], None, 10).unwrap().is_empty(), "search_history");
         assert!(s.call_entries("b1", "c1", 10).unwrap().is_empty(), "voice context");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), std::slice::from_ref(&seen.id), "a side question's snapshot");
         let history = ids(s.history("b1", i64::MAX, 10).unwrap());
         assert_eq!(history, [seen.id, held.id], "the scheduling UI still reads its pending row");
     }

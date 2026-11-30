@@ -32,21 +32,23 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
   `check_inbox` ([mailboxes](#mailboxes)), since nothing can wake a hosted assistant. `set_name` changes its address,
   only when the user asks (the same rename as the apps').
 - **Worker tools**: the thread, routine and workflow tools of [MCP access](mcp-access.md) (`thread_launch`,
-  `thread_wait`, …), as the cloud assistant principal: Auto by default (`mcpCloudAccess`), only on bots open to
-  cloud assistants. `assistant.call` carries the OAuth `client` id, kept in the host's audit log. `thread_wait` waits
+  `thread_wait`, …), as the app's row in the computer's [access rules](codync-network.md#access-rules) (`cloud:<clientId>`, else
+  `cloud:*`; Auto once cloud assistants are on), only on bots that row opens. `assistant.call` carries the OAuth `client` id, kept in the host's audit log. `thread_wait` waits
   at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Worker turns into "update
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
   ask every online computer when none is named; the rest need `computer`.
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
   (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label; a call from a cloud too old to say
   which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
-  per app, kept in memory only while they run). A bot with **Reachable by cloud assistants** off
-  (`reachableByAssistants`) is left out of `list_bots` and refused by `message_bot`; coding agents' sessions on this computer
-  using `codync-host mcp network` aren't held to it. `list_bots` also lists the bots the user's other
+  per app, kept in memory only while they run). Which bots an app reaches and how far is its `cloud:` rows in the
+  [access rules](codync-network.md#access-rules): a bot at `deny` (**Reachable by cloud assistants** off is
+  `cloud:* → <bot> deny`) is left out of `list_bots` and refused by `message_bot`, `read` lists it and refuses the
+  message, and `ask`, `auto` or `allow` runs the bot's turn under that ceiling. Sessions on this computer have their own
+  `session:` rows. `list_bots` also lists the bots the user's other
   computers in this one's network offer (`reviewer@laptop`), and `message_bot` sends those a letter from
   `cloud-assistant@<this computer>` (`Node::set_senders`: it may send but isn't offered, so nothing elsewhere can
-  ask it). That computer decides whether it takes it with its own rules, its Cloud assistants switch and the bot's
-  `reachableByAssistants` (`remote::take`); the outcome comes back as a letter in the same mailbox, and a refusal ends
+  ask it). The letter carries `meta.cloud` (the app's client id and address), and that computer holds it to the stricter of
+  its `cloud:` rows and its row for this computer (`remote::take`); the outcome comes back as a letter in the same mailbox, and a refusal ends
   the request as failed with that computer's reason. The receiving bot's chat shows "Message from Cloud assistant on
   desk". The relay session answers each call in a task of its own, so a listing that waits for the other
   computers doesn't hold up the phones on the same connection.

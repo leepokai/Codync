@@ -374,7 +374,12 @@ impl Routines {
                 // Keep one pending wake while a prior run is active. This also
                 // preserves a one-shot trigger that occurs during a long run.
                 // A retry still waiting is that wake, and it's due now.
-                match s.runs.iter_mut().find(|r| r.routine_id == routine.id && r.status == Status::Pending) {
+                // A queued webhook delivery isn't that wake: it runs its own event.
+                match s
+                    .runs
+                    .iter_mut()
+                    .find(|r| r.routine_id == routine.id && r.status == Status::Pending && r.delivery_id.is_none())
+                {
                     Some(waiting) => waiting.not_before = None,
                     None => s.runs.push(new_run(routine, json!({"source":"schedule"}), None)),
                 }
@@ -461,6 +466,27 @@ mod tests {
         assert_eq!(state.routines[0].next_runs[0], Some(240_000));
         assert_eq!(state.runs.len(), 2);
         assert_eq!(state.runs.iter().filter(|r| r.status == Status::Pending).count(), 1);
+    }
+
+    #[test]
+    fn a_queued_delivery_doesnt_take_the_scheduled_wake() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let routines = Routines::default();
+        let routine = super::super::tests::routine();
+        routines
+            .change(&store, |s| {
+                let mut running = new_run(&routine, Value::Null, None);
+                running.status = Status::Running;
+                let delivery = new_run(&routine, Value::Null, Some("d1".into()));
+                s.runs.extend([running, delivery]);
+                s.routines.push(routine);
+                Ok(())
+            })
+            .unwrap();
+        routines.schedule_due(&store, 61_000).unwrap();
+        let state = routines.state.locked();
+        assert_eq!(state.runs.len(), 3, "the schedule gets a run of its own");
+        assert_eq!(state.runs[2].event, json!({"source":"schedule"}));
     }
 
     #[test]

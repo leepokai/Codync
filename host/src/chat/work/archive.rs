@@ -105,6 +105,14 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     })
 }
 
+/// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.
+pub(super) fn bring_back_if(hub: &Hub, bot: &str, id: &str, check: impl FnOnce(&Task) -> Result<()>) -> Result<()> {
+    if let Some(archived) = task(&hub.store, bot, id) {
+        check(&archived)?;
+    }
+    bring_back(hub, bot, id)
+}
+
 /// An archived task as kept; one that can't be read is left out, and said.
 fn read(data: &str) -> Option<Task> {
     serde_json::from_str(data)

@@ -59,7 +59,7 @@ private fun AppStore.moveSections(ids: List<String>, section: String?, method: S
     }) { pendingSectionMoves.removeAll(moves) }
 }
 
-private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withMoves(mirrorBots, pendingSectionMoves)) }
+private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withSeenThreads(withMoves(mirrorBots, pendingSectionMoves), seenThreads)) }
 
 fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
     val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body())

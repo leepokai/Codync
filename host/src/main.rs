@@ -4,6 +4,7 @@
 // restructure that payload in a feature PR.
 #![recursion_limit = "256"]
 
+mod access;
 mod agent;
 mod analytics;
 mod analytics_cli;

@@ -10,17 +10,25 @@ import Testing
         let json = """
         {"clients":[
           {"id":"a","label":"Laptop agent","access":"auto","createdAt":1,"expiresAt":\(ms + 3 * 86_400_000)},
-          {"id":"b","label":"Old","access":"full","createdAt":2,"expiresAt":\(ms),"revokedAt":5},
+          {"id":"b","label":"Old","access":"allow","createdAt":2,"expiresAt":\(ms),"revokedAt":5},
           {"label":"no id"},
           {"id":"c","label":"Odd","access":"root","createdAt":3,"expiresAt":\(ms - 1),"tokenHash":"x"}
-        ],"levels":{"max":"auto"}}
+        ]}
         """
         let apps = try JSONDecoder().decode(McpApps.self, from: Data(json.utf8))
         #expect(apps.active.map(\.id) == ["c", "a"])
         #expect(apps.active[1].daysLeft(now: now) == 3)
         #expect(apps.active[0].daysLeft(now: now) == 0, "past its expiry it has none left")
-        #expect(apps.active[0].levelName == "Read only", "an unknown level reads as the least")
+        #expect(apps.active[0].levelName == "Deny", "an unknown level reads as the least")
         #expect(try JSONDecoder().decode(McpApps.self, from: Data("{}".utf8)).clients.isEmpty)
+    }
+
+    @Test func levelsReadAsTheComputersSettingsSayThem() throws {
+        let level = { (access: String) in
+            try JSONDecoder().decode(McpApp.self, from: Data(#"{"id":"a","label":"A","access":"\#(access)","createdAt":0,"expiresAt":0}"#.utf8)).levelName
+        }
+        #expect(try ["deny", "read", "ask", "auto", "allow", "full"].map(level)
+            == ["Deny", "Read only", "Ask for every request", "Auto", "Allow", "Deny"])
     }
 
     @Test func helloSaysWhetherPhonesMayListThem() throws {

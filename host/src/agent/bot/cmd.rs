@@ -27,7 +27,7 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
-    /// A thread answered the bot's `ask_task` after the call gave up waiting, or asks the bot something
+    /// A thread answered the bot's `ask_thread` after the call gave up waiting, or asks the bot something
     /// (`ask_chat`): a turn in its chat with it.
     TaskAnswer {
         prompt: String,
@@ -198,7 +198,7 @@ pub(super) enum HostTurn {
     Watchdog,
     /// A hop-limit lift (`Cmd::HopLift`): alerts no one and isn't resumed after a restart.
     HopLift,
-    /// A thread's answer to the bot's `ask_task` that came after the call gave up, or a thread's question
+    /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
     /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
 }

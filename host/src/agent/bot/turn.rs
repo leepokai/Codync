@@ -217,10 +217,14 @@ impl Actor {
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
-        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
-        let went_on = (written.is_empty() && self.session_fresh && self.cfg.is_thread())
-            .then(|| work::went_on(&self.hub.store, &self.cfg))
+        let fresh_thread = written.is_empty() && self.session_fresh && self.cfg.is_thread();
+        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        let told = self.told_to_thread(entry_ids);
+        let resumed = (fresh_thread && told > 0)
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
             .flatten();
+        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
+        let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::ask::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -293,8 +297,8 @@ impl Actor {
             text.to_owned()
         } else if !written.is_empty() {
             work::in_thread(text, picked_up)
-        } else if let Some(earlier) = went_on {
-            format!("{earlier}\n\n{text}")
+        } else if let Some(work) = resumed.or(went_on) {
+            format!("{work}\n\n{text}")
         } else {
             text.to_owned()
         };
@@ -358,6 +362,13 @@ impl Actor {
         entries.map(|e| work::written(&e.data)).collect()
     }
 
+    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
+    /// question).
+    fn told_to_thread(&self, entry_ids: &[String]) -> usize {
+        let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::Passed::kept(entries.iter().map(|e| &e.data))
+    }
+
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
     /// report. What goes before the message: the work itself, when the session that did it couldn't be picked up
     /// and this one is new.
@@ -365,7 +376,8 @@ impl Actor {
         if written.is_empty() {
             return None;
         }
-        let picked_up = self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg)).flatten();
+        let picked_up =
+            self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
         work::heard(&self.hub, &self.cfg, written);
         picked_up
     }
@@ -428,6 +440,7 @@ impl Actor {
         self.cancel_deadline = None;
         self.exit_tail = None;
         self.agent_error = None;
+        self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
         self.plan_entry = None;

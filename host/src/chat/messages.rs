@@ -32,8 +32,11 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     let e = hub
         .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
         .ok_or_else(|| anyhow!("couldn't save the message"))?;
-    // Before the turn starts, so its reply lands unread.
-    if let Err(error) = hub.mark_read(&cfg.id) {
+    // Before the turn starts, so its reply lands unread. Not a thread's: a message to one is posted under its box's
+    // lock, which marking it seen takes (`work::mark_seen`); the app showing the thread marks it.
+    if !cfg.is_thread()
+        && let Err(error) = hub.mark_read(&cfg.id)
+    {
         tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after send");
     }
     Ok(e)

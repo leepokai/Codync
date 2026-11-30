@@ -30,7 +30,8 @@ test('a network rule takes one of four levels, and an Ask rule reads as one', as
     await openPage(page, 'Network')
     const dialog = appPage(page)
     await expect(dialog.getByText('A computer no rule matches gets Auto.', { exact: false })).toBeVisible()
-    await dialog.getByRole('button', { name: 'Add rule' }).click()
+    // The network's own card: the access rules' cards above it have an Add rule of their own.
+    await dialog.locator('section', { hasText: 'Who may message bots here' }).getByRole('button', { name: 'Add rule' }).click()
     const sheet = page.locator('.network-sheet')
     const rows = sheet.locator('.choice-row')
     await expect(rows).toHaveCount(LEVELS.length)

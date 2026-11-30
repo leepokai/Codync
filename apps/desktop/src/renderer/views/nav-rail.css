@@ -32,7 +32,14 @@
   background: rgba(var(--text-rgb), 0.1);
   color: var(--text);
 }
-/* How many: threads at work, devices waiting to be let in. */
+/* An entry's notification dot (NotificationDot), in its corner. */
+.nav-rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+}
+/* How many devices wait to be let in. */
 .nav-rail-count {
   position: absolute;
   top: 2px;

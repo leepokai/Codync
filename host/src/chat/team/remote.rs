@@ -226,19 +226,21 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     }
     let target = hub.network.bot_for(&m.to).ok_or_else(|| anyhow!("no bot called {} here", m.to));
     let target = target.and_then(|bot| visible_bot(hub, &bot)).and_then(|bot| {
-        // The cloud assistant asking through another computer: this one's cloud switches decide too.
+        // A cloud assistant asking through another computer: this one's rows for it decide too, and the stricter of
+        // those and the sending computer's row holds the bot's work.
         if m.from.agent == super::assistant::HANDLE && m.reply_to.is_none() {
-            super::assistant::admit_letter(hub, &bot)?;
+            let cloud = super::assistant::letter_access(hub, cloud_client(m), &[&m.to], Some(&bot))?;
+            return Ok((bot, crate::access::stricter(m.access, cloud)));
         }
-        Ok(bot)
+        Ok((bot, m.access))
     });
     match target {
         // A note, or a reply this computer no longer waits for (it restarted): the chat shows it.
-        Ok(target) if !m.wake || m.reply_to.is_some() => {
+        Ok((target, _)) if !m.wake || m.reply_to.is_some() => {
             note(hub, network, &target, m);
             Ok(())
         }
-        Ok(target) => requested(hub, network, &target, m, back),
+        Ok((target, access)) => requested(hub, network, &target, m, access, back),
         // The bot went away after this computer took the request, or it doesn't take the sender's
         // requests: the sender would wait for good.
         Err(error) if m.wake && m.reply_to.is_none() => {
@@ -253,11 +255,11 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
 /// answers it (`replyTo`) with a letter of its own, which reaches the sender's waiting request.
 fn to_session(hub: &Arc<Hub>, session: &Session, m: &Message, back: &Return) -> Result<()> {
     let request = m.wake && m.reply_to.is_none();
-    // The cloud assistant writing through another computer: this one's cloud switch decides too.
+    // A cloud assistant writing through another computer: this one's rows for it decide too.
     // Any `replyTo` here matched none of this computer's requests (`take` ends those first), so
     // it gets no pass.
     if m.from.agent == super::assistant::HANDLE
-        && let Err(error) = super::assistant::switched_on(hub)
+        && let Err(error) = super::assistant::letter_access(hub, cloud_client(m), &[&session.address], None)
     {
         if request {
             send_back(hub, back, format!("Couldn't take it: {error:#}"), RequestStatus::Failed, m.hops);
@@ -486,10 +488,15 @@ pub(super) fn ask_for_replies(
     from: &str,
     to: &Target,
     message: &str,
+    meta: Option<Value>,
 ) -> Result<(String, String)> {
     let node = hub.network.slot(Some(&to.network))?.node;
     hub.network.send_as(from)?;
     let letter = Letter::new(from, to.address.clone(), message);
+    let letter = match meta {
+        Some(meta) => letter.meta(meta),
+        None => letter,
+    };
     let (id, peer) = (letter.id.clone(), peer_name(hub, &to.network, &to.address));
     // Kept before the letter goes, so an outcome as quick as a refusal finds them: the route first,
     // so the reply record that may push out older ones (and their routes) never outlives its own.
@@ -567,8 +574,20 @@ fn waiting(hub: &Hub, id: &str, text: &str, status: RequestStatus) {
     });
 }
 
-/// A bot on another computer (or any agent there) asks one of this computer's bots.
-fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, back: Return) -> Result<()> {
+/// Which cloud assistant a letter signed `cloud-assistant` is from (`meta.cloud.client`); none from an older computer.
+fn cloud_client(m: &Message) -> Option<&str> {
+    m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
+}
+
+/// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
+fn requested(
+    hub: &Arc<Hub>,
+    network: &str,
+    target: &BotConfig,
+    m: &Message,
+    access: codync_network::Access,
+    back: Return,
+) -> Result<()> {
     let peer = peer_name(hub, network, &m.from);
     let from = m.from.to_string();
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
@@ -582,7 +601,7 @@ fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, bac
     };
     lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {peer}: {}", m.body), true)?);
     let who = format!("{peer}, an agent on another of the user's computers,");
-    lifetime.deliver(&target.id, m.access, request_prompt(&who, &peer, m.access, &m.body))
+    lifetime.deliver(&target.id, access, request_prompt(&who, &peer, access, &m.body))
 }
 
 /// A letter that starts no turn: the bot's chat shows it.

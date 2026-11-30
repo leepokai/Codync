@@ -118,6 +118,22 @@ async fn a_stopped_agent_that_exits_cleanly_does_not_hold_the_host_for_the_grace
     assert!(matches!(rx.recv().await, Some(Incoming::Closed { .. })));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    let (acp, _rx) = Acp::spawn("cat", env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
+    acp.until_session(Some(lock.clone().lock_owned().await));
+    let init = acp.send("initialize", json!({})).await.unwrap();
+    drop(init);
+    assert!(lock.try_lock().is_err(), "initialize gave the turn away");
+    let session = acp.send("session/new", json!({})).await.unwrap();
+    assert!(lock.try_lock().is_err(), "the turn went before the session was answered");
+    drop(session);
+    assert!(lock.try_lock().is_ok(), "the turn stayed after the session request");
+    acp.kill().await;
+}
+
 #[test]
 fn content_text_flattens_blocks() {
     let v = json!([
@@ -134,8 +150,10 @@ async fn an_error_keeps_the_adapters_category_only_when_it_is_an_identifier() {
     let kind = |data: Value| async move {
         let (tx, rx) = oneshot::channel();
         let _ = tx.send(Err(json!({"code": -32603, "message": "Internal error", "data": data})));
-        let e =
-            Answer { id: 0, pending: Pending::default(), rx: Some(rx) }.response().await.expect_err("an error answer");
+        let e = Answer { id: 0, pending: Pending::default(), rx: Some(rx), _turn: None }
+            .response()
+            .await
+            .expect_err("an error answer");
         e.downcast::<RpcError>().expect("an RpcError").kind
     };
     assert_eq!(kind(json!({"errorKind": "rate_limit"})).await.as_deref(), Some("rate_limit"));

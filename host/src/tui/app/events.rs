@@ -172,6 +172,14 @@ impl App {
         if self.bots.get(&new.id).is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
         }
+        for task in &new.work {
+            let before = self.bots.get(&new.id).and_then(|old| old.work.iter().find(|t| t.id == task.id));
+            if let Some(thread) = &task.thread
+                && before.is_none_or(|old| old.dot != task.dot)
+            {
+                self.reading.remove(thread);
+            }
+        }
         let old = self.bots.insert(new.id.clone(), new.clone());
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
@@ -236,6 +244,8 @@ impl App {
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
+                    // A background receipt: it is retried, not shown.
+                    After::Read(id) => self.read_failed(id),
                     After::Saved => match self.overlays.last_mut() {
                         Some(Overlay::Form(f)) => {
                             f.saving = false;
@@ -267,6 +277,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Nothing
+            | After::Read(_)
             | After::Tracked
             | After::Answered(_)
             | After::Sheet(_)

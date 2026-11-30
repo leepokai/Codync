@@ -115,6 +115,8 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
     public var manual: Bool?
     /// Where a switch the user made is (nil from an older host, or a state this app doesn't know).
     public var state: UserSwitchState?
+    /// Switched to another login of the same agent, which reopened the session it was in: nothing was carried.
+    public var resumed: Bool?
     /// What the chat calls each side: the agent, with its login profile ("Claude Code (Work)").
     public var fromName: String?
     public var toName: String?
@@ -129,6 +131,7 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
         carried = try? c.decodeIfPresent(String.self, forKey: .carried)
         manual = try? c.decodeIfPresent(Bool.self, forKey: .manual)
         state = try? c.decodeIfPresent(UserSwitchState.self, forKey: .state)
+        resumed = try? c.decodeIfPresent(Bool.self, forKey: .resumed)
         fromName = try? c.decodeIfPresent(String.self, forKey: .fromName)
         toName = try? c.decodeIfPresent(String.self, forKey: .toName)
     }

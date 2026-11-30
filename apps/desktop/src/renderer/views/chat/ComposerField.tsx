@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
-import { composerEnter } from './composer-keyboard'
+import { analytics } from '../../store/analytics'
+import { composerEnter, pageUpFindsChatScrollable } from './composer-keyboard'
 
 /**
  * A message box's text field: it grows with its text up to eight lines. Return sends, Shift-Return adds a line, and
@@ -18,6 +19,7 @@ export function ComposerField({ field, value, placeholder, label, onChange, onSe
 }) {
   const measure = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
+  const reportedPageUpScroll = useRef(false)
 
   // Measure a separate, wrapping copy: collapsing the live textarea to zero breaks its
   // height transition, caret scroll and IME composition. Observe font/width changes too.
@@ -53,6 +55,10 @@ export function ComposerField({ field, value, placeholder, label, onChange, onSe
         onCompositionEnd={() => { composing.current = false }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          if (!reportedPageUpScroll.current && pageUpFindsChatScrollable(e.key, e.currentTarget.closest('.chat-view'))) {
+            reportedPageUpScroll.current = true
+            analytics.track({ event: 'composer_pageup_scrolled_chat' })
+          }
           const isComposing = composing.current || e.nativeEvent.isComposing
           if (onKey?.(e, isComposing || e.keyCode === 229)) return
           const action = composerEnter({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, repeat: e.repeat, isComposing, keyCode: e.keyCode })

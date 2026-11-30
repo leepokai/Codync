@@ -14,12 +14,14 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
+- 很長的訊息現在顯示成簡短的佔位提示，不再整則載入，因此大型對話不會用盡 App 的記憶體；點一下就能開啟這則訊息的前段內容，完整內容仍保留在裝置上。
 ### en-US
-- Tasks waiting near an agent's usage limit now say so, with Start anyway and a link to the setting.
-- New bot setting under Threads at once: Slow down near usage limit, which you can turn off.
-- Work no longer waits on a usage limit Codync couldn't read (offline) or one that has reset.
-- The Effort slider's track now shows in a bot's model picker, with a haptic tick per level.
-- Opening a bot's artifact no longer closes the app on Android 12 and earlier.
+- Tasks waiting near a usage limit now say so, with Start anyway and a settings link.
+- New Threads-at-once setting: slow down near a usage limit, or turn it off.
+- Work no longer waits on a limit Codync cannot read, or one that reset.
+- Effort slider track shows in the model picker, with a haptic tick per level.
+- Opening a bot artifact no longer closes the app on Android 12 and earlier.
+- Very long messages open as a placeholder, so a big chat can't exhaust memory; tap to read its start.
 
 ## 2.55.0
 ### zh-Hant
@@ -33,7 +35,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 安裝在背景繼續，失敗可重試；Routine 設定更簡單；「同時幾個 thread」可設「不限」。
 - MCP 開始的 thread 標示來源 App，手機可撤銷 MCP App。
 - 「網路」頁列出雲端助理、它的信與存取規則。
-- 很長的訊息現在顯示成簡短的佔位提示，不再整則載入，因此大型對話不會用盡 App 的記憶體；點一下就能開啟這則訊息的前段內容，完整內容仍保留在裝置上。
 
 ### en-US
 - Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.
@@ -46,4 +47,3 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Background installs; simple routines; no thread cap.
 - MCP threads name their app.
 - Network: assistants, mail, access.
-- Very long messages now show as a short placeholder instead of loading in full, so big conversations can't use up the app's memory; tap one to open the start of the message. The full text stays saved.

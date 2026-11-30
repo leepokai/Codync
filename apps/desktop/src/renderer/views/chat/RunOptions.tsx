@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { approvals, withApproval } from '@shared/approvals'
-import { withBackend } from '@shared/fallbacks'
+import { sameLogin, withBackend, type Login } from '@shared/fallbacks'
 import { draftOf, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -92,13 +92,30 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()
-  const login = { backend: agent, loginProfile: task.loginProfile ?? null }
-  const models = useAgentModels(agent, login.loginProfile)
-  const pick = (backend: string, loginProfile: string | null) =>
-    store.setThreadModel(botId, task.id, backend === agent ? model : { id: null, options: {} }, { backend, loginProfile })
-  const ready = readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: (b, profile) => pick(b.id, profile) })
+  const saved: ThreadPick = { login: { backend: agent, loginProfile: task.loginProfile ?? null }, model }
+  // The pick sent last, until the thread's row shows it: the panel stays on it, so a model picked meanwhile goes with
+  // the agent and login just picked, not the row's.
+  const [sent, setSent] = useState<ThreadPick | null>(null)
+  useEffect(() => { if (sent && samePick(sent, saved)) setSent(null) })
+  const pick = sent ?? saved
+  const save = (next: ThreadPick) => {
+    setSent(next)
+    const moved = !sameLogin(next.login, saved.login)
+    void store.setThreadModel(botId, task.id, next.model, moved ? next.login : undefined).then((ok) => { if (!ok) setSent(null) })
+  }
+  const models = useAgentModels(pick.login.backend, pick.login.loginProfile ?? null)
+  // Another login of its agent keeps the model; another agent starts on its default one.
+  const choose = (backend: string, loginProfile: string | null) =>
+    save({ login: { backend, loginProfile }, model: backend === pick.login.backend ? pick.model : { id: null, options: {} } })
+  const ready = readySeats({ backends: store.hello?.backends ?? [], on: pick.login, tr, pick: (b, profile) => choose(b.id, profile) })
   // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
-  const own = agent === 'custom' ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }] : []
+  const own = pick.login.backend === 'custom' ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }] : []
   const seats = store.switchesThreadAgents ? [...own, ...ready] : own.length ? own : ready.filter((s) => s.on)
-  return <ModelPicker backend={agent} model={model} models={models} set={(m) => store.setThreadModel(botId, task.id, m)} seats={seats} />
+  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} />
 }
+
+/** What a thread runs on as its model panel picks it: the agent and login, and the model. */
+interface ThreadPick { login: Login; model: ModelPick }
+
+const samePick = (a: ThreadPick, b: ThreadPick) =>
+  sameLogin(a.login, b.login) && a.model.id === b.model.id && JSON.stringify(a.model.options) === JSON.stringify(b.model.options)

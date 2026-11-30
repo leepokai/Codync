@@ -79,7 +79,7 @@ task:
    waits (`wait: after`). When what it follows failed, was stopped or dropped, or its thread is gone, it is an ordinary
    task.
 2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's group reply thread, which is outside the box and takes no seat, [groups](groups-and-replies.md)), and the agent is
-   not near its usage limit (near it, one thread at a time: `wait: usage`).
+   not near its usage limit (near it, one thread at a time: `wait: usage`; see [the usage guard](#the-usage-guard)).
 3. **Otherwise it waits**: `wait: next` for the first in line, `behind` with how many are `ahead` for the rest.
    Nothing is refused for being over the ceiling.
 
@@ -517,6 +517,42 @@ computer's, so the chat and every thread skip a resting login together.
   as after any exit.
 - **The usage gate looks past a resting agent.** The dispatcher's "near its usage limit" reads the agent a new thread
   would start on (`fallback::starting`: the first step that isn't resting), not only the bot's own.
+
+### The usage guard
+
+Near its agent's usage limit a bot runs one thread at a time, so its last headroom isn't spent by several threads at
+once. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
+one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
+
+- **Over 75%** (`HEADROOM_PERCENT`) of any plan window of the login the new thread would start on
+  (`fallback::starting`, its login profile or the default login). The windows come from `hub.usage`: the agent's
+  usage check every five minutes, and for Claude its status line and the ACP rate-limit event
+  ([usage limits](usage-limits.md)). A note (today's tokens, a balance) is no window.
+- **A model's own weekly window** (Claude's `seven_day_opus`, `seven_day_sonnet`, `seven_day_fable`) counts only for a
+  bot whose model names that family: a full Opus week doesn't slow a bot on Sonnet, and a bot on the default model
+  can't tell which one it runs on.
+- **Not knowing is not near.** No reading, a reading older than 30 minutes while the checks fail (`STALE_AFTER_MS`: as
+  when the network or the API is unreachable; a failed check keeps the last numbers), and a window whose reset time
+  has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
+  and Claude's status line comes only with a turn.
+
+**Slow down near usage limit** (`slowNearLimit`, per bot, on unless turned off, `updateBot`) is the switch: off, the
+bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is per bot like
+Threads at once, beside it in Settings: whether to spend the last headroom fast is a choice about that bot's work, and
+two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
+(`watch.rs`, `Skip::NearLimit`) still wait near the limit whatever it says: they are background work the user didn't
+ask for.
+
+A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
+limit** on its row with **Start anyway** and a way to the switch (**Slow down near usage limit** opens the bot's
+Settings; the terminal UI's `S` and `U`), from a host that has the setting (an older one's cut-in has no Start
+anyway). Start anyway is its own method, `workStartAnyway` (the user's alone, `steer::start_anyway`): it marks the task
+`pastLimit`, which the guard lets start beside the thread that works, and moves it first; nothing ever gives way to it,
+so a request that arrives after another app took the last seat leaves it waiting first for a seat rather than closing
+a thread. A bot's own `steer_task now` is an ordinary cut-in: it is told why the task waits, and to tell the user. The row, the box lines and
+`usage_guard` name the same agent (`dispatch::guarded_agent`: the one a new thread starts on). The bot's box lines name the reason and both ways out, so the
+bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, kept as `usageHeld` on it, `started_anyway`), `bot_updated`'s
+`slowNearLimit`.
 
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
 (`Needs <agent> sign-in`) and opens the chat at the card, as for an approval. When the turn left its agent signed
@@ -961,7 +997,8 @@ only recalled, never listed.
   looked up again (at most once a minute; within that, the answer is what was saved) and the answer is the thread's
   pull request as saved then (null: none). It also comes in the bot's `work[].pr`; an older thread, past `work`, shows
   the answer. An older host refuses the method, which the apps ignore.
-- `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `dropWork {botId, taskId}`,
+- `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `workStartAnyway {botId, taskId}` (a host
+  with `slowNearLimit`), `dropWork {botId, taskId}`,
   `stopWork {botId, taskId?}`, `retryWork {botId, taskId}`.
 
 A thread's id is opaque: a client never tests its prefix.

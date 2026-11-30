@@ -2837,3 +2837,18 @@ async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
     let quiet = task(&host, &bot, "Quiet one", "done").await;
     assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
 }
+
+/// Slow down near usage limit is on for a new bot, and the user turns it off and on again (`slowNearLimit`). What it
+/// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
+#[tokio::test]
+async fn slow_down_near_the_usage_limit_is_on_until_the_user_turns_it_off() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 3).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "on unless turned off");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
+    host.call("updateBot", json!({"id": bot, "name": "Mika"})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "saving another field keeps it");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true);
+}

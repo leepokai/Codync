@@ -279,7 +279,8 @@ Source policy for dreaming:
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
-- It is skipped while subscription usage is above 75% of the window. Codex keeps the same 25% headroom with
+- It is skipped while the agent is near its usage limit (`usage::near_limit`; what counts:
+  [the usage guard](../features/work.md#the-usage-guard)). Codex keeps the same 25% headroom with
   `min_rate_limit_remaining_percent`.
 
 **How it runs.**

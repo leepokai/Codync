@@ -6,7 +6,8 @@
 // many threads work at once; `SIGN_IN` makes the bot Kimi Code (an agent the host knows by name, so a sign-in gets a
 // card) and adds a task of that title whose thread fails once asking to sign in; `ROUTINE` saves a routine of that name
 // whose run works until stopped and runs it (a read-only thread); `SAY` sends the bot a message;
-// `CLEANUP`, when the flow completes, stops the bot's work and deletes it.
+// `USAGE` makes the bot Claude Code and posts its status line with that much of the five-hour window used (91: near the
+// limit; back to 5 afterwards); `CLEANUP`, when the flow completes, stops the bot's work and deletes it.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -44,6 +45,14 @@ if (typeof CLEANUP !== 'undefined') {
 } else if (typeof ROUTINE !== 'undefined') {
   const { routine } = api('saveRoutine', { botId: output.bot.id, name: ROUTINE, instruction: 'HOLD:routine', triggers: [{ type: 'webhook' }] })
   api('runRoutine', { botId: output.bot.id, id: routine.id })
+} else if (typeof USAGE !== 'undefined') {
+  if (output.bot) api('updateBot', { id: output.bot.id, backend: 'claude' })
+  const limits = { five_hour: { used_percentage: Number(USAGE), resets_at: Math.floor(Date.now() / 1000) + 3600 } }
+  const res = http.post(`http://127.0.0.1:${HOST_PORT}/ingest/statusline`, {
+    headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rate_limits: limits }),
+  })
+  if (res.status !== 204) throw new Error(`statusline: ${res.status} ${res.body}`)
 } else if (typeof SAY !== 'undefined') {
   api('send', { botId: output.bot.id, text: SAY })
 } else {

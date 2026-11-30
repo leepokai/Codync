@@ -316,7 +316,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
         threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
             rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
-            openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) }) { text ->
+            openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } }) { text ->
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
         })
     // The row is one element, so UI tests find its mark by the row.

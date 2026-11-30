@@ -182,7 +182,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
             openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
-                store.runWork(action, task, bot) { question = it }
+                // The usage guard's setting is the bot's Settings, over the thread.
+                store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
                 // Dropped, the task is gone from the box: nothing is left to show here.
                 if (action == WorkAction.Drop) back()
             }) {

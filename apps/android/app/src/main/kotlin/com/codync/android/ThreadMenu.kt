@@ -37,7 +37,7 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
         on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
         on.details?.takeIf { !bot.plain }?.let { MenuItem("Details", icon = "sidebar.right", action = it) },
     )
-    val actions = workActions(task, bot.work, bot.maxThreads)
+    val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
     val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->
         MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0 && go.isNotEmpty(), enabled = on.enabled) { on.run(action) }
     }

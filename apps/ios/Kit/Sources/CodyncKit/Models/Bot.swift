@@ -109,6 +109,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
+    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
+    /// from an older host: no setting to show.
+    public var slowNearLimit: Bool?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -234,6 +237,7 @@ extension Bot {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
         threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []

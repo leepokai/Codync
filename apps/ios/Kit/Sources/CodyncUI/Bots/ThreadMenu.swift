@@ -18,7 +18,7 @@ import SwiftUI
     let act: (WorkAction) -> Void
 
     var items: [MenuItem] {
-        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads)
+        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
         var go: [MenuItem] = []
         if let openThread { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch", action: openThread)) }
         if let rename, task.canRename {

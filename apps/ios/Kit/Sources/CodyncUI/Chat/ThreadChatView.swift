@@ -209,7 +209,8 @@ struct ThreadChatView: View {
 
     private func act(_ action: WorkAction, on task: WorkTask) {
         guard let bot else { return }
-        model.run(action, on: task, of: bot) { question = $0 }
+        // The usage guard's setting is the bot's Settings, over the thread.
+        model.run(action, on: task, of: bot, ask: { question = $0 }, settings: { if showsDetails { details = DetailsRequest(tab: .settings) } })
         // Dropped, the task is gone from the box: nothing is left to show here.
         if action == .drop { dismiss() }
     }

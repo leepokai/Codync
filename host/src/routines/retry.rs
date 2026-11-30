@@ -204,6 +204,9 @@ mod tests {
         let mut running = new_run(&s.routines[0], Value::Null, None);
         running.status = Status::Running;
         s.runs.push(running);
+        for _ in 0..super::super::MAX_QUEUED {
+            s.runs.push(new_run(&s.routines[0], Value::Null, None));
+        }
         hub.routines
             .change(&hub.store, |state| {
                 *state = s;
@@ -214,7 +217,7 @@ mod tests {
         assert_eq!(refused(hub.routines.retry(&hub, "bot", &id).unwrap_err()), Refused::Busy);
         hub.routines
             .change(&hub.store, |s| {
-                s.runs[1].status = Status::Succeeded;
+                s.runs[1..].iter_mut().for_each(|r| r.status = Status::Succeeded);
                 s.routines[0].enabled = false;
                 Ok(())
             })

@@ -43,13 +43,15 @@ const SHOWN_RECENT = 8
  * chat (`openChat`), another thread with the bot, renaming it, what its bot's Details does with it, and copying its title
  * or folder.
  */
-export function ThreadList({ roster, picked, pick, start, openChat }: {
+export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   roster: RosterItem[]
   picked: ThreadPick | null
   pick: (thread: ThreadPick) => void
   start: (ref: BotRef | null) => void
   /** Opens a bot's chat on the Bots page. */
   openChat: (ref: BotRef) => void
+  /** Opens a bot's settings. */
+  editBot: (of: RosterItem) => void
 }) {
   const tr = useTr()
   useScreenViewed('all_work')
@@ -80,6 +82,8 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
             : undefined,
           stop: () => setAsking({ of, task, kind: 'stop' }),
           cutIn: () => setAsking({ of, task, kind: 'cutIn' }),
+          startAnyway: () => of.store.workStartAnyway(of.bot.id, task.id),
+          openSettings: () => editBot(of),
           first: () => of.store.workFirst(of.bot.id, task.id),
           retry: () => of.store.retryWork(of.bot.id, task.id),
           drop: () => of.store.dropWork(of.bot.id, task.id),

@@ -503,7 +503,7 @@ impl App {
     }
 }
 
-fn rename_fields(bot: String, task: &WorkTask) -> Fields {
+pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
     Fields {
         title: "Rename thread".into(),
         note: String::new(),

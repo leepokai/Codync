@@ -157,4 +157,18 @@ mod tests {
         app.retitle_older("b", "o1", "Another bot's");
         assert_eq!(sheet.task(&app).map(|t| t.title.as_str()), Some("Old logs"));
     }
+
+    #[test]
+    fn a_refused_rename_keeps_its_sheet_open_to_try_again() {
+        let mut app = test_app();
+        bot_with(&mut app, &[("w", "done")]);
+        let task = app.bots["a"].work[0].clone();
+        app.overlays.push(Overlay::Fields(Box::new(super::super::threads::rename_fields("a".into(), &task))));
+        let Some(Overlay::Fields(f)) = app.overlays.last_mut() else { panic!("the sheet is open") };
+        f.saving = true;
+        let r = Reply::ThreadRenamed { bot: "a".into(), task: "w".into(), title: "x".repeat(81) };
+        app.on_sheet_reply(r, Err("a thread's name is at most 80 characters".into()));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("still open") };
+        assert!(!f.saving && f.error.as_deref().is_some_and(|e| e.contains("80")), "editable again, with why");
+    }
 }

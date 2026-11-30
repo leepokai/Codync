@@ -28,7 +28,7 @@ import { GitStateLine } from './GitStateLine'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { withProject } from './projects'
 import './bots.css'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
 

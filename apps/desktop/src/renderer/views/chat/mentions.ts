@@ -25,6 +25,39 @@ export function withMention(draft: string, member: Bot): string {
   return `${draft.slice(0, draft.lastIndexOf('@'))}@${member.name} `
 }
 
+/** The leading explicit `@name ` (or `@all`/`@everyone`) in a draft, if any. */
+function leadingMention(draft: string, members: Bot[]): string | null {
+  const lowered = draft.toLowerCase()
+  let leading: string | null = null
+  for (const member of members) {
+    const name = member.name.toLowerCase()
+    const rest = lowered.slice(name.length + 1)
+    if (lowered.startsWith(`@${name}`) && (rest === '' || /^[ \t]/.test(rest)) && name.length > (leading?.length ?? -1)) leading = name
+  }
+  const all = /^@(all|everyone)(?:[ \t]|$)/.exec(lowered)
+  return leading ?? (all ? all[1]! : null)
+}
+
+/**
+ * Puts `member` at the front of `draft` as the group's explicit recipient. A trailing `@partial` is completed first
+ * by [`withMention`] (the chip is pressed while the `@` menu is open); an existing leading mention, including
+ * `@all`, is replaced so repeated presses stay idempotent.
+ */
+export function withMentionChip(draft: string, members: Bot[], member: Bot): string {
+  const query = mentionQuery(draft, members)
+  if (query !== null && (!/\s/.test(query) || members.some((m) => m.name.toLowerCase().includes(query)))) return withMention(draft, member)
+  const leading = leadingMention(draft, members)
+  if (leading === member.name.toLowerCase()) return draft
+  const rest = leading === null ? draft : draft.slice(leading.length + 1).replace(/^[ \t]+/, '')
+  return `@${member.name} ${rest}`
+}
+
+/** The member named at the front of `draft`, for the chip's active state. */
+export function selectedMention(draft: string, members: Bot[]): Bot | null {
+  const leading = leadingMention(draft, members)
+  return leading === null ? null : members.find((m) => m.name.toLowerCase() === leading) ?? null
+}
+
 /**
  * What Return does with a member highlighted: pick it, except on a whole `@all` or `@everyone`,
  * which the list doesn't offer and which sends to the room.

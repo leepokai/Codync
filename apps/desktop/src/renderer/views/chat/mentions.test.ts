@@ -86,3 +86,37 @@ test('the active chip follows the explicit @name at the front of the draft', () 
   assert.equal(selectedMention('@all please review', members), null)
   assert.equal(selectedMention('please ask @Ada', members), null)
 })
+
+test('a chip replaces leading mentions followed by a newline or punctuation', () => {
+  const ada = member('Ada')
+  const bo = member('Bo')
+  const members = [ada, bo]
+  assert.equal(withMentionChip('@Bo\nreview this', members, ada), '@Ada\nreview this')
+  assert.equal(withMentionChip('@Bo: please check', members, ada), '@Ada: please check')
+  assert.equal(withMentionChip('@Bo, please check', members, ada), '@Ada, please check')
+  assert.equal(withMentionChip('@all\nreview this', members, ada), '@Ada\nreview this')
+  assert.equal(selectedMention('@Bo\nreview this', members)?.id, 'Bo')
+  assert.equal(selectedMention('@Bo: please check', members)?.id, 'Bo')
+})
+
+test('a chip recognizes host first-word and spaceless aliases without double-mentioning', () => {
+  const alpha = member('Alpha Two')
+  const bo = member('Bo')
+  const members = [alpha, bo]
+  assert.equal(selectedMention('@Alpha review this', members)?.id, 'Alpha Two')
+  assert.equal(selectedMention('@AlphaTwo review this', members)?.id, 'Alpha Two')
+  assert.equal(withMentionChip('@Alpha review this', members, bo), '@Bo review this')
+  assert.equal(withMentionChip('@AlphaTwo: review this', members, bo), '@Bo: review this')
+  assert.equal(withMentionChip('@Alpha review this', members, alpha), '@Alpha Two review this')
+
+  const shortAlpha = member('Alpha')
+  assert.equal(selectedMention('@Alpha review this', [alpha, shortAlpha, bo])?.id, 'Alpha')
+})
+
+test('a chip leaves an unmatched trailing @tag intact and prepends the mention', () => {
+  const ada = member('Ada')
+  const bo = member('Bo')
+  const members = [ada, bo]
+  assert.equal(withMentionChip('deploy as @release-owner', members, ada), '@Ada deploy as @release-owner')
+  assert.equal(withMentionChip('@Bo deploy as @todo', members, ada), '@Ada deploy as @todo')
+})

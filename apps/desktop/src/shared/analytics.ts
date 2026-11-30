@@ -157,6 +157,7 @@ export type AnalyticsEvent =
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  | { event: 'chat_mention_chip_clicked' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

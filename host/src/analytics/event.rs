@@ -64,6 +64,8 @@ pub enum Event {
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     NeedsYouOpened,
+    /// A member chip in a group composer was clicked (desktop).
+    ChatMentionChipClicked,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -524,6 +526,7 @@ impl Event {
             Self::GroupTaskOpened => "group_task_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
+            Self::ChatMentionChipClicked => "chat_mention_chip_clicked",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",

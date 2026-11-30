@@ -136,6 +136,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const selected = selectedMention(draft, members)
   const pickChip = (member: Bot) => {
     setDraft(withMentionChip(draft, members, member))
+    analytics.track({ event: 'chat_mention_chip_clicked' })
     field.current?.focus()
   }
 

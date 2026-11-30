@@ -22,6 +22,7 @@ mod capabilities;
 pub mod claude;
 pub mod codebuddy;
 mod exit;
+pub mod first_session;
 pub mod models;
 mod request;
 mod session;
@@ -201,6 +202,8 @@ pub struct Answer {
     id: i64,
     pending: Pending,
     rx: Option<oneshot::Receiver<std::result::Result<Value, Value>>>,
+    /// A first session's turn ([`first_session`]): the next agent waiting for it goes once this is answered or dropped.
+    _turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl Answer {
@@ -264,6 +267,8 @@ pub struct Acp {
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
     held: std::sync::Mutex<Option<Box<dyn Send>>>,
+    /// Its turn to open a first session ([`first_session`]), given up once its session request is answered.
+    opening: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
 }
 
 impl Acp {
@@ -389,6 +394,7 @@ impl Acp {
             #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
+            opening: std::sync::Mutex::default(),
         });
         started.note(&acp);
         Ok((acp, rx))
@@ -402,6 +408,11 @@ impl Acp {
     /// Keeps `guard` (the grants in this process's environment) for as long as it runs: `kill` or drop drops it.
     pub fn hold(&self, guard: impl Send + 'static) {
         *self.held.locked() = Some(Box::new(guard));
+    }
+
+    /// Keeps `turn` ([`first_session::turn`]) until its first session request is answered or given up, or it stops.
+    pub fn until_session(&self, turn: Option<tokio::sync::OwnedMutexGuard<()>>) {
+        *self.opening.locked() = turn;
     }
 
     /// Whether it holds something from [`hold`](Self::hold).
@@ -430,7 +441,9 @@ impl Acp {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
-        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx) };
+        let opens = matches!(method, "session/new" | "session/load" | "session/resume");
+        let turn = if opens { self.opening.locked().take() } else { None };
+        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
         Ok(answer)
     }
@@ -452,6 +465,8 @@ impl Acp {
         }
         let held = self.held.locked().take();
         drop(held);
+        let turn = self.opening.locked().take();
+        drop(turn);
         self.writer.close().await;
         let owned = self.child.clone();
         let mut stopping = STOPPING.locked();

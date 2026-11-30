@@ -4,6 +4,7 @@ Rules: [README](README.md).
 
 | Defect | Codync's patch | Upstream | Drop when |
 |---|---|---|---|
+| Its first session where it never ran creates its settings database (`~/.omp/agent/agent.db`) by check-then-create, so two `omp acp` processes opening sessions at once (a bot's start and its sign-in or model check) can crash one with `SQLiteError: table settings already exists`: the bot fails with "Couldn't start the agent: at F (/$bunfs/root/omp-darwin-arm64:408:12): agent process exited" (seen on 18.14.0) | Until that file exists, omp's starts take turns, each until its session request is answered (`host/crates/agent/src/acp/first_session.rs`) | none opened yet (we haven't filed one) | omp creates its schema idempotently (`CREATE TABLE IF NOT EXISTS` or a lock) |
 | Tool call titles are prose ("Creating probe bot"), not the tool's name, so Codync's own calls aren't recognized as its bookkeeping | **Not patched** (`host/src/agent/bot/tool_entry.rs` matches names only) | none | Titles or `_meta` carry the tool's name |
 
 ## Fork

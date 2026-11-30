@@ -145,7 +145,7 @@ npm run icons                       # macOS: SF Symbol masks
 npm run dev                         # main checkout: Codync Dev, separate host on 19223
                                     # linked worktree: a sandbox beside it (docs/guides/dev-app.md)
 CODYNC_PORT=19333 CODYNC_HOME=/path/to/home npm run dev   # against a manually run host
-npm run typecheck && npm test
+npm run typecheck && npm run lint && npm test
 ```
 
 UI checks: `CODYNC_HEADLESS=1` keeps every window off the screen (what `npm run dev -- --cdp` sets:

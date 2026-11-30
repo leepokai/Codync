@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use super::super::access::{Code, Level, Refusal, Scope};
 use super::super::call;
 use super::super::clients::Principal;

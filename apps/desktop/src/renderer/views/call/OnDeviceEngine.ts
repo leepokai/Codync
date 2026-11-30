@@ -1,6 +1,6 @@
 import type { SpeechEvent } from '@shared/ipc'
 import { onDeviceUnavailableReason, spokenText, VoiceEngine, VoiceSettings, type VoiceFailureKind } from './voice'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import { SpeechSegments } from '../chat/speech-segments.ts'
 
 /**

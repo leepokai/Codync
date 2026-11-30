@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store/context'
 import type { AgentModels } from '@shared/agent-models'
 import { errorText } from './drafts'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import { agentModelsRequest, normalizeLoginProfile } from './agent-models-query.ts'
 
 /** What the agent behind `backend` offers, loaded from the selected computer. */

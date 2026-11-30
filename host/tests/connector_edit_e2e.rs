@@ -2,7 +2,13 @@
 //! a fixture agent and a stateful MCP server: the agent starts again with a recap of the chat, and its next tool call
 //! reaches the server with the new key.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::disallowed_methods,
+    reason = "integration tests can't reach the host binary's LockExt; a panic is the test's failure report"
+)]
 
 mod common;
 

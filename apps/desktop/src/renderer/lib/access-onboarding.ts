@@ -1,6 +1,6 @@
 import type { ComputerAccessStep } from '../../shared/computer-access'
 import type { ScreenState } from '../../shared/models'
-import { trNow } from './l10n.ts'
+import { trNow } from './tr-now.ts'
 
 export type AccessPage = 'helper' | 'capture' | 'input' | 'portal' | 'control' | 'star'
 

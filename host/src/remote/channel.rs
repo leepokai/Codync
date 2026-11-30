@@ -517,7 +517,6 @@ impl Channel {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
     mod accounts;
     mod screen_signaling;
     use super::*;

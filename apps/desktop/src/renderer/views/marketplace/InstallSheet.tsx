@@ -47,6 +47,7 @@ export function InstallSheet({ backend, step, back }: {
     open: async (client, cols, rows) => {
       const term = (attempt === 0 ? runToOpen(setupFor(store.agentSetups, backend?.id ?? '', step))?.term : undefined)
         ?? await market.agentSetup(client, backend?.id ?? '', step, null, cols, rows)
+      // eslint-disable-next-line no-restricted-syntax -- a terminal the computer already closed needs nothing more
       if (stopped.current) void client.call('termClose', { term }).catch(() => {})
       return term
     },
@@ -88,6 +89,7 @@ export function InstallSheet({ backend, step, back }: {
   const stop = () => {
     stopped.current = true
     const client = store.client
+    // eslint-disable-next-line no-restricted-syntax -- a terminal the computer already closed needs nothing more
     if (client && terminal.termId) void client.call('termClose', { term: terminal.termId }).catch(() => {})
     back()
   }

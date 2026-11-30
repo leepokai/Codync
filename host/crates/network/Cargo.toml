@@ -1,6 +1,6 @@
 [package]
 name = "codync-network"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 # iroh 1.4 needs 1.91.
 rust-version = "1.91"
@@ -52,4 +52,6 @@ must_use_candidate = "allow"
 module_name_repetitions = "allow"
 unwrap_used = "warn"
 dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
 todo = "warn"

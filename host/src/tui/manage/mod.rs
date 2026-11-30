@@ -2,8 +2,10 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-// Key handlers read best with k (key), m / l / f / a (the sheet), n (rows).
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
+)]
 
 mod agent;
 mod all_work;

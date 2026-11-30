@@ -183,7 +183,6 @@ fn wanted(m: &Mail, only: Only<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::chat::team::RequestStatus;
 

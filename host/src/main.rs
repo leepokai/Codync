@@ -62,6 +62,7 @@ pub trait LockExt<T> {
 }
 
 impl<T> LockExt<T> for Mutex<T> {
+    #[expect(clippy::disallowed_methods, reason = "the one place that locks a std mutex directly")]
     fn locked(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
     }

@@ -1,6 +1,6 @@
 import { isBelow, type VersionMismatch } from '../../shared/compat.ts'
 import { fill } from '../../shared/fill.ts'
-import { trNow } from './l10n.ts'
+import { trNow } from './tr-now.ts'
 
 /** An update this app asked of a computer that's behind it (`installHostUpdate`). */
 export type HostUpdate = { kind: 'requested'; at: number } | { kind: 'failed'; message: string }

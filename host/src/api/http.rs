@@ -284,7 +284,7 @@ async fn workflow_hook(
     crate::workflows::receive_hook(&hub, &id, &headers, &body).map(Json).map_err(hook_error)
 }
 
-#[allow(clippy::needless_pass_by_value)]
+#[expect(clippy::needless_pass_by_value, reason = "`map_err` hands over the error by value")]
 fn hook_error(error: crate::routines::hooks::Refused) -> ApiError {
     use crate::routines::hooks::Refused;
     let status = match error {

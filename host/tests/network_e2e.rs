@@ -2,7 +2,7 @@
 //! with deterministic ACP agents: a bot on one computer finds and messages a bot on the other,
 //! that computer's user approves its tool call, and the reply comes back as the sender's turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

@@ -303,6 +303,7 @@ impl App {
 mod tests {
     use super::super::app::Kind;
     use super::*;
+    use crate::LockExt;
     async fn fixture() -> (
         App,
         tokio::sync::mpsc::UnboundedReceiver<super::super::app::Msg>,
@@ -315,7 +316,7 @@ mod tests {
         let router = Router::new().route("/api/{method}", post(move |Path(method): Path<String>, Json(body): Json<Value>| {
             let received = received.clone();
             async move {
-                received.lock().unwrap().push(json!({"method":method,"body":body}));
+                received.locked().push(json!({"method":method,"body":body}));
                 Json(match method.as_str() {
                     "connectorInfo" => json!({"name":"fixture","options":[{"id":"local","inputs":[{"name":"key","secret":true,"required":true}]}]}),
                     "installConnector" => json!({"connector":{"id":"connector","auth":"signedOut"}}),
@@ -372,12 +373,12 @@ mod tests {
         reply(&mut app, &mut rx).await;
         assert!(app.overlays.is_empty());
         assert_eq!(
-            calls.lock().unwrap()[0]["body"],
+            calls.locked()[0]["body"],
             json!({"entryId":"request","username":"name","value":" secret with spaces "})
         );
         open(&mut app, &json!({"kind":"secret","status":"pending"}));
         key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
-        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert_eq!(calls.locked().len(), 1);
         server.abort();
     }
 
@@ -400,7 +401,7 @@ mod tests {
         assert!(f.note.contains("ABCD-1234") && f.note.contains("https://github.com/login/device"), "{}", f.note);
         key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         reply(&mut app, &mut rx).await;
-        let calls = calls.lock().unwrap();
+        let calls = calls.locked();
         let methods: Vec<_> = calls.iter().map(|c| c["method"].as_str().unwrap()).collect();
         assert_eq!(methods, ["connectorInfo", "installConnector", "connectorSignIn", "connectorRequestFinish"]);
         assert_eq!(calls[1]["body"]["inputs"]["key"], "fixture-key");
@@ -424,7 +425,7 @@ mod tests {
         reply(&mut app, &mut rx).await;
         reply(&mut app, &mut rx).await;
         assert!(app.overlays.is_empty());
-        assert_eq!(calls.lock().unwrap()[2]["body"]["connectorId"], "composio-fixture");
+        assert_eq!(calls.locked()[2]["body"]["connectorId"], "composio-fixture");
         server.abort();
     }
 
@@ -448,7 +449,7 @@ mod tests {
         let Some(Overlay::Agent(a)) = app.overlays.last() else { panic!("agent sheet") };
         assert_eq!((a.backend.as_str(), a.busy), ("claude", true));
         reply(&mut app, &mut rx).await;
-        assert_eq!(calls.lock().unwrap()[0], json!({"method":"agentAuth","body":{"backend":"claude"}}));
+        assert_eq!(calls.locked()[0], json!({"method":"agentAuth","body":{"backend":"claude"}}));
 
         // A request of a bot on a login profile this app hasn't heard of opens no sign-in: its kind isn't known, and
         // an API key's variables never go to a terminal.
@@ -458,8 +459,8 @@ mod tests {
         app.open_connection();
         assert!(matches!(app.overlays.last(), Some(Overlay::Agent(a)) if !a.busy), "no check of the own login");
         reply(&mut app, &mut rx).await;
-        let sign_in = || calls.lock().unwrap().iter().find(|call| call["method"] == "agentSetup").cloned();
-        assert_eq!(calls.lock().unwrap()[1]["method"], "refreshBackends");
+        let sign_in = || calls.locked().iter().find(|call| call["method"] == "agentSetup").cloned();
+        assert_eq!(calls.locked()[1]["method"], "refreshBackends");
         assert_eq!(sign_in(), None);
 
         // Once it knows the account login profile, the request signs that one in, not the computer's own login.
@@ -498,7 +499,7 @@ mod tests {
         app.entries.entry("bot".into()).or_default().insert(1, card);
         app.selected = Some("bot".into());
         app.open_connection();
-        let sent = || calls.lock().unwrap().last().cloned().expect("a call");
+        let sent = || calls.locked().last().cloned().expect("a call");
         let keys = |vars: Value, import: Value| json!({"method":"setLoginProfileKeys","body":{"loginProfile":"k1","vars":vars,"import":import}});
 
         // No terminal: the key form, over the agent's sheet. A saved value never shows.

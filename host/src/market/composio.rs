@@ -11,6 +11,7 @@
 
 mod api;
 
+use crate::LockExt;
 use crate::store::Store;
 use anyhow::{Result, anyhow, bail};
 use api::{Api, get, post, request};
@@ -116,14 +117,14 @@ pub async fn set_key(store: &Store, key: &str) -> Result<Value> {
         );
     }
     if key.is_empty() {
-        let _guard = store.connector_lock.lock().map_err(|_| anyhow!("connector storage is busy"))?;
+        let _guard = store.connector_lock.locked();
         super::vault::write(store, SLOT, "")?;
         api::forget(store)?;
         return status(store);
     }
     get(&Api::direct(key), "/toolkits", &[("limit", "1")]).await?;
     {
-        let _guard = store.connector_lock.lock().map_err(|_| anyhow!("connector storage is busy"))?;
+        let _guard = store.connector_lock.locked();
         let mut c = load(store)?.unwrap_or_default();
         c.key = api::keep(store, key)?;
         if c.user_id.is_empty() {
@@ -175,7 +176,7 @@ pub async fn refresh(store: &Store) -> Result<Vec<Connection>> {
 }
 
 fn save_refresh(store: &Store, refreshed: &Config) -> Result<()> {
-    let _guard = store.connector_lock.lock().map_err(|_| anyhow!("connector storage is busy"))?;
+    let _guard = store.connector_lock.locked();
     let current = config(store)?;
     if current.key != refreshed.key || current.user_id != refreshed.user_id {
         bail!("Composio credentials changed. Refresh the connections again.");

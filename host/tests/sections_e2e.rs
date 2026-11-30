@@ -1,6 +1,6 @@
 //! Roster sections through a real host: `section` on bots and groups, and `renameSection`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

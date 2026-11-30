@@ -1,6 +1,6 @@
 import type { ThreadGrouping } from '@shared/work'
 import { DEFAULT_PANEL, type PanelLayout } from '../../shared/panel-layout.ts'
-import type { AppLanguage } from './l10n'
+import type { AppLanguage } from '../../shared/l10n'
 import { useSyncExternalStore } from 'react'
 import type { StarAsk } from './star-ask'
 import type { ActiveDays, KofiAsk } from './kofi-ask'

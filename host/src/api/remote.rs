@@ -187,7 +187,6 @@ async fn pairing(hub: &Arc<Hub>, short_code: bool) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::{Device, DeviceAccount, Scope, Store};

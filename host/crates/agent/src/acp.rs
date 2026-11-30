@@ -26,7 +26,7 @@ pub mod first_session;
 pub mod models;
 mod request;
 mod session;
-pub use capabilities::{Adapter, Capabilities, Reopen};
+pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
@@ -36,8 +36,8 @@ pub(crate) fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// stderr lines kept to explain a crash.
-const STDERR_TAIL_LINES: usize = 12;
+/// stderr lines kept to explain a crash: enough to reach the error line above a Bun stack trace (oh-my-pi's).
+const STDERR_TAIL_LINES: usize = 24;
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
 const EXIT_GRACE: Duration = Duration::from_secs(10);
 
@@ -175,6 +175,8 @@ pub enum FailureKind {
     NoModel,
     /// The agent doesn't have the mode the bot works in.
     ModeMissing,
+    /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
+    StartRace,
 }
 
 #[derive(Debug)]
@@ -184,8 +186,12 @@ pub struct Failure {
 }
 
 impl Failure {
+    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
     pub fn error(kind: FailureKind, message: impl Into<String>) -> anyhow::Error {
-        Self { kind, message: message.into() }.into()
+        Self::new(kind, message).into()
     }
 }
 
@@ -202,7 +208,7 @@ pub struct Answer {
     id: i64,
     pending: Pending,
     rx: Option<oneshot::Receiver<std::result::Result<Value, Value>>>,
-    /// A first session's turn ([`first_session`]): the next agent waiting for it goes once this is answered or dropped.
+    /// A start's turn ([`first_session`]): the next agent waiting for it starts once this is answered or dropped.
     _turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
@@ -267,7 +273,7 @@ pub struct Acp {
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
     held: std::sync::Mutex<Option<Box<dyn Send>>>,
-    /// Its turn to open a first session ([`first_session`]), given up once its session request is answered.
+    /// Its start's turn ([`first_session`]), given up once its session request is answered.
     opening: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
 }
 
@@ -441,8 +447,7 @@ impl Acp {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
-        let opens = matches!(method, "session/new" | "session/load" | "session/resume");
-        let turn = if opens { self.opening.locked().take() } else { None };
+        let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
         Ok(answer)

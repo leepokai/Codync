@@ -68,6 +68,8 @@ cargo add codync-agent --features usage
   a session's controls (`Session`: prompt, cancel, steer) and why a turn ended (`StopReason`), and it tells failures
   apart (signed out, exited, timed out, a model or mode it lacks), with the sign-in methods it advertises (`acp::auth`),
   the models it offers and their settings (`acp::models`) and claude-agent-acp's session `_meta` (`acp::claude`);
+  start oh-my-pi through `acp::first_session` (`turn(backend)` before `Acp::spawn`, then `Acp::until_session`), or two
+  of its first starts on a computer at once can crash one;
   **`events`** types what the agent says (below);
   **`process`** owns the process tree each agent starts,
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).

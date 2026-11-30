@@ -20,9 +20,7 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// chat counts: what the host, a call or a card passes on (`from`) and a thread's messages (its brief, words that
 /// reopen it) are never a command.
 fn is_side(cfg: &BotConfig, data: &Value) -> bool {
-    data["from"].is_null()
-        && !cfg.is_thread()
-        && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
+    data["from"].is_null() && !cfg.is_thread() && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
 }
 
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message

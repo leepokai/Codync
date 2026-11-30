@@ -496,8 +496,11 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
     let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
     assert_eq!(event, Event::ThreadModelSwitched);
-    let switched = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
-    assert_eq!(switched, json!({"client": "local", "default": false, "options": 1, "outcome": "switched"}));
+    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
+    let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
+        "loginChanged": true});
+    assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
     assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));

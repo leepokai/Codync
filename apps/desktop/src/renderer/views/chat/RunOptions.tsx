@@ -86,15 +86,19 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
   )
 }
 
-/** The model panel for one thread: its agent and login stay the ones it runs on, the rail's one seat. */
+/** The model panel for one thread: the rail's seats are the installed agents' signed-in logins, as in a bot's chat
+ *  (a host before `threadAgent` keeps the one it runs on). Another login of its agent keeps the model; another agent
+ *  starts on its default one. */
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()
   const login = { backend: agent, loginProfile: task.loginProfile ?? null }
   const models = useAgentModels(agent, login.loginProfile)
+  const pick = (backend: string, loginProfile: string | null) =>
+    store.setThreadModel(botId, task.id, backend === agent ? model : { id: null, options: {} }, { backend, loginProfile })
+  const ready = readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: (b, profile) => pick(b.id, profile) })
   // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
-  const seats = agent === 'custom'
-    ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }]
-    : readySeats({ backends: store.hello?.backends ?? [], on: login, tr, pick: () => {} }).filter((s) => s.on)
+  const own = agent === 'custom' ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }] : []
+  const seats = store.switchesThreadAgents ? [...own, ...ready] : own.length ? own : ready.filter((s) => s.on)
   return <ModelPicker backend={agent} model={model} models={models} set={(m) => store.setThreadModel(botId, task.id, m)} seats={seats} />
 }

@@ -6,7 +6,8 @@
 mod handoff;
 mod park;
 
-pub(crate) use handoff::owe_move;
+pub(super) use handoff::carries_session;
+pub(crate) use handoff::{owe_move, owe_switch};
 pub(crate) use park::kept_step;
 pub(super) use park::resume_step;
 
@@ -74,6 +75,16 @@ pub(super) struct Relay {
     pub(super) carried: Option<String>,
     /// The turn's messages, held for a sign-in or sent again: a thread's task goes on past the turn (`task_goes_on`).
     pub(super) held: Option<Held>,
+}
+
+/// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
+/// profile ("Claude Code (Work)").
+fn named(store: &crate::store::Store, backend: &str, login_profile: Option<&str>) -> String {
+    let agent = fallback::name(backend);
+    match crate::agent::login_profiles::name_of(store, backend, login_profile) {
+        Some(profile) => format!("{agent} ({profile})"),
+        None => agent,
+    }
 }
 
 /// The bot as it runs on `current`'s agent with `base`'s settings, also when that agent is no longer in its chain.
@@ -156,13 +167,18 @@ impl Actor {
     pub(super) fn carry_in(&mut self) {
         let mut carried = Vec::new();
         let mut owed = None;
+        let mut resumed = false;
         if self.slot().is_none() {
             // A host restart drops `relay.recap`; what the user's switch or move owes is kept.
             let kept = self.owed();
             let recap = self.relay.recap.take().or_else(|| kept.as_ref().map(|o| (o.from.clone(), o.session.clone())));
             if let Some((agent, session)) = recap {
-                let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
-                carried.extend(self.recap(&agent, session.as_deref(), change));
+                // Another login of the agent reopened the session it left: it knows the conversation already.
+                resumed = kept.as_ref().is_some_and(|o| o.resume) && !self.session_fresh;
+                if !resumed {
+                    let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
+                    carried.extend(self.recap(&agent, session.as_deref(), change));
+                }
                 owed = kept;
             }
         }
@@ -175,6 +191,9 @@ impl Actor {
         for id in moved.iter().chain(&user_switch) {
             if let Some(mut line) = self.hub.store.entry(id) {
                 line.data["agentSwitch"]["carried"] = excerpt.clone().into();
+                if resumed && user_switch.as_ref() == Some(id) {
+                    line.data["agentSwitch"]["resumed"] = true.into();
+                }
                 self.hub.set_entry(id, &line.data);
             }
         }
@@ -191,11 +210,7 @@ impl Actor {
 
     /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none).
     pub(super) fn named(&self, backend: &str, login_profile: Option<&str>) -> String {
-        let agent = fallback::name(backend);
-        match crate::agent::login_profiles::name_of(&self.hub.store, backend, login_profile) {
-            Some(profile) => format!("{agent} ({profile})"),
-            None => agent,
-        }
+        named(&self.hub.store, backend, login_profile)
     }
 
     /// The chat line for a move from the agent `from` ran on to step `target`'s (`carry_in` adds what the new agent

@@ -658,6 +658,63 @@ async fn a_switch_of_model_carries_the_conversation_as_its_own_without_a_line() 
     assert!(!last_prompt(&host, &fresh, "primary").contains("<handoff>"));
 }
 
+/// A host whose Gemini CLI is the relay fixture (`primary`): an agent whose logins share their sessions, run as itself
+/// (a custom command has no login profiles).
+async fn gemini_host() -> Host {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = std::env::temp_dir().join(format!("codync-gemini-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let gemini = bin.join("gemini");
+    std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).unwrap();
+    std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths([bin.as_path(), std::path::Path::new("/usr/bin"), std::path::Path::new("/bin")]);
+    Host::start_with(&[("PATH", path.unwrap().as_os_str())]).await
+}
+
+/// A bot on Gemini CLI, moved by the user to a login profile of it after one message.
+async fn on_another_login(host: &Host) -> String {
+    let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.reply(&bot, "Fix the login tests").await;
+    let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
+    let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+    let saved = host.call("updateBot", json!({"id": bot, "loginProfile": profile})).await;
+    assert_eq!(saved["bot"]["loginProfile"], profile.as_str(), "{saved}");
+    bot
+}
+
+#[tokio::test]
+async fn another_login_of_the_same_agent_carries_on_in_the_same_session() {
+    let host = gemini_host().await;
+    let bot = on_another_login(&host).await;
+    let line = wait_for(&host, &bot, "pending line", manual).await;
+
+    host.reply(&bot, "And the signup tests").await;
+    let log = host.log(&bot, "primary.jsonl");
+    let calls = |method: &str| log.iter().filter(|r| r["method"] == method).count();
+    assert_eq!((calls("session/new"), calls("session/load")), (1, 1), "the new login reopened the session");
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
+    let done = wait_for(&host, &bot, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
+    assert_eq!(done["data"]["agentSwitch"]["resumed"], true, "{done}");
+    assert!(done["data"]["text"].as_str().unwrap().starts_with("Same session: Gemini CLI → Gemini CLI ("), "{done}");
+}
+
+#[tokio::test]
+async fn another_login_that_cant_reopen_the_session_hears_the_conversation() {
+    let host = gemini_host().await;
+    let bot = on_another_login(&host).await;
+    let line = wait_for(&host, &bot, "pending line", manual).await;
+    // The session doesn't open on the new login: it starts a new one, told the chat so far.
+    std::fs::write(host.workspace(&bot).join("primary.noload"), "").unwrap();
+
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+    let done = wait_for(&host, &bot, "handed-off line", |e| e["id"] == line["id"] && state(e, "handedOff")).await;
+    assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
+}
+
 /// The host moves `bot`, which works in a project, to its own folder (`hub::projects::migrate`, at a host start):
 /// its store is set back to before projects, and the host starts again.
 async fn moved_home(host: &mut Host, bot: &str) {

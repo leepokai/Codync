@@ -967,6 +967,9 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
     const details = await openDetailsFromCapsule(page)
     const second = row(details, 'Event box', 'Second job')
     await expect(second).toContainText('Waiting: Claude Code usage near limit')
+    // The longer line and the row's hidden actions still leave the title whole.
+    const titleCut = (el: Element) => { const t = el.querySelector('.work-row-name .truncate')!; return t.scrollWidth > t.clientWidth }
+    expect(await second.evaluate(titleCut)).toBe(false)
 
     // Start anyway: it runs beside the first, which gives nothing up.
     await hoverAction(second, 'Start anyway')

@@ -15,14 +15,20 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
     Ok(e)
 }
 
+/// Whether `data` — a message in `cfg`'s chat — is the user's own `/side` question: answered by a throwaway agent,
+/// not a turn of the bot's own, so it isn't queued behind one. Only the user's own typing in a bot's or group's
+/// chat counts: what the host, a call or a card passes on (`from`) and a thread's messages (its brief, words that
+/// reopen it) are never a command.
+fn is_side(cfg: &BotConfig, data: &Value) -> bool {
+    data["from"].is_null()
+        && !cfg.is_thread()
+        && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
+}
+
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
-    // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
-    // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
-    // messages (its brief, words that reopen it) are never a command.
-    let typed = data["from"].is_null() && !cfg.is_thread();
-    if typed && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
+    if is_side(cfg, &data) {
         data["side"] = true.into();
     }
     // A group has no agent of its own to queue behind: its message is simply sent.
@@ -86,6 +92,11 @@ pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms
     }
     data["status"] = "scheduled".into();
     data["notBefore"] = not_before_ms.into();
+    // The mark travels with it while it waits, so the fire knows to answer it off to the side instead of
+    // queuing `/side <question>` behind the bot's running turn and into its own session.
+    if is_side(cfg, &data) {
+        data["side"] = true.into();
+    }
     let turn = hub.store.max_turn(&cfg.id) + 1;
     let e = hub
         .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
@@ -105,7 +116,20 @@ pub const SOONEST: i64 = 30_000;
 pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
     let row = hub.store.bot(&e.bot_id)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut data = e.data.clone();
-    data["status"] = "queued".into();
+    // Routed by what it says when it fires, not only by what it said when it was saved: `updateScheduled` can
+    // edit the text, so a `/side` question scheduled then edited into an ordinary message (or the other way
+    // round) goes where it now belongs.
+    let side = is_side(&row.config, &data);
+    if side {
+        data["side"] = true.into();
+        // Answered off to the side the moment it fires, as a `/side` typed now is: it never waits in the queue.
+        data["status"] = "sent".into();
+    } else {
+        if let Some(o) = data.as_object_mut() {
+            o.remove("side");
+        }
+        data["status"] = "queued".into();
+    }
     // The durable outbox mark: if this host stops between the flip and `hand_on`, the next start hands this
     // message on exactly once from `dispatch_pending` instead of expiring it with ordinary live-queue sends.
     data["scheduledFired"] = true.into();
@@ -114,7 +138,8 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
         o.remove("notBefore");
         o.remove("scheduledAt");
     }
-    let turn = hub.store.max_turn(&e.bot_id) + 1;
+    // A side question takes the turn the chat is on, as one typed now does: it needs no turn of its own.
+    let turn = if side { hub.store.live_turn(&e.bot_id) } else { hub.store.max_turn(&e.bot_id) + 1 };
     // One-way at the rev we read: a cancel, an edit — even one that kept it scheduled — that landed since
     // our snapshot moved the rev, so this refuses and the sweep re-reads and fires what was actually said.
     let Some(turned) = hub.flip_scheduled(&e.id, Some(turn), &data, e.rev)? else {

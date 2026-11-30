@@ -717,6 +717,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 
+    /// A `/side` question held for later is answered off to the side when its time comes: it is never queued
+    /// behind the bot's running turn and its text never reaches the bot's own session.
+    #[tokio::test]
+    async fn a_scheduled_side_question_is_answered_off_to_the_side() {
+        let f = Fixture::new();
+        let e = f.schedule("/side what did you find so far?", 1);
+        assert_eq!(e.data["side"], true, "the aside is marked as one while it waits");
+        f.until(|| f.status_of(&e.id) != "scheduled").await;
+        let fired = f.hub.store.entry(&e.id).unwrap();
+        assert_eq!(fired.data["status"], "sent", "an aside is sent, never queued behind a turn");
+        assert_eq!(fired.data["side"], true);
+        // The fixture harness can't open a session without tools, so the aside says so; either way the bot's
+        // own turn never saw the question.
+        f.hub.shutdown().await;
+        let prompts = f.prompts();
+        let _ = std::fs::remove_dir_all(&f.dir);
+        assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
+    }
+
+    /// An edit decides the routing too: a held `/side` question edited into an ordinary message delivers to the
+    /// bot, and an ordinary message edited into a `/side` question goes off to the side.
+    #[tokio::test]
+    async fn an_edited_schedule_delivers_where_its_text_now_belongs() {
+        let f = Fixture::new();
+        let ordinary = f.schedule("/side what did you find?", 60_000);
+        let edited = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": ordinary.id, "text": "an ordinary message now"}),
+        )
+        .await;
+        assert!(edited.is_ok(), "{edited:?}");
+        let mut due = f.hub.store.entry(&ordinary.id).unwrap();
+        due.data["notBefore"] = json!(crate::store::now_ms() + 1);
+        f.hub.set_entry(&ordinary.id, &due.data).unwrap();
+        f.until(|| f.prompts().len() == 1).await;
+        assert!(f.prompts()[0].contains("an ordinary message now"), "{:?}", f.prompts());
+        assert_eq!(f.status_of(&ordinary.id), "sent");
+        assert!(f.hub.store.entry(&ordinary.id).unwrap().data["side"].is_null(), "the aside mark is gone");
+
+        // The other way round: what is now a `/side` question stays out of the bot's session.
+        let aside = f.schedule("a normal message", 60_000);
+        let edited = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": aside.id, "text": "/side what did you find?"}),
+        )
+        .await;
+        assert!(edited.is_ok(), "{edited:?}");
+        let mut due = f.hub.store.entry(&aside.id).unwrap();
+        due.data["notBefore"] = json!(crate::store::now_ms() + 1);
+        f.hub.set_entry(&aside.id, &due.data).unwrap();
+        f.until(|| f.status_of(&aside.id) != "scheduled").await;
+        let fired = f.hub.store.entry(&aside.id).unwrap();
+        assert_eq!(fired.data["side"], true, "the edit made it an aside");
+        assert_eq!(fired.data["status"], "sent");
+        f.hub.shutdown().await;
+        let prompts = f.prompts();
+        let _ = std::fs::remove_dir_all(&f.dir);
+        assert_eq!(prompts.len(), 1, "only the ordinary message reached the bot: {prompts:?}");
+    }
+
     /// The due query: only due entries, soonest first.
     #[test]
     fn the_due_query_filters_and_orders_by_fire_time() {

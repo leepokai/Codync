@@ -478,8 +478,13 @@ export class BotStore extends BotSync {
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in
    * the live queue can be edited too, and a time holds it for then. */
   updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number }) {
+    // A schedule sitting below the loaded history is only in `hello.held` (`trackHeld`): putting it into the
+    // transcript would leave `loadOlder` asking for rows before its seq and skipping every message between it
+    // and the window. Its edit goes to the held copy the tray shows.
+    const inTranscript = this.entries.get(entry.botId)?.some((x) => x.id === entry.id) === true
     const show = (e: Entry) => {
-      this.upsert(e)
+      if (inTranscript) this.upsert(e)
+      else this.trackHeld(e)
       this.changed()
     }
     // A waiting message given a time leaves the live queue: it shows as held right away.

@@ -1,5 +1,7 @@
 package com.codync.android
 
+import com.codync.android.core.Bot
+import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.HostError
 import com.codync.android.core.HostRoute
@@ -145,5 +147,19 @@ class QueuedMessagesTest {
                 put("status", "queued")
             })), stub.id, complete = true)
         }.isFailure)
+    }
+
+    @Test fun `a stubbed reply stays in the chat unless its row says it is not final`() {
+        // A stub that lost `final` cannot be placed, so it stays a chat row; one that says it is not final is the bot's
+        // narration, which the working indicator shows instead.
+        fun stub(seq: Long, final: Boolean?) = Entry("e-$seq", seq, "a", rev = 1, kind = "agent", data = buildJsonObject {
+            put("text", STORED_STUB_ID)
+            put("storedChars", 40_000L)
+            put("storedOnly", true)
+            final?.let { put("final", it) }
+        })
+        val state = AppState(Computer("fixture", "Studio", "fixture"),
+            entries = listOf(stub(1, null), stub(2, false), stub(3, true)))
+        assertEquals(listOf("e-1", "e-3"), state.chatEntries(Bot("a")).map { it.id })
     }
 }

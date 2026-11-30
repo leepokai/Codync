@@ -350,7 +350,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         val rows = newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { windowRows(it, target, budget) }
         // A card the walk kept past the budget's edge may spend the reserve when its whole row is read. Without one the
         // read stays inside [budget], so a resident chat cannot hold the window's ceiling plus the reserve.
-        val readBudget = budget + if (rows.any { it.entry.isBeyondWindow }) APPROVAL_RESERVE_CHARS else 0
+        val readBudget = budget + if (rows.any { it.entry.isBeyondWindow }) BEYOND_EDGE_READ_CHARS else 0
         return answerable(db, rows, readBudget).map { it.entry }
     }
 

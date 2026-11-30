@@ -108,21 +108,46 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
 /**
  * [newestWindow] for rows whose full length is already known. A payload longer than [PER_MESSAGE_CHARS] is not
  * decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
- * A normal row that does not fit stops the rows the chat shows, but pending approvals older than them still join
- * from [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill
- * the budget, or the chat's [target] rows, are newer. Each stub is charged to the reserve, so the cards kept past
- * that edge together stay within it. Nothing else past the edge is kept, and the rows come from a query that is
- * already bounded, so the scan past the edge is bounded too. [seq] missing from an oversized head drops that row.
+ * A row that does not fit stops the rows the chat shows, but pending approvals older than them still join from
+ * [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill the
+ * budget, or the chat's [target] rows, are newer — and that includes the row that trips the edge itself. Each stub is
+ * charged to the reserve, so the cards kept past that edge together stay within it. An approval whose stub carries no
+ * `status` at all (the host writes it after the request, so a long request behind a long thread marker puts it where
+ * neither the head nor the tail reaches) draws on its own half of the reserve ([unprovenReserve]), so a card that may
+ * already be settled can never take the room one that says it is still pending needs. Nothing else past the edge is kept, and
+ * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
+ * oversized head drops that row.
  */
 internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long,
-                        approvalReserve: Long = APPROVAL_RESERVE_CHARS): List<KeptRow> {
+                        approvalReserve: Long = APPROVAL_RESERVE_CHARS,
+                        unprovenReserve: Long = approvalReserve / 2): List<KeptRow> {
     val decoded = mutableListOf<KeptRow>()
     var shown = 0
     var bytes = 0L
     // Characters of [approvalReserve] still unspent on the approvals the walk may admit past the budget's edge.
     var reserve = approvalReserve
+    // Characters of the unproven candidates' own slice: half of the reserve, kept apart so they cannot spend it all.
+    var unproven = unprovenReserve
     var pastEdge = false
     val rows = newestFirst.iterator()
+    /**
+     * Whether [entry], built from [row]'s slices, joins the window past the budget's edge and is charged for it. Only an
+     * approval is kept there, and one whose stub already says it was settled is not.
+     */
+    fun keepFromReserve(row: StoredRow, entry: Entry): Boolean {
+        if (!entry.isApprovalStub) return false
+        if (entry.status != null && entry.status != "pending") return false
+        val cost = retainedStubChars(entry)
+        if (entry.status == null) {
+            if (cost > unproven) return false
+            unproven -= cost
+        } else {
+            if (cost > reserve) return false
+            reserve -= cost
+        }
+        decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
+        return true
+    }
     while (rows.hasNext()) {
         if (!pastEdge && shown >= target) pastEdge = true
         val row = rows.next()
@@ -154,9 +179,9 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
         if (pastEdge) {
             // Past the edge only pending approvals join, from the reserve: each stub is charged to it, so the cards
-            // kept there together stay within it, and the walk stops once it is spent. No other row is kept there, so
-            // the chat still stops at the budget it counted.
-            if (reserve <= 0) break
+            // kept there together stay within it, and the walk stops once both its slices are spent. No other row is
+            // kept there, so the chat still stops at the budget it counted.
+            if (reserve <= 0 && unproven <= 0) break
             if (!row.namesPermission()) continue
             val entry = boundedEntry(
                 row.text.take(PAYLOAD_HEAD_CHARS),
@@ -167,17 +192,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 controlFlags = row.controlFlags,
                 author = row.author,
             )?.threadNamed() ?: continue
-            if (!entry.isApprovalStub) continue
-            // The host writes `status` after `command`, `detail` and `diffs`, and after them the thread marker, so a long
-            // request followed by a long marker hides it from the head and the tail alike while the whole approval still
-            // fits the reserve. A stub with no status stays a candidate: the bounded whole-row read ([answerableRows])
-            // settles whether the card is still pending, and a card the computer waits on must not be left out of the
-            // snapshot for want of a field the walk could not see.
-            if (entry.status != null && entry.status != "pending") continue
-            val cost = retainedStubChars(entry)
-            if (cost > reserve) continue
-            decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
-            reserve -= cost
+            keepFromReserve(row, entry)
             continue
         }
         val entry = boundedEntry(
@@ -191,7 +206,10 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         )?.threadNamed() ?: continue
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
+            // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
+            // push it out: it is offered the reserve the rows behind it would get, and the walk goes on past it.
             pastEdge = true
+            keepFromReserve(row, entry)
             continue
         }
         decoded += KeptRow(entry, cost, entry.routingThreadId(), row.routingAmbiguous)
@@ -205,8 +223,22 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
 /**
  * Characters an open chat may hold beyond its budget for pending approvals older than the rows that fill it. A card's
  * stub is a sentence plus its fields, far under this, and the reserve is spent only as such cards are actually found.
+ * [UNPROVEN_RESERVE_CHARS] of it goes to candidates whose stub could not say whether they are still pending.
  */
 internal const val APPROVAL_RESERVE_CHARS = PER_MESSAGE_CHARS.toLong()
+
+/**
+ * The share of [APPROVAL_RESERVE_CHARS] an approval whose stub carries no status may spend. A card that may already be
+ * settled must never take the room a card that says it is still pending needs, so the unproven ones draw on this slice
+ * alone and the rest of the reserve stays theirs to use.
+ */
+internal const val UNPROVEN_RESERVE_CHARS = APPROVAL_RESERVE_CHARS / 2
+
+/**
+ * Characters the approvals kept past a resident chat's budget edge may add to its whole-row reads: the reserve, and
+ * again the unproven slice, because both kinds of candidate are already counted in what the window holds.
+ */
+internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RESERVE_CHARS
 
 /** Whether [this] row's own fields name a permission: the only row the reserve past [windowRows]' edge admits. */
 private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"
@@ -314,7 +346,9 @@ private fun boundedEntry(
  * member written after them cannot drop them ([STUB_FLAG_KEYS]). `author` is the bot a group reply came from:
  * dropped, a large reply would name no one (or the wrong bot) in a group's chat. `call` is the call a message was
  * said in: it is a small id, and [hidingCalls] reads it to keep a call's replies out of the main chat, so a stubbed
- * reply that lost it would show there as an unrelated placeholder.
+ * reply that lost it would show there as an unrelated placeholder. Unlike `final` and `bookkeeping` it is not projected
+ * from the whole row, so the id is kept only where the head or the tail holds it: a call id the row writes behind a large
+ * member of its own (a long quote) is not.
  */
 private val STUB_KEPT_KEYS = setOf(
     "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",

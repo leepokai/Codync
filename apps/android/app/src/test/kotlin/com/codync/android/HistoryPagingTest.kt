@@ -616,7 +616,7 @@ class HistoryPagingTest {
     @Test fun `an approval whose status sits in the middle the walk cannot read is still a candidate`() {
         // The host writes `status` after `command`, `detail` and `diffs`, then the thread marker, so a long request
         // followed by a long marker leaves `status` in neither the head nor the tail the bounded walk keeps.
-        val approval = row(1, "permission").copy(createdAt = 1, botId = "b", data = buildJsonObject {
+        val approval = row(0, "permission").copy(data = buildJsonObject {
             put("title", "npm test")
             put("toolKind", "execute")
             put("command", "c".repeat(40_000))
@@ -628,21 +628,76 @@ class HistoryPagingTest {
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         assertFalse("the head does not reach its status", "\"status\"" in payload.take(PAYLOAD_HEAD_CHARS))
         assertFalse("the tail does not reach it either", "\"status\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
-        val conversation = (2L..301L).map { seq ->
-            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        // One production state: the default window of 80 chat rows, its 160,000-character budget, and the read budget
+        // residentEntries gives a window that kept a card past the edge. The card is the row after the window's own,
+        // and small rows leave the room its whole row needs.
+        val conversation = (1L..80L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(120)) }))
         }
-        // Newest first, as SQLite hands the rows over: the approval is past the rows that fill the budget.
-        val kept = newestWindow((listOf(payload) + conversation).reversed().asSequence(), Residency.DEFAULT_WINDOW, 160_000)
-        val card = kept.singleOrNull { it.kind == "permission" }
+        val budget = 160_000L
+        // Newest first, as SQLite hands them over: the window's own 80 rows, then the card.
+        val rows = (conversation.reversed() + listOf(payload)).map(::storedRow)
+        val kept = windowRows(rows.asSequence(), Residency.DEFAULT_WINDOW, budget)
+        val card = kept.singleOrNull { it.entry.kind == "permission" }?.entry
         assertNotNull("a card the computer waits on joins even with no status to read", card)
         assertNull("the stub itself could not see the status", card!!.status)
-        assertTrue("it is kept past the budget's edge, from the approval reserve", card.isBeyondWindow)
+        assertTrue("it is kept past the window's edge, from the approval reserve", card.isBeyondWindow)
         // The bounded whole-row read settles it, so the card that reaches the chat is the pending one.
         val thread = "t".repeat(200)
-        val answered = answerableRows(listOf(KeptRow(card, 100, thread)), 480_000) { _, _ -> payload }.single().entry
+        val readBudget = budget + BEYOND_EDGE_READ_CHARS
+        val answered = answerableRows(kept.filter { it.entry.id == card.id }.map { KeptRow(it.entry, it.cost, thread) },
+            readBudget) { _, _ -> payload }.single().entry
         assertEquals("pending", answered.status)
-        assertEquals(1L, answered.seq)
+        assertEquals(0L, answered.seq)
         assertTrue("a card kept past the edge keeps its marker when it is read whole", answered.isBeyondWindow)
+    }
+
+    @Test fun `an approval that itself trips the budget is kept from the reserve, not dropped`() {
+        // A window the oversized rows before the card have filled down to an exact multiple of their stub cost, so the
+        // card is the row that crosses the edge. It must be offered the reserve instead of being left behind.
+        val filler = WireJson.encodeToString(row(2, "user").copy(data = buildJsonObject {
+            put("text", "x".repeat(PER_MESSAGE_CHARS))
+        }))
+        val fillerCost = windowRows(sequenceOf(storedRow(filler)), Residency.DEFAULT_WINDOW, Long.MAX_VALUE).single().cost
+        val budget = fillerCost.toLong() * 5
+        val approval = WireJson.encodeToString(row(1, "permission").copy(createdAt = 1, data = buildJsonObject {
+            put("title", "npm test")
+            put("status", "pending")
+            put("command", "c".repeat(PER_MESSAGE_CHARS))
+        }))
+        val rows = (1..5).map { filler } + approval
+        val kept = windowRows(rows.asSequence().map(::storedRow), Residency.DEFAULT_WINDOW, budget)
+        val card = kept.singleOrNull { it.entry.kind == "permission" }?.entry
+        assertNotNull("the row that trips the budget is offered the reserve like the rows behind it", card)
+        assertEquals("pending", card!!.status)
+        assertTrue("it is kept past the edge", card.isBeyondWindow)
+        assertTrue("the chat still stops at the budget the rows before it counted", kept.count { !it.entry.isBeyondWindow } == 5)
+    }
+
+    @Test fun `a card whose status the stub could not read cannot take the room one that says it is pending needs`() {
+        // The window's own 80 rows, then four candidates the head and the tail cannot settle, then the card that says
+        // it is pending. The unproven ones draw on their own half of the reserve, so the proven card still has room.
+        fun unproven(seq: Long) = WireJson.encodeToString(row(seq, "permission").copy(createdAt = seq, data = buildJsonObject {
+            put("title", "Approve")
+            put("detail", "d".repeat(PER_MESSAGE_CHARS))
+        }))
+        val proven = WireJson.encodeToString(row(0, "permission").copy(data = buildJsonObject {
+            put("title", "Approve")
+            put("status", "pending")
+            put("detail", "d".repeat(PER_MESSAGE_CHARS))
+        }))
+        val window = (1L..80L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(120)) }))
+        }
+        val reserve = 200L
+        val stored = (window.reversed() + (2L..5L).map(::unproven) + proven).map(::storedRow)
+        val kept = windowRows(stored.asSequence(), Residency.DEFAULT_WINDOW, 160_000, approvalReserve = reserve)
+        val unprovenKept = kept.filter { it.entry.isBeyondWindow && it.entry.status == null }
+        assertTrue("the unproven slice is not overspent", unprovenKept.sumOf { it.cost.toLong() } <= reserve / 2)
+        assertTrue("the unproven candidates did ask for it", unprovenKept.isNotEmpty())
+        val card = kept.singleOrNull { it.entry.status == "pending" }?.entry
+        assertNotNull("the card that says it is pending keeps its room", card)
+        assertTrue("and the unproven ones did not take it", card!!.isBeyondWindow)
     }
 
     @Test fun `a stubbed reply keeps the call it was said in`() {
@@ -682,6 +737,34 @@ class HistoryPagingTest {
             })
         })
         assertEquals("Read the failing test\nFix the window edge", plan.storedDisplayText())
+    }
+
+    @Test fun `a row past the sheet's bound opens with the readable start of its request or its steps`() {
+        // The sheet reads one message's characters, so it decodes the front of the row closed at its last whole field.
+        // A request and a plan both sit outside the row's `text`, and both must survive that read.
+        val approval = row(4, "permission").copy(data = buildJsonObject {
+            put("title", "npm test")
+            put("toolKind", "execute")
+            put("command", "npm test -- --watch " + "c".repeat(PER_MESSAGE_CHARS * 2))
+        })
+        val asked = storedTextOfPayload(
+            WireJson.encodeToString(approval).take(PER_MESSAGE_CHARS), approval.id, complete = false)
+        assertTrue("the sheet shows the start of the request", asked.startsWith("npm test -- --watch"))
+        assertTrue("and says the rest of the row was not read", asked.endsWith(STORED_CUT_MARK))
+        assertTrue("it does not spend more than the bound", asked.length <= PER_MESSAGE_CHARS)
+
+        val plan = row(5, "plan").copy(data = buildJsonObject {
+            put("entries", buildJsonArray {
+                for (step in 1..400) add(buildJsonObject {
+                    put("content", "Step $step: " + "s".repeat(90)); put("status", "pending")
+                })
+            })
+        })
+        val whole = WireJson.encodeToString(plan)
+        assertTrue(whole.length > PER_MESSAGE_CHARS)
+        val steps = storedTextOfPayload(whole.take(PER_MESSAGE_CHARS), plan.id, complete = false)
+        assertTrue("the plan's steps open instead of nothing", steps.startsWith("Step 1: sss"))
+        assertTrue("the cut is where the sheet's read stopped", steps.endsWith(STORED_CUT_MARK))
     }
 
     @Test fun `a quoted group reply keeps its author past its body`() {
@@ -783,4 +866,11 @@ class HistoryPagingTest {
     }
 
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)
+
+    /** One stored payload as the mirror's query hands it over: whole when short, its two slices when not. */
+    private fun storedRow(payload: String): StoredRow =
+        if (payload.length > PER_MESSAGE_CHARS) {
+            StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(), payload.takeLast(PAYLOAD_TAIL_CHARS),
+                controlFlags = controlFlagsOf(payload), author = authorOf(payload))
+        } else StoredRow(payload, payload.length.toLong())
 }

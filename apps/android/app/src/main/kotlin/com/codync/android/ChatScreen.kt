@@ -363,9 +363,13 @@ internal fun String.storedChunkRanges(size: Int = STORED_CHUNK_CHARS): List<IntR
     }
 }
 
-/** [bot]'s chat. What voice calls carried shows in each call's conversation instead. */
-private fun AppState.chatEntries(bot: Bot) = entries.filter {
-    it.botId == bot.id && (it.isChat || (it.isStoredStub && it.kind == "agent"))
+/**
+ * [bot]'s chat. What voice calls carried shows in each call's conversation instead. A stubbed reply whose `final` the
+ * walk could not read stays a chat row (its flag cannot place it), but one that says it is not final is the bot's
+ * narration, which the working indicator shows rather than the transcript.
+ */
+internal fun AppState.chatEntries(bot: Bot) = entries.filter {
+    it.botId == bot.id && (it.isChat || (it.isStoredStub && it.kind == "agent" && it.data["final"] == null))
 }.hidingCalls()
 
 /** [bot]'s rows. A call's message that failed to send stays here, to be sent again; messages waiting behind the bot's

@@ -1,8 +1,6 @@
 import type { RosterItem } from '../../store/app-model'
 import { refKey } from '../../store/bot-ref.ts'
 import { trNow } from '../../lib/l10n.ts'
-import { agentModelsRequest } from './agent-models-query.ts'
-import type { AgentModels } from '@shared/agent-models'
 
 /** One agent, one model and its options, applied to every bot the user checked. */
 export interface ApplyPlan {
@@ -35,24 +33,29 @@ export const settingsUnavailable = (computer: string) =>
   trNow("Those settings aren't available on {computer}").replace('{computer}', () => computer)
 
 /**
- * Apply must read a catalog when a named model is chosen, or when settings travel with the agent's
- * default. A custom command has no catalog. An empty default does not need one.
+ * Apply must ask a computer whether it offers the pick when a named model is chosen, or when settings travel with the
+ * agent's default. An empty default asks nothing: every computer allows it.
  */
-export const needsCatalog = (backend: string, model: string | null, options: Record<string, string>): boolean =>
-  backend !== 'custom' && ((model?.trim() ?? '') !== '' || Object.keys(options).length > 0)
+export const needsCheck = (plan: ApplyPlan): boolean =>
+  (plan.model?.trim() ?? '') !== '' || Object.keys(plan.options).length > 0
 
-/** What a computer's catalog check found: its catalog, a read failure, or nothing to check against. */
-export type CatalogCheck = { kind: 'ok'; catalog: AgentModels } | { kind: 'error' } | { kind: 'none' }
+/** What `checkModelOptions` answers: the pick is fine on that login, or the host's own kind for refusing it. */
+export type CheckAnswer = { ok: true } | { ok: false; refusal: 'modelMissing' | 'settingsRejected' }
+
+/** What a computer's answer was, as a row reads it: fine, refused, a read that failed, or no answer yet. */
+export type RowCheck = { kind: 'ok' } | { kind: 'refused'; refusal: 'modelMissing' | 'settingsRejected' } | { kind: 'error' } | { kind: 'none' }
 
 /**
- * The catalog call an Apply makes before it writes: always a new read (`refresh`), never the list
- * the computer kept. A kept list may be up to ten minutes old (the host answers a panel from it at
- * once), so judging a save by it can refuse a model the agent now offers or pass one it dropped.
- * Should the new read fail, the host keeps the old list for panels but this ask fails, and the row
- * is refused as unverifiable (`planRows`) instead of being written against a stale one.
+ * The check an Apply asks each computer and login for: the model and settings the whole plan applies, so the host's
+ * own check (`checkModelOptions`) says whether that agent offers them there. The host reads a fresh list for it, and
+ * no client keeps a copy of that rule: a client that judged catalogs itself would drift from the host's.
  */
-export const catalogRequest = (backend: string, loginProfile: string | null) =>
-  agentModelsRequest(backend, loginProfile, true)
+export const checkRequest = (plan: ApplyPlan, loginProfile: string | null) => ({
+  backend: plan.backend,
+  model: plan.model,
+  modelOptions: { ...plan.options },
+  ...(loginProfile ? { loginProfile } : {}),
+})
 
 /**
  * The login a row keeps when `backend` is applied: its own when the agent stays the same, or the
@@ -72,45 +75,31 @@ export const applyPatch = (item: RosterItem, plan: ApplyPlan): Record<string, un
   ...(plan.backend !== 'custom' ? { command: null } : {}),
 })
 
-/** Whether `options` are values `entry` lists. Empty settings need no list. */
-const optionsFit = (entry: AgentModels['models'][number], options: [string, string][]): boolean => {
-  if (options.length === 0) return true
-  const listed = entry.options ?? []
-  return options.every(([id, value]) => {
-    const option = listed.find((candidate) => candidate.id === id)
-    return option?.values.some((candidate) => candidate.id === value) ?? false
-  })
-}
-
 /**
- * Which bots the plan can save to, decided before anything is written.
+ * Which bots the plan can save to, decided by the host before anything is written, in roster order.
  *
- * With a model chosen, the catalog for each bot's own login must have verified it: a bot whose
- * agent-on-that-login doesn't offer the model is skipped with a reason, and so is one whose catalog
- * could not be read or was not loaded — an unverifiable model is not written. Settings are judged
- * on that same catalog entry, so one computer's allowed value is not written onto a computer that
- * lists different values for the model. Settings sent with the agent's default are judged against
- * that computer's current model; a default with no settings, and a custom command, still have
- * nothing to check. `catalogFor` receives the row, so one computer can be checked once per login.
+ * Each bot's own login is asked (`checkModelOptions`): a bot whose agent there doesn't offer the model,
+ * or doesn't list those settings for it, is skipped with the reason the host's refusal names; so is one
+ * whose answer couldn't be read or hasn't come - an unverified model is not written. A plan with no
+ * model and no settings asks nothing (`needsCheck`) and every bot takes it. `checkFor` receives the row,
+ * so one computer is asked once per login.
  */
-export const planRows = (plan: ApplyPlan, catalogFor: (item: RosterItem) => CatalogCheck): PlanRow[] => {
-  const model = plan.model?.trim() ?? ''
-  const options = Object.entries(plan.options)
+export const planRows = (plan: ApplyPlan, checkFor: (item: RosterItem) => RowCheck): PlanRow[] => {
+  if (!needsCheck(plan)) return plan.items.map((item) => ({ item, ok: true }))
   return plan.items.map((item) => {
-    if (!needsCatalog(plan.backend, model || null, plan.options)) return { item, ok: true }
-    const check = catalogFor(item)
-    if (check.kind !== 'ok')
-      return { item, ok: false, reason: notCheckable(item.computer.name), refusal: 'catalogUnreadable' } as const
-    const entryId = model || check.catalog.currentModelId || ''
-    const entry = entryId ? check.catalog.models.find((candidate) => candidate.id === entryId) : undefined
-    if (!entry) {
-      return model
-        ? ({ item, ok: false, reason: notAvailable(item.computer.name), refusal: 'modelMissing' } as const)
-        : ({ item, ok: false, reason: notCheckable(item.computer.name), refusal: 'catalogUnreadable' } as const)
-    }
-    return optionsFit(entry, options)
-      ? { item, ok: true }
-      : ({ item, ok: false, reason: settingsUnavailable(item.computer.name), refusal: 'settingsRejected' } as const)
+    const check = checkFor(item)
+    if (check.kind === 'ok') return { item, ok: true }
+    if (check.kind === 'refused')
+      return {
+        item,
+        ok: false,
+        reason:
+          check.refusal === 'modelMissing'
+            ? notAvailable(item.computer.name)
+            : settingsUnavailable(item.computer.name),
+        refusal: check.refusal,
+      } as const
+    return { item, ok: false, reason: notCheckable(item.computer.name), refusal: 'catalogUnreadable' } as const
   })
 }
 

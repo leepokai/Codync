@@ -1,9 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RosterItem } from '../store/app-model'
-import type { AgentModels } from '@shared/agent-models'
-import type { ApplyPlan, CatalogCheck, PlanRow } from './bots/model-manager-logic'
-import { agentNameOf, allKeys, applyPatch, applyTargets, catalogRequest, clampSheetSize, computerBackends, countApplied, countedPause, countFailure, defaultSheetSize, filterChecked, hiddenCheckedCount, loginNameOf, loginProfileFor, modelPathWords, needsCatalog, pausePatch, planRows, providerOptions, remainingTargets, resizeFrom, rowModelPath, runTally, stepSize, toggleKey } from './bots/model-manager-logic.ts'
+import type { ApplyPlan, PlanRow, RowCheck } from './bots/model-manager-logic'
+import { agentNameOf, allKeys, applyPatch, applyTargets, checkRequest, clampSheetSize, computerBackends, countApplied, countedPause, countFailure, defaultSheetSize, filterChecked, hiddenCheckedCount, loginNameOf, loginProfileFor, modelPathWords, needsCheck, pausePatch, planRows, providerOptions, remainingTargets, resizeFrom, rowModelPath, runTally, stepSize, toggleKey } from './bots/model-manager-logic.ts'
 
 /** A roster row carries a store, a bot and a computer; these tests only read ref, bot and computer. */
 const item = (computerId: string, computerName: string, botId: string, name: string, description = '', loginProfile: string | null = null): RosterItem =>
@@ -27,10 +26,11 @@ const assertSaved = (row: PlanRow | undefined, what = 'the row') => {
   assert.ok(row.ok, `${what} is a save, not a refusal`)
 }
 
-const catalog = (...ids: string[]): AgentModels => ({ models: ids.map((id) => ({ id, name: id })) })
-const ok = (ids: string[]): CatalogCheck => ({ kind: 'ok', catalog: catalog(...ids) })
-const no: CatalogCheck = { kind: 'none' }
-const bad: CatalogCheck = { kind: 'error' }
+/** The host's answers a row can carry: allowed, refused in its own kind, unreadable, or not asked yet. */
+const yes: RowCheck = { kind: 'ok' }
+const none: RowCheck = { kind: 'none' }
+const unreadableCheck: RowCheck = { kind: 'error' }
+const refused = (refusal: 'modelMissing' | 'settingsRejected'): RowCheck => ({ kind: 'refused', refusal })
 
 test('allKeys names every bot by its computer and bot, not by bot alone', () => {
   const items = [item('mac', 'Mac', 'b1', 'Alpha'), item('linux', 'Linux', 'b1', 'Alpha')]
@@ -106,104 +106,103 @@ test('toggleKey adds and removes without touching the set it was given', () => {
 test('planRows saves every bot when the agent default is chosen', () => {
   const items = [item('mac', 'Mac', 'b1', 'Alpha'), item('linux', 'Linux', 'b2', 'Beta')]
   const plan: ApplyPlan = { items, backend: 'claude', model: null, options: {} }
-  assert.deepEqual(planRows(plan, () => no).map((r) => r.ok), [true, true])
+  let asked = 0
+  assert.deepEqual(planRows(plan, () => { asked += 1; return none }).map((r) => r.ok), [true, true])
+  assert.equal(asked, 0, 'a default with no settings asks no computer')
 })
 
-test('planRows saves a model the computer advertises', () => {
+test('planRows saves a model the host allows on that login', () => {
   const items = [item('mac', 'Mac', 'b1', 'Alpha'), item('linux', 'Linux', 'b2', 'Beta')]
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: { effort: 'high' } }
-  const rows = planRows(plan, () => effortCatalog('opus', ['low', 'high']))
+  const rows = planRows(plan, () => yes)
   assert.deepEqual(rows.map((r) => r.ok), [true, true])
   assertSaved(rows[0])
 })
 
-test('planRows skips the computer without the model, and says which computer', () => {
+test('planRows skips the computer the host says has no such model, and says which computer', () => {
   const mac = item('mac', 'Mac', 'b1', 'Alpha')
   const linux = item('linux', 'Linux Studio', 'b2', 'Beta')
   const plan: ApplyPlan = { items: [mac, linux], backend: 'claude', model: 'opus', options: {} }
-  const rows = planRows(plan, (row) => (row.ref.computerId === 'mac' ? ok(['opus']) : ok(['sonnet'])))
+  const rows = planRows(plan, (row) => (row.ref.computerId === 'mac' ? yes : refused('modelMissing')))
   assert.deepEqual(rows.map((r) => r.ok), [true, false])
   assertSaved(rows[0])
-  assert.match(refusalOf(rows[1]).reason, /Linux Studio/)
+  assert.match(refusalOf(rows[1]).reason, /Not available on Linux Studio/)
+  assert.equal(refusalOf(rows[1]).refusal, 'modelMissing')
 })
 
-test('planRows refuses a computer whose catalog could not be read', () => {
+test('planRows refuses a computer whose check could not be read', () => {
   const mac = item('mac', 'Mac', 'b1', 'Alpha')
   const plan: ApplyPlan = { items: [mac], backend: 'claude', model: 'opus', options: {} }
-  const rows = planRows(plan, () => bad)
+  const rows = planRows(plan, () => unreadableCheck)
   assert.deepEqual(rows.map((r) => r.ok), [false])
   assert.match(refusalOf(rows[0]).reason, /Mac/)
+  assert.equal(refusalOf(rows[0]).refusal, 'catalogUnreadable')
 })
 
-test('planRows refuses a computer whose catalog has not loaded, rather than saving unverified', () => {
+test('planRows refuses a computer that has not answered, rather than saving unverified', () => {
   const items = [item('mac', 'Mac', 'b1', 'Alpha')]
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
-  const rows = planRows(plan, () => no)
+  const rows = planRows(plan, () => none)
   assert.deepEqual(rows.map((r) => r.ok), [false])
   assert.match(refusalOf(rows[0]).reason, /Mac/)
 })
 
-test('planRows never checks a custom command, which has no catalog', () => {
+test('planRows asks the host about a custom command too, which answers it without a catalog', () => {
+  // The desktop keeps no rule of its own about which agents have a model list: the host has that one.
   const items = [item('mac', 'Mac', 'b1', 'Alpha')]
   const plan: ApplyPlan = { items, backend: 'custom', model: 'my-agent --model opus', options: {} }
-  assert.deepEqual(planRows(plan, () => ok(['sonnet'])).map((r) => r.ok), [true])
+  let asked = 0
+  assert.deepEqual(planRows(plan, () => { asked += 1; return yes }).map((r) => r.ok), [true])
+  assert.equal(asked, 1)
 })
 
 test('planRows checks each bot on its own login profile, even on one computer', () => {
   const work = item('mac', 'Mac', 'b1', 'Alpha', '', 'work')
   const home = item('mac', 'Mac', 'b2', 'Beta', '', 'home')
   const plan: ApplyPlan = { items: [work, home], backend: 'claude', model: 'opus', options: {} }
-  const rows = planRows(plan, (row) => (row.bot.loginProfile === 'work' ? ok(['opus']) : ok(['sonnet'])))
+  const rows = planRows(plan, (row) => (row.bot.loginProfile === 'work' ? yes : refused('modelMissing')))
   assert.deepEqual(rows.map((r) => r.ok), [true, false])
   assert.match(refusalOf(rows[1]).reason, /Mac/)
 })
 
-/** A catalog whose one model lists `effort` as exactly `values`. */
-const effortCatalog = (modelId: string, values: string[], current = modelId): CatalogCheck => ({
-  kind: 'ok',
-  catalog: {
-    currentModelId: current,
-    models: [{
-      id: modelId,
-      name: modelId,
-      options: [{ id: 'effort', name: 'Effort', values: values.map((id) => ({ id, name: id })) }],
-    }],
-  },
+test('needsCheck asks a computer only when the plan names a model or sends settings', () => {
+  const plan = (model: string | null, options: Record<string, string>): ApplyPlan => ({ items: [], backend: 'claude', model, options })
+  assert.equal(needsCheck(plan('opus', {})), true)
+  assert.equal(needsCheck(plan(null, { effort: 'high' })), true)
+  assert.equal(needsCheck(plan(null, {})), false)
+  assert.equal(needsCheck(plan('   ', {})), false)
 })
 
-test('needsCatalog reads a catalog for a named model and for settings on the default', () => {
-  assert.equal(needsCatalog('claude', 'opus', {}), true)
-  assert.equal(needsCatalog('claude', null, { effort: 'high' }), true)
-  assert.equal(needsCatalog('claude', null, {}), false)
-  assert.equal(needsCatalog('custom', 'opus', { effort: 'high' }), false)
+test('the Apply check asks the host for its own verdict, on the login the save will keep', () => {
+  const plan: ApplyPlan = { items: [], backend: 'claude', model: 'opus', options: { effort: 'high' } }
+  assert.deepEqual(checkRequest(plan, null), { backend: 'claude', model: 'opus', modelOptions: { effort: 'high' } })
+  assert.deepEqual(checkRequest(plan, 'p-1'), {
+    backend: 'claude',
+    model: 'opus',
+    modelOptions: { effort: 'high' },
+    loginProfile: 'p-1',
+  })
 })
 
-test("the Apply catalog check asks for a new read, not the list the computer kept", () => {
-  // A kept list can be ten minutes old: it would refuse a model the agent now offers, or pass one it dropped.
-  assert.deepEqual(catalogRequest('claude', null), { backend: 'claude', refresh: true })
-  assert.deepEqual(catalogRequest('claude', 'p-1'), { backend: 'claude', loginProfile: 'p-1', refresh: true })
-})
-
-test('planRows refuses settings a computer does not list for that model', () => {
+test('planRows refuses settings the host says that model does not list', () => {
   const mac = item('mac', 'Mac', 'b1', 'Alpha')
   const linux = item('linux', 'Linux Studio', 'b2', 'Beta')
   const plan: ApplyPlan = { items: [mac, linux], backend: 'claude', model: 'opus', options: { effort: 'high' } }
-  const rows = planRows(plan, (row) => (row.ref.computerId === 'mac' ? effortCatalog('opus', ['low', 'high']) : effortCatalog('opus', ['low'])))
+  const rows = planRows(plan, (row) => (row.ref.computerId === 'mac' ? yes : refused('settingsRejected')))
   assert.deepEqual(rows.map((r) => r.ok), [true, false])
   assertSaved(rows[0])
   assert.match(refusalOf(rows[1]).reason, /Those settings aren't available on Linux Studio/)
+  assert.equal(refusalOf(rows[1]).refusal, 'settingsRejected')
 })
 
-test('planRows checks settings sent with the agent default, and refuses them when the catalog was not loaded', () => {
+test('planRows checks settings sent with the agent default, and refuses them when no answer came', () => {
   const mac = item('mac', 'Mac', 'b1', 'Alpha')
   const linux = item('linux', 'Linux Studio', 'b2', 'Beta')
   const plan: ApplyPlan = { items: [mac, linux], backend: 'claude', model: null, options: { effort: 'high' } }
-  const rows = planRows(plan, (row) => (
-    row.ref.computerId === 'mac' ? effortCatalog('opus', ['high'], 'opus') : effortCatalog('opus', ['low'], 'opus')
-  ))
+  const rows = planRows(plan, (row) => (row.ref.computerId === 'mac' ? yes : refused('settingsRejected')))
   assert.deepEqual(rows.map((r) => r.ok), [true, false])
   assert.match(refusalOf(rows[1]).reason, /Those settings aren't available on Linux Studio/)
-  const unread = planRows({ ...plan, items: [mac] }, () => no)
+  const unread = planRows({ ...plan, items: [mac] }, () => none)
   assert.deepEqual(unread.map((r) => r.ok), [false])
   assert.match(refusalOf(unread[0]).reason, /Couldn't check Mac's models/)
 })
@@ -430,16 +429,16 @@ test('modelPathWords finds a bot by its agent, provider and model, however the m
 
 test('planRows names the kind each refusal counts as, never the reason text', () => {
   const plan: ApplyPlan = { items: [item('mac', 'Mac', 'b1', 'Alpha')], backend: 'claude', model: 'ghost', options: {} }
-  const missing = planRows(plan, () => ok(['opus']))
+  const missing = planRows(plan, () => refused('modelMissing'))
   assert.equal(missing[0]?.ok, false)
   assert.equal(refusalOf(missing[0]).refusal, 'modelMissing')
 
-  const unreadable = planRows(plan, () => bad)
+  const unreadable = planRows(plan, () => unreadableCheck)
   assert.equal(refusalOf(unreadable[0]).refusal, 'catalogUnreadable')
 
   const withSettings: ApplyPlan = { ...plan, model: 'opus', options: { effort: 'high' } }
-  const refused = planRows(withSettings, () => effortCatalog('opus', ['low']))
-  assert.equal(refusalOf(refused[0]).refusal, 'settingsRejected')
+  const rejected = planRows(withSettings, () => refused('settingsRejected'))
+  assert.equal(refusalOf(rejected[0]).refusal, 'settingsRejected')
 })
 
 test('an apply run counts applied once and every failure once in failed and in its kind', () => {

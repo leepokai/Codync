@@ -178,7 +178,7 @@ test('a pause whose run went stale while the link woke never writes, even though
   assert.deepEqual(calls, [])
 })
 
-test('an apply with the agent default writes the patch without reading a catalog', async () => {
+test('an apply with the agent default writes the patch without asking a computer to check', async () => {
   const { item, calls } = row('b1', () => ({ bot: {} }))
   const { run } = started()
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
@@ -202,39 +202,34 @@ test('an apply with the agent default writes the patch without reading a catalog
   assert.deepEqual(reported, { 'mac/b1': { ok: true, text: 'Applied' } })
 })
 
-test('an apply reads a fresh catalog once, then saves each row the catalog verified', async () => {
-  const one = row('b1', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
-  const two = row('b2', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
-  // One computer, one login: the second row reuses the first read.
+test('an apply asks the host once per login, then saves each row it allowed', async () => {
+  const one = row('b1', () => ({ ok: true }))
+  const two = row('b2', () => ({ ok: true }))
+  // One computer, one login: the second row reuses the first answer.
   const items = [one.item, two.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
   const { tally } = await applyBatch(plan, run, allShown(items), words, () => {})
 
   assert.equal(tally.applied, 2)
-  assert.equal(one.calls.filter((c) => c.method === 'agentModels').length, 1)
-  assert.deepEqual(one.calls[0], { method: 'agentModels', body: { backend: 'claude', refresh: true } })
+  assert.equal(one.calls.filter((c) => c.method === 'checkModelOptions').length, 1)
+  assert.deepEqual(one.calls[0], { method: 'checkModelOptions', body: { backend: 'claude', model: 'opus', modelOptions: {} } })
   assert.deepEqual(two.calls.map((c) => c.method), ['updateBot'])
 })
 
 test('every refused row counts in its own kind, and nothing is written for it', async () => {
-  // One computer each: a catalog is read once per computer and login, so rows sharing one would share a verdict.
-  const missing = row('b1', () => ({ models: [{ id: 'sonnet', name: 'sonnet' }] }), { computer: 'c1' })
+  // One computer each: a computer is checked once per login, so rows sharing one would share a verdict.
+  const missing = row('b1', () => ({ ok: false, refusal: 'modelMissing' }), { computer: 'c1' })
   const unreadable = row('b2', () => {
     throw new Error('Your computer is offline.')
   }, { computer: 'c2' })
-  const settings = row('b3', () => ({
-    currentModelId: 'opus',
-    models: [{ id: 'opus', name: 'opus', options: [{ id: 'effort', name: 'Effort', values: [{ id: 'low', name: 'low' }] }] }],
-  }), { computer: 'c3' })
-  // These two list the chosen values, so the settings check lets them reach the guard and the save.
-  const bothEfforts = { models: [{ id: 'opus', name: 'opus', options: [{ id: 'effort', name: 'Effort', values: [{ id: 'low', name: 'low' }, { id: 'high', name: 'high' }] }] }] }
-  const guarded = row('b4', () => bothEfforts, { hello: { modelManagerApplyGuard: false }, computer: 'c4' })
-  const saving = row('b5', (method) => {
-    if (method === 'agentModels') return bothEfforts
+  const settings = row('b3', () => ({ ok: false, refusal: 'settingsRejected' }), { computer: 'c3' })
+  const guarded = row('b4', () => ({ ok: true }), { hello: { modelManagerApplyGuard: false }, computer: 'c4' })
+  const writing = row('b5', (method) => {
+    if (method === 'checkModelOptions') return { ok: true }
     throw new Error('refused')
   }, { computer: 'c5' })
-  const items = [missing.item, unreadable.item, settings.item, guarded.item, saving.item]
+  const items = [missing.item, unreadable.item, settings.item, guarded.item, writing.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: { effort: 'high' } }
   const reported: Record<string, BatchOutcome> = {}
@@ -254,14 +249,31 @@ test('every refused row counts in its own kind, and nothing is written for it', 
   })
   assert.deepEqual(appliedKeys, [])
   // A refused row is never written; the guard and the failed save are the only ones that reached updateBot.
-  assert.deepEqual(guarded.calls.map((c) => c.method), ['agentModels'], 'an older host is refused before a save')
-  assert.deepEqual(saving.calls.map((c) => c.method), ['agentModels', 'updateBot'], 'the failed save is the one write')
+  assert.deepEqual(guarded.calls.map((c) => c.method), [], 'an older host is asked nothing and refused before a save')
+  assert.deepEqual(writing.calls.map((c) => c.method), ['checkModelOptions', 'updateBot'], 'the failed save is the one write')
   assert.match(reported['c1/b1']?.text ?? '', /Not available on c1/)
+  assert.match(reported['c4/b4']?.text ?? '', /Update Codync on c4/)
 })
 
-test('a bot the filter hides is never read or written by an apply', async () => {
-  const shown = row('b1', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
-  const hidden = row('b2', () => ({ models: [{ id: 'opus', name: 'opus' }] }))
+test('an older host is refused with the ask to update only once the computer has answered', async () => {
+  // After a restart, cached bots show before `hello` does: the guard must not fire on a current host that has not
+  // connected yet, so the check comes after the wait, not before it.
+  const { item, calls } = row('b1', () => ({ ok: true }), { hello: { modelManagerApplyGuard: false } })
+  const { run } = started()
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.equal(tally.hostGuard, 1)
+  assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Update Codync on mac to apply models safely' } })
+  assert.deepEqual(calls, [], 'nothing is asked of a host that cannot apply safely')
+})
+
+test('a bot the filter hides is never asked about or written by an apply', async () => {
+  const shown = row('b1', () => ({ ok: true }))
+  const hidden = row('b2', () => ({ ok: true }))
   const items = [shown.item, hidden.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }

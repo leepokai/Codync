@@ -48,7 +48,10 @@ export function ModelManagerView({ items, onClose }: { items: RosterItem[]; onCl
   const tr = useTr()
   // Groups carry members, not a model of their own; the batch swap targets bots.
   const bots = items.filter((item) => !isGroup(item.bot))
-  const store = bots[0]?.store
+  // The picker names agents and their logins from one computer's `hello`. A restart can bring the cached bots of a
+  // computer that has not connected yet beside one that has: the first connected computer is the picker's source, so
+  // its agent rail is not empty while a reachable bot could still be given a model. Without one, the first bot's.
+  const store = (bots.find((item) => item.store.hello) ?? bots[0])?.store
   // The sheet opens big (about three quarters of the main window's height) and sized to the
   // longest bot name, and stays draggable afterwards; the main window shrinking clamps it back.
   const measure = useMemo(makeMeasurer, [])

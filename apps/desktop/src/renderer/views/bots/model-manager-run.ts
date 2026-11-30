@@ -1,18 +1,17 @@
 // The Bot Manager's batches: the calls they make to each bot's computer, and the run bookkeeping that decides which of
 // them may still write. The view keeps its rows and words; this module keeps the network.
 
-import type { AgentModels } from '@shared/agent-models'
 import type { RosterItem } from '../../store/app-model'
 import { refKey } from '../../store/bot-ref.ts'
 import { pauseEcho } from '../../../shared/old-host.ts'
 import {
   applyPatch,
-  catalogRequest,
+  checkRequest,
   countApplied,
   countFailure,
   countedPause,
   loginProfileFor,
-  needsCatalog,
+  needsCheck,
   pausePatch,
   pauseTally,
   planRows,
@@ -20,8 +19,9 @@ import {
   runTally,
   type ApplyPlan,
   type ApplyTally,
-  type CatalogCheck,
+  type CheckAnswer,
   type PauseTally,
+  type RowCheck,
 } from './model-manager-logic.ts'
 
 /** What one row says when its call is over: a tick and a word, or the reason it did not land. */
@@ -142,11 +142,12 @@ export const pauseBatch = async (
 }
 
 /**
- * Apply one agent, model and its options to the chosen bots, one at a time, in roster order. Catalogs are read once
- * per computer and login, then each row is checked (`planRows`) and, when it may be saved, written through its own
- * computer. A bot the filter hid since the batch started is skipped; a run that went stale stops before its next
- * write. `report` is called only for rows the run may still draw. The applied keys come back so the view can take
- * them out of its selection, even when the run went stale while the sheet stayed open.
+ * Apply one agent, model and its options to the chosen bots, one at a time, in roster order. Each computer's own check
+ * is asked once per login (`checkModelOptions`, the host's judgement), then each row is decided (`planRows`) and, when
+ * it may be saved, written through its own computer. A bot the filter hid since the batch started is skipped; a run
+ * that went stale stops before its next write. `report` is called only for rows the run may still draw. The applied
+ * keys come back so the view can take them out of its selection, even when the run went stale while the sheet stayed
+ * open.
  */
 export const applyBatch = async (
   plan: ApplyPlan,
@@ -157,33 +158,35 @@ export const applyBatch = async (
 ): Promise<{ tally: ApplyTally; appliedKeys: string[] }> => {
   const tally = runTally(plan.items.length)
   const appliedKeys: string[] = []
-  const catalogs: Record<string, CatalogCheck> = {}
-  // A computer is read once per login: two of its bots on different profiles can see different models, so the
-  // catalog check must use the same profile the save will keep.
-  const catalogKey = (item: RosterItem) => `${item.ref.computerId}\u0000${loginProfileFor(item.bot, plan.backend) ?? ''}`
+  const checks: Record<string, RowCheck> = {}
+  // A computer is asked once per login: two of its bots on different profiles can be offered different models, so the
+  // check must use the same profile the save will keep.
+  const checkKey = (item: RosterItem) => `${item.ref.computerId}\u0000${loginProfileFor(item.bot, plan.backend) ?? ''}`
 
-  if (needsCatalog(plan.backend, plan.model, plan.options)) {
+  if (needsCheck(plan)) {
     for (const item of plan.items) {
       if (!run.live()) return { tally, appliedKeys }
       if (remainingTargets([item], shownNow()).length === 0) continue
-      const key = catalogKey(item)
-      if (key in catalogs) continue
+      const key = checkKey(item)
+      if (key in checks) continue
       const loginProfile = loginProfileFor(item.bot, plan.backend)
-      catalogs[key] = await item.store
+      checks[key] = await item.store
         .ready()
-        .then(async (client): Promise<CatalogCheck> => {
-          // The wait for a reconnect may outlast the run: re-check before anything is read.
-          if (!run.live()) return { kind: 'error' }
-          // A new read, not the list the computer kept: a kept list may be minutes old and would judge this save
-          // against models the agent no longer offers (or miss ones it added).
-          const catalog = await client.call<AgentModels>('agentModels', catalogRequest(plan.backend, loginProfile), 300_000)
-          return { kind: 'ok', catalog }
+        .then(async (client): Promise<RowCheck> => {
+          // The wait for a reconnect may outlast the run: re-check before anything is asked.
+          if (!run.live()) return { kind: 'none' }
+          // An older host has no check to answer and no atomic login guard either: its rows are refused by the write
+          // below, with the ask to update, rather than told their catalog couldn't be read.
+          if (item.store.hello?.modelManagerApplyGuard !== true) return { kind: 'ok' }
+          // The host reads a fresh list for this, and judges the pick by it: the client keeps no copy of that rule.
+          const answer = await client.call<CheckAnswer>('checkModelOptions', checkRequest(plan, loginProfile), 300_000)
+          return answer.ok ? { kind: 'ok' } : { kind: 'refused', refusal: answer.refusal }
         })
-        .catch((): CatalogCheck => ({ kind: 'error' }))
+        .catch((): RowCheck => ({ kind: 'error' }))
     }
   }
 
-  for (const row of planRows(plan, (item) => catalogs[catalogKey(item)] ?? { kind: 'none' })) {
+  for (const row of planRows(plan, (item) => checks[checkKey(item)] ?? { kind: 'none' })) {
     if (!run.live()) return { tally, appliedKeys }
     const key = refKey(row.item.ref)
     if (remainingTargets([row.item], shownNow()).length === 0) continue
@@ -192,15 +195,8 @@ export const applyBatch = async (
       report(key, { ok: false, text: row.reason })
       continue
     }
-    // An older host cannot make the login expectation atomic with its save, so fail this row rather than silently
-    // restoring the login the catalog check used.
-    if (row.item.store.hello?.modelManagerApplyGuard !== true) {
-      countFailure(tally, 'hostGuard')
-      report(key, { ok: false, text: words.guard(row.item.computer.name) })
-      continue
-    }
-    // The patch pins the login whose catalog was checked. The host requires that login to still be current under
-    // the save lock, so a change from another window or device is never overwritten.
+    // The patch pins the login the check used. The host requires that login to still be current under the save lock,
+    // so a change from another window or device is never overwritten.
     let patch: Record<string, unknown>
     let client: Awaited<ReturnType<RosterItem['store']['ready']>>
     try {
@@ -218,6 +214,13 @@ export const applyBatch = async (
     // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
     if (!run.live()) continue
     if (remainingTargets([row.item], shownNow()).length === 0) continue
+    // Checked after the wait for the computer: cached bots show before `hello` answers, and an older host is the only
+    // one refused here, never a current host that had not connected yet.
+    if (row.item.store.hello?.modelManagerApplyGuard !== true) {
+      countFailure(tally, 'hostGuard')
+      report(key, { ok: false, text: words.guard(row.item.computer.name) })
+      continue
+    }
     try {
       await client.call('updateBot', patch)
       countApplied(tally)

@@ -215,6 +215,10 @@ impl App {
             self.network_reply(n, r);
             return;
         }
+        if let After::Mcp(m) = after {
+            self.mcp_reply(m, r);
+            return;
+        }
         if let After::UsageOrder(to) = after {
             self.usage_order_answered(to, r);
             return;
@@ -267,6 +271,7 @@ impl App {
             | After::Answered(_)
             | After::Sheet(_)
             | After::Network(_)
+            | After::Mcp(_)
             | After::UsageOrder(_)
             | After::Sent(_)
             | After::Connection(_, _)
@@ -295,6 +300,7 @@ impl App {
                 self.routine_folder = v["routineFolder"].as_bool().unwrap_or(false);
                 self.projects = v["projects"].as_bool().unwrap_or(false);
                 self.worktree_fill = v["worktreeFill"] == true;
+                self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.

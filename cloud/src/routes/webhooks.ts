@@ -55,6 +55,9 @@ async function deleteAccount(env: Env, userId: string, now: number): Promise<voi
       `UPDATE access_requests SET status = 'cancelled', decided_at = ?1
        WHERE status = 'pending' AND (user_id = ?2 OR computer_id IN (SELECT id FROM computers WHERE owner_user_id = ?2))`,
     ).bind(now, userId),
+    // Its cloud assistant apps go with it; retired addresses mean nothing without the account.
+    env.DB.prepare("DELETE FROM assistant_clients WHERE owner_user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM assistant_retired WHERE owner_user_id = ?").bind(userId),
     audit(env, "system", "account.delete", userId, "ok", now),
   ]);
   const computers = new Set([...blocks.keys(), ...owned.results.map((r) => r.id)]);

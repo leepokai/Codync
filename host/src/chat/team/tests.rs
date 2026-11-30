@@ -596,7 +596,7 @@ async fn a_local_session_request_at_the_hop_limit_notifies_the_lead() {
     f.hub.make_lead("c").unwrap();
     f.hub.team.start_turn("b", Turn::Chat(8));
     let caller = crate::network::sessions::Caller {
-        kind: codync_network::AgentKind::Codex,
+        kind: AgentKind::Codex,
         session: Some("local".into()),
         process: "test".into(),
         cwd: ".".into(),

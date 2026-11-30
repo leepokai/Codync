@@ -70,10 +70,11 @@ pub enum Action {
     Language,
     ThinkingDetails,
     Keys,
+    McpAccess,
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 28] = [
+pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -92,6 +93,7 @@ pub const ACTIONS: [(&str, &str, Action); 28] = [
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
+    ("MCP access: apps that drive this computer…", "", Action::McpAccess),
     ("Usage", "U", Action::Usage),
     ("Check for updates", "", Action::CheckUpdate),
     ("Share usage analytics", "", Action::Analytics),
@@ -299,7 +301,7 @@ pub struct Form {
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
-    pub max_threads: Option<u8>,
+    pub max_threads: Option<super::Threads>,
     /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
@@ -450,6 +452,7 @@ pub enum Overlay {
     Skill(SkillSheet),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),
+    Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),

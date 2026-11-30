@@ -1,7 +1,8 @@
 import type { BotDraft } from '@shared/models'
 
 /**
- * Swift's `JSONEncoder` with `.prettyPrinted, .sortedKeys, .withoutEscapingSlashes`; nil fields are left out, and so
+ * Swift's `JSONEncoder` with `.prettyPrinted, .sortedKeys, .withoutEscapingSlashes`; nil fields are left out (but
+ * `maxThreads: null`, Unlimited, which the iPhone's `ThreadLimit` writes too), and so
  * are fallbacks and Advisor mode's threads' agent (they depend on the agents a computer has) and who reaches the bot and the login profile it runs on (those belong to its computer).
  */
 export function encodeTemplate(draft: BotDraft): string {
@@ -11,7 +12,7 @@ export function encodeTemplate(draft: BotDraft): string {
   } = draft
   const sorted = Object.fromEntries(
     Object.entries(rest)
-      .filter(([, v]) => v !== null && v !== undefined)
+      .filter(([k, v]) => v !== undefined && (v !== null || k === 'maxThreads'))
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   )
   return JSON.stringify(sorted, null, 2).replace(/^(\s*"(?:[^"\\]|\\.)*"): /gm, '$1 : ')

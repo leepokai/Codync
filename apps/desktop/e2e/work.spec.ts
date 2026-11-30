@@ -28,7 +28,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
-interface BotState { status: string; maxThreads: number; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -360,6 +360,28 @@ test('with one thread at once the next tasks wait, and First and Drop change the
     await expect(waiting).toHaveText([/Third job/])
     await expect(capsule(page)).toContainText('1 working · 1 waiting')
     expect(await statuses(page, botId)).toEqual({ 'First job': 'working', 'Third job': 'waiting' })
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('with Unlimited threads at once every task starts: Threads counts n / ∞, with no Free rows and nothing waiting', async () => {
+  const { browser, page } = await attach()
+  const name = `Work unlimited e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await api(page, 'updateBot', { id: botId, maxThreads: null })
+    expect((await botState(page, botId)).maxThreads).toBe(null)
+    for (const job of ['First job', 'Second job', 'Third job', 'Fourth job']) await addWork(page, botId, job, HOLD)
+
+    await expect.poll(async () => Object.values(await statuses(page, botId!))).toEqual(['working', 'working', 'working', 'working'])
+    const details = await openDetailsFromCapsule(page)
+    await expect(section(details, 'Threads')).toContainText('4 / ∞')
+    await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
+    await expect(section(details, 'Event box')).toHaveCount(0)
+    await expect(details.getByRole('button', { name: 'Cut in' })).toHaveCount(0)
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -837,7 +859,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, and Threads at once steps between 1 and 6', async () => {
+test('Settings holds Instructions and Agent first, and Threads at once steps between 1 and 6, then Unlimited', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
@@ -854,6 +876,17 @@ test('Settings holds Instructions and Agent first, and Threads at once steps bet
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(1)
     await stepper.getByRole('button', { name: 'Increase' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(2)
+
+    // One step past six is Unlimited, the top, saved as null and still there when Settings opens again.
+    for (let n = 0; n < 5; n++) await stepper.getByRole('button', { name: 'Increase' }).click()
+    await expect(stepper.locator('.stepper-value')).toHaveText('Unlimited')
+    await expect(stepper.getByRole('button', { name: 'Increase' })).toBeDisabled()
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(null)
+    await openDetails(page, 'Details')
+    const again = (await openDetails(page, 'Settings')).locator('.value-row', { hasText: 'Threads at once' })
+    await expect(again.locator('.stepper-value')).toHaveText('Unlimited')
+    await again.getByRole('button', { name: 'Decrease' }).click()
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

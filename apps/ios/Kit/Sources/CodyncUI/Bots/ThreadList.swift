@@ -161,26 +161,29 @@ public struct ThreadList: View {
         }
     }
 
+    /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat) -> some View {
-        Button { open(item) } label: {
-            HStack(spacing: 8) {
-                // The coding agent it runs on; its place kept without one, so titles line up.
-                Group {
-                    if let agent = item.task.agent(of: item.of.bot) {
-                        AgentIcon(registry: store(item.of)?.agentRegistry(agent) ?? agent, size: 16)
-                    } else {
-                        Color.clear
-                    }
+        HStack(spacing: 8) {
+            // The coding agent it runs on; its place kept without one, so titles line up.
+            Group {
+                if let agent = item.task.agent(of: item.of.bot) {
+                    AgentIcon(registry: store(item.of)?.agentRegistry(agent) ?? agent, size: 16)
+                } else {
+                    Color.clear
                 }
-                .frame(width: 16, height: 16)
-                Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
-                Spacer(minLength: 8)
-                if item.task.status != .done { WorkMark(status: item.task.status) }
             }
-            .padding(.leading, indent)
-            .rowFrame()
+            .frame(width: 16, height: 16)
+            Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
+            Spacer(minLength: 8)
+            if let pr = item.task.pr { PullRowMark(pr: pr) }
+            if item.task.status != .done { WorkMark(status: item.task.status) }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, indent)
+        .rowFrame()
+        .onTapGesture { open(item) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(item) }
         .contextActions { menu(item) }
     }
 
@@ -208,8 +211,7 @@ public struct ThreadList: View {
         if task.thread != nil { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch") { thread = ThreadTarget(of: item.of, task: task) }) }
         if let pr = task.pr {
             go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") {
-                Analytics.shared.capture(.linkOpened(.pullRequest))
-                openURL(pr.url)
+                openURL.open(pr.url, as: .pullRequest)
             })
         }
         // The box of threads without a bot has no chat of its own.

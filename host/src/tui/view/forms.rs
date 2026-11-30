@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, tilde};
+use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
 use super::super::l10n::tr;
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
@@ -450,7 +450,11 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 }
             }
             Field::MaxThreads => {
-                let n = f.max_threads.unwrap_or_default();
+                let n = match f.max_threads {
+                    Some(Threads::AtMost(n)) => n.to_string(),
+                    Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
+                    None => String::new(),
+                };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
             }
             Field::ThreadWorktrees => {

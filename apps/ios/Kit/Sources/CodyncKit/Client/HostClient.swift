@@ -211,6 +211,16 @@ public extension HostClient {
     /// The computer's network, read-only (hosts before it: "unknown method").
     func networkView() async throws -> NetworkView { try await call("networkView") }
 
+    /// Gives one of the account's cloud assistants the address `name` makes, on every computer. A name, not access.
+    func renameAssistant(clientId: String, name: String) async throws {
+        let _: Empty = try await call("renameAssistant", ["clientId": clientId, "name": name])
+    }
+
+    /// Takes one of the account's cloud assistants off the account; its address is never used again.
+    func forgetAssistant(clientId: String) async throws {
+        let _: Empty = try await call("forgetAssistant", ["clientId": clientId])
+    }
+
     /// Updates a computer that's behind this app to the latest release (`Hello.canUpdate`).
     func installHostUpdate() async throws {
         let _: Empty = try await call("installHostUpdate")

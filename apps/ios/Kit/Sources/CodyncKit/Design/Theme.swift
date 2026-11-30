@@ -48,6 +48,10 @@ public enum Palette {
     public static let codeBackground = Color(light: 0xF4F4F4, dark: 0x111111)
     public static let added = Color(light: 0x2E7D32, dark: 0x8FD18B)
     public static let removed = Color(light: 0xC62828, dark: 0xF0A7A7)
+    /// A pull request's state, on its symbol only (`PullChip`): GitHub's colors, so it reads at a glance.
+    public static let pullOpen = Color(light: 0x1F883D, dark: 0x3FB950)
+    public static let pullMerged = Color(light: 0x8250DF, dark: 0xA371F7)
+    public static let pullClosed = Color(light: 0xCF222E, dark: 0xF85149)
 }
 
 public enum AvatarPalette {

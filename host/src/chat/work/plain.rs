@@ -78,7 +78,7 @@ pub async fn owner(hub: &Arc<Hub>) -> Result<String> {
     cfg.self_fallbacks = false;
     cfg.shared_memory = Some(false);
     cfg.harness_memory = true;
-    cfg.max_threads = MAX_THREADS;
+    cfg.max_threads = Some(MAX_THREADS);
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || {
         // Two threads started at once make one box.

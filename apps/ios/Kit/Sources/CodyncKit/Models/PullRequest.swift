@@ -19,20 +19,11 @@ public struct ShownPull: Decodable, Sendable {
 }
 
 /// The pull request a thread is tied to (`work[].pr`), as its host looked it up with the user's `gh`: the newest
-/// for its worktree's branch, else one its thread reported. The same words and symbols as the desktop's
+/// for its worktree's branch, else one its thread reported. The same words as the desktop's
 /// `shared/pull-request.ts` and Android's `PullRequest`.
 public struct PullRequest: Codable, Hashable, Sendable {
     public enum State: String, Codable, Sendable {
         case open, draft, merged, closed
-
-        /// Its symbol.
-        public var symbol: String {
-            switch self {
-            case .open, .draft: "arrow.triangle.pull"
-            case .merged: "arrow.triangle.merge"
-            case .closed: "xmark.circle"
-            }
-        }
 
         /// Its word: a phrase to look up.
         public var word: String {
@@ -48,14 +39,6 @@ public struct PullRequest: Codable, Hashable, Sendable {
     /// Its checks all told.
     public enum Checks: String, Codable, Sendable {
         case passing, failing, pending
-
-        public var symbol: String {
-            switch self {
-            case .passing: "checkmark"
-            case .failing: "xmark"
-            case .pending: "clock"
-            }
-        }
 
         public var word: String {
             switch self {

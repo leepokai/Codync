@@ -347,6 +347,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
 async fn a_request_received_while_the_target_is_paused_is_refused_at_capture() {
     let f = Fixture::new();
     let claude = session(AgentKind::ClaudeCode, "s1");
+    allow(&f.hub, "session:*").await;
     f.hub.update_bot(&json!({"id":"b", "paused":true})).unwrap();
     let result =
         local_call(&f.hub, &claude, None, "message_bot", &json!({"botId":"b", "message":"SHOULD_NOT_ADMIT"})).await;

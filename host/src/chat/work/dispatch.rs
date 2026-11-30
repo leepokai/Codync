@@ -622,8 +622,9 @@ pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) 
 /// different process than this one.
 #[cfg(test)]
 mod pause_window_gate {
+    use crate::LockExt;
+    use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender};
-    use std::sync::{Mutex, PoisonError};
 
     /// The bot whose next pass is held, and the two ends of the handshake with the test.
     type Held = (String, Sender<()>, Receiver<()>);
@@ -634,14 +635,14 @@ mod pause_window_gate {
     pub(super) fn arm(bot: &str) -> (Receiver<()>, Sender<()>) {
         let (entered, at_gate) = std::sync::mpsc::channel();
         let (release, held) = std::sync::mpsc::channel();
-        *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Some((bot.to_owned(), entered, held));
+        *HELD.locked() = Some((bot.to_owned(), entered, held));
         (at_gate, release)
     }
 
     /// Waits at the window for `bot`, if a test armed it: `run` read the pause guard and has not planned yet.
     pub(super) fn hold(bot: &str) {
         let armed = {
-            let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut held = HELD.locked();
             match held.as_ref() {
                 Some((armed, ..)) if armed == bot => held.take(),
                 _ => None,

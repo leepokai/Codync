@@ -8,6 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Condvar, Mutex, MutexGuard};
+
+use crate::LockExt;
 use std::time::{Duration, Instant};
 
 /// A pipe that stays full must not hold its bot's actor or pause transaction forever.
@@ -49,14 +51,14 @@ impl Pause {
     /// The exclusive pause transaction. Hold it from the pause flag's save through every effect that must not
     /// interleave with a resume, and through routine work that must not slip between a pause and its cleanup.
     pub fn transition(&self) -> MutexGuard<'_, ()> {
-        self.transition.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.transition.locked()
     }
 
     /// Closes new prompt writes for `bot`, records the pause, and waits for a write admitted just before it.
     /// The writer has the same deadline, after which it kills its agent and drops the admission; the timeout here
     /// is a final bound, not permission for a broken agent to hold a pause indefinitely.
     pub fn block(&self, bot: &str) {
-        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self.state.locked();
         *state.epochs.entry(bot.to_owned()).or_default() += 1;
         state.blocked.insert(bot.to_owned());
         let deadline = Instant::now() + PROMPT_WRITE_TIMEOUT;
@@ -78,12 +80,12 @@ impl Pause {
 
     /// Opens prompt writes again. The caller has already discarded work that came due while blocked.
     pub fn unblock(&self, bot: &str) {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).blocked.remove(bot);
+        self.state.locked().blocked.remove(bot);
     }
 
     /// Whether the transition for `bot` has closed its admission.
     pub fn blocked(&self, bot: &str) -> bool {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).blocked.contains(bot)
+        self.state.locked().blocked.contains(bot)
     }
 
     /// The pause generation `bot` is on. It changes only when a pause begins.
@@ -95,7 +97,7 @@ impl Pause {
     /// generation, so the two together are what a message or a notice has to remember: the epoch
     /// alone cannot tell "arrived during this pause" from "arrived after its resume".
     pub fn generation(&self, bot: &str) -> Generation {
-        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state.locked();
         Generation { epoch: state.epochs.get(bot).copied().unwrap_or(0), blocked: state.blocked.contains(bot) }
     }
 
@@ -103,7 +105,7 @@ impl Pause {
     /// that finished during the turn's setup still invalidates it. The returned ticket keeps a pause transition
     /// waiting until the write reaches the agent.
     pub fn admit_prompt(&self, bot: &str, epoch: u64) -> Option<Admission<'_>> {
-        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self.state.locked();
         if state.blocked.contains(bot) || state.epochs.get(bot).copied().unwrap_or(0) != epoch {
             return None;
         }
@@ -114,7 +116,7 @@ impl Pause {
 
 impl Drop for Admission<'_> {
     fn drop(&mut self) {
-        let mut state = self.pause.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self.pause.state.locked();
         if let Some(writing) = state.writing.get_mut(&self.bot) {
             *writing = writing.saturating_sub(1);
             if *writing == 0 {

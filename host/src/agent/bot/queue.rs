@@ -378,13 +378,8 @@ impl Actor {
                                 // `WorkflowStop`. Recording the error would mark it failed, and reading a fresh
                                 // epoch here would reopen the race the carried epoch closes.
                                 let paused = error.to_string() == super::PAUSED_BEFORE_PROMPT;
-                                self.hub.workflows.finish(
-                                    &self.hub,
-                                    &id,
-                                    None,
-                                    (!paused).then(|| format!("{error:#}")),
-                                    paused,
-                                );
+                                let why = (!paused).then(|| format!("{error:#}"));
+                                self.hub.workflows.finish(&self.hub, &id, None, why.as_deref(), paused);
                                 self.active_workflow = None;
                                 if paused {
                                     self.start_error(error, done_tx).await;

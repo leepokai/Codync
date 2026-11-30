@@ -1,8 +1,7 @@
 //! The five pause orderings on `feat/bot-pause`. Each test holds the actor at the gap the
 //! ordering needs (`CODYNC_RACE_GATE_DIR`, inert when unset) and asserts the invariant.
-//! On today's head the invariant is false, so the test fails.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

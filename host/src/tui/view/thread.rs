@@ -8,7 +8,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
@@ -19,7 +19,7 @@ use super::style::theme;
 use super::time::elapsed;
 use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
-use super::work::{mark, standing};
+use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 
 /// What a thread was told shows this many lines until `T` unfolds it.
@@ -37,8 +37,8 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
     })
 }
 
-/// The pull request a task's thread is tied to, for its heading: its number, its state and its checks' mark.
-fn pull_line(pr: &Pull) -> String {
+/// The pull request a task's thread is tied to, for its heading: its number, then its state and its checks' mark.
+fn pull_words(pr: &Pull) -> (String, String) {
     let state = match pr.state {
         State::Open => tr("In review"),
         State::Draft => tr("Draft"),
@@ -50,7 +50,7 @@ fn pull_line(pr: &Pull) -> String {
         Checks::Failing => " ✗",
         Checks::Pending => " …",
     });
-    format!("#{} {state}{checks}", pr.number)
+    (format!("#{}", pr.number), format!("{state}{checks}"))
 }
 
 /// Why a task's thread takes no message, where a client says so: its result has an owner already.
@@ -158,15 +158,29 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         let (glyph, style) = mark(task.status == WorkStatus::NeedsYou);
         let style = if live { style } else { t.dim };
         let x = put(buf, inner.x, inner.y + 1, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
-        let mut line = standing(task);
+        let secondary = t.secondary.patch(t.panel);
+        let mut line = vec![Span::styled(standing(task), secondary)];
+        if let Some(app) = &task.started_by {
+            line.push(Span::styled(
+                format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
+                secondary,
+            ));
+        }
+        // Its pull request's number in its state's color, then the state and checks.
         if let Some(pr) = s.pr(Some(task)) {
-            line = format!("{line} · {}", pull_line(pr));
+            let (number, state) = pull_words(pr);
+            line.extend([
+                Span::styled(" · ", secondary),
+                Span::styled(number, pull_style(pr).patch(t.panel)),
+                Span::styled(format!(" {state}"), secondary),
+            ]);
         }
         let room = inner.right().saturating_sub(x);
-        if let Some(place) = place(app, task, usize::from(room).saturating_sub(md::width(&line) + 3)) {
-            line = format!("{line} · {place}");
+        let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
+        if let Some(place) = place(app, task, usize::from(room).saturating_sub(used + 3)) {
+            line.push(Span::styled(format!(" · {place}"), secondary));
         }
-        put(buf, x, inner.y + 1, room, &line, t.secondary.patch(t.panel));
+        put_line(buf, x, inner.y + 1, room, &Line::from(line));
     } else {
         put(buf, inner.x, inner.y, inner.width, &tr("Work"), t.bold.patch(t.panel));
     }
@@ -296,9 +310,10 @@ mod tests {
     fn a_threads_pull_request_reads_its_number_state_and_checks_and_p_opens_it() {
         let pull =
             |state: State, checks: Option<Checks>| Pull { number: 7, url: "u".into(), state, checks, review: None };
-        assert_eq!(pull_line(&pull(State::Merged, Some(Checks::Passing))), "#7 Merged ✓");
-        assert_eq!(pull_line(&pull(State::Open, Some(Checks::Failing))), "#7 In review ✗");
-        assert_eq!(pull_line(&pull(State::Draft, None)), "#7 Draft");
+        let words = |state, checks| pull_words(&pull(state, checks));
+        assert_eq!(words(State::Merged, Some(Checks::Passing)), ("#7".into(), "Merged ✓".into()));
+        assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
+        assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
         assert!(thread_keys(false, true, Keys::Reading { lines: false }).contains("p opens the PR"));
         assert!(!thread_keys(false, false, Keys::Reading { lines: false }).contains("PR"));
     }
@@ -396,13 +411,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_transcript_heading_names_the_branch_of_its_worktree() {
+    async fn the_transcript_heading_names_the_branch_of_its_worktree_and_the_app_that_started_it() {
         let mut app = test_app();
         bot(
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1",
                 "worktree": {"branch": "codync/fix-login", "path": "/w/a/i"}},
             {"id": "j", "title": "Docs", "status": "working", "thread": "thread-2"},
+            {"id": "m", "title": "Build", "status": "working", "thread": "thread-5",
+                "startedBy": {"label": "Editor", "client": "c", "level": "ask"}},
             {"id": "k", "title": "Far", "status": "working", "thread": "thread-3",
                 "folder": format!("/private/tmp/{}/gitrepo", "x".repeat(120))},
             {"id": "o", "title": "Alone", "status": "working", "thread": "thread-4",
@@ -417,12 +434,46 @@ mod tests {
         };
         assert_eq!(heading("i"), "◷ Working · ⎇ codync/fix-login");
         assert_eq!(heading("j"), "◷ Working", "a host that names no folder");
+        assert_eq!(heading("m"), "◷ Working · Started by Editor (MCP)", "the outside app that started it");
         assert_eq!(heading("o"), "◷ Working · Own folder", "the folder Codync made, not its path");
         let far = heading("k");
         assert!(
             far.starts_with("◷ Working · /private/tmp/x") && far.ends_with("x…/gitrepo"),
             "its last name stays: {far}"
         );
+    }
+
+    #[tokio::test]
+    async fn the_heading_colors_its_pull_requests_number_by_state_and_keeps_the_place_after_it() {
+        let mut app = test_app();
+        let task = |id: &str, state: &str| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
+                "worktree": {"branch": "codync/fix-login", "path": "/w/a/i"},
+                "pr": {"number": 7, "url": "https://github.com/o/r/pull/7", "state": state, "checks": "passing"}})
+        };
+        bot(&mut app, &json!([task("o", "open"), task("d", "draft"), task("m", "merged"), task("c", "closed")]));
+        let heading = |id: &str, width: u16| {
+            let area = Rect::new(0, 0, width, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, &app, &sheet);
+            let y = (0..area.height)
+                .find(|&y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
+                .expect("how it stands");
+            let row: String = (0..width).map(|x| buf[(x, y)].symbol()).collect();
+            let at = (0..width).find(|&x| buf[(x, y)].symbol() == "#").expect("its number");
+            (row.trim().trim_matches('│').trim().to_owned(), buf[(at, y)].fg)
+        };
+        let t = theme();
+        for (id, state, color) in
+            [("o", "In review", t.green), ("d", "Draft", t.dim), ("m", "Merged", t.purple), ("c", "Closed", t.red)]
+        {
+            let (row, fg) = heading(id, 100);
+            assert_eq!(row, format!("◷ Working · #7 {state} ✓ · ⎇ codync/fix-login"));
+            assert_eq!(fg, color.patch(t.panel).fg.unwrap_or_default(), "{state}'s number in its color");
+        }
+        let (narrow, _) = heading("m", 34);
+        assert!(narrow.starts_with("◷ Working · #7 Merged ✓"), "the pull request before the place: {narrow}");
     }
 
     #[tokio::test]

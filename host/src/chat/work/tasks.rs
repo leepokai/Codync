@@ -304,6 +304,10 @@ pub(super) struct Task {
     /// gets a copy of each as it starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Value>,
+    /// The outside app that started it over MCP (`external`), for a thread of the user's: its turns run at the level
+    /// the app was given, and its words are the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<super::external::StartedBy>,
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
@@ -390,6 +394,7 @@ impl Task {
             told: Vec::new(),
             said: None,
             files: Vec::new(),
+            started_by: None,
             pull: None,
         }
     }
@@ -480,9 +485,9 @@ impl OverCeiling {
     }
 }
 
-/// How many more than `most` work in `in_seats` seats, if more do.
-pub(super) fn over_ceiling(in_seats: usize, most: u8) -> Option<usize> {
-    in_seats.checked_sub(usize::from(most)).filter(|over| *over > 0)
+/// How many more than `most` work in `in_seats` seats, if more do (never with no ceiling).
+pub(super) fn over_ceiling(in_seats: usize, most: Option<u8>) -> Option<usize> {
+    in_seats.checked_sub(usize::from(most?)).filter(|over| *over > 0)
 }
 
 /// Counts `work_over_ceiling`: `over` more of a bot's work than its `maxThreads` takes seats, for `cause`.
@@ -678,6 +683,10 @@ pub(super) fn row(
     if let Some(worktree) = task.worktree.as_ref().and_then(Worktree::wire) {
         row["worktree"] = worktree;
     }
+    // The outside app that started it (`external`): every client names it on the thread.
+    if let Some(by) = &task.started_by {
+        row["startedBy"] = json!(by);
+    }
     if let Some(pull) = &task.pull {
         row["pr"] = json!(pull);
     }
@@ -781,18 +790,24 @@ pub fn put_working_for_test(store: &Store, bot: &str, thread: &str) {
     store.kv_set(&key(bot), &json!([task]).to_string()).expect("saved");
 }
 
-fn summary(live: &[(Status, &str, &str)], most: u8, whose: &str) -> Option<String> {
+fn summary(live: &[(Status, &str, &str)], most: Option<u8>, whose: &str) -> Option<String> {
     if live.is_empty() {
         return None;
     }
     let count = |wanted: fn(Status) -> bool| live.iter().filter(|(status, ..)| wanted(*status)).count();
     let working = count(|s| s != Status::Waiting);
+    let ceiling = most.map_or_else(
+        || "no limit on how many run at once (one at a time near the usage limit)".to_owned(),
+        |most| format!("at most {most} run at once, the rest wait their turn"),
+    );
     let mut text = format!(
-        "{whose} work in the background: {working} working, {} waiting; at most {most} run at once, the rest wait their turn.",
+        "{whose} work in the background: {working} working, {} waiting; {ceiling}.",
         count(|s| s == Status::Waiting)
     );
     // Nothing new starts past the ceiling, but the user may write to a thread that ended, or lower the ceiling.
-    if let Some(over) = over_ceiling(working, most) {
+    if let Some(most) = most
+        && let Some(over) = over_ceiling(working, Some(most))
+    {
         let _ = write!(
             text,
             " {over} more than that work now (the user wrote to a thread that had ended, or lowered the ceiling); \
@@ -945,13 +960,13 @@ mod tests {
 
     #[test]
     fn the_bot_reads_its_box_in_a_few_lines() {
-        assert_eq!(summary(&[], 3, "Your"), None, "an empty box says nothing");
+        assert_eq!(summary(&[], Some(3), "Your"), None, "an empty box says nothing");
         let live = [
             (Status::Working, "Fix login", "i1"),
             (Status::NeedsYou, "Run the suite", "i2"),
             (Status::Waiting, "Docs", "i3"),
         ];
-        let text = summary(&live, 2, "Your");
+        let text = summary(&live, Some(2), "Your");
         assert_eq!(
             text.as_deref(),
             Some(
@@ -961,7 +976,7 @@ mod tests {
             )
         );
         // Over the ceiling (a thread the user wrote to after it ended, or a lowered ceiling): the line says so.
-        let over = summary(&live, 1, "Your").expect("lines");
+        let over = summary(&live, Some(1), "Your").expect("lines");
         assert!(
             over.starts_with(
                 "Your work in the background: 2 working, 1 waiting; at most 1 run at once, the rest wait their turn. 1 \
@@ -969,10 +984,15 @@ mod tests {
             ),
             "{over}"
         );
-        let about = summary(&live[..1], 1, "Its").expect("lines");
+        let about = summary(&live[..1], Some(1), "Its").expect("lines");
         assert!(
             about.starts_with("Its work in the background: 1 working, 0 waiting; at most 1 run at once"),
             "{about}"
+        );
+        let unlimited = summary(&live[..1], None, "Its").expect("lines");
+        assert!(
+            unlimited.contains("; no limit on how many run at once (one at a time near the usage limit).\n"),
+            "{unlimited}"
         );
     }
 

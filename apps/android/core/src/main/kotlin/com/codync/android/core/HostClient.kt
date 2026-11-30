@@ -1,5 +1,6 @@
 package com.codync.android.core
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -106,6 +107,8 @@ data class Bot(
     /** The most threads it runs at once; null from a host before the box. */
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("maxAgents")
+    // Unlimited goes as null; none is left out, so the mirror's copy reads back as it was.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(with = MaxThreadsSerializer::class)
     val maxThreads: Int? = null,
     /** A thread that starts while another of its threads works in the same repository gets a git worktree of its own; null from an older host. */

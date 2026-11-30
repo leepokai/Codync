@@ -44,7 +44,8 @@ data class BotDraft(
     val compaction: Compaction? = null,
     /** The login profile it runs on; null, sent as null, is the login the computer already has. */
     val loginProfile: String? = null,
-    /** The most threads it runs at once ([Bot.maxThreads]); null where the host has none, so it isn't sent. */
+    /** The most threads it runs at once ([Bot.maxThreads], [UNLIMITED_THREADS] sent as null); null where the host has none,
+     *  so it isn't sent. */
     val maxThreads: Int? = null,
     /** A worktree per thread ([Bot.threadWorktrees]); null where the host has none, so it isn't sent. */
     val threadWorktrees: Boolean? = null,
@@ -104,10 +105,12 @@ data class BotDraft(
         // updateBot merges a patch: null clears model, command or the connector choice, but an unset
         // switch or fallback list must stay out (the host's booleans and lists don't take null). Advisor mode's agent goes
         // as null (off) only to a host that has it.
-        return JsonObject(WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
+        val fields = WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
             value == JsonNull && key in UNSET || key == "threadAgent" && threadFallbacks == null ||
                 // A host with projects keeps the bot in its own folder: a project goes in [projects], never [cwd].
-                key == "cwd" && projects != null })
+                key == "cwd" && projects != null }
+        // No ceiling goes as null, in place of the number the draft holds for it.
+        return JsonObject(if (maxThreads == UNLIMITED_THREADS) fields + ("maxThreads" to JsonNull) else fields)
     }
     /** A template carries the bot's setup, not its fallbacks or its threads' agent (they name this computer's agents): readable JSON, keys sorted as on iOS. */
     fun template(): String = TemplateJson.encodeToString(JsonObject.serializer(),

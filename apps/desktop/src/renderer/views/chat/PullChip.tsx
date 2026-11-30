@@ -1,23 +1,42 @@
-import { PULL_CHECKS, PULL_STATE, pullLabel, type PullRequest } from '@shared/pull-request'
-import { Icon } from '../../components/Icon'
-import { Text } from '../../components/Text'
+import type { MouseEvent } from 'react'
+import { pullLabel, pullTip, type PullRequest } from '@shared/pull-request'
 import { useTr } from '../../lib/use-language'
 import { openLink } from '../../store/analytics'
+import { PULL_GLYPHS } from './pull-glyphs'
 import './pull-chip.css'
 
-/** The pull request a thread is tied to, after its status in the window's bar: its state's symbol, its number and
- * state, and its checks' mark (failing in red). A click opens it in the browser. */
+/** The pull request a thread is tied to, after its status in the window's bar: its state's Octicon in the state's
+ * color, nothing else. Hovering it says "#12 · Merged"; a click opens it in the browser. */
 export function PullChip({ pr }: { pr: PullRequest }) {
   const tr = useTr()
-  const label = pullLabel(pr, tr)
-  const state = PULL_STATE[pr.state]
-  const checks = pr.checks ? PULL_CHECKS[pr.checks] : null
   return (
-    <button className="pull-chip" data-pr-state={pr.state} title={label} aria-label={label} onClick={() => openLink(pr.url, 'pull_request')}>
-      <Icon name={state.icon} size={12} />
-      <Text size="callout" tone="secondary" tabular>#{pr.number}</Text>
-      <Text size="callout" tone="tertiary">{tr(state.word)}</Text>
-      {checks ? <Icon name={checks.icon} size={10} weight="semibold" className={`pull-checks ${pr.checks}`} /> : null}
+    <button className="pull-chip" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-label={pullLabel(pr, tr)} onClick={() => openLink(pr.url, 'pull_request')}>
+      <PullGlyph pr={pr} size={14} />
     </button>
+  )
+}
+
+/** In a Threads row, before its mark: the state's Octicon, as small as the row's text. Hovering it says "#12 ·
+ * Merged"; a click opens the pull request (not the thread). The keyboard and screen readers reach it through the
+ * row's menu (Open pull request). */
+export function PullRowMark({ pr }: { pr: PullRequest }) {
+  const tr = useTr()
+  const open = (e: MouseEvent) => {
+    e.stopPropagation()
+    openLink(pr.url, 'pull_request')
+  }
+  return (
+    <span className="pull-row-mark" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-hidden onClick={open}>
+      <PullGlyph pr={pr} size={13} />
+    </span>
+  )
+}
+
+/** The state's Octicon; its color is pull-chip.css's, by the parent's `data-pr-state`. */
+function PullGlyph({ pr, size }: { pr: PullRequest; size: number }) {
+  return (
+    <svg className="pull-state" width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+      <path d={PULL_GLYPHS[pr.state]} />
+    </svg>
   )
 }

@@ -35,7 +35,7 @@ pub fn joins_account_on_enable(store: &Store) -> bool {
 
 /// Records the account the cloud reports. When it is another one than before (joining one, moving, or leaving),
 /// every device let in for another account goes; joining a first account keeps the phones paired before devices
-/// recorded their account. In an account, phones that paired with no account always go, and a claim being completed
+/// recorded their account, and the old account's cloud assistants go with their mail. In an account, phones that paired with no account always go, and a claim being completed
 /// is over, so it can't outlive the account. The first record after an upgrade only records. The devices go first, so
 /// a failure leaves the old account recorded and the next pull tries again.
 pub fn remember(hub: &Hub, now: Option<&Owner>) -> Result<()> {
@@ -62,6 +62,7 @@ pub fn remember(hub: &Hub, now: Option<&Owner>) -> Result<()> {
         if !gone.is_empty() {
             hub.auth_changed();
         }
+        super::assistants::forget_account(hub)?;
     }
     hub.store.kv_set(OWNER, &saved)?;
     // Phones read the relay address in `hello`, and the relay stays up only in an account.

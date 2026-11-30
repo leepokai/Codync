@@ -1,7 +1,7 @@
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeWork, type OutsideStatus, type WorkTask } from './work.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -102,8 +102,8 @@ export interface Bot {
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
   work: WorkTask[]
-  /** The most threads it runs at once, 1 to 6; null from a host before the box. */
-  maxThreads: number | null
+  /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
+  maxThreads: MaxThreads
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
@@ -765,6 +765,8 @@ export interface Hello {
   worktreeFill?: boolean
   /** A thread without a bot sent no `cwd` gets a folder of its own (an older host: the home folder). */
   threadFolders?: boolean
+  /** A bot's `maxThreads` may be null: no limit on its threads at once. */
+  unlimitedThreads?: boolean
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
 }
@@ -926,8 +928,8 @@ export interface BotDraft {
   harnessMemory?: boolean
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6; left out for a host before the box. */
-  maxThreads?: number
+  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
   /** The whole list, the default first; left out for a host before projects. */
@@ -967,7 +969,7 @@ export function draftOf(bot: Bot): BotDraft {
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
-    maxThreads: bot.maxThreads ?? undefined,
+    maxThreads: wireMaxThreads(bot.maxThreads),
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

@@ -36,19 +36,19 @@ export function normalizePullRequest(raw: unknown): PullRequest | null {
   }
 }
 
-/** Each state's symbol and word. */
-export const PULL_STATE: Record<PullState, { icon: string; word: string }> = {
-  open: { icon: 'arrow.triangle.pull', word: 'In review' },
-  draft: { icon: 'arrow.triangle.pull', word: 'Draft' },
-  merged: { icon: 'arrow.triangle.merge', word: 'Merged' },
-  closed: { icon: 'xmark.circle', word: 'Closed' },
+/** Each state's word; its glyph and color are the renderer's (pull-glyphs.ts, pull-chip.css). */
+const STATE_WORD: Record<PullState, string> = {
+  open: 'In review',
+  draft: 'Draft',
+  merged: 'Merged',
+  closed: 'Closed',
 }
 
-/** Its checks' symbol and words; failing ones read in `danger`. */
-export const PULL_CHECKS: Record<PullChecks, { icon: string; word: string }> = {
-  passing: { icon: 'checkmark', word: 'Checks passing' },
-  failing: { icon: 'xmark', word: 'Checks failing' },
-  pending: { icon: 'clock', word: 'Checks running' },
+/** Its checks' words. */
+const CHECKS_WORD: Record<PullChecks, string> = {
+  passing: 'Checks passing',
+  failing: 'Checks failing',
+  pending: 'Checks running',
 }
 
 const REVIEW_WORD: Record<PullReview, string> = {
@@ -57,11 +57,16 @@ const REVIEW_WORD: Record<PullReview, string> = {
   reviewRequired: 'Review required',
 }
 
-/** What it says to a screen reader and in its tooltip: "Pull request #12, Merged, Checks passing, Approved". */
+/** What it says to a screen reader: "Pull request #12, Merged, Checks passing, Approved". */
 export function pullLabel(pr: PullRequest, tr: (text: string) => string): string {
-  const status = [PULL_STATE[pr.state].word, pr.checks && PULL_CHECKS[pr.checks].word, pr.review && REVIEW_WORD[pr.review]]
+  const status = [STATE_WORD[pr.state], pr.checks && CHECKS_WORD[pr.checks], pr.review && REVIEW_WORD[pr.review]]
     .filter((w): w is string => !!w)
     .map(tr)
     .join(', ')
   return fill(tr('Pull request #{number}, {status}'), { number: String(pr.number), status })
+}
+
+/** Its tooltip: "#12 · Merged", then its checks when it has them ("#12 · Merged · Checks passing"). */
+export function pullTip(pr: PullRequest, tr: (text: string) => string): string {
+  return [`#${pr.number}`, tr(STATE_WORD[pr.state]), ...(pr.checks ? [tr(CHECKS_WORD[pr.checks])] : [])].join(' · ')
 }

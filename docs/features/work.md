@@ -60,8 +60,15 @@ deleted with its transcript; one whose tasks went to the [archive](#older-thread
 
 ## The dispatcher
 
-The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, 3 unless changed, `updateBot`). It is
-the only ceiling: the computer as a whole has none. `work::dispatch(hub, bot)` runs whenever the box or one of its
+The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, or Unlimited; 3 unless changed, `updateBot`). It is
+the only ceiling: the computer as a whole has none. Unlimited is `null` on the wire and in the stored config (a config
+saved without the field reads 3): the bot starts every task it can at once (`dispatch::capacity` counts no seats: `free` is
+`usize::MAX`), still one thread at a time near the usage limit, and the bot's box lines say so. Apps offer it only where
+`hello.unlimitedThreads` is true; an app from before reads `null` as a host without the setting, so it hides **Threads
+at once**, never sends it and can't rewrite it, and counts the bot's threads as 3 (`2 / 3`, Free rows, Cut in, which
+the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back.
+Apps that know it show `2 / ∞`, no Free rows, and no Cut in (nothing is ever full). `createBot` takes it too, but no app
+sends it there. `work::dispatch(hub, bot)` runs whenever the box or one of its
 threads changes: a task added, moved, dropped, stopped or retried; a thread's turn over; the bot's own turn over; `updateBot`; host start. For each waiting
 task:
 
@@ -477,7 +484,7 @@ Turning it on in the apps starts the threads on the bot's own agent, model and f
   reaches new threads; running ones keep theirs, and their chain follows the one that starts there.
 - **Both chains count**: the host validates the threads' chain as a bot's own (each login once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
-- `bot_updated` carries `advisorMode` and `threadAgent` ([analytics](../reference/analytics-events.md)).
+- `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
 
 ## Asking and sharing from a thread
 
@@ -817,7 +824,9 @@ only recalled, never listed.
   start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
-  on a task the bot added, so a client that doesn't know it shows the row as before. `worktree` is
+  on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
+  `{label, client, level}` on a thread an outside app started over MCP ([MCP access](mcp-access.md)), and absent
+  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
   agent [reports work running in the background](#background-work-its-agent-reports), and absent otherwise; the
@@ -830,7 +839,7 @@ only recalled, never listed.
   choice cards (`data.decision`), agent sign-in cards (`data.connectionRequest`, `kind: agent`), failure notices that
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
-- Bot: `maxThreads`, set with `updateBot` (1 to 6).
+- Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
 - Bot: `threadAgent` and `threadFallbacks` ([Advisor mode](#advisor-mode)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsInput`, `error`), where `status` is the chat's alone. Absent on an older host: `status` then.
@@ -900,12 +909,17 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 - **What it holds.** Its number and link, its state (`open`, `draft`, `merged`, `closed`), its checks all told (one
   failing fails them, else one still running keeps them pending, else passing; none without checks) and GitHub's
   review decision.
-- **In the apps.** The desktop shows a chip after the thread's status in the window's bar (its state's symbol, `#n`,
-  its state word, a check mark, failing in `danger`); the iPhone and Android a glass chip before Details (symbol,
-  `#n`, check mark; the state and review in its accessibility label); the terminal adds `#n state ✓` to the thread's
-  heading, and `p` opens it. A click or tap opens the link in the browser (`link_opened`, `link: pull_request`), and
-  the thread's row menu on Threads has **Open pull request**. States read **In review**, **Draft**, **Merged** and
-  **Closed**, in the ink, not GitHub's colors ([visual language](../design/visual-language.md#color)).
+- **In the apps.** A pull request reads as its state's glyph alone, GitHub's Octicon for the state
+  (git-pull-request, git-pull-request-draft, git-merge, git-pull-request-closed; MIT, see `NOTICE`) in GitHub's
+  color for it (open green, merged purple, closed red, draft grey: `--pr-*` / `Palette.pull*`). The same paths are
+  the desktop's `pull-glyphs.ts`, iOS `PullIcons.xcassets` and Android's `pull_*` drawables. The desktop shows it as
+  a button after the thread's status in the window's bar; the iPhone and Android as a glass button before Details;
+  and every Threads row of a thread with one shows it before its mark. No number shows: on the desktop hovering the
+  glyph says `#n · State` (then its checks), and its accessibility label names the number, state, checks and review.
+  The terminal, which has no glyphs, adds `#n state ✓` to the thread's heading and `#n` before a row's time, the
+  number in the state's color, and `p` opens it. A click or tap on the glyph opens the link in the browser
+  (`link_opened`, `link: pull_request`), and the thread's row menu on Threads has **Open pull request** (the row's
+  glyph is hidden from screen readers, which use the menu).
 
 ## Stored data from before the rename
 

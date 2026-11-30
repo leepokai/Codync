@@ -122,6 +122,8 @@ pub struct Hub {
     pub ceilings: crate::chat::team::Ceilings,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
+    /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
+    pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
     pub groups: crate::chat::group::Rooms,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -201,6 +203,7 @@ impl Hub {
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
             team_writes: crate::chat::manage::Writes::default(),
+            control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             network: crate::network::Network::default(),

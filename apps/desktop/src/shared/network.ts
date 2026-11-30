@@ -80,6 +80,23 @@ export interface NetworkView {
   assistants: boolean
   /** Cloud assistants can reach this computer at all: it's in a Codync account. */
   assistantsAvailable: boolean
+  /** The account's cloud assistant apps; absent on hosts before them. */
+  cloudAssistants?: CloudAssistant[]
+}
+
+/** One of the account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer. */
+export interface CloudAssistant {
+  /** Its OAuth client, as the cloud names it. */
+  clientId: string
+  /** Its address name: `chatgpt` is `chatgpt@cloud`. */
+  address: string
+  /** Its name, always shown beside its domain (the label is its own claim, the domain isn't). */
+  label: string
+  domain: string | null
+  /** Its last call (Unix ms). */
+  lastSeenAt: number
+  /** Letters waiting for it on this computer (a count, never their text); absent on hosts before mailboxes. */
+  unread?: number
 }
 
 /** The recovery code of a network just made, kept until the user says they saved it. */

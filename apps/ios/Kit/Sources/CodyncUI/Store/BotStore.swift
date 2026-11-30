@@ -95,6 +95,10 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// The apps given MCP access here, as last read (`nil`: not read yet).
+    public internal(set) var mcpApps: [McpApp]?
+    /// The latest read of `mcpApps` started: an older one's reply is dropped.
+    @ObservationIgnored var mcpAppsRead = 0
     /// The computer's installs, running on their own or just ended (`agentSetups`).
     public internal(set) var agentSetups: [AgentSetup] = []
     /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one

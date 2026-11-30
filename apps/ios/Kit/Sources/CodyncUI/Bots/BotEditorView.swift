@@ -109,7 +109,7 @@ struct BotSettingsForm: View {
                              withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { draft.fastMode = on }
                          }), bot: bot,
                          agents: model.loginSeats(model.hello?.backends ?? [], on: draft.login)
-                             + [LoginSeat(login: AgentLogin(backend: "custom"), name: L10n.tr("Custom command"))],
+                             + [LoginSeat(login: AgentLogin(backend: "custom"), agent: L10n.tr("Custom command"))],
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
@@ -241,12 +241,21 @@ struct BotSettingsForm: View {
                 if let threads = draft.maxThreads {
                     ValueRow("Threads at once") {
                         HStack(spacing: 10) {
-                            Text(verbatim: "\(threads)").monospacedDigit().foregroundStyle(Palette.text)
-                            Stepper(L10n.tr("Threads at once"), value: Binding(get: { threads }, set: { draft.maxThreads = $0 }),
-                                    in: Bot.maxThreadsRange)
+                            Text(verbatim: ThreadLimit.atOnce(threads).map(String.init) ?? L10n.tr("Unlimited"))
+                                .monospacedDigit().foregroundStyle(Palette.text)
+                            // Unlimited is the step past six, from a host that has it.
+                            Stepper(L10n.tr("Threads at once"),
+                                    value: Binding(get: { threads.step }, set: { draft.maxThreads = ThreadLimit(step: $0) }),
+                                    in: Bot.maxThreadsRange.lowerBound...(Bot.maxThreadsRange.upperBound + (model.hello?.unlimitedThreads == true ? 1 : 0)))
                                 .labelsHidden()
                         }
                     }
+                }
+                // From a host that has the setting (its bots say).
+                if let slow = draft.slowNearLimit {
+                    SwitchRow("Slow down near usage limit",
+                              detail: "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                              isOn: Binding(get: { slow }, set: { draft.slowNearLimit = $0 }))
                 }
                 // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
                 // from a host that has the setting.

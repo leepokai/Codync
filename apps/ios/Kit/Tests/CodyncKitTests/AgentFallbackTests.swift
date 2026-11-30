@@ -67,6 +67,9 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     let manual = try entry(#"{"text":"Context handoff pending: Claude Code → Codex (Work)","style":"info","agentSwitch":{"from":"claude","to":"codex","back":false,"reason":null,"resetsAt":null,"carried":null,"manual":true,"state":"pending","fromName":"Claude Code","toName":"Codex (Work)"}}"#)
     let change = try #require(manual.data.agentSwitch)
     #expect(change.manual == true && change.state == .pending && change.fromName == "Claude Code" && change.toName == "Codex (Work)")
+    let same = try entry(#"{"text":"Same session: Claude Code → Claude Code (Work)","style":"info","agentSwitch":{"from":"claude","to":"claude","manual":true,"state":"switched","resumed":true}}"#)
+    #expect(same.data.agentSwitch?.resumed == true && same.data.agentSwitch?.state == .switched)
+    #expect(change.resumed == nil)
     #expect(try entry(#"{"text":"x","agentSwitch":{"manual":true,"state":"later"}}"#).data.agentSwitch?.state == nil)
     #expect(try entry(#"{"text":"x","agentSwitch":{"to":7,"newer":[1]}}"#).data.agentSwitch?.to == nil)
     #expect(try entry(#"{"text":"Usage limit","style":"error","addFallback":true}"#).data.addFallback == true)
@@ -249,10 +252,13 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     // Signed-out a2 only while it's the one picked; a profile without a name is a new one.
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map(\.name)
         == ["Claude Code · Default login profile", "Claude Code · New login profile", "Claude Code · New login profile"])
+    // The agent and the login apart, for a title over a subtitle.
+    #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map { [$0.agent, $0.account] }
+        == [["Claude Code", "Default login profile"], ["Claude Code", "New login profile"], ["Claude Code", "New login profile"]])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude", loginProfile: "a2")).map(\.login.loginProfile) == [nil, "a1", "a2", "a3"])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude"), logins: ["a3"]).map(\.login) == [AgentLogin(backend: "claude", loginProfile: "a3")])
     // Without login profiles, just the agent.
-    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), name: "Codex")])
+    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), agent: "Codex")])
 }
 
 @Test func aChatsBoxLeavesOutADefaultLoginWaitingOnASignIn() throws {

@@ -31,7 +31,7 @@ extension BotStore {
                     apply(event)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
-                    if case let .hello(_, _, _, _, _, catchUp) = event {
+                    if case let .hello(_, _, _, _, _, _, catchUp) = event {
                         // A host before 2.32.0 doesn't say how long its catch-up is: the held entries go first.
                         catchUpLeft = catchUp ?? 0
                     } else if catchUpLeft > 0 {
@@ -80,6 +80,7 @@ extension BotStore {
         guard epoch == iconsEpoch else { return }
         iconsRevision = -1
         hello = h
+        resetOlderThreads()
         applyIcons(h.icons ?? [:], revision: h.iconsRevision ?? 0)
         noteSyncStamp(Self.syncStamp(h))
         noteHostVersion(HostVersion(version: h.version, minApp: h.minApp))
@@ -122,7 +123,7 @@ extension BotStore {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
-        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, _):
+        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
@@ -131,6 +132,9 @@ extension BotStore {
             setUsage(newUsage)
             screen = newScreen
             network = newNetwork
+            // A run that ended while this app was away is no news: only changes seen live are.
+            resyncAgentSetups(setups ?? [])
+            runsSetups = setups != nil
             let hostRewound = hostRev < rev
             if hostRewound { rev = 0 }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
@@ -143,6 +147,7 @@ extension BotStore {
             onBotUpdated?(bot)
             onRosterChanged?()
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
+            acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
             removeComposerDrafts(for: id)
             bots[id] = nil
@@ -164,6 +169,7 @@ extension BotStore {
         case let .threadEntry(thread, e):
             putThreadEntry(e, thread: thread)
             bump(e.rev)
+            acknowledgeVisibleConversations(thread, entry: e)
         case let .call(cue):
             // The computer decides what the voice hears; this device hands each cue over once.
             guard let id = UUID(uuidString: cue.call), let call = voiceCalls[id], cue.seq > heardCues[id, default: 0] else { break }
@@ -171,14 +177,21 @@ extension BotStore {
             call.hear(cue)
         case let .usage(u):
             setUsage(u)
+        case let .models(backend, loginProfile, list):
+            keepModels(list, for: AgentLogin(backend: backend, loginProfile: loginProfile))
         case let .screen(s):
             screen = s
         case let .network(view):
             network = view
+        case let .agentSetups(setups):
+            applyAgentSetups(setups)
         case let .name(name):
             hello?.name = name
         case let .autoOrder(on):
             hello?.autoOrder = on
+        case let .threadKeepDays(days):
+            hello?.threadKeepDays = days
+            resetOlderThreads()
         case let .artifact(artifact):
             artifacts.upsert(artifact)
         case .resync:

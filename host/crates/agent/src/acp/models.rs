@@ -72,7 +72,7 @@ fn reasoning_options(session: &Value) -> Vec<Value> {
         .filter_map(parse_select_option)
         .map(|mut option| {
             option["kind"] = "reasoning".into();
-            // Inherit/reset has one dedicated control in every client, not a second effort level.
+            // "default" is the agent following itself, not a level: clients show a listed level instead.
             if let Some(values) = option["values"].as_array_mut() {
                 values.retain(|v| v["id"] != "default");
             }

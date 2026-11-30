@@ -5,7 +5,7 @@ import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { detailMinWidth, frameInset, railWidth, sidebarMinWidth } from '@shared/chat-layout'
 import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
-import { isLive, threadSections } from '@shared/work'
+import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
@@ -17,12 +17,14 @@ import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
 import { Text } from '../components/Text'
 import { useModels } from '../lib/observable'
 import { prefs, stepTextSize, usePref, DEFAULT_TEXT_SIZE } from '../lib/prefs'
+import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
 import { refKey, sameRef, parseRef, type AppModel, type BotRef } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
+import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
 import { NavRail, OpenExtensions, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
@@ -78,6 +80,12 @@ function openRef(app: AppModel, key: string) {
 }
 
 /** The chat window: the rail of its pages on the left, then the page (Bots: the roster and the conversation). */
+/** The workflow a clicked notification opens, or null when it opens its bot's chat. */
+function alertWorkflow(c: Extract<WindowCommand, { kind: 'openAlert' }>) {
+  const ref = parseRef(c.ref)
+  return ref && c.workflowId ? { computerId: ref.computerId, workflowId: c.workflowId } : null
+}
+
 export function ChatWindow() {
   const tr = useTr()
   const app = useApp()
@@ -117,7 +125,8 @@ export function ChatWindow() {
             return openRef(app, c.ref)
           case 'openAlert':
             analytics.track({ event: 'desktop_notification_opened', kind: alertAnalyticsKind(c.alert) })
-            return openRef(app, c.ref)
+            // A workflow's alert is opened on its page, a thread's on Threads (ChatSplitView); any other, in its bot's chat.
+            return alertWorkflow(c) || c.threadId ? undefined : openRef(app, c.ref)
           case 'stopBot': {
             const ref = parseRef(c.ref)
             const store = ref && app.store(ref.computerId)
@@ -288,9 +297,24 @@ function ChatSplitView() {
   const localOnline = !!app.local && onlineStores.includes(app.local)
   const roster = useComputerRoster(app, shown)
   const visibleRoster = roster.items
-  // The Threads page lists the boxes of threads without a bot too, of the computers shown.
-  const threadRoster = [...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))]
-  const threads = threadSections(threadRoster, threadsGroup, (of) => refKey(of.ref), (of) => of.store.hostName, { status: threadsByStatus, active: threadsByActivity })
+  // The Threads page lists the boxes of threads without a bot too, of the computers shown, and their older threads.
+  const threadRoster = withOlderThreads([...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))], (of) => of.store.olderThreads.shown)
+  // The rail's dots: the bots' chats, the threads the user started, an install that failed.
+  const railDots = {
+    bots: chatsDot(visibleRoster.map((i) => i.bot)),
+    threads: threadsDot(threadRoster.flatMap((of) => of.bot.work)),
+    extensions: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
+  }
+  /** The thread `threadId` of the bot `ref` names (a key), on the Threads page: a clicked alert of a thread's. Looked
+   * for among the threads the list has (its older ones too), else in the bot's work on a computer the list hides. */
+  const openThread = (key: string, threadId: string) => {
+    const ref = parseRef(key)
+    const ofThread = (work: readonly WorkTask[] | undefined) => work?.find((t) => t.thread === threadId)
+    const task = ofThread(threadRoster.find((of) => refKey(of.ref) === key)?.bot.work)
+      ?? (ref ? ofThread(app.store(ref.computerId)?.bots.get(ref.botId)?.work) : undefined)
+    if (ref && task) setPicked({ ref, taskId: task.id })
+    setPage('threads')
+  }
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -363,6 +387,12 @@ function ChatSplitView() {
         if (c.kind === 'toggleSidebar') setListHidden(!prefs.listHidden.get())
         // The window's own handler selects the bot; its chat is on the Bots page.
         if (c.kind === 'openBot') setPage('bots')
+        if (c.kind === 'openAlert') {
+          const workflow = alertWorkflow(c)
+          if (workflow) openWorkflows(workflow.computerId, workflow.workflowId)
+          else if (c.threadId) openThread(c.ref, c.threadId)
+          else setPage('bots')
+        }
         if (c.kind === 'voiceKey') {
           if (c.key === 'double' && !app.selection) app.select(voiceTarget(roster)?.ref ?? null)
           setPage('bots')
@@ -564,7 +594,7 @@ function ChatSplitView() {
         setTitle={setBarTitle}
         setEnd={setBarEnd}
       />
-      <NavRail page={page} go={go} working={threads.working} approvals={app.approvals.length} workflows={!!workflowStore} />
+      <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
       <div className="page-frame">
       {list ? (
         <>
@@ -605,7 +635,14 @@ function ChatSplitView() {
                 </div>
               ) : (
                 <div className="roster">
-                  <ThreadList roster={threadRoster} picked={picked} pick={setPicked} start={startThread} openChat={(ref) => { app.select(ref); setPage('bots') }} />
+                  <ThreadList
+                    roster={threadRoster}
+                    picked={picked}
+                    pick={setPicked}
+                    start={startThread}
+                    openChat={(ref) => { app.select(ref); setPage('bots') }}
+                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                  />
                 </div>
               )}
             </div>

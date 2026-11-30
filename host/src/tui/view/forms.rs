@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, tilde};
+use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
 use super::super::l10n::tr;
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
@@ -114,6 +114,9 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }
+        Field::SlowNearLimit => {
+            tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
+        }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
@@ -182,6 +185,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Folder => "Workspace",
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
+            Field::SlowNearLimit => "Slow down near usage limit",
             Field::Approvals => "Approvals",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
@@ -272,13 +276,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut x = vx;
                 for (j, o) in offered.iter().enumerate() {
                     let picked = f.model_options().and_then(|p| p.get(&o.id));
-                    let chosen = picked.or(o.default.as_ref());
-                    let name = chosen
-                        .map(|v| o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str()));
-                    let value = match (picked, name) {
-                        (None, Some(name)) => format!("default · {name}"),
-                        (_, Some(name)) => name.to_owned(),
-                        _ => "default".to_owned(),
+                    let value = if o.reasoning && !o.values.is_empty() {
+                        // The effort names the level in use, never "default".
+                        o.values[o.shown_level(picked.map(String::as_str))].1.clone()
+                    } else {
+                        let chosen = picked.or(o.default.as_ref());
+                        let name = chosen.map(|v| {
+                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
+                        });
+                        match (picked, name) {
+                            (None, Some(name)) => format!("default · {name}"),
+                            (_, Some(name)) => name.to_owned(),
+                            _ => "default".to_owned(),
+                        }
                     };
                     let item = format!("{} ‹{value}›", o.name);
                     let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
@@ -444,8 +454,15 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 }
             }
             Field::MaxThreads => {
-                let n = f.max_threads.unwrap_or_default();
+                let n = match f.max_threads {
+                    Some(Threads::AtMost(n)) => n.to_string(),
+                    Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
+                    None => String::new(),
+                };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
+            }
+            Field::SlowNearLimit => {
+                put(buf, vx, y, vw, switch(f.slow_near_limit == Some(true)), t.text.patch(base));
             }
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
@@ -554,6 +571,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SelfFallbacks
         | Field::Advisor
         | Field::MaxThreads
+        | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
         | Field::Color

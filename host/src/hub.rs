@@ -19,6 +19,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
 mod bots;
+mod dot;
 mod groups;
 mod lead;
 mod order;
@@ -28,6 +29,7 @@ mod reactions;
 mod sections;
 mod sync;
 mod validate;
+pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
@@ -58,6 +60,33 @@ pub struct Runtime {
     pub fast_mode: codync_agent::config::FastModeSupport,
     /// The fallback the bot is on; `None` on its own agent (see `agent::fallback`).
     pub agent_step: Option<AgentStep>,
+    /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
+    /// on it.
+    pub background: Vec<BackgroundTask>,
+}
+
+/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTask {
+    /// The agent's id for it.
+    pub id: String,
+    pub kind: BackgroundKind,
+    /// What the agent calls it (a workflow's name, a command's description).
+    pub name: String,
+    /// What it does now, when the agent says (a workflow's phase and agent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    pub started_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundKind {
+    Shell,
+    Workflow,
+    Monitor,
+    Other,
 }
 
 /// The bot runs on one of its fallbacks: which, since when, and why it left the agent before.
@@ -93,6 +122,10 @@ pub struct Hub {
     pub workflows: crate::workflows::Workflows,
     pub team: crate::chat::team::Requests,
     pub ceilings: crate::chat::team::Ceilings,
+    /// The team lock: changes to the team through `manage`, one at a time.
+    pub team_writes: crate::chat::manage::Writes,
+    /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
+    pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
     pub groups: crate::chat::group::Rooms,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -112,6 +145,8 @@ pub struct Hub {
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
+    /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
+    stopping: AtomicBool,
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
@@ -162,12 +197,15 @@ impl Hub {
         crate::agent::init_runtime();
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
+        let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
         Arc::new(Self {
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
             workflows: crate::workflows::Workflows::default(),
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
+            team_writes: crate::chat::manage::Writes::default(),
+            control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             network: crate::network::Network::default(),
@@ -192,9 +230,10 @@ impl Hub {
             pairing_requests: crate::remote::pairing_requests::PairingRequests::default(),
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
-            terms: Arc::default(),
+            terms,
             model_lists: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
@@ -224,20 +263,33 @@ impl Hub {
         crate::routines::start(self);
         crate::workflows::start(self);
         crate::analytics::start(self);
+        crate::agent::term::setups::start(self);
         Ok(())
     }
 
     pub(crate) fn spawn_bot(self: &Arc<Self>, cfg: BotConfig) {
+        if self.stopping.load(Ordering::SeqCst) {
+            return;
+        }
         let id = cfg.id.clone();
         self.runtime.locked().insert(id.clone(), Runtime::default());
         let handle = bot::spawn(self.clone(), cfg);
-        self.bots.locked().insert(id, handle);
+        let mut bots = self.bots.locked();
+        if self.stopping.load(Ordering::SeqCst) {
+            let _ = handle.tx.send(Cmd::Shutdown);
+            return;
+        }
+        bots.insert(id, handle);
     }
 
     /// Stops every bot actor (and so every agent process), waiting briefly for them to exit.
     pub async fn shutdown(&self) {
         self.routines.stop().await;
-        let handles: Vec<BotHandle> = self.bots.locked().drain().map(|(_, h)| h).collect();
+        let handles: Vec<BotHandle> = {
+            let mut bots = self.bots.locked();
+            self.stopping.store(true, Ordering::SeqCst);
+            bots.drain().map(|(_, h)| h).collect()
+        };
         let tasks: Vec<_> = handles
             .into_iter()
             .map(|h| {
@@ -250,6 +302,12 @@ impl Hub {
         }
         self.dev_servers.shutdown().await;
         self.keep_awake.locked().set(false);
+    }
+
+    /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.
+    pub fn end_turn(&self, bot_id: &str) {
+        self.team.end_turn(bot_id);
+        self.screen.release(bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -291,10 +349,11 @@ impl Hub {
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted
-    /// until answered), so clients may call it whenever a chat is on screen. So is a thread bot: no client lists it, so it has no unread to show.
+    /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
+    /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
         if crate::store::is_thread_id(id) {
-            return Ok(());
+            return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
         if self.store.badge(id, row.read_rev).unseen() == 0 {
@@ -361,6 +420,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
+            || before.background != after.background
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -371,14 +431,22 @@ impl Hub {
             }
             self.update_keep_awake();
         }
-        if before.status != after.status && crate::store::is_thread_id(id) {
+        // Waiting on the user (a card, a choice, a sign-in) can last hours: it gives the computer back meanwhile, and
+        // takes it again at its next computer call (`screen::lock`).
+        if before.status != after.status && after.status == BotStatus::NeedsInput {
+            self.screen.release(id);
+        }
+        if before.status != after.status && crate::store::is_room_id(id) {
+            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+            for lane in [&before.lane, &after.lane].into_iter().flatten() {
+                if let Ok(Some(group)) = self.store.bot(&lane.chat) {
+                    push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
+                }
+            }
+        } else if before.status != after.status && crate::store::is_thread_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);
-                // Waiting on the user, it gives its seat up (`work::dispatch`).
-                if after.status == BotStatus::NeedsInput {
-                    self.work.seat_freed(&owner);
-                }
             }
         } else if before.status != after.status {
             self.outside_changed(id);
@@ -416,7 +484,7 @@ impl Hub {
     }
 
     pub(crate) fn update_keep_awake(&self) {
-        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working);
+        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working || !r.background.is_empty());
         self.keep_awake
             .locked()
             .set(busy || self.routines.keeps_awake() || crate::workflows::Workflows::keeps_awake(&self.store));

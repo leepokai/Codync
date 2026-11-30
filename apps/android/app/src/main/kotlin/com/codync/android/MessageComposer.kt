@@ -22,6 +22,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.horizontalScroll
@@ -139,7 +140,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     }
     val typed = text.text.toString()
     val members = bot.memberBots(state.bots)
-    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members) }.orEmpty()
+    val hostVersion = state.hello?.text("version")
+    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members, hostVersion) }.orEmpty()
     // Starting a command: list the computer's skills again, once each time the draft becomes "/".
     val startingCommand = typed == "/"
     LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
@@ -157,7 +159,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         dictation.stop()
         // The box now, not as composed: a send after dictation has the transcript too.
         val message = text.text.toString()
-        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members) else null
+        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion) else null
         if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
     }
     // The composition current when the transcript arrives: a reply cancelled while it transcribes stays cancelled.
@@ -209,27 +211,30 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
  * The chat's box under a task's thread, with its + for files where the computer takes them ([takesFiles]) but no
  * microphone: [send] takes what was typed (the draft's files go with it), only while the computer is there to take it.
  * What is typed and added is saved under [draftKey], as a chat's draft is. The messages waiting behind the thread's turn
- * show on top as a chat's do ([queued], with [steer] and [remove]).
+ * show on top as a chat's do ([queued], with [steer] and [remove]). [accessory]: what the thread runs on, in the box's row;
+ * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
+ * empties the box when it calls its second argument.
  */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry>,
-    steer: (Entry) -> Unit, remove: (Entry) -> Unit, send: (String) -> Unit) {
+@Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
+    steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
     LaunchedEffect(text, draftKey) { snapshotFlow { text.text.toString() }.collect { store.editDraft(draftKey, it) } }
-    val placeholder = tr("Message this thread")
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
-    val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && state.actualConnection is LinkState.Ready
+    val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove)
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
             .animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
-            ComposerInput(text, placeholder, Trailing.Send, canSend,
+            val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
+            ComposerInput(text, placeholder, trailing, canSend,
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
-                leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }) {
-                send(text.text.toString())
-                text.clearText()
+                leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }, accessory = accessory) {
+                if (trailing == Trailing.Stop) stop()
+                else send(text.text.toString()) { text.clearText() }
             }
         }
     }
@@ -241,7 +246,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     if (busy) content else {
         val uris = mutableListOf<android.net.Uri>()
         val remaining = content.consume { item -> item.uri?.takeIf { it.scheme == "content" }?.let { uris.add(it); true } ?: false }
-        if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+        // Drops and keyboard inserts attach too; only the field's own Paste counts as one.
+        if (uris.isNotEmpty()) store.importDraftFiles(draftKey, uris, PasteFrom.Field.takeIf { content.source == TransferableContent.Source.Clipboard })
         remaining
     }
 } }
@@ -252,10 +258,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val clips = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val scope = rememberCoroutineScope()
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+        store.importDraftFiles(draftKey, uris)
     }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+        store.importDraftFiles(draftKey, uris)
     }
     DropdownMenu({ buildList {
         add(MenuItem("Photos", icon = "photo.on.rectangle") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
@@ -264,7 +270,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         if (clipOffersFiles(clips.primaryClipDescription?.mimeTypes().orEmpty())) add(MenuItem("Paste", icon = "doc.on.clipboard") { scope.launch {
             val data = clipboard.getClipEntry()?.clipData
             val uris = if (data == null) emptyList() else (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri?.takeIf { uri -> uri.scheme == "content" } }
-            if (uris.isNotEmpty()) store.importFiles(uris) { store.addDraftFiles(draftKey, it) }
+            store.importDraftFiles(draftKey, uris, PasteFrom.Menu)
         } })
     } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
         Symbol("plus", size = 20.dp, tint = Palette.text)

@@ -116,13 +116,23 @@ struct CodyncApp: App {
 
 enum AppTab: Hashable { case bots, threads, workflows, settings }
 
-/// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set.
+/// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set, or at one
+/// step run on its own when `stepId` is.
 struct WorkflowDeepLink: Equatable {
     var computerId: ComputerID
     var workflowId: String?
     var runId: String?
+    var stepId: String?
     /// A new value each time a link should open. The list claims it once.
     var token = UUID()
+}
+
+/// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
+/// the computer's hidden box), `threadId` its thread bot.
+struct ThreadDeepLink: Equatable {
+    var computerId: ComputerID
+    var botId: String
+    var threadId: String
 }
 
 /// One `AccountStore` per account context: switching accounts retires the old one so
@@ -159,6 +169,8 @@ final class AppStore {
     let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
     /// A notification that should open a workflow once the chat is out of the way.
     var pendingWorkflow: WorkflowDeepLink?
+    /// A notification that should open a thread once the Threads tab has it.
+    var pendingThread: ThreadDeepLink?
 
     private init() {
         let session = AccountSession()
@@ -192,10 +204,10 @@ final class AppStore {
     }
 
     /// Opens the Workflows tab on one computer, and one workflow (at one run) when `workflowId` is set.
-    func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil) {
+    func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
         accounts.selection = nil
         workflowComputer = computerId
-        pendingWorkflow = WorkflowDeepLink(computerId: computerId, workflowId: workflowId, runId: runId)
+        pendingWorkflow = WorkflowDeepLink(computerId: computerId, workflowId: workflowId, runId: runId, stepId: stepId)
         workflowEpoch += 1
         tab = .workflows
     }
@@ -214,6 +226,7 @@ final class AppStore {
         showComputers = false
         marketplace = nil
         pendingWorkflow = nil
+        pendingThread = nil
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         if rescan { accounts.lastError = Self.scanAgain }
         BotsWidgetFeed.reset()
@@ -343,7 +356,8 @@ final class AppStore {
         accounts.onRosterChanged = { [weak accounts] roster in
             // The snapshot the widgets and the icon badge read: the active context's roster only.
             if storage.id == SharedStore.activeContext.id {
-                storage.bots = roster.map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
+                // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
+                storage.bots = (roster + (accounts?.plainBoxes ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
             }
@@ -431,7 +445,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let computerId = info["computerId"] as? String
         let botId = info["botId"] as? String
         let workflowId = info["workflowId"] as? String
-        let runId = info["runId"] as? String
+        let threadId = (info["threadId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let runId = (info["runId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        // A step's push names its run, or only the step when it ran on its own.
+        let stepId = runId == nil ? (info["stepId"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
         let kind = AnalyticsEvent.NotificationKind(category: response.notification.request.content.categoryIdentifier)
         // UIKit saves application state from this completion. The async delegate
         // bridge can complete off the main thread even after MainActor.run.
@@ -443,10 +460,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             let accounts = AppStore.shared.accounts
             guard ctx == accounts.storage.id, accounts.store(for: computerId) != nil else { return }
             if let workflowId, !workflowId.isEmpty {
-                AppStore.shared.showWorkflows(on: computerId, workflowId: workflowId, runId: runId?.isEmpty == false ? runId : nil)
+                AppStore.shared.showWorkflows(on: computerId, workflowId: workflowId, runId: runId, stepId: stepId)
                 return
             }
             guard let botId else { return }
+            // A thread's alert opens the thread, over the Threads tab's list.
+            if let threadId {
+                accounts.selection = nil
+                AppStore.shared.pendingThread = ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId)
+                AppStore.shared.tab = .threads
+                return
+            }
             AppStore.shared.tab = .bots
             accounts.selection = BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId)
         }

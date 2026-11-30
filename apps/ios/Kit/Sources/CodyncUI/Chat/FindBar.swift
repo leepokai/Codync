@@ -11,7 +11,7 @@ struct FindBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            SearchField(L10n.tr("Find in conversation"), text: Binding(get: { find.query }, set: { find.type($0) }), autoFocus: true)
+            SearchField("Find in conversation", text: Binding(get: { find.query }, set: { find.type($0) }), autoFocus: true)
                 .onSubmit { step(true) }
                 .submitLabel(.search)
             let label = find.label(matches)

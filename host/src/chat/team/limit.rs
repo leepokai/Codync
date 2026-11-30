@@ -21,7 +21,7 @@ const NOTICE: &str = "This work went on 8 steps in a row without you, the most i
 pub enum Via {
     /// `message_bot`, to a bot here or on another computer.
     Message,
-    /// `add_task`.
+    /// `add_task`, or `tell_thread` having an ended thread go on.
     Work,
 }
 

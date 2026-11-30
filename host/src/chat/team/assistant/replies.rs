@@ -1,0 +1,200 @@
+//! The running requests of cloud assistants and sessions here, and their replies as letters in the asker's mailbox;
+//! `read_replies`, deprecated for `check_inbox`, reads them the old way.
+
+use super::Asker;
+use crate::LockExt;
+use crate::analytics::SessionAction;
+use crate::chat::team::{MAX_MESSAGE_BYTES, REQUEST_QUOTE_BYTES, RequestStatus, STOPPED, mailbox};
+use crate::hub::Hub;
+use crate::network::sessions::Mail;
+use crate::network::sessions::inbox::Only;
+use crate::store::now_ms;
+use anyhow::Result;
+use codync_network::AgentKind;
+use serde_json::{Value, json};
+use std::sync::Mutex;
+
+/// Requests remembered while they run, oldest ones to sessions (which may never answer) forgotten first.
+pub(super) const KEEP: usize = 50;
+
+/// `read_replies`, deprecated for `check_inbox`: the asker's running requests, then bots' replies from its mailbox,
+/// which stay until a later read acknowledges them, as `check_inbox`'s letters do.
+pub(super) fn read_replies(hub: &Hub, asker: &Asker, args: &Value) -> Result<Value> {
+    let request = args["requestId"].as_str();
+    let mut replies = hub.assistant.running_of(&asker.id, request);
+    let running = replies.len();
+    let mut v = json!({"note": "read_replies is deprecated: check_inbox returns bots' replies as letters (replyTo names the request, status how it ended)."});
+    let me = &asker.mailbox;
+    let only = request.map_or(Only::Replies, Only::Request);
+    let taken = mailbox::read(hub, me, &mailbox::Reader::of(me).read(args["cursor"].as_str(), only))?;
+    replies.extend(taken.letters.iter().map(reply_json));
+    v["cursor"] = taken.cursor.into();
+    if taken.more > 0 {
+        v["more"] = taken.more.into();
+    }
+    if request.is_some() && replies.is_empty() {
+        v["note"] = "No such request running here, and no reply to it waiting: it may have been read already.".into();
+    }
+    v["replies"] = replies.into();
+    v["running"] = running.into();
+    Ok(v)
+}
+
+/// A bot's reply letter as `read_replies` always showed one.
+fn reply_json(m: &Mail) -> Value {
+    let mut v = json!({"requestId": m.reply_to, "bot": m.from, "status": m.status, "at": m.at});
+    v[if m.status == Some(RequestStatus::Completed) { "reply" } else { "detail" }] = m.body.clone().into();
+    if m.again {
+        v["again"] = true.into();
+    }
+    v
+}
+
+/// The running requests of cloud assistants and sessions here, oldest first; each one's reply becomes a letter in its
+/// asker's mailbox (`ended`).
+#[derive(Default)]
+pub struct Replies(pub(super) Mutex<Vec<Reply>>);
+
+pub(in crate::chat::team) struct Reply {
+    /// Whose request (`Asker::id`).
+    pub(super) asker: String,
+    /// The mailbox its reply goes to (`Asker::mailbox`).
+    pub(super) mailbox: String,
+    pub(super) request: String,
+    pub(super) bot: String,
+    /// The address the reply is from, which the asker answers.
+    pub(super) from: String,
+    pub(super) quote: String,
+    pub(super) status: RequestStatus,
+    pub(super) at: i64,
+    /// Counts toward `MAX_RUNNING`: a request to a bot, which always answers. One to a session (its
+    /// mailbox) may wait for good, so it doesn't hold a slot.
+    pub(super) limited: bool,
+}
+
+impl Reply {
+    /// A request just made, before anything came back.
+    pub(in crate::chat::team) fn queued(
+        asker: &str,
+        mailbox: &str,
+        request: &str,
+        bot: &str,
+        from: &str,
+        message: &str,
+    ) -> Self {
+        Self {
+            asker: asker.into(),
+            mailbox: mailbox.into(),
+            request: request.into(),
+            bot: bot.into(),
+            from: from.into(),
+            quote: codync_agent::acp::truncate(message, REQUEST_QUOTE_BYTES),
+            status: RequestStatus::Queued,
+            at: now_ms(),
+            limited: true,
+        }
+    }
+
+    /// A request to a coding agent's session, which may never answer.
+    pub(in crate::chat::team) fn unlimited(self) -> Self {
+        Self { limited: false, ..self }
+    }
+
+    fn running(&self) -> bool {
+        matches!(self.status, RequestStatus::Queued | RequestStatus::Sent)
+    }
+
+    fn json(&self) -> Value {
+        json!({"requestId": self.request, "bot": self.bot, "request": self.quote, "status": self.status, "at": self.at})
+    }
+}
+
+impl Replies {
+    /// Keeps `reply`, forgetting the oldest finished ones (or ones to sessions, which may never
+    /// finish) past `KEEP`: the requests forgotten while still running, whose waits end with them.
+    /// `None`, keeping nothing, when `reply` itself would be the one to go.
+    pub(in crate::chat::team) fn add(&self, reply: Reply) -> Option<Vec<String>> {
+        let mut all = self.0.locked();
+        all.push(reply);
+        let mut dropped = Vec::new();
+        while all.len() > KEEP {
+            let Some(i) = all.iter().position(|r| !r.running() || !r.limited) else { break };
+            if i == all.len() - 1 {
+                all.pop();
+                return None;
+            }
+            let gone = all.remove(i);
+            if gone.running() {
+                dropped.push(gone.request);
+            }
+        }
+        Some(dropped)
+    }
+
+    pub(super) fn running(&self, asker: &str) -> usize {
+        self.0.locked().iter().filter(|r| r.asker == asker && r.limited && r.running()).count()
+    }
+
+    /// The bot took the request, unless its outcome already came (a quick one can beat this).
+    pub(in crate::chat::team) fn started(&self, request: &str) {
+        if let Some(r) = self.0.locked().iter_mut().find(|r| r.request == request && r.status == RequestStatus::Queued)
+        {
+            r.status = RequestStatus::Sent;
+        }
+    }
+
+    /// `asker`'s running requests (`request` only, when given), newest first.
+    pub(super) fn running_of(&self, asker: &str, request: Option<&str>) -> Vec<Value> {
+        let all = self.0.locked();
+        all.iter()
+            .rev()
+            .filter(|r| r.asker == asker && request.is_none_or(|id| r.request == id))
+            .map(Reply::json)
+            .collect()
+    }
+
+    /// Forgets the requests whose replies would go to a mailbox `gone` picks; the ones still running.
+    pub(in crate::chat::team) fn forget(&self, gone: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut all = self.0.locked();
+        let running = all.iter().filter(|r| gone(&r.mailbox) && r.running()).map(|r| r.request.clone()).collect();
+        all.retain(|r| !gone(&r.mailbox));
+        running
+    }
+
+    /// The request `request`, which ended, taken.
+    fn take(&self, request: &str) -> Option<Reply> {
+        let mut all = self.0.locked();
+        let at = all.iter().position(|r| r.request == request)?;
+        Some(all.remove(at))
+    }
+}
+
+/// A request of a cloud assistant's or session's got its reply: it becomes a letter in the asker's mailbox, from the
+/// bot's address, `replyTo` the request.
+pub(in crate::chat::team) fn answered(hub: &Hub, request: &str, outcome: std::result::Result<String, String>) {
+    match outcome {
+        Ok(reply) => ended(hub, request, RequestStatus::Completed, &reply),
+        Err(detail) => ended(hub, request, RequestStatus::Failed, &detail),
+    }
+}
+
+/// The user stopped the bot before it finished the request.
+pub(in crate::chat::team) fn cancelled(hub: &Hub, request: &str) {
+    ended(hub, request, RequestStatus::Cancelled, STOPPED);
+}
+
+fn ended(hub: &Hub, request: &str, status: RequestStatus, text: &str) {
+    let Some(reply) = hub.assistant.take(request) else { return };
+    let Some(to) = hub.network.sessions.by_key(&hub.store, &reply.mailbox) else {
+        // Its mailbox went meanwhile (a forgotten assistant or session): nobody is there to read it, nor its kind.
+        tracing::info!(status = ?status, "a reply had no mailbox left to wait in");
+        crate::analytics::network_session(hub, SessionAction::ReplyLost, AgentKind::Other);
+        return;
+    };
+    let body = codync_agent::acp::truncate(if text.trim().is_empty() { "(no reply)" } else { text }, MAX_MESSAGE_BYTES);
+    let mail = Mail { status: Some(status), ..Mail::new(None, &reply.from, &body, Some(request)) };
+    if let Err(error) = mailbox::post(hub, &to, mail) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't leave a reply in its mailbox");
+        crate::analytics::network_session(hub, SessionAction::ReplyLost, to.kind);
+    }
+}

@@ -93,7 +93,7 @@ struct PermissionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Palette.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.top, 4)
             }
             WorkThreadLine(data: d)
@@ -227,9 +227,11 @@ struct DiffView: View {
 /// artifact); nothing for the chat's own.
 struct WorkThreadLine: View {
     let data: EntryData
+    /// In a thread's own chat the line says nothing new.
+    @Environment(\.workThread) private var open
 
     var body: some View {
-        if let thread = data.thread, !thread.title.isEmpty {
+        if open == nil, let thread = data.thread, !thread.title.isEmpty {
             Label(L10n.tr("Work") + " · " + thread.title, systemImage: "clock")
                 .font(.caption)
                 .foregroundStyle(Palette.tertiary)

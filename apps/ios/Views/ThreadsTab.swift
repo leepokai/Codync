@@ -3,10 +3,11 @@ import CodyncUI
 import SwiftUI
 
 /// The Threads tab, the desktop's Threads list: every task of the bots on the computers the Bots tab shows, in its
-/// order, laid out as its filter menu says. A tap opens the bot's chat (on the Bots tab) at its card, its details on
-/// the task's thread, or its details. Its header, the Bots tab's: the account, the title over how the computers are
-/// connected, then the desktop's buttons: the filter menu, Search (threads by title or bot, flat
-/// and newest first) and New thread, with no bot where a computer can start one so, else with a bot.
+/// order, laid out as its filter menu says. A tap pushes the task's thread chat over the list, or opens the bot's chat
+/// (on the Bots tab) at its card, or its details. Its header, the Bots tab's: the account, the title over how the
+/// computers are connected, then the desktop's buttons: the filter menu, Search (threads by title or bot, flat
+/// and newest first) and New thread, a page pushed over the list (`NewThreadView`), with no bot where a computer can
+/// start one so, else with a bot.
 struct ThreadsTab: View {
     let roster: [RosterItem]
     @Environment(AppStore.self) private var app
@@ -18,11 +19,10 @@ struct ThreadsTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searching = false
     @State private var query = ""
+    /// The new-thread page pushed over the list, which becomes the thread's chat once sent.
     @State private var newThread = false
-    /// A thread just started here, opened once it has its thread.
-    @State private var starting: (computer: ComputerID, botId: String, taskId: String)?
-    /// A thread of a box without a bot, open over the list.
-    @State private var looseThread: LooseThread?
+    /// The thread pushed over the list.
+    @State private var thread: ThreadTarget?
 
     var body: some View {
         let key = { (item: RosterItem) in "\(item.ref.computerId)/\(item.ref.botId)" }
@@ -39,16 +39,22 @@ struct ThreadsTab: View {
                                message: "Tasks your bots work on show up here.")
                 } else {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
-                               openDetails: openDetails,
+                               openDetails: { openDetails($0, on: $1) },
                                openChat: { item, task in
                                    if task.status == .needsYou { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
                                    accounts.selection = item.ref
                                },
-                               openThread: openThread, looseThread: $looseThread)
+                               thread: $thread,
+                               loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
                 }
             }
             .background(Palette.background)
-            .looseThread($looseThread, store: { accounts.store(for: $0.ref.computerId) })
+            .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) })
+            .navigationDestination(isPresented: $newThread) {
+                NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
+                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) })
+                    .toolbar(.hidden, for: .tabBar)
+            }
             .navigationTitle(L10n.tr("Threads"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationSubtitle(accounts.connectionSummary(hidden: hiddenComputers))
@@ -71,25 +77,27 @@ struct ThreadsTab: View {
             }
             .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search"))
         }
-        .codyncSheet(isPresented: $newThread) {
-            NewThreadSheet(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) }) { computer, botId, taskId in
-                starting = (computer, botId, taskId)
-            }
+        // A notification's thread, once the roster has it (a cold launch syncs first).
+        .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
+            guard let target = pendingThreadTarget else { return }
+            app.pendingThread = nil
+            newThread = false
+            thread = target
         }
-        // Its thread once it has one, else its bot's details, as on Android (a thread without a bot: nothing, it has
-        // none); leaving the tab first opens nothing.
-        .task(id: starting?.taskId) {
-            guard let (computer, botId, taskId) = starting, let store = accounts.store(for: computer) else { return }
-            let task = await store.threadStarted(botId: botId, taskId: taskId)
-            starting = nil
-            guard !Task.isCancelled, let item = accounts.item(computer, botId: botId) else { return }
-            switch (task, item.bot.plain) {
-            case let (task?, true): looseThread = LooseThread(of: item, task: task)
-            case let (task?, false): openThread(item, task)
-            case (nil, false): openDetails(item)
-            case (nil, true): break
-            }
+        // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
+        .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
+            shownStores.forEach { $0.loadFirstOlderThreads() }
         }
+    }
+
+    /// The thread a notification asked for (`AppStore.pendingThread`), once its computer has it: from the list (its older
+    /// threads too), else straight from that computer, which the tab's filter may hide.
+    private var pendingThreadTarget: ThreadTarget? {
+        guard let link = app.pendingThread,
+              let item = roster.first(where: { $0.ref.computerId == link.computerId && $0.bot.id == link.botId })
+                ?? accounts.item(link.computerId, botId: link.botId),
+              let task = item.bot.work.first(where: { $0.thread == link.threadId }) else { return nil }
+        return ThreadTarget(of: item, task: task)
     }
 
     /// The bots a thread can start with, in the roster's order: not a group or the box without a bot, on an online
@@ -109,13 +117,12 @@ struct ThreadsTab: View {
             .first { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
     }
 
-    private func openDetails(_ item: RosterItem) {
-        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id)
-        accounts.selection = item.ref
+    private var shownStores: [BotStore] {
+        ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
     }
 
-    private func openThread(_ item: RosterItem, _ task: WorkTask) {
-        accounts.store(for: item.ref.computerId)?.requestThread(of: item.bot.id, task: task)
+    private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
+        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
         accounts.selection = item.ref
     }
 

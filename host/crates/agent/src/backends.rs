@@ -201,10 +201,12 @@ pub async fn explain_exit(
     e: anyhow::Error,
     inbox: &mut tokio::sync::mpsc::UnboundedReceiver<acp::Incoming>,
 ) -> anyhow::Error {
-    match acp::exit_tail(&e, inbox).await.and_then(|tail| exit_reason(backend, &tail)) {
-        Some(why) => e.context(why),
-        None => e,
+    let Some(tail) = acp::exit_tail(&e, inbox).await else { return e };
+    let Some(why) = exit_reason(backend, &tail) else { return e };
+    if acp::first_session::lost_race(backend, &tail) {
+        return e.context(acp::Failure::new(acp::FailureKind::StartRace, why));
     }
+    e.context(why)
 }
 
 pub fn is_known(id: &str) -> bool {

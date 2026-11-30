@@ -21,8 +21,12 @@ fn uploads_root(hub: &Hub, bot: &str, task: Option<&str>) -> Result<std::path::P
         Some(task) => work::thread_of(hub, bot, task)?,
         None => bot.to_owned(),
     };
-    let row = hub.store.bot(&id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-    Ok(crate::chat::uploads::root(&row.config))
+    // A thread that ended over a week ago is parked: its files are still read back.
+    let cfg = match hub.store.bot(&id)?.filter(|r| !r.deleted) {
+        Some(row) => row.config,
+        None => hub.store.parked_thread(&id)?.ok_or_else(|| anyhow!("unknown bot"))?,
+    };
+    Ok(crate::chat::uploads::root(&cfg))
 }
 
 /// A message's `attachments`: upload ids.
@@ -51,6 +55,7 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
         match steer {
             Steer::First => work::first(&hub, &bot, named()?),
             Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
+            Steer::Anyway => work::start_anyway(&hub, &bot, named()?),
             Steer::Drop => work::drop_task(&hub, &bot, named()?),
             Steer::Retry => work::retry(&hub, &bot, named()?),
             // One task, or every one that is working or waiting.
@@ -130,6 +135,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             work::refuse_chat_only(hub, bot, name)?;
             if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
+            } else if name == work::ask_chat::TOOL {
+                work::ask_chat::ask(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
                 crate::chat::profile::call(hub, bot, name, &b["arguments"]).await?
             } else if name == crate::chat::decision::TOOL {
@@ -149,8 +156,29 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // A coding agent's session on this computer that isn't a bot (`codync-host mcp network`).
         "agentCall" => {
             let caller: crate::network::sessions::Caller =
-                serde_json::from_value(b["agent"].clone()).context("agent is {kind, session, process, cwd, hint}")?;
-            crate::chat::team::assistant::local_call(hub, &caller, str_arg(&b, "name")?, &b["arguments"]).await?
+                serde_json::from_value(b["agent"].clone()).context("agent is {kind, session, process, cwd}")?;
+            // A cloud assistant's mailbox shares the sessions' keys: no session here is one.
+            if caller.kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
+            // An outside app's token, when the session brought one (`codync-host mcp network --token`).
+            let token = b["mcpToken"].as_str();
+            crate::chat::team::assistant::local_call(hub, &caller, token, str_arg(&b, "name")?, &b["arguments"]).await?
+        }
+        // The turn tier: a coding agent's hook asks whether letters wait (`codync-host network hook`).
+        "networkHook" => {
+            use crate::network::sessions;
+            let kind: codync_network::AgentKind = serde_json::from_value(b["kind"].clone()).context("kind")?;
+            if kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
+            let ask = crate::chat::team::mailbox::HookAsk {
+                told: b["told"].as_str(),
+                failed: b["failed"].as_str(),
+                tier: if b["push"] == true { sessions::Tier::Push } else { sessions::Tier::Turn },
+                wait: std::time::Duration::from_secs(b["waitSecs"].as_u64().unwrap_or(0)),
+            };
+            crate::chat::team::mailbox::hook(hub, kind, str_arg(&b, "session")?, ask).await?
         }
         "teamCall" => {
             let (caller, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
@@ -159,7 +187,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "manageCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            work::refuse_in_thread(hub, bot, name)?;
             crate::chat::manage::call(hub, bot, name, &b["arguments"]).await?
         }
         // A thread the user starts themselves: its first message, as a task of the bot's box, or with no `botId`
@@ -184,8 +211,41 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
+        // What the last thread without a bot started on (`{setup}`, null when none or it can't run now): the next one
+        // starts on it.
+        "lastPlainThread" => {
+            let hub = hub.clone();
+            json!({"setup": tokio::task::spawn_blocking(move || work::plain::last(&hub)).await??})
+        }
+        // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
+        // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
+        "setThreadModel" => {
+            let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
+                backend: backend.to_owned(),
+                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+            });
+            let hub = hub.clone();
+            let switched =
+                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login})
+        }
+        // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
+        // time: `before` the `endedAt` of the oldest the app has.
+        "olderThreads" => {
+            let (before, only) = (b["before"].as_i64(), b["botId"].as_str().map(str::to_owned));
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || work::archive::older(&hub, only.as_deref(), before)).await??
+        }
         // A thread's transcript, for its details: no chat an app holds has it.
         "threadEntries" => work::entries(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?, 500)?,
+        // An app shows a thread: its pull request is looked up again (at most once a minute), and comes in its
+        // `work[].pr` and in the answer (`{pr}`), which is how an older thread, past `work`, gets it.
+        "refreshThreadPr" => {
+            let pr = work::pull::shown(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?).await;
+            json!({"pr": pr})
+        }
         "history" => {
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
@@ -286,6 +346,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 Some(bot) => bot.to_owned(),
                 None => work::plain::owner(hub).await?,
             };
+            // A file for an archived thread's message: the thread comes back first, as the message brings it.
+            if let Some(task) = b["taskId"].as_str() {
+                work::archive::bring_back(hub, &bot, task)?;
+            }
             let root = uploads_root(hub, &bot, b["taskId"].as_str())?;
             let (id, name) = (str_arg(&b, "uploadId")?.to_owned(), str_arg(&b, "name")?.to_owned());
             let data =
@@ -451,13 +515,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {
-            crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?).await?
+            crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;
             let option_id = b["optionId"].as_str().map(str::to_owned);
-            hub.send_cmd(work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
+            hub.send_cmd(&work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
             json!({})
         }
         _ => return Ok(ControlFlow::Continue(b)),

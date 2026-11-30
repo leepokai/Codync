@@ -1,6 +1,7 @@
 //! Reaching this computer from other devices: identity keys, wire crypto, the
 //! E2E channel, the Codync cloud and its relay socket, push, and a cloud computer Codync runs.
 
+pub mod assistants;
 pub mod certificate;
 pub mod channel;
 pub mod claim;

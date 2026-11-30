@@ -38,8 +38,9 @@ impl App {
                 ACTIONS
                     .iter()
                     .filter(|(_, _, a)| *a != Action::ResetCredentials || self.credentials_reset)
-                    .filter(|(label, _, _)| {
-                        let translated = super::super::l10n::tr(label);
+                    .filter(|(_, _, a)| !matches!(a, Action::ThreadKeep(_)) || self.thread_keep_days.is_some())
+                    .filter(|(label, _, a)| {
+                        let translated = super::palette_label(label, *a);
                         fuzzy(q, &[label, translated.as_ref()])
                     })
                     .map(|(_, _, a)| GotoItem::Action(*a)),
@@ -60,10 +61,12 @@ impl App {
             Action::RefreshAgents => self.call("refreshBackends", json!({}), After::Backends),
             Action::Pair => self.open_pair(),
             Action::Network => self.open_network(),
+            Action::McpAccess => self.open_mcp_access(),
             Action::Usage => self.overlays.push(Overlay::Usage(0)),
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
+            Action::ThreadKeep(days) => self.set_thread_keep(days),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
@@ -161,6 +164,7 @@ impl App {
             Overlay::Skill(s) => self.skill_key(s, k),
             Overlay::Analytics(s) => s.key(k),
             Overlay::Network(n) => self.network_key(n, k),
+            Overlay::Mcp(s) => self.mcp_key(s, k),
             Overlay::WhatsNew(s) => s.key(k),
             Overlay::Kofi(s) => s.key(k),
             // A phone that scanned the code waits for this computer to let it in.

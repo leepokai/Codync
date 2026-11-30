@@ -12,7 +12,7 @@ sign-in terminal, its login profiles) without starting a real agent or touching 
 | Script | Commands | What each does |
 | --- | --- | --- |
 | `devin` | `devin auth login` | Waits for Enter, then writes `$XDG_DATA_HOME/devin/credentials.toml`: the file that says a Devin login profile is signed in. Only on a login profile (`CODYNC_AGENT_ACCOUNT` set); on the computer's own login it writes nothing. |
-| | `devin acp` | A minimal ACP agent: answers every message with `Devin stand-in on <login profile id or "the default login">, signed in` or `signed out`, so a spec reads from the chat which login the bot's agent runs on. Signed in means that login profile's file exists; the computer's own login always reads signed out, whatever a real Devin has there. |
+| | `devin acp` | A minimal ACP agent: answers every message with `Devin stand-in on <login profile id or "the default login">, signed in` or `signed out`, so a spec reads from the chat which login the bot's agent runs on. Signed in means that login profile's file exists; the computer's own login always reads signed out, whatever a real Devin has there. A message with `[fail]` fails its turn (an error answer), `[slow]` waits 30 seconds first, `[ask]` first asks to edit `notes.md` and waits for the answer (a permission card), so a spec gets threads that fail, work or need the user. |
 
 Try one by hand:
 

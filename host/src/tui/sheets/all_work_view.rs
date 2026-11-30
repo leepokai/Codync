@@ -1,9 +1,9 @@
 //! Every bot's work on one page: each bot's name, under it the rows of its Details page's Threads and Event box.
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, put, row, theme, u};
-use crate::tui::app::{can_cut_in, counts};
+use crate::tui::app::counts;
 use crate::tui::l10n::tr;
-use crate::tui::manage::{AllWork, AllWorkRow, WorkAct};
+use crate::tui::manage::{AllWork, AllWorkRow, Offers, WorkAct};
 use crate::tui::md::truncate;
 use crate::tui::view::work_row;
 
@@ -11,7 +11,7 @@ use crate::tui::view::work_row;
 fn keys(picked: Option<&AllWorkRow<'_>>) -> String {
     let own = match picked {
         Some(AllWorkRow::Bot(_)) => vec![tr("↵ opens").into_owned()],
-        Some(AllWorkRow::Task(bot, row)) => WorkAct::keys(row, can_cut_in(&bot.work, bot.max_threads)),
+        Some(AllWorkRow::Task(bot, row)) => WorkAct::keys(row, Offers::of(Some(bot))),
         None => vec![],
     };
     own.into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · ")

@@ -342,7 +342,7 @@ public struct SearchField: View {
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).plainTextInput()
+            TextField(L10n.tr(prompt), text: $text).textFieldStyle(.plain).plainTextInput()
                 .focused($focused)
                 .onAppear { if autoFocus { focused = true } }
             if !text.isEmpty {

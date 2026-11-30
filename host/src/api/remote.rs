@@ -119,6 +119,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let on = b["enabled"].as_bool().ok_or_else(|| anyhow!("`enabled` is required"))?;
             serde_json::to_value(crate::chat::team::assistant::set_enabled(hub, on)?)?
         }
+        // An account name, not access: any paired device may rename or forget one (as a computer's name).
+        "renameAssistant" => {
+            crate::remote::assistants::rename(hub, str_arg(&b, "clientId")?, str_arg(&b, "name")?).await?
+        }
+        "forgetAssistant" => crate::remote::assistants::forget(hub, str_arg(&b, "clientId")?).await?,
         "claimSign" => {
             let (claim_id, nonce, user_id) = (str_arg(&b, "claimId")?, str_arg(&b, "nonce")?, str_arg(&b, "userId")?);
             crate::remote::owner::sign_claim(hub, claim_id, nonce, user_id).await?

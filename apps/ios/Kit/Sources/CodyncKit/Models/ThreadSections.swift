@@ -4,12 +4,17 @@ import Foundation
 /// a thread works for, under its bot, under its computer, or not at all.
 public enum ThreadGrouping: String, CaseIterable, Sendable {
     case folder, bot, computer, none
+
+    /// The key of the one group, by bot, of every computer's threads without a bot ("No bot"); the desktop's
+    /// `NO_BOT_GROUP`.
+    public static let noBotGroup = "bot:plain"
 }
 
 /// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
 /// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
-/// routine's runs; a group per bot in the roster's order, which is the bot list's; or one per computer, in the order
-/// the computers come), then the rest. Newest first inside each, or as the sort options say.
+/// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
+/// bot in one; or one per computer, in the order the computers come), then the rest. Newest first inside each, or as
+/// the sort options say.
 public struct ThreadSections<Row> {
     public struct Item: Identifiable {
         public let of: Row
@@ -26,6 +31,17 @@ public struct ThreadSections<Row> {
         /// The folder's last name, the routine's, the bot's or the computer's.
         public let title: String
         public internal(set) var rows: [Item] = []
+
+        /// The highest dot of the threads the user started in it.
+        public var dot: NotificationDot? { rows.highestDot(\.task.dot) }
+
+        /// What its heading shows while folded: its highest dot, else what went wrong in it (its first failed
+        /// thread's mark), else that something in it works (the desktop's `foldedGroupMark`).
+        public var foldedMark: ThreadMark? {
+            if let dot { return .dot(dot) }
+            if let failed = rows.first(where: { $0.task.status == .failed }) { return failed.task.threadMark }
+            return rows.contains { $0.task.status == .working } ? .status(.working) : nil
+        }
     }
 
     public let needsYou: [Item]
@@ -66,7 +82,7 @@ public struct ThreadSections<Row> {
         }
         // A bot's group keeps the bot list's order, a computer's the computers'; the others come as their newest row.
         let keys = switch grouping {
-        case .bot: roster.map { "bot:\(key($0))" }
+        case .bot: roster.map { Self.botKey(of: $0, key: key, bot: bot) }
         case .computer: roster.map { "computer:\(computer($0))" }
         case .folder, .none: order
         }
@@ -88,9 +104,14 @@ public struct ThreadSections<Row> {
         .enumerated().sorted { ($1.element.task.createdAt, $0.offset) < ($0.element.task.createdAt, $1.offset) }.map(\.element)
     }
 
-    /// How many tasks are worked on now: the Threads tab's badge.
-    public static func working(in roster: [Row], bot: (Row) -> Bot) -> Int {
-        roster.reduce(0) { $0 + bot($1).work.count { $0.status == .working } }
+    /// The Threads tab's dot: the highest of the threads the user started; a bot's never counts.
+    public static func dot(in roster: [Row], bot: (Row) -> Bot) -> NotificationDot? {
+        roster.flatMap { bot($0).work }.highestDot(\.dot)
+    }
+
+    /// The key of a bot's group: every computer's box of threads without a bot shares one, "No bot".
+    private static func botKey(of row: Row, key: (Row) -> String, bot: (Row) -> Bot) -> String {
+        bot(row).plain ? ThreadGrouping.noBotGroup : "bot:\(key(row))"
     }
 
     private static func rank(_ status: WorkTask.Status) -> Int {
@@ -105,13 +126,16 @@ public struct ThreadSections<Row> {
                               bot: (Row) -> Bot) -> Group? {
         let task = row.task, owner = bot(row.of)
         switch grouping {
-        case .bot: return Group(key: "bot:\(key(row.of))", kind: .bot, title: owner.name)
+        case .bot: return Group(key: botKey(of: row.of, key: key, bot: bot), kind: .bot,
+                               title: owner.plain ? L10n.tr("No bot") : owner.name)
         case .computer: return Group(key: "computer:\(computer(row.of))", kind: .computer, title: computer(row.of))
         case .none: return nil
         case .folder:
             if task.source?.kind == .routine {
                 return Group(key: "routine:\(key(row.of)):\(task.source?.id ?? task.title)", kind: .routine, title: task.title)
             }
+            // Every thread in a folder Codync made for it, in one group.
+            if task.ownFolder { return Group(key: "folder:own", kind: .folder, title: L10n.tr("Own folder")) }
             // A thread in its own worktree, or in its bot's folder, works where its bot does.
             guard task.worktree == nil, let path = task.wherePath, path != owner.cwd else { return nil }
             return Group(key: "folder:\(path)", kind: .folder, title: path.folderName)

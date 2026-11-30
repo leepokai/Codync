@@ -179,7 +179,7 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
               onClick={() => open(c.id)}
               className={`flex w-full items-center gap-[12px] px-[16px] py-[10px] text-left ${focus} active:bg-black/[0.04]`}
             >
-              <AvatarWithStatus face={faceOf(c)} members={members(c)} unread={c.unread} size={46} />
+              <AvatarWithStatus face={faceOf(c)} members={members(c)} size={46} />
               <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
                 <span className="flex items-baseline gap-[8px]">
                   <span className="flex-1 truncate text-[17px] font-semibold" style={{ color: palette.text }}>
@@ -191,14 +191,13 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
                 </span>
                 <span className="flex items-center gap-[6px] text-[15px]">
                   <span className="flex min-w-0 flex-1">{preview(c, chats)}</span>
+                  {/* One notification dot, no number: amber while a card waits, else the ink while unread. */}
                   {c.unread > 0 && (
                     <span
-                      className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[6px] text-[11px] font-bold text-white"
-                      style={{ background: palette.accentFill }}
-                      aria-label={`${c.unread} unread`}
-                    >
-                      {c.unread}
-                    </span>
+                      className="size-[10px] shrink-0 rounded-full"
+                      style={{ background: faceOf(c).mood === "needs" ? palette.warning : palette.accentFill }}
+                      aria-label={faceOf(c).mood === "needs" ? "Needs you" : "Unread"}
+                    />
                   )}
                 </span>
               </span>

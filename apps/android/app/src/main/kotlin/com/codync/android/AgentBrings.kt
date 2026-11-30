@@ -57,8 +57,11 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
     }
 }
 
-/** Skills, connectors, rules and plugins the agent already has, under Sign in on its sheet. */
-@Composable internal fun AgentBrings(backendId: String, store: AppStore, online: Boolean) {
+/**
+ * Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings: under the
+ * agent's login profiles, or on its sheet for an agent without them.
+ */
+@Composable internal fun AgentBrings(backendId: String, store: AppStore, online: Boolean, title: String = "What the agent brings") {
     var gear by remember(backendId) { mutableStateOf<AgentGear?>(null) }
     var failed by remember(backendId) { mutableStateOf(false) }
     var open by remember(backendId) { mutableStateOf<String?>(null) }
@@ -78,7 +81,7 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
         gear?.shows == true -> {
             val loaded = gear ?: return
             val groups = listOf("Skills" to loaded.skills, "Connectors" to loaded.connectors, "Rules" to loaded.rules, "Plugins" to loaded.plugins)
-            CardSection("What the agent brings") {
+            CardSection(title) {
                 for ((title, items) in groups) {
                     if (items.isEmpty()) continue
                     row {

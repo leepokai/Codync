@@ -90,6 +90,10 @@ fn settings_routines_screen_and_devices() {
         setting("setAutoOrder", json!({"enabled": true})),
         Some((Event::SettingChanged, json!("auto_order"), json!(true)))
     );
+    let keep = props("setThreadKeepDays", &json!({"days": 30}))
+        .map(|(_, p)| (p["setting"].clone(), p["on"].clone(), p["days"].clone()));
+    assert_eq!(keep, Some((json!("thread_keep_days"), json!(true), json!(30))));
+    assert_eq!(setting("setThreadKeepDays", json!({"days": 0})).map(|s| s.2), Some(json!(false)));
     assert_eq!(
         props("networkJoin", &json!({"invite": "codync-network:…", "name": "laptop"})),
         Some((Event::NetworkJoined, json!({"via": "invite", "client": "local"})))
@@ -396,6 +400,16 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) =
         observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "threadWorktrees": false})).unwrap();
     assert_eq!((&p["fields"], &p["worktreeMode"]), (&json!(["worktreeMode"]), &json!("off")));
+    // Threads at once: the count picked, or no limit.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": null})).unwrap();
+    assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
+    assert_eq!(p["maxThreads"], json!(5));
+    // Slow down near usage limit turned off; the apps' whole form with it unchanged says nothing of it.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
+    assert_eq!(p["slowNearLimit"], json!(false));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
+    assert!(p.get("slowNearLimit").is_none(), "on already");
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =
@@ -480,4 +494,23 @@ fn a_refused_team_change_reports_why_never_what_it_said() {
     let denied = crate::chat::manage::Refused::error("denied", "the user didn't allow this change".into());
     assert_eq!(reported(&denied), Some(json!("denied")));
     assert_eq!(reported(&anyhow::anyhow!("nothing to change")), Some(json!("other")));
+}
+
+#[test]
+fn a_threads_model_switch_reports_its_shape_never_the_model() {
+    let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
+    let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadModelSwitched);
+    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
+    let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
+        "loginChanged": true});
+    assert_eq!(switched, shape);
+    assert!(!switched.to_string().contains("secret"));
+    let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
+    assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));
+
+    let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
 }

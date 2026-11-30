@@ -82,6 +82,11 @@ public final class BotStore {
     public internal(set) var entries: [String: [Entry]] = [:]
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
     public internal(set) var threadEntries: [String: [Entry]] = [:]
+    /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
+    public internal(set) var olderThreads = OlderThreadList()
+    /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
+    public internal(set) var olderThreadsGeneration = 0
+    var loadingOlderThreads = false
     public internal(set) var usage: Usage
     /// The newest order still to send, and the task sending them (`setUsageOrder`).
     @ObservationIgnored var usageOrderWaiting: [String]?
@@ -90,6 +95,18 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// The apps given MCP access here, as last read (`nil`: not read yet).
+    public internal(set) var mcpApps: [McpApp]?
+    /// The latest read of `mcpApps` started: an older one's reply is dropped.
+    @ObservationIgnored var mcpAppsRead = 0
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    public internal(set) var agentSetups: [AgentSetup] = []
+    /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one
+    /// ends it when its terminal closes.
+    var runsSetups = false
+    /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
+    /// put away.
+    public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
     public internal(set) var installedSkills: [InstalledSkill] = []
@@ -100,20 +117,20 @@ public final class BotStore {
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
     var artifacts = ArtifactCache()
+    /// The agents' model lists this computer gave (`models(for:)`): a model panel opens on one at once.
+    private var modelLists: [AgentLogin: AgentModels] = [:]
     public var lastError: String?
     /// The open conversation (navigation path).
     public var selection: String?
     /// The remote screen viewer (iPhone); `codync://screen` opens it.
     public var screenRequest: ScreenRequest?
 
-    /// A bot whose details its conversation should open (from the view of all bots' work), consumed by it.
-    public internal(set) var detailsRequest: String?
+    /// A bot whose details its conversation should open (from the view of all bots' work), on which page, consumed
+    /// by it.
+    public internal(set) var detailsRequest: (botId: String, tab: DetailsTab)?
 
     /// A task whose card its bot's conversation should bring into view, consumed by it.
     public internal(set) var cardRequest: (botId: String, task: WorkTask)?
-
-    /// A task whose thread its bot's conversation should open, in the bot's details; consumed by it.
-    public internal(set) var threadRequest: (botId: String, task: WorkTask)?
 
     /// A Shortcuts request, consumed by the matching conversation.
     public internal(set) var voiceCallRequest: String?
@@ -369,6 +386,16 @@ public final class BotStore {
     /// Display name of an entry's author; `fallback` for one that isn't this computer's (a bot on another computer).
     public func authorName(_ id: String?, fallback: String? = nil) -> String {
         id.flatMap { bots[$0]?.name } ?? fallback ?? "A deleted bot"
+    }
+
+    /// The model list `login` offers as this computer gave it last.
+    func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
+
+    func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
+
+    /// An empty login profile is the default login.
+    private static func listed(_ login: AgentLogin) -> AgentLogin {
+        AgentLogin(backend: login.backend, loginProfile: login.loginProfile.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     func updateComputer(_ change: (inout Computer) -> Void) {

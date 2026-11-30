@@ -16,6 +16,7 @@ import urllib.request
 # SF Symbol name -> Material Symbols name ("+" suffix: filled variant).
 MAP = {
     "app": "apps",
+    "app.dashed": "select",
     "apple.logo": None,  # drawn from the bundled brand mark, not a symbol
     "arrow.clockwise": "refresh",
     "arrow.counterclockwise": "replay",
@@ -32,6 +33,7 @@ MAP = {
     "arrow.right.to.line": "keyboard_tab",
     "arrow.triangle.2.circlepath": "sync",
     "arrow.triangle.branch": "call_split",
+    "arrow.triangle.pull": "call_merge",
     "arrow.turn.down.right": "subdirectory_arrow_right",
     "arrow.turn.right.up": "turn_right",
     "arrow.up": "arrow_upward",
@@ -93,6 +95,7 @@ MAP = {
     "envelope.fill": "mail+",
     "escape": "keyboard_return",
     "exclamationmark": "priority_high",
+    "exclamationmark.bubble.fill": "feedback+",
     "exclamationmark.circle": "error",
     "exclamationmark.circle.fill": "error+",
     "exclamationmark.triangle": "warning",
@@ -152,7 +155,6 @@ MAP = {
     "pause.fill": "pause+",
     "pencil": "edit",
     "person.2": "group",
-    "person.crop.circle.dashed": "person_off",
     "person.crop.circle": "account_circle",
     "person.crop.circle.badge.checkmark": "how_to_reg",
     "person.fill": "person+",
@@ -173,6 +175,7 @@ MAP = {
     "power": "power_settings_new",
     "qrcode": "qr_code_2",
     "qrcode.viewfinder": "qr_code_scanner",
+    "questionmark.circle": "help",
     "rectangle.and.hand.point.up.left": "touch_app",
     "rectangle.portrait.and.arrow.right": "logout",
     "rectangle.stack.fill": "stacks+",
@@ -190,6 +193,7 @@ MAP = {
     "square.on.square": "content_copy",
     "star": "star",
     "star.fill": "star+",
+    "sidebar.right": "right_panel_open",
     "stop.fill": "stop+",
     "tab": "keyboard_tab",
     "terminal": "terminal",

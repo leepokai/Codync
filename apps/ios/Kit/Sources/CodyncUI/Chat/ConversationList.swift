@@ -244,7 +244,7 @@ private struct ConversationCollection: UIViewRepresentable {
         // MARK: scrolling
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-            view.cancelScrollingToEnd()
+            view.beginDragging()
             lastOffset = scrollView.contentOffset.y
         }
 

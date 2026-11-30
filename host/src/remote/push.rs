@@ -58,9 +58,12 @@ fn reachable_relay(url: String) -> String {
     if url == WORKERS_DEV_RELAY { RELAY.to_owned() } else { url }
 }
 
-/// True when `key` was sent less than `min_gap` ago; otherwise records now.
-fn throttled(key: (String, AlertKind), min_gap: Duration) -> bool {
-    throttled_in(&LAST_SENT, key, min_gap)
+/// The least time between two alerts of one kind for one bot (or one workflow step).
+const ALERT_GAP: Duration = Duration::from_secs(5);
+
+/// True when `key` was sent less than `ALERT_GAP` ago; otherwise records now.
+fn throttled(key: (String, AlertKind)) -> bool {
+    throttled_in(&LAST_SENT, key, ALERT_GAP)
 }
 
 fn throttled_in(
@@ -69,7 +72,9 @@ fn throttled_in(
     min_gap: Duration,
 ) -> bool {
     let mut last = table.locked();
-    if last.get(&key).is_some_and(|t| t.elapsed() < min_gap) {
+    // Keys past the gap can't hold anything back: dropping them keeps one entry per recent alert, not per step ever.
+    last.retain(|_, at| at.elapsed() < min_gap);
+    if last.contains_key(&key) {
         return true;
     }
     last.insert(key, Instant::now());
@@ -118,11 +123,12 @@ fn purge_dead_tickets(hub: &Hub) {
     }
 }
 
-/// The chat, its first two members (a group's avatar) and the speaker, just enough for the phone
+/// The chat (a thread's bot), its first two members (a group's avatar) and the speaker, just enough for the phone
 /// to draw their faces even when its roster copy is older than the bot.
 fn faces(hub: &Hub, bot: &BotConfig, from: Option<&str>) -> Vec<Value> {
+    // A thread's face is its bot's, under the bot's id: the one its alert names (`botId`).
     let face = |c: &BotConfig| {
-        json!({"id": c.id, "kind": c.kind, "members": c.members, "name": c.name,
+        json!({"id": c.owner(), "kind": c.kind, "members": c.members, "name": c.name,
             "avatarColor": c.avatar_color, "avatarShape": c.avatar_shape})
     };
     let mut ids: Vec<&str> = bot.members.iter().take(2).map(String::as_str).collect();
@@ -147,15 +153,44 @@ fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: &str, sub
         secret["from"] = from.into();
     }
     secret["faces"] = faces(hub, bot, from).into();
-    // The phone adds its other computers' counts and badges the app icon with the sum.
-    secret["unread"] = hub.store.total_unread().into();
+    // The phone adds its other computers' counts and badges the app icon with the sum: what waits on the user
+    // (`waiting`); `unread` for apps from before that.
+    let totals = hub.store.totals();
+    secret["unread"] = totals.unread.into();
+    secret["waiting"] = totals.waiting.into();
     secret
 }
 
 /// The `alert` event: what a desktop app shows as a system notification, the same text a phone's push opens to.
-fn alert_event(bot: &BotConfig, title: &str, body: &str, kind: AlertKind) -> Value {
+/// A workflow's alert names the workflow, so clicking it opens the workflow rather than the bot's chat.
+/// A thread's alert names its bot and the thread (`threadId`), so clicking it opens the thread.
+fn alert_event(bot: &BotConfig, title: &str, body: &str, kind: AlertKind, link: Option<&WorkflowLink>) -> Value {
     let (title, body) = alert_text(title, body);
-    json!({"type": "alert", "alert": {"botId": bot.id, "kind": kind, "title": title, "body": body}})
+    let mut alert = json!({"botId": bot.owner(), "kind": kind, "title": title, "body": body});
+    if bot.is_thread() {
+        alert["threadId"] = bot.id.clone().into();
+    }
+    if let Some(link) = link {
+        alert["workflowId"] = link.workflow.clone().into();
+    }
+    json!({"type": "alert", "alert": alert})
+}
+
+/// Whether `bot`'s alerts are off. A box thread's follow its bot (a thread's own `notify` is off: the cards it raises
+/// in a chat alert as that chat's); the box of threads without a bot is hidden and has none of its own, but its
+/// threads are the user's and alert.
+fn muted(hub: &Hub, bot: &BotConfig) -> bool {
+    if !bot.in_box() {
+        return bot.notify == Some(false) || (bot.hidden && !bot.plain);
+    }
+    match hub.store.bot(bot.owner()) {
+        Ok(Some(owner)) => !owner.config.plain && (owner.config.notify == Some(false) || owner.config.hidden),
+        Ok(None) => true,
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read a thread's bot for its alert");
+            true
+        }
+    }
 }
 
 /// `bot` is the chat the alert opens; `from` is the member bot speaking when that chat is a group.
@@ -169,19 +204,27 @@ pub fn notify(
     link: Option<&WorkflowLink>,
 ) {
     purge_dead_tickets(hub);
-    if bot.notify == Some(false) || bot.hidden {
+    if muted(hub, bot) {
+        return;
+    }
+    // Only a thread the user started alerts: one a bot started shows its status mark and nothing else
+    // ([notification dots](../../../docs/design/notification-dots.md)).
+    if bot.in_box() && !crate::chat::work::user_started(&hub.store, bot) {
+        let properties = json!({"kind": kind});
+        let properties = properties.as_object().cloned().unwrap_or_default();
+        crate::analytics::capture(hub, crate::analytics::Event::ThreadAlertSkipped, properties);
         return;
     }
     // A workflow step's alerts are throttled per step, so two steps of one bot both arrive.
     let repeated = match link {
-        Some(link) => throttled_in(&WORKFLOW_SENT, (link.step.clone(), kind), Duration::from_secs(5)),
-        None => throttled((bot.id.clone(), kind), Duration::from_secs(5)),
+        Some(link) => throttled_in(&WORKFLOW_SENT, (link.step.clone(), kind), ALERT_GAP),
+        None => throttled((bot.id.clone(), kind)),
     };
     if repeated {
         return;
     }
     // Live only (no rev, so no catch-up replays it): a desktop app shows it if its user turned that on.
-    let _ = hub.events.send(alert_event(bot, title, body, kind));
+    let _ = hub.events.send(alert_event(bot, title, body, kind, link));
     if hub.phone_connected() {
         return;
     }
@@ -201,7 +244,10 @@ pub fn notify(
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
     for t in hub.store.push_tickets() {
-        let mut data = json!({"botId": bot.id, "computerId": computer_id, "ctx": t.ctx});
+        let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
+        if bot.is_thread() {
+            data["threadId"] = bot.id.clone().into();
+        }
         if let Some(link) = link {
             data["workflowId"] = link.workflow.clone().into();
             data["stepId"] = link.step.clone().into();
@@ -271,17 +317,55 @@ mod tests {
     }
 
     #[test]
-    fn an_alert_seals_the_computers_unread_total() {
+    fn an_alert_seals_what_waits_on_the_user_and_the_unread_total() {
         let hub = hub();
-        let bot = bot("b1", "Bot", "/tmp");
-        hub.store.save_bot(&bot).unwrap();
+        let card = json!({"status": "pending", "title": "Run it?"});
+        // A reply and no card; a card; a card in a hidden bot's chat; a card in the threads without a bot.
+        let replied = bot("b1", "Bot", "/tmp");
+        let asks = bot("b2", "Asks", "/tmp");
+        let hidden = BotConfig { hidden: true, ..bot("b3", "Hidden", "/tmp") };
+        let plain = BotConfig { hidden: true, plain: true, ..bot("b4", "No bot", "/tmp") };
+        for cfg in [&replied, &asks, &hidden, &plain] {
+            hub.store.save_bot(cfg).unwrap();
+        }
         hub.store
             .insert_entry(&Lane::main("b1"), EntryKind::Agent, 1, &json!({"text": "done", "final": true}))
             .unwrap();
-        let secret = sealed_alert(&hub, &bot, None, "Bot", "Task complete", "done");
-        assert_eq!(secret["unread"], 1);
+        for id in ["b2", "b3", "b4"] {
+            hub.store.insert_entry(&Lane::main(id), EntryKind::Permission, 1, &card).unwrap();
+        }
+        let secret = sealed_alert(&hub, &replied, None, "Bot", "Task complete", "done");
+        assert_eq!(secret["waiting"], 2, "the shown bot's card and the one without a bot");
+        assert_eq!(secret["unread"], 2, "the reply and the shown bot's card, for older apps");
         assert_eq!(secret["title"], "Bot");
         assert_eq!(secret["faces"][0]["id"], "b1");
+    }
+
+    #[test]
+    fn a_threads_face_is_its_bots() {
+        let hub = hub();
+        let owner = bot("b1", "Bot", "/tmp");
+        let thread = crate::chat::work::as_thread(&owner, owner.clone(), "thread-1".into(), 0);
+        assert_eq!(faces(&hub, &thread, None)[0]["id"], "b1");
+    }
+
+    #[test]
+    fn alert_records_past_their_gap_are_dropped() {
+        let table = Mutex::default();
+        assert!(!throttled_in(&table, ("s1".into(), AlertKind::Done), Duration::ZERO));
+        assert!(!throttled_in(&table, ("s2".into(), AlertKind::Done), Duration::ZERO));
+        assert_eq!(table.locked().len(), 1);
+    }
+
+    #[test]
+    fn a_workflow_alert_names_its_workflow() {
+        let bot = bot("b1", "Bot", "/tmp");
+        let link = WorkflowLink { workflow: "w1".into(), run: None, step: "s1".into(), node: String::new() };
+        assert_eq!(
+            alert_event(&bot, "Flow", "Ship it?", AlertKind::NeedsInput, Some(&link))["alert"]["workflowId"],
+            "w1"
+        );
+        assert!(alert_event(&bot, "Bot", "done", AlertKind::Done, None)["alert"].get("workflowId").is_none());
     }
 
     #[test]

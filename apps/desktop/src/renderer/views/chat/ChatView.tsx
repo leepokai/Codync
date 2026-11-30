@@ -80,7 +80,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [detailsWidth, setDetailsWidth] = usePref(prefs.detailsPanelWidth)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
   const panel = useSidePanelWidth(root, CONVERSATION_MIN, detailsWidth)
-  useReading(store, botId)
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
 
@@ -88,6 +87,11 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
 
   const panelOpen = showSettings
   const covers = !panel.beside
+  // Maximized, or with no room beside it, the panel fills the window; open, it covers the conversation.
+  const filled = panelFilled || covers
+  const covered = panelOpen && filled
+  // Read only while the conversation shows.
+  useReading(store, botId, !covered)
   const bar = useContext(WindowBarSlots)
   const toggleDetails = useCallback(() => setShowSettings((s) => !s), [])
   const devServers = devServerSummary(bot?.devServers ?? [])
@@ -155,7 +159,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   return (
     <div className="chat-view" ref={root}>
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" inert={panelOpen && (panelFilled || covers)}>
+      <div className="conversation" inert={covered}>
         <div className="top-chrome">
           <TopFade />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
@@ -208,7 +212,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       </div>
       <ChatSidePanel
         open={panelOpen}
-        filled={panelFilled || covers}
+        filled={filled}
         width={panel.width}
         max={panel.max}
         onResize={(w) => setDetailsWidth(panel.fit(w))}

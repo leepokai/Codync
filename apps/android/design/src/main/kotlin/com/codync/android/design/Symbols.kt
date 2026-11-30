@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 /** The drawable for an SF Symbol name the iOS app uses, or null when Android has none. */
 @DrawableRes fun symbolRes(name: String): Int? = when (name) {
     "app" -> R.drawable.sf_app
+    "app.dashed" -> R.drawable.sf_app_dashed
     "arrow.clockwise" -> R.drawable.sf_arrow_clockwise
     "arrow.counterclockwise" -> R.drawable.sf_arrow_counterclockwise
     "arrow.down" -> R.drawable.sf_arrow_down
@@ -21,6 +22,7 @@ import androidx.annotation.DrawableRes
     "arrow.right.to.line" -> R.drawable.sf_arrow_right_to_line
     "arrow.triangle.2.circlepath" -> R.drawable.sf_arrow_triangle_2_circlepath
     "arrow.triangle.branch" -> R.drawable.sf_arrow_triangle_branch
+    "arrow.triangle.pull" -> R.drawable.sf_arrow_triangle_pull
     "arrow.turn.down.right" -> R.drawable.sf_arrow_turn_down_right
     "arrow.turn.right.up" -> R.drawable.sf_arrow_turn_right_up
     "arrow.up" -> R.drawable.sf_arrow_up
@@ -82,6 +84,7 @@ import androidx.annotation.DrawableRes
     "envelope.fill" -> R.drawable.sf_envelope_fill
     "escape" -> R.drawable.sf_escape
     "exclamationmark" -> R.drawable.sf_exclamationmark
+    "exclamationmark.bubble.fill" -> R.drawable.sf_exclamationmark_bubble_fill
     "exclamationmark.circle" -> R.drawable.sf_exclamationmark_circle
     "exclamationmark.circle.fill" -> R.drawable.sf_exclamationmark_circle_fill
     "exclamationmark.triangle" -> R.drawable.sf_exclamationmark_triangle
@@ -142,7 +145,6 @@ import androidx.annotation.DrawableRes
     "person.2" -> R.drawable.sf_person_2
     "person.crop.circle" -> R.drawable.sf_person_crop_circle
     "person.crop.circle.badge.checkmark" -> R.drawable.sf_person_crop_circle_badge_checkmark
-    "person.crop.circle.dashed" -> R.drawable.sf_person_crop_circle_dashed
     "person.fill" -> R.drawable.sf_person_fill
     "phone.fill" -> R.drawable.sf_phone_fill
     "photo" -> R.drawable.sf_photo
@@ -161,6 +163,7 @@ import androidx.annotation.DrawableRes
     "power" -> R.drawable.sf_power
     "qrcode" -> R.drawable.sf_qrcode
     "qrcode.viewfinder" -> R.drawable.sf_qrcode_viewfinder
+    "questionmark.circle" -> R.drawable.sf_questionmark_circle
     "rectangle.and.hand.point.up.left" -> R.drawable.sf_rectangle_and_hand_point_up_left
     "rectangle.portrait.and.arrow.right" -> R.drawable.sf_rectangle_portrait_and_arrow_right
     "rectangle.stack.fill" -> R.drawable.sf_rectangle_stack_fill
@@ -169,6 +172,7 @@ import androidx.annotation.DrawableRes
     "safari" -> R.drawable.sf_safari
     "shift" -> R.drawable.sf_shift
     "shippingbox" -> R.drawable.sf_shippingbox
+    "sidebar.right" -> R.drawable.sf_sidebar_right
     "slider.horizontal.3" -> R.drawable.sf_slider_horizontal_3
     "square.and.arrow.down" -> R.drawable.sf_square_and_arrow_down
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up

@@ -700,6 +700,50 @@ class HistoryPagingTest {
         assertTrue("and the unproven ones did not take it", card!!.isBeyondWindow)
     }
 
+    @Test fun `sixteen cards already answered cannot take the room the one still pending past the edge needs`() {
+        // Astra's counterexample (2026-11-29): the window's own 80 rows, then sixteen cards the bounded stub cannot
+        // settle that the computer settled long ago, then the one card it is still waiting on, which the stub cannot
+        // settle either. Each stub costs 1,000 characters, so sixteen of them fill the 16,000-character unproven slice
+        // exactly: a walk that admitted a candidate before knowing whether it is still pending would refuse the card
+        // behind them and leave the computer waiting on a card the phone never shows.
+        fun card(seq: Long, status: String, titleChars: Int) = WireJson.encodeToString(row(seq, "permission").copy(
+            createdAt = seq, data = buildJsonObject {
+                put("title", "A".repeat(titleChars))
+                put("command", "c".repeat(PER_MESSAGE_CHARS))
+                put("status", status)
+                // Written after the status, so the stored tail never reaches it either.
+                put("trailer", "t".repeat(400))
+            }))
+        val window = (18L..97L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(120)) }))
+        }
+        // One stub's cost, from the walk itself, pads the title so each card costs exactly 1,000 characters.
+        val probe = windowRows(sequenceOf(storedRow(card(0, "answered", 0))), Residency.DEFAULT_WINDOW, Long.MAX_VALUE).single().cost
+        val stubCost = windowRows(sequenceOf(storedRow(card(0, "answered", 1_000 - probe))), Residency.DEFAULT_WINDOW,
+            Long.MAX_VALUE).single().cost
+        assertEquals("each candidate's stub costs 1,000 characters", 1_000, stubCost)
+        assertEquals("so sixteen of them fill the unproven slice exactly", 16L * stubCost, UNPROVEN_RESERVE_CHARS)
+        val settled = (17L downTo 2L).map { card(it, "answered", 1_000 - probe) }
+        val pending = card(1, "pending", 1_000 - probe)
+        assertEquals("the reserve plus the unproven slice is the documented past-edge read", 48_000L, BEYOND_EDGE_READ_CHARS)
+        assertNull("the stub cannot settle the card that says pending", windowRows(sequenceOf(storedRow(pending)),
+            Residency.DEFAULT_WINDOW, Long.MAX_VALUE).single().entry.status)
+        assertEquals("and the row itself can", "pending", statusOf(pending))
+        val rows = window.reversed() + settled + listOf(pending)
+        val kept = windowRows(rows.asSequence().map(::storedRow), Residency.DEFAULT_WINDOW, 160_000)
+        val card = kept.singleOrNull { it.entry.kind == "permission" }?.entry
+        assertNotNull("the card the computer still waits on joins past the edge", card)
+        assertEquals("it is the pending card, not one of the sixteen the computer settled", 1L, card!!.seq)
+        assertTrue("it is kept past the window's edge, from the approval reserve", card.isBeyondWindow)
+        assertEquals("an answered card does not join past the edge", 0, kept.count { it.entry.seq in 2L..17L })
+        // The bounded whole-row read settles it, so the card on screen is answerable: the read budget is the window's
+        // own 160,000 plus both slices.
+        val answered = answerableRows(kept.map { KeptRow(it.entry, it.cost) },
+            160_000 + BEYOND_EDGE_READ_CHARS) { _, _ -> pending }.single { it.entry.kind == "permission" }.entry
+        assertEquals("pending", answered.status)
+        assertEquals(1L, answered.seq)
+    }
+
     @Test fun `a stubbed reply keeps the call it was said in`() {
         // The host marks a call's replies with a small `call` id, and `hidingCalls` reads it to keep them out of the
         // main transcript. A stub that dropped it would show there as an unrelated placeholder.
@@ -871,6 +915,6 @@ class HistoryPagingTest {
     private fun storedRow(payload: String): StoredRow =
         if (payload.length > PER_MESSAGE_CHARS) {
             StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(), payload.takeLast(PAYLOAD_TAIL_CHARS),
-                controlFlags = controlFlagsOf(payload), author = authorOf(payload))
+                controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload))
         } else StoredRow(payload, payload.length.toLong())
 }

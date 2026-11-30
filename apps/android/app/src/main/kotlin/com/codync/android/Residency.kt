@@ -80,6 +80,13 @@ internal class StoredRow(
     val controlFlags: Map<String, Boolean> = emptyMap(),
     /** The bot that wrote the row, read from wherever the row holds it ([stubAuthor]); null when it holds none. */
     val author: String? = null,
+    /**
+     * The `status` the row itself holds ([statusOf]), resolved before the walk begins from wherever the row keeps it:
+     * the host writes it after the request, so a long request leaves it in the middle the bounded slices cannot reach.
+     * The walk admits an approval past its budget's edge on this, so a card the computer already settled cannot spend
+     * the room one that is still pending needs. Null when the row holds none.
+     */
+    val resolvedStatus: String? = null,
 )
 
 /** A row the window kept, and the characters it counted toward the budget. [routingThread] is the route the structural
@@ -101,7 +108,7 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
         val chars = payload.length.toLong()
         if (chars > PER_MESSAGE_CHARS) {
             StoredRow(payload.take(PAYLOAD_HEAD_CHARS), chars, payload.takeLast(PAYLOAD_TAIL_CHARS),
-                controlFlags = controlFlagsOf(payload), author = authorOf(payload))
+                controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload))
         } else StoredRow(payload, chars)
     }, target, budget).map { it.entry }
 
@@ -111,10 +118,11 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
  * A row that does not fit stops the rows the chat shows, but pending approvals older than them still join from
  * [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill the
  * budget, or the chat's [target] rows, are newer — and that includes the row that trips the edge itself. Each stub is
- * charged to the reserve, so the cards kept past that edge together stay within it. An approval whose stub carries no
- * `status` at all (the host writes it after the request, so a long request behind a long thread marker puts it where
- * neither the head nor the tail reaches) draws on its own half of the reserve ([unprovenReserve]), so a card that may
- * already be settled can never take the room one that says it is still pending needs. Nothing else past the edge is kept, and
+ * charged to the reserve, so the cards kept past that edge together stay within it. Which candidates are still pending
+ * is settled before a candidate is admitted: the stub's own status when the head holds it, else the row's
+ * [StoredRow.resolvedStatus], so the cards that were answered before the request was finished elsewhere cannot spend the
+ * slice a card that is still pending needs. Only a candidate whose status neither source settles draws on its own half
+ * of the reserve ([unprovenReserve]). Nothing else past the edge is kept, and
  * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
  * oversized head drops that row.
  */
@@ -132,13 +140,17 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     val rows = newestFirst.iterator()
     /**
      * Whether [entry], built from [row]'s slices, joins the window past the budget's edge and is charged for it. Only an
-     * approval is kept there, and one whose stub already says it was settled is not.
+     * approval is kept there, and one whose status says it was already settled is not. The status the stub itself holds
+     * comes first; one the head cut off is the row's own, resolved before the walk ([StoredRow.resolvedStatus]), so the
+     * cards that were answered long ago cannot spend the slice a card that is still pending needs. Only a candidate
+     * whose status neither source settles draws on the unproven slice.
      */
     fun keepFromReserve(row: StoredRow, entry: Entry): Boolean {
         if (!entry.isApprovalStub) return false
-        if (entry.status != null && entry.status != "pending") return false
+        val status = entry.status ?: row.resolvedStatus
+        if (status != null && status != "pending") return false
         val cost = retainedStubChars(entry)
-        if (entry.status == null) {
+        if (status == null) {
             if (cost > unproven) return false
             unproven -= cost
         } else {
@@ -391,18 +403,39 @@ internal fun controlFlagsOf(payload: String): Map<String, Boolean> = STUB_FLAG_K
 internal const val AUTHOR_FRAGMENT_CHARS = 128
 
 /**
- * The value of a row's `author` when [text] starts at its name (`"author":"bot-b"`), else null. A fragment that starts
- * anywhere else, or a value that is not a whole string, is not the field.
+ * The value of the string field [name] when [text] starts at its name (`"author":"bot-b"`), else null. A fragment that
+ * starts anywhere else, or a value that is not a whole string, is not the field.
  */
-internal fun stubAuthor(text: String): String? {
-    if (!text.startsWith("\"author\"")) return null
-    var i = 8
+private fun stubField(text: String, name: String): String? {
+    if (!text.startsWith("\"$name\"")) return null
+    var i = name.length + 2
     while (i < text.length && text[i].isWhitespace()) i++
     if (i >= text.length || text[i] != ':') return null
     i++
     while (i < text.length && text[i].isWhitespace()) i++
     if (i >= text.length || text[i] != '"') return null
     return readJsonString(text, i)?.text
+}
+
+/** The value of a row's `author` when [text] starts at its name (`"author":"bot-b"`), else null. */
+internal fun stubAuthor(text: String): String? = stubField(text, "author")
+
+/** Characters of a payload a status's name and value use, read from where the row holds it. */
+internal const val STATUS_FRAGMENT_CHARS = 64
+
+/** The value of a row's `status` when [text] starts at its name (`"status":"pending"`), else null. */
+internal fun stubStatus(text: String): String? = stubField(text, "status")
+
+/**
+ * The status a whole [payload] holds, wherever it holds it. The host writes it after the card's request, so a long
+ * request, or a long marker after it, leaves it in the middle neither the head nor the tail reaches. As with [authorOf],
+ * a name only appears outside a string in a JSON payload, so the first mention is the field's. Read before the walk
+ * admits the row ([StoredRow.resolvedStatus]), so a card that was already settled cannot take a still-pending card's room.
+ */
+internal fun statusOf(payload: String): String? {
+    val at = payload.indexOf("\"status\"")
+    if (at < 0) return null
+    return stubStatus(payload.substring(at, minOf(payload.length, at + STATUS_FRAGMENT_CHARS)))
 }
 
 /**

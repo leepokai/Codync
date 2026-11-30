@@ -373,8 +373,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     /**
      * [bot]'s newest [limit] stored payloads, newest first, read while the cursor is open.
      * A payload longer than [PER_MESSAGE_CHARS] comes back as its first [PAYLOAD_HEAD_CHARS] and last [PAYLOAD_TAIL_CHARS],
-     * with its full length. Its route comes from the column stored beside it, never from its text, and the boolean
-     * control fields a stub keeps are projected from wherever the row holds them ([STUB_FLAG_KEYS]).
+     * with its full length. Its route comes from the column stored beside it, never from its text, the boolean
+     * control fields a stub keeps are projected from wherever the row holds them ([STUB_FLAG_KEYS]), and so is its
+     * `status`: the walk admits an approval past its budget's edge on that, and the host writes it after the request, so
+     * a long request leaves it in the middle neither slice reaches.
      */
     private fun <T> newestPayloads(db: SQLiteDatabase, bot: String, limit: Long, read: (Sequence<StoredRow>) -> T): T =
         db.rawQuery(
@@ -401,10 +403,16 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 // user's message carries no `author` of its own, and the bot it answers must not become its writer.
                 ", CASE WHEN instr(payload, '\"author\"') > 0 " +
                 "AND (instr(payload, '\"replyTo\"') = 0 OR instr(payload, '\"author\"') < instr(payload, '\"replyTo\"')) " +
-                "THEN substr(payload, instr(payload, '\"author\"'), $AUTHOR_FRAGMENT_CHARS) END " +
+                "THEN substr(payload, instr(payload, '\"author\"'), $AUTHOR_FRAGMENT_CHARS) END" +
+                // Whether the card is still pending decides whether it may join past the window's budget edge, and the
+                // host writes it after the request: read where the row holds it, bounded, so an approval settled long
+                // ago cannot spend the room one still pending needs (Residency.keepFromReserve).
+                ", CASE WHEN instr(payload, '\"status\"') > 0 " +
+                "THEN substr(payload, instr(payload, '\"status\"'), $STATUS_FRAGMENT_CHARS) END " +
                 " FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit",
             arrayOf(bot),
         ).use { cursor ->
+            val statusColumn = FLAG_COLUMN + STUB_FLAG_KEYS.size + 1
             read(generateSequence {
                 if (!cursor.moveToNext()) return@generateSequence null
                 val chars = cursor.getLong(0)
@@ -416,8 +424,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                     cursor.getString(FLAG_COLUMN + index)?.let(::stubFlag)
                 }.toMap()
                 val author = cursor.getString(FLAG_COLUMN + STUB_FLAG_KEYS.size)?.let(::stubAuthor)
+                val status = cursor.getString(statusColumn)?.let(::stubStatus)
                 // Every row is written with its route beside it, so a missing one is the row's answer, not a gap to fill.
-                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author)
+                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author, status)
             })
         }
 

@@ -324,6 +324,44 @@ class MirrorDatabaseTest {
 
     private fun storedChars(entry: Entry) = (entry.data["storedChars"] as? JsonPrimitive)?.longOrNull ?: 0L
 
+    @Test fun sixteenSettledCardsCannotEvictThePendingOneTheComputerWaitsOn() {
+        // Astra's counterexample (2026-11-29), on a real mirror: 80 small chat rows fill the window, then sixteen cards
+        // whose status sits where neither stored slice reaches and which the computer settled long ago, then the one
+        // card it is still waiting on. Resolving each card's status from its own row before the window admits it keeps
+        // the settled ones out of the reserve, so the pending one is admitted instead of evicted.
+        fun card(seq: Long, status: String, titleChars: Int) = Entry("e-$seq", seq, "bot", rev = seq, kind = "permission",
+            createdAt = seq, data = buildJsonObject {
+                put("title", "A".repeat(titleChars))
+                put("command", "c".repeat(PER_MESSAGE_CHARS))
+                put("status", status)
+                // Written after the status, so the stored tail never reaches it either.
+                put("trailer", "t".repeat(400))
+            })
+        /** A payload as the mirror's projection hands it over: head, length, tail, and what sits past both. */
+        fun stored(payload: String) = StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(),
+            payload.takeLast(PAYLOAD_TAIL_CHARS), controlFlags = controlFlagsOf(payload), author = authorOf(payload),
+            resolvedStatus = statusOf(payload))
+        val probe = windowRows(sequenceOf(stored(WireJson.encodeToString(card(0, "answered", 0)))),
+            Residency.DEFAULT_WINDOW, Long.MAX_VALUE).single().cost
+        // Each stub then costs 1,000 characters, so sixteen of them fill the 16,000-character unproven slice exactly.
+        val settled = (17L downTo 2L).map { card(it, "answered", 1_000 - probe) }
+        val pending = card(1, "pending", 1_000 - probe)
+        val payload = WireJson.encodeToString(pending)
+        assertTrue("the card is over one message's characters", payload.length > PER_MESSAGE_CHARS)
+        assertFalse("its status sits past the head", "\"status\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertFalse("and before the tail", "\"status\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        mirror.receive((18L..97L).map { chat("bot", it) } + settled + listOf(pending))
+        val kept = mirror.snapshot(Residency(setOf("bot"), preview = 8, window = Residency.DEFAULT_WINDOW))
+            .entries.filter { it.botId == "bot" }
+        val shown = kept.singleOrNull { it.kind == "permission" }
+        assertNotNull("the card the computer still waits on is in the snapshot", shown)
+        assertEquals("it is the pending card, not one of the sixteen the computer settled", pending.id, shown!!.id)
+        assertTrue("it is kept past the window's edge", shown.isBeyondWindow)
+        assertEquals("the whole row was read from the reserve, so it is answerable here", "pending", shown.status)
+        val settledIds = settled.mapTo(mutableSetOf()) { it.id }
+        assertEquals("no answered card joins past the edge", 0, kept.count { it.id in settledIds })
+    }
+
     @Test fun anOversizedRowKeepsItsTimeSoItStaysWhereItWasWritten() {
         val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
         val big = Entry("big", 1, "bot", rev = 1, kind = "user", createdAt = 1_700_000_000_000, updatedAt = 1_700_000_001_000,

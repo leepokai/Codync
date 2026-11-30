@@ -1,6 +1,7 @@
 //! The roster as shown: its order and its lines (pinned bots, then each section under its label,
 //! sorted by name, then bots in none), and moving through it.
 
+use crate::hub::Dot;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
@@ -20,13 +21,12 @@ const LEAD_CHOICE_SINCE: &str = "2.33.0";
 pub enum RosterLine<'a> {
     /// `PINNED` above the pinned bots, `BOTS` above the bots in no section.
     Label(&'static str),
-    /// A section's label: how many bots it holds, their unread messages (shown while folded), whether
-    /// those count a card waiting on the user, and the first of them, which the cursor lands on while it is folded.
+    /// A section's label: how many bots it holds, the highest dot among them (shown while folded), and the first
+    /// of them, which the cursor lands on while it is folded.
     Section {
         name: &'a str,
         bots: usize,
-        unread: i64,
-        waiting: bool,
+        dot: Option<Dot>,
         folded: bool,
         first: &'a Bot,
     },
@@ -79,8 +79,7 @@ pub fn roster_lines<'a>(roster: &[&'a Bot], folded: &HashSet<String>) -> Vec<Ros
                     RosterLine::Section {
                         name,
                         bots: members.len(),
-                        unread: members.iter().map(|m| m.unread).sum(),
-                        waiting: members.iter().any(|m| m.waiting > 0),
+                        dot: members.iter().filter_map(|m| m.dot).min(),
                         folded: folded.contains(name),
                         first: b,
                     }
@@ -323,7 +322,9 @@ mod tests {
     use std::collections::HashSet;
 
     fn add(app: &mut App, id: &str, pinned: bool, section: Option<&str>, last_at: i64, unread: i64) {
-        let v = json!({"id": id, "pinned": pinned, "section": section, "lastAt": last_at, "unread": unread});
+        let dot = (unread > 0).then_some("unread");
+        let v =
+            json!({"id": id, "pinned": pinned, "section": section, "lastAt": last_at, "unread": unread, "dot": dot});
         app.bots.insert(id.into(), Bot::parse(&v).expect("a bot with an id parses"));
     }
 
@@ -334,7 +335,7 @@ mod tests {
             .map(|line| match line {
                 RosterLine::Label(l) => (*l).to_owned(),
                 RosterLine::Section { name, bots, folded: false, .. } => format!("▾ {name} ({bots})"),
-                RosterLine::Section { name, bots, unread, .. } => format!("▸ {name} ({bots}) {unread}"),
+                RosterLine::Section { name, bots, dot, .. } => format!("▸ {name} ({bots}) {dot:?}"),
                 RosterLine::Bot(b) => b.id.clone(),
             })
             .collect()
@@ -355,7 +356,8 @@ mod tests {
         // "home" before "Work": case doesn't count; the pinned bot stays on top and out of Work.
         assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▾ Work (2)", "w1", "w2", "BOTS", "x"]);
         app.folded.insert("Work".into());
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▸ Work (2) 3", "BOTS", "x"]);
+        // Folded, it shows the highest dot among its bots, never a count.
+        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▸ Work (2) Some(Unread)", "BOTS", "x"]);
     }
 
     #[tokio::test]

@@ -6,9 +6,11 @@ use serde_json::Value;
 
 use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
+pub use crate::chat::work::Origin;
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
+use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -71,6 +73,10 @@ pub struct WorkTask {
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
     /// this terminal can't read (a state it doesn't know, a link that isn't https).
     pub pr: Option<Pull>,
+    /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
+    pub dot: Option<Dot>,
+    /// Who started it (`origin`): only a thread the user started is seen or unseen.
+    pub origin: Origin,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -126,6 +132,9 @@ impl WorkTask {
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
+            dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
+            // An older host doesn't say, which reads as the bot.
+            origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
         })
     }
 

@@ -136,6 +136,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var waiting: Int = 0
     /// The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted).
     public var unseen: Int { unread - waiting }
+    /// Its chat's dot in the roster (`NotificationDot`): amber while a card waits, else white while something is
+    /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
+    public var dot: NotificationDot?
     public var lastMessage: String?
     public var lastAt: Int64
 
@@ -240,6 +243,9 @@ extension Bot {
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
         waiting = try c.decodeIfPresent(Int.self, forKey: .waiting) ?? 0
+        // One this app doesn't know (a newer host's) shows none.
+        dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
+            : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }

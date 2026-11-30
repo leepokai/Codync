@@ -1,5 +1,7 @@
 //! A bot as the host sends it (`Bot::parse`), and the models its agent offers.
 
+use crate::hub::Dot;
+use crate::store::Badge;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -91,8 +93,10 @@ pub struct Bot {
     pub activity: String,
     pub started_at: Option<i64>,
     pub unread: i64,
-    /// How many of `unread` are cards waiting on the user: the badge turns amber.
+    /// How many of `unread` are cards waiting on the user.
     pub waiting: i64,
+    /// The one mark its row shows: amber while a card waits, else white while something is unread.
+    pub dot: Option<Dot>,
     pub last_message: String,
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
@@ -325,6 +329,7 @@ impl Bot {
             started_at: v["startedAt"].as_i64(),
             unread: v["unread"].as_i64().unwrap_or(0),
             waiting: v["waiting"].as_i64().unwrap_or(0),
+            dot: chat_dot(v),
             last_message: s("lastMessage"),
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
@@ -402,4 +407,13 @@ impl Bot {
             Status::Idle => Mark::Idle,
         }
     }
+}
+
+/// A bot's `dot`; a host from before dots sends none, so it reads from the counts.
+fn chat_dot(v: &Value) -> Option<Dot> {
+    if v.get("dot").is_some() {
+        return serde_json::from_value(v["dot"].clone()).ok().flatten();
+    }
+    let count = |key: &str| v[key].as_i64().unwrap_or(0);
+    Dot::of_chat(Badge { unread: count("unread"), waiting: count("waiting") })
 }

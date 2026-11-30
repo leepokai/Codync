@@ -58,8 +58,9 @@
 .work-dot.done {
   border: 1.5px solid var(--secondary);
 }
-.work-dot.danger {
-  background: var(--danger);
+/* What failed or was stopped: the coral of the failed notification dot, on every thread's mark. */
+.work-dot.failed {
+  background: var(--dot-failed);
 }
 @keyframes work-dot-live {
   50% {

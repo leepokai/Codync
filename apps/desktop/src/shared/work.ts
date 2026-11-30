@@ -2,6 +2,7 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import type { Entry } from './models'
@@ -87,6 +88,11 @@ export interface WorkTask {
   model?: ThreadModel
   /** Its agent's login profile; undefined for the default login, and from an older host. */
   loginProfile?: string
+  /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
+   * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
+  origin: 'user' | 'bot'
+  /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
+  dot: Dot | null
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
@@ -176,6 +182,8 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
+          origin: t.origin === 'user' ? 'user' : 'bot',
+          dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]
       : [],
   )
@@ -272,13 +280,12 @@ export interface ThreadGroup<T> {
  * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
- * the order the computers come), then the rest. `keyOf` tells the bots apart. `working` is how many tasks are worked on in all (the count on the rail's Threads).
+ * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
-  working: number
 } {
   // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
@@ -307,7 +314,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
-  return { needsYou, groups: byBot, recent, working: rows.filter((r) => r.task.status === 'working').length }
+  return { needsYou, groups: byBot, recent }
 }
 
 /** Where a bot stands in a list sorted by status: it needs the user, it works, it has work in the background, the rest. */

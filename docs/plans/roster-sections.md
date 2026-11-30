@@ -13,7 +13,7 @@ same change. "Folder" is not used for this anywhere: it already means a bot's pr
 ▾ Personal (2)
     🤖 Notes Bot
     🤖 Mail Bot
-▸ Work (3)  ●4              folded: the unread count of everything inside
+▸ Work (3)  ●               folded: the highest dot of everything inside, no count
 Bots                        a plain label (no fold, count or menu), only when there are sections
   🤖 Scratch Bot            rows without a section
 ```

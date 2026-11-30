@@ -551,7 +551,7 @@ export class BotStore extends BotSync {
   markAllRead(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot || unseen(bot) <= 0) return
-    this.bots.set(botId, { ...bot, unread: bot.waiting })
+    this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
     this.perform((c) => c.call('markRead', { botId }), true)
   }

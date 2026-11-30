@@ -81,6 +81,10 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         public init(label: String) { self.label = label }
     }
 
+    /// Who started it: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
+    /// run, another bot's request). Only the user's notify.
+    public enum ThreadOrigin: String, Codable, Sendable { case user, bot }
+
     /// A git worktree of the task's own: its branch, and its folder on the computer.
     public struct Worktree: Codable, Hashable, Sendable {
         public var branch: String
@@ -171,6 +175,11 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var background: [BackgroundTask]
     /// The pull request its thread is tied to, as its host last looked it up; nil for none, and from an older host.
     public var pr: PullRequest?
+    /// Who started it; nil from a host before dots, where no thread notifies.
+    public var origin: ThreadOrigin?
+    /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
+    /// thread a bot started.
+    public var dot: NotificationDot?
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
     /// of threads without a bot).
@@ -182,7 +191,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil) {
+                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
+                origin: ThreadOrigin? = nil, dot: NotificationDot? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -208,6 +218,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.loginProfile = loginProfile
         self.background = background
         self.pr = pr
+        self.origin = origin
+        self.dot = origin == .user ? dot : nil
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -240,6 +252,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
+        origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
+        dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,

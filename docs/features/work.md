@@ -850,6 +850,19 @@ The same status is on the wire as `bot.outside = {status, startedAt}`, beside th
 client keeps up to date itself (the activity while the app runs, the tray, the island).
 A task's end sends no alert of its own: its report is a turn of the bot's, whose reply alerts as any reply does.
 
+## Notifications
+
+Only a thread the user started notifies ([notification dots](../design/notification-dots.md)): a thread without a bot,
+or one the user started with a bot (`Source::User`), and one an outside app started over MCP, which is the user's
+(`external.rs`). Its `work[]` row carries `origin: "user"` and a `dot`
+(`needsYou`, `failed` or `unread`, absent once seen), which its trailing status mark shows, and the Threads tab or rail
+entry counts it; it alerts as a chat does (`push::notify`, the alert names the thread as `threadId`). A thread a bot
+started (`add_task`, a routine's run, another bot's request) has `origin: "bot"`, no `dot` and no seen state, and
+never alerts: its report reaches the user as the bot's message, and its cards are in the bot's chat, which alerts for
+them. `markRead` with a thread bot's id marks a thread seen on every device (`work::mark_seen`): its messages up to the
+thread bot's `read_rev`, how it ended through `Task::read_at`. A thread the user stops is seen as it stops. Code:
+`chat/work/seen.rs`.
+
 ## Older threads
 
 A box is read and written whole on every change, so a task leaves it a week after it ended (`KEEP_MS`, at host
@@ -887,8 +900,9 @@ only recalled, never listed.
 ## Wire
 
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
-  in the last 24 hours (newest first, at most 20). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `model`
+  in the last 24 hours (newest first, at most 20), and past those a thread the user started whose dot they haven't
+  cleared, kept until they look and for a day after ([read state](../design/notification-dots.md#read-state)). Task: `{id, title, status, activity, thread, wait, cutIn,
+  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
   start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280

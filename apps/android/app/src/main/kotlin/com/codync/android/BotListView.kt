@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -40,7 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -57,6 +55,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
 import com.codync.android.core.folderName
+import com.codync.android.core.highestDot
 import com.codync.android.core.mixesAgents
 import com.codync.android.core.runningAgent
 import com.codync.android.design.*
@@ -251,7 +250,7 @@ private class ComputerRoster(private val context: Context, val key: String, priv
         ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
             extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
-            drag = reorder.handle(id))
+            drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot })
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
     }
 }
@@ -404,7 +403,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
     }
 }
 
-/** One bot: avatar with its status dot (and [agent]'s logo, if any), name and day, then the live activity or last message. */
+/** One bot: avatar with its needs-you badge (and [agent]'s logo, if any), name and day, then the live activity or last message and its chat's dot. */
 @Composable internal fun BotRow(bot: Bot, state: AppState, agent: AgentMark? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -420,22 +419,14 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 }
                 Spacer(Modifier.width(8.dp))
                 if (bot.lastAt > 0) Text(RelativeTime.day(bot.lastAt, yesterday = tr("Yesterday")), style = Type.subheadline,
-                    color = if (bot.unread > 0) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = if (bot.dot != null) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) { Preview(bot, state) }
-                if (bot.unread > 0) UnreadBadge(bot.unread, waiting = bot.waiting > 0)
+                // Its chat's dot, said (iOS `BotRow`).
+                bot.dot?.let { NotificationDotView(it) }
             }
         }
-    }
-}
-
-/** A count of unread messages in the accent capsule (a row, a folded section). [waiting]: it counts a card waiting on
- *  the user, so it takes the needs-you colour of the avatar badge (iOS `UnreadBadge`). */
-@Composable internal fun UnreadBadge(count: Int, waiting: Boolean) {
-    Box(Modifier.height(18.dp).widthIn(min = 18.dp).clip(Capsule()).background(if (waiting) Palette.warning else Palette.accentFill)
-        .padding(horizontal = 6.dp).semantics { contentDescription = "$count unread" }, contentAlignment = Alignment.Center) {
-        Text("$count", style = Type.caption2.bold, color = if (waiting) Palette.onWarning else Palette.onAccent)
     }
 }
 

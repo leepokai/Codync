@@ -3,6 +3,7 @@
 
 import importlib.util
 import pathlib
+import secrets
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("pr_validation", ROOT / "tools/pr-validation.py")
@@ -26,4 +27,29 @@ noted = ticked.replace("`dev`, not `main`", "`dev`, not `main` N/A: release PR",
 assert mod.problems(noted) == [], "a note after an item still counts"
 reworded = ticked.replace("- [x] Targets `dev`", "- [x] Aims at `dev`", 1)
 assert mod.problems(reworded) == [], "an item the template reworded since still counts"
+
+# Secrets: built at run time, so this file holds no secret-shaped string for the check itself to find.
+real = "cdy_mcp_" + secrets.token_hex(32)
+assert mod.body_problems(f"token {real}") == ["Secret (Codync MCP token) in the PR description, line 1: mask it (at most a prefix like cdy_mcp_••••) and revoke it"]
+assert real not in "".join(mod.body_problems(real)), "the secret itself is never printed"
+for masked in ("cdy_mcp_••••", "cdy_mcp_<redacted>", "cdy_mcp_" + "0" * 64, "sk-" + "x" * 40, "AKIA" + "IOSFODNN7EXAMPLE"):
+    assert mod.body_problems(masked) == [], masked
+assert mod.body_problems(f"{real} # secret-scan: allow") == []
+patch = f"@@ -1,2 +1,3 @@\n line one\n-gone\n+key = '{real}'\n+fine"
+assert mod.file_problems([{"filename": "a.txt", "status": "modified", "patch": patch}]) == [
+    'Secret (Codync MCP token) at a.txt:2: remove it and revoke it (add "secret-scan: allow" only to a made-up one)']
+assert mod.secrets("-----BEGIN " + "PRIVATE KEY-----") == ["private key"]
+assert mod.secrets('pem: "-----BEGIN ' + 'PRIVATE KEY-----\\n" + btoa(bytes)') == [], "a key built at run time is no secret"
+
+# Images and videos: only in the folders that hold them on purpose.
+def media(name, status="added"):
+    return mod.file_problems([{"filename": name, "status": status}])
+
+assert media("docs/screenshots/new.png") and media("apps/desktop/src/shot.JPG") and media("x.mov", "renamed")
+for kept in ("web/public/screens/a.webp", "marketing/app-store-screenshots/public/a.png", "docs/images/releases/a.png",
+             "apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/image.png", "apps/desktop/resources/icon.png",
+             "apps/desktop/src/renderer/assets/gmail.png", "host/crates/agent/assets/icon.png",
+             "apps/android/app/src/main/res/drawable/a.webp", "apps/ios/Kit/Sources/CodyncUI/Resources/a.mp4"):
+    assert media(kept) == [], kept
+assert media("docs/screenshots/old.png", "modified") == [] and media("docs/screenshots/old.png", "removed") == []
 print("ok")

@@ -1,9 +1,10 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
 
 use super::client;
 use super::daemon::{Keeper, start};
 use super::record::{Keep, OAuth, Record};
 use super::store::{Kind, Secrets};
+use crate::LockExt;
 use crate::store::Store;
 use axum::extract::{Request, State};
 use axum::response::IntoResponse;
@@ -204,7 +205,7 @@ async fn a_cloud_computers_unlock_waits_for_its_keeper() {
         keeper.set_key(Zeroizing::new([1; 32]));
     });
     crate::market::vault::unlock(hub.clone()).await.unwrap();
-    assert!(hub.store.secret_key.lock().unwrap().is_none(), "the host never holds a vault key");
+    assert!(hub.store.secret_key.locked().is_none(), "the host never holds a vault key");
 }
 
 // MARK: the proxy
@@ -261,9 +262,9 @@ async fn echo(State(s): State<Arc<Upstream>>, request: Request) -> axum::respons
     let headers: serde_json::Map<String, Value> =
         request.headers().iter().map(|(k, v)| (k.to_string(), json!(v.to_str().unwrap_or_default()))).collect();
     let seen = json!({"method": request.method().as_str(), "path": request.uri().path(), "query": request.uri().query(), "headers": headers});
-    s.seen.lock().unwrap().push(seen.clone());
+    s.seen.locked().push(seen.clone());
     if request.uri().path().starts_with("/oauth") {
-        let wanted = format!("Bearer {}", s.valid.lock().unwrap());
+        let wanted = format!("Bearer {}", s.valid.locked());
         if request.headers().get("authorization").and_then(|v| v.to_str().ok()) != Some(wanted.as_str()) {
             return axum::http::StatusCode::UNAUTHORIZED.into_response();
         }
@@ -280,7 +281,7 @@ async fn token(State(s): State<Arc<Upstream>>, body: String) -> axum::response::
     {
         return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response();
     }
-    *s.valid.lock().unwrap() = format!("access-{n}");
+    *s.valid.locked() = format!("access-{n}");
     axum::Json(
         json!({"access_token": format!("access-{n}"), "refresh_token": format!("refresh-{n}"), "expires_in": 3600}),
     )
@@ -333,15 +334,15 @@ async fn the_proxy_sends_the_secret_only_to_its_upstream() {
     }
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(http.get(format!("{short}/x")).send().await.unwrap().status(), 401);
-    assert_eq!(up.seen.lock().unwrap().len(), 1);
+    assert_eq!(up.seen.locked().len(), 1);
     for url in &lasting {
         assert_eq!(http.get(format!("{url}/x")).send().await.unwrap().status(), 200);
     }
-    assert_eq!(up.seen.lock().unwrap().len(), 3);
+    assert_eq!(up.seen.locked().len(), 3);
     // TRACE would echo the request back, the key with it: only the methods an API takes go through.
     let trace = http.request(reqwest::Method::TRACE, format!("{}/x", lasting[0])).send().await.unwrap();
     assert_eq!(trace.status(), 405);
-    assert_eq!(up.seen.lock().unwrap().len(), 3, "the upstream never hears of it");
+    assert_eq!(up.seen.locked().len(), 3, "the upstream never hears of it");
 
     // An event stream flows as the upstream sends it.
     let mut record = record.clone();
@@ -389,7 +390,7 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
     assert!(saved_oauth.expires_at > 1);
 
     // Ended early (the upstream says 401 with a token that looks valid): refreshed once, then sent again.
-    *up.valid.lock().unwrap() = "revoked".into();
+    *up.valid.locked() = "revoked".into();
     let answer = reqwest::get(format!("{grant}/x")).await.unwrap();
     assert_eq!(answer.status(), 200);
     assert_eq!(up.token_calls.load(Ordering::SeqCst), 2);
@@ -403,7 +404,7 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
     let mut stale = k.keeper.record("connector:a").unwrap().unwrap();
     stale.oauth = Some(oauth("refresh-wrong", 0));
     k.keeper.put_record("connector:a", &stale).unwrap();
-    *up.valid.lock().unwrap() = "revoked".into();
+    *up.valid.locked() = "revoked".into();
     assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 401);
     assert_eq!(up.token_calls.load(Ordering::SeqCst), 3);
     assert!(!client::signed_in(&store, "connector:a").unwrap());
@@ -430,7 +431,7 @@ async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     async fn vault_key(State(c): State<Arc<Cloud>>, headers: axum::http::HeaderMap) -> axum::response::Response {
         let sig = headers.get("codync-sig").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let kid = sig.split(',').find_map(|p| p.strip_prefix("kid=")).unwrap_or_default().to_owned();
-        c.kids.lock().unwrap().push(kid);
+        c.kids.locked().push(kid);
         match c.asked.fetch_add(1, Ordering::SeqCst) {
             0 => axum::http::StatusCode::NOT_FOUND.into_response(),
             1 => axum::http::StatusCode::BAD_GATEWAY.into_response(),
@@ -451,5 +452,5 @@ async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     assert_eq!(*k.keeper.key().unwrap(), [9u8; 32]);
     assert_eq!(cloud.asked.load(Ordering::SeqCst), 3);
     let pubkey = k.keeper.identity.sign_pub_b64();
-    assert!(cloud.kids.lock().unwrap().iter().all(|kid| *kid == pubkey), "signed by the keeper it named");
+    assert!(cloud.kids.locked().iter().all(|kid| *kid == pubkey), "signed by the keeper it named");
 }

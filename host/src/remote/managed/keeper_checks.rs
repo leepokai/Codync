@@ -138,7 +138,6 @@ fn agents(store: &crate::store::Store) -> Vec<String> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

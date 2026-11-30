@@ -86,7 +86,7 @@ async fn bound(
                 ),
             )
             .await?;
-            workflows.save_script(hub, workflow, base, Some(script), triggers)
+            workflows.save_script(hub, workflow, base, Some(script), triggers.as_ref())
         }
         "run_workflow" => {
             confirm(
@@ -160,7 +160,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                     ),
                 )
                 .await?;
-                workflows.save_script(hub, id, base, Some(script), triggers_of(args)?)
+                workflows.save_script(hub, id, base, Some(script), triggers_of(args)?.as_ref())
             } else {
                 confirm(
                     hub,

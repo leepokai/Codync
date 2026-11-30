@@ -2,9 +2,9 @@
 //! turn and put back (with a word to the bot) when they break a rule; what the user has it forget; versions, the
 //! index, and the apps reading but not writing.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

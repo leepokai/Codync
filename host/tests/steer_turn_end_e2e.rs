@@ -2,7 +2,7 @@
 //! still makes the message that turn's (its reply, memory, a fallback's retry), and anything else, no answer included,
 //! leaves it for the next turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

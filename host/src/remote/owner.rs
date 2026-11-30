@@ -186,7 +186,6 @@ pub async fn sign_claim(hub: &Hub, claim_id: &str, nonce: &str, user_id: &str) -
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::{Device, DeviceSource, Scope};

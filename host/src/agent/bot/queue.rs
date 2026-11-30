@@ -311,7 +311,7 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -319,7 +319,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }

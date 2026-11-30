@@ -1,13 +1,13 @@
-import jaPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ja.json' with { type: 'json' }
-import koPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ko.json' with { type: 'json' }
-import frPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/fr.json' with { type: 'json' }
-import dePhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/de.json' with { type: 'json' }
-import esPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/es.json' with { type: 'json' }
-import itPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/it.json' with { type: 'json' }
-import ruPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ru.json' with { type: 'json' }
-import ptBRPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/pt-BR.json' with { type: 'json' }
-import hansPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hans.json' with { type: 'json' }
-import hantPhrases from '../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json' with { type: 'json' }
+import jaPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ja.json' with { type: 'json' }
+import koPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ko.json' with { type: 'json' }
+import frPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/fr.json' with { type: 'json' }
+import dePhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/de.json' with { type: 'json' }
+import esPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/es.json' with { type: 'json' }
+import itPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/it.json' with { type: 'json' }
+import ruPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/ru.json' with { type: 'json' }
+import ptBRPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/pt-BR.json' with { type: 'json' }
+import hansPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hans.json' with { type: 'json' }
+import hantPhrases from '../../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json' with { type: 'json' }
 
 /** This app's interface language. `zh` is Simplified, kept so a saved choice still means that. */
 export const appLanguages = ['system', 'en', 'zh', 'zh-Hant', 'ja', 'ko', 'fr', 'de', 'es', 'pt-BR', 'ru', 'it'] as const
@@ -162,16 +162,6 @@ export function translate(text: string, preference: AppLanguage, system: string 
   return trimmed === text ? text : (phrase(trimmed, primary, fallback) ?? text)
 }
 
-/** The Settings choice without the window: the `appLanguage` pref is stored under this key. */
-function savedLanguage(): AppLanguage {
-  try {
-    const raw = localStorage.getItem('appLanguage')
-    return raw === null ? 'system' : JSON.parse(raw) as AppLanguage
-  } catch {
-    return 'system'
-  }
-}
-
 /** The computer's language tag (`en-GB`); `en` outside a window. */
 export const systemLanguage = () => (typeof navigator === 'undefined' ? 'en' : navigator.language)
 
@@ -181,11 +171,6 @@ export function intlLocale(preference: AppLanguage, system: string): string {
   // Keep the system region only when the system really speaks the chosen language (a Dutch device that picked English gets 'en').
   if (language === resolvedLanguage('system', system) && system.toLowerCase().split(/[-_]/)[0] === language.split('-')[0]) return system
   return language === 'zh' ? 'zh-Hans' : language
-}
-
-/** Translates for the language saved in Settings, outside a component (stores, engines, helpers). */
-export function trNow(text: string): string {
-  return translate(text, savedLanguage(), systemLanguage())
 }
 
 /** "resets 3h 20m" / "resets in 2d 6h". Compact times become "3小时20分后重置". */

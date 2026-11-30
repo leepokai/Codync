@@ -179,7 +179,7 @@ and states.
 
 ### Verification
 
-Run Rust format, Clippy and tests for `host/`, `npm run typecheck && npm test` in
+Run Rust format, Clippy and tests for `host/`, `npm run typecheck && npm run lint && npm test` in
 `apps/desktop/`, and `../../../tools/xcodebuild.sh test -scheme CodyncKit-Package` on an iOS simulator
 from `apps/ios/Kit/`. Desktop UI checks use the `CODYNC_DEBUG_OPEN` and
 `CODYNC_REMOTE_DEBUG` switches described in the

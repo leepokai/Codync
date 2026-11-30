@@ -2,9 +2,9 @@
 //! (what it may change outside the user's own turn, and forgetting in it), dreaming, and how the instructions
 //! holding memory reach each kind of harness.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

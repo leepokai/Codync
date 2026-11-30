@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use super::super::call;
 use super::*;
 use crate::access::{Row, Sender};

@@ -78,7 +78,7 @@ pub fn user_env() -> Option<Vec<(String, String)>> {
 
 /// Windows: the host's own. A process started at sign-in already has the user's variables.
 #[cfg(windows)]
-#[allow(clippy::unnecessary_wraps)] // the Unix signature
+#[allow(clippy::unnecessary_wraps, reason = "the Unix signature")]
 pub fn user_env() -> Option<Vec<(String, String)>> {
     Some(std::env::vars().collect())
 }

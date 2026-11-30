@@ -1,7 +1,10 @@
 //! Drawing the `manage` sheets: a bot's pages, the routine form, marketplace, agent sign-in, fields.
 
-// Drawing code reads best with x / y / w / t (theme) / r (rect).
-#![allow(clippy::many_single_char_names, clippy::similar_names)]
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    reason = "drawing code reads best with x / y / w / t (theme) / r (rect)"
+)]
 
 use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;

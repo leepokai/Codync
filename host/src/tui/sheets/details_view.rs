@@ -176,7 +176,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::tui::app::{Msg, screen, test_app};
+    use crate::tui::app::{Msg, Threads, screen, test_app};
 
     fn page(app: &App, list: &DetailsPage) -> Vec<String> {
         let area = Rect::new(0, 0, 100, 36);
@@ -249,7 +249,7 @@ mod tests {
         list.cursor = 6;
         assert!(page(&app, &list).iter().any(|line| line.contains("D Drop · A Try again · esc")));
         let mut full = app.bots["b"].clone();
-        full.max_threads = Some(2);
+        full.max_threads = Some(Threads::AtMost(2));
         app.bots.insert("b".into(), full);
         list.cursor = 2;
         let lines = page(&app, &list);

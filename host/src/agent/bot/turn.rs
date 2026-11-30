@@ -30,10 +30,14 @@ impl Actor {
     /// The prompt for `text` in session `sid`: what the agent should hear first (its profile, a handoff, a memory
     /// change) and after (a profile update, how to share files).
     async fn compose(&mut self, sid: &str, text: &str) -> Result<String> {
-        // An agent on its own (`BotConfig::plain`) hears the user's words alone.
+        // An agent on its own (`BotConfig::plain`) hears the user's words alone, after what a new session carries in
+        // (a recap after a switch of model or agent).
         if self.cfg.plain {
             self.session_fresh = false;
-            return Ok(text.to_owned());
+            return Ok(match self.relay.carried.take() {
+                Some(carried) => format!("{carried}\n\n{text}"),
+                None => text.to_owned(),
+            });
         }
         let instructions = self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions);
         let mut snapshot = self.snapshot(sid).await?;
@@ -136,7 +140,8 @@ impl Actor {
         self.turn = Some(turn);
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.
         let from_user = !hidden && self.source() == TurnSource::User;
-        self.turn_text = from_user.then(|| text.to_owned());
+        // A group reply thread's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
+        self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
         // A room turn answers the user's message in the room; another turn, the messages it was given.
         let answered = self.active_group.as_ref().map_or(self.turn_entries.as_slice(), |g| g.answers.as_slice());
@@ -181,6 +186,8 @@ impl Actor {
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         let slot = self.slot();
         self.ensure_turn_session(slot.as_deref()).await?;
+        let rebuilt = self.room_prompt_for_new_session();
+        let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
@@ -564,7 +571,11 @@ impl Actor {
         }
         if let (Some(user), Some(agent), "end_turn") = (self.turn_text.take(), &final_text, stop_reason.as_str()) {
             let turn = crate::chat::naming::Turn { user, agent: agent.clone() };
-            let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            if self.cfg.is_room() {
+                let _ = self.hub.send_cmd(self.cfg.owner(), super::Cmd::Dream(turn));
+            } else {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
@@ -656,6 +667,41 @@ impl Actor {
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
         analytics::turn_finished(&self.hub, &self.cfg, TurnEnd { outcome, stop_reason, failure, source, work, ms });
+    }
+
+    /// A room turn that expected to go on in its session got a new one (a reload that failed, a new agent): its prompt
+    /// is built again to read the room's recent lines, not only those since the member last spoke.
+    fn room_prompt_for_new_session(&mut self) -> Option<String> {
+        if !self.session_fresh {
+            return None;
+        }
+        let owner = self.cfg.owner().to_owned();
+        let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
+        turn.fresh = true;
+        // The turn still answers the message it began on: its call and memory were taken from it.
+        let answers = turn.answers.clone();
+        match crate::chat::group::refresh(&self.hub, turn, &owner) {
+            Ok(()) => {
+                turn.answers = answers;
+                Some(turn.prompt.clone())
+            }
+            Err(error) => {
+                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a room prompt");
+                None
+            }
+        }
+    }
+
+    /// In a group reply thread's room turn, what the user wrote in the room that the turn answers.
+    fn room_words(&self) -> Option<String> {
+        let turn = self.active_group.as_ref().filter(|_| self.cfg.is_room())?;
+        let words: Vec<String> = turn
+            .answers
+            .iter()
+            .filter_map(|id| self.hub.store.entry(id))
+            .filter_map(|e| e.data["text"].as_str().map(str::to_owned))
+            .collect();
+        (!words.is_empty()).then(|| words.join("\n\n"))
     }
 
     /// The turn is a routine's run: in the chat, or a thread's whose task is one.

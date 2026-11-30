@@ -22,28 +22,34 @@ pub mod archive;
 pub mod ask;
 pub mod ask_chat;
 mod dispatch;
+pub mod external;
 mod fill;
 pub mod plain;
 mod prompts;
+pub mod pull;
 mod recall;
 mod sources;
 mod steer;
 mod sweep;
 mod tasks;
 mod thread;
+mod thread_model;
 mod tools;
 mod watch;
 mod worktree;
 
-pub use dispatch::{Wait, dispatch};
+pub use dispatch::{Wait, as_thread, dispatch};
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
-pub use tasks::{Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads};
+pub use tasks::{
+    Approval, Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+};
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
-pub use tools::{TOOLS, acting_as, call, chat_only, refuse_chat_only, tools};
+pub use thread_model::set_model as set_thread_model;
+pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
@@ -56,7 +62,7 @@ use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
@@ -170,9 +176,6 @@ pub struct Work {
     /// Task → the request of another bot it answers (`sources`), which owns the exchange's notices and the reply.
     /// Gone with the host process: a request is never replayed.
     requests: Mutex<HashMap<String, crate::chat::team::BotRequest>>,
-    /// Bots one of whose threads began to wait on the user, so gave its seat up: each box is looked over again.
-    freed: Mutex<BTreeSet<String>>,
-    seat_freed: tokio::sync::Notify,
     /// What the watchdog remembers of the threads it looks at (`watch`).
     watch: Mutex<watch::Memory>,
     /// Thread → the question of its bot's it hasn't answered (`ask`). Gone with the host process: an answer that
@@ -180,6 +183,8 @@ pub struct Work {
     asks: Mutex<HashMap<String, ask::Pending>>,
     /// Thread → its question to its bot that waits for the answer (`ask_chat`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Thread → its pull request's last look (`pull`).
+    pulls: pull::Looks,
 }
 
 impl Work {
@@ -190,38 +195,16 @@ impl Work {
     fn hops(&self, bot: &str) -> u8 {
         self.chain.locked().get(bot).copied().unwrap_or(0)
     }
-
-    /// A thread of `bot`'s began to wait on the user (`Hub::set_runtime`): its seat is free for the next task. Called
-    /// where no `Arc<Hub>` is at hand; the look runs on the task [`restore`] starts.
-    pub fn seat_freed(&self, bot: &str) {
-        self.freed.locked().insert(bot.to_owned());
-        self.seat_freed.notify_one();
-    }
 }
 
-/// Looks over each box one of whose threads gave its seat up ([`Work::seat_freed`]), for as long as the host runs.
-fn look_when_seats_free(hub: &Arc<Hub>) {
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-    let hub = hub.clone();
-    runtime.spawn(async move {
-        loop {
-            hub.work.seat_freed.notified().await;
-            let bots = std::mem::take(&mut *hub.work.freed.locked());
-            for bot in bots {
-                dispatch(&hub, &bot);
-            }
-        }
-    });
-}
-
-/// `bot`'s thread bots.
+/// `bot`'s thread bots, without its group reply threads (`chat::group::thread`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     let rows = store.thread_bots().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
     let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.thread_of.as_deref() == Some(bot)).collect();
+        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -332,11 +315,16 @@ pub fn owner(store: &Store, id: &str) -> String {
     thread_of.unwrap_or_else(|| id.to_owned())
 }
 
-/// The actor that waits on an approval card's answer: the thread that raised it, else the bot that wrote it (in a
-/// group, the member that asked), else the chat's own.
-pub fn card_actor(card: &Entry) -> &str {
-    let thread = card.data["thread"]["id"].as_str();
-    thread.or_else(|| card.data["author"].as_str()).unwrap_or(&card.bot_id)
+/// The actor that waits on an approval card's answer: the thread that raised it, else in a group the member's reply
+/// thread there (`chat::group::thread`), else the chat's own.
+pub fn card_actor(card: &Entry) -> String {
+    if let Some(thread) = card.data["thread"]["id"].as_str() {
+        return thread.to_owned();
+    }
+    match card.data["author"].as_str() {
+        Some(member) if member != card.bot_id => crate::chat::group::thread::id(&card.bot_id, member),
+        _ => card.bot_id.clone(),
+    }
 }
 
 /// The task thread `cfg` works on.
@@ -388,7 +376,8 @@ impl TaskMark {
 /// From thread `cfg`: what marks an entry in its bot's chat as its task's, named by what the user knows it by. None
 /// for a bot's own.
 pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
-    let bot = cfg.thread_of.clone()?;
+    // A group reply thread's cards go in the room it answers, as the room's other entries do.
+    let bot = cfg.thread_of.clone().filter(|_| cfg.in_box())?;
     let (task, title) = card_task(store, cfg).unzip();
     Some(TaskMark { bot, thread: cfg.id.clone(), title: title.unwrap_or_default(), task })
 }
@@ -425,7 +414,8 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// still runs ([`hold`]). Whether it goes on with what the turn left running, either way: then its agent and session
 /// stay as they are. Nor while work its agent reports still runs ([`Outcome::Waiting`]).
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
-    let Some(bot) = cfg.thread_of.as_deref() else { return false };
+    // A group reply thread has no task: its room turn's end is the room's (`chat::group`).
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
     let left = matches!(outcome, Outcome::LeftRunning { .. } | Outcome::Waiting { .. });
@@ -449,6 +439,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         }
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
+    // Its turn may have opened or changed a pull request.
+    pull::refresh(hub, bot, &cfg.id, pull::TURN_EVERY);
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => next(hub),
@@ -689,7 +681,6 @@ pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
 
 /// At host start: old tasks go, and the others pick up where the last process left them.
 pub fn restore(hub: &Arc<Hub>) {
-    look_when_seats_free(hub);
     watch::start(hub);
     archive::move_old_past(hub);
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);
@@ -700,9 +691,11 @@ pub fn restore(hub: &Arc<Hub>) {
         }
     }
     align_threads(hub);
-    // Every bot with a box, or with a thread bot left to clear away.
+    // Every bot with a box, or with a thread bot left to clear away (a group reply thread isn't the box's).
     let mut bots = tasks::bots(&hub.store);
-    bots.extend(threads.into_iter().filter_map(|thread| thread.config.thread_of));
+    bots.extend(
+        threads.into_iter().filter(|thread| thread.config.in_box()).filter_map(|thread| thread.config.thread_of),
+    );
     bots.sort();
     bots.dedup();
     for bot in &bots {

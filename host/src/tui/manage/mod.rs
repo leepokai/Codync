@@ -17,8 +17,10 @@ mod icons;
 mod library;
 mod login_keys;
 mod market;
+mod mcp_access;
 mod memory;
 mod network;
+mod network_assistants;
 mod network_rules;
 mod network_setup;
 mod older;
@@ -43,6 +45,10 @@ pub use gear::{Gear, GearRow};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
+pub use mcp_access::{
+    DraftField as McpDraftField, GROUPS as MCP_GROUPS, McpReply, McpSheet, McpStep, RuleDraft,
+    days_left as mcp_days_left,
+};
 pub use memory::{MemoryMode, MemorySheet, Section};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
@@ -110,8 +116,11 @@ pub enum Reply {
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
     Auth(String),
-    /// The setup terminal opened; for a login profile's sign-in, that login profile.
-    Setup(Option<String>),
+    /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
+    Setup {
+        login_profile: Option<String>,
+        install: bool,
+    },
     /// An agent's login profiles changed (`backends` comes with the answer), on its sheet.
     LoginProfiles(String),
     /// `addLoginProfile` for that agent: the new login profile signs in, or gets its keys, next.
@@ -357,6 +366,8 @@ pub struct Shell {
     pub backend: String,
     /// The login profile it signs in; `None`: the computer's own sign-in.
     pub login_profile: Option<String>,
+    /// An install (or Codync's Node.js), which runs on when this app leaves it, instead of a sign-in.
+    pub install: bool,
     pub exited: Option<i64>,
     /// Output not yet written to the screen.
     pub out: Vec<u8>,

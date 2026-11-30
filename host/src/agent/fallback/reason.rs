@@ -63,7 +63,9 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     for cause in error.chain() {
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return Some(match f.kind {
-                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited => Reason::NotStarting,
+                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {
+                    Reason::NotStarting
+                }
                 FailureKind::NoModel => Reason::ModelMissing,
                 FailureKind::ModeMissing => Reason::ModeMissing,
             });

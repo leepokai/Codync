@@ -4,6 +4,7 @@ Rules: [README](README.md).
 
 | Defect | Codync's patch | Upstream | Drop when |
 |---|---|---|---|
+| Where it never ran, each `omp acp` process creates its settings database (`~/.omp/agent/agent.db`) as it starts, before `initialize`, by check-then-create, so two started at once (a bot's start and its sign-in or model check) can crash one with `SQLiteError: … table settings already exists` and the bot fails with "Couldn't start the agent" (seen on 18.14.0) | Until that file exists, omp's starts take turns, each from before its spawn until its session request is answered (`host/crates/agent/src/acp/first_session.rs`); a start that still loses it is counted as `turn_finished` `error` `start_race` | none: not filed from this change (filing it under the maintainer's account is left to the maintainer); no upstream issue found on 2026-11-30 | omp creates its schema idempotently (`CREATE TABLE IF NOT EXISTS` or a lock) |
 | Tool call titles are prose ("Creating probe bot"), not the tool's name, so Codync's own calls aren't recognized as its bookkeeping | **Not patched** (`host/src/agent/bot/tool_entry.rs` matches names only) | none | Titles or `_meta` carry the tool's name |
 
 ## Fork

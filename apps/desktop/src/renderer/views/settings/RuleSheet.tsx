@@ -54,7 +54,7 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
     setProblem(null)
     const rule: NetworkRule = { fromComputer, fromAgent, toAgent, access }
     try {
-      await network.setRules(store, net.id, first ? [rule, ...net.rules] : [...net.rules, rule])
+      await network.setRules(store, net, first ? [rule, ...net.rules] : [...net.rules, rule])
       dismiss()
     } catch (e) {
       const problem = errorText(e)

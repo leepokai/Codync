@@ -4,7 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
-import com.codync.android.core.Login
+import com.codync.android.core.ThreadSetup
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -41,7 +41,7 @@ internal fun workKey(botId: String) = "work:$botId"
 private const val THREAD_START_MILLIS = 10_000L
 
 /**
- * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings, or with none on [setup]; a failure
+ * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings but what [setup] changes, or with none on [setup]; a failure
  * goes to [failed], where it was written. Its task arrives through sync: once it has a thread, [done] gets its thread
  * chat; one with none by then (it waits behind others, or never came) opens its bot's details, and [done] gets null.
  */
@@ -70,16 +70,18 @@ internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObjec
 internal fun startThreadKey(botId: String?) = "startThread:${botId ?: ""}"
 
 /**
- * What a thread without a bot runs on (desktop `ThreadStart`): [login]'s agent, in [home], on [model], asking before
- * anything it does in the agent's Auto mode, as a new bot does.
+ * Switches the model [botId]'s task [taskId] runs on (`setThreadModel`): its thread runs on it from its next turn, its
+ * bot's setup stays, and sync brings its row with it. [done] gets null, or why it didn't take. Not replayed: the next
+ * pick sends its own.
  */
-internal fun plainSetup(login: Login, home: String, model: String?, options: Map<String, String>): JsonObject = buildJsonObject {
-    put("backend", login.backend)
-    put("loginProfile", login.loginProfile.orEmpty())
-    if (home.isNotEmpty()) put("cwd", home)
-    put("model", buildJsonObject {
-        model?.let { put("id", it) }
-        put("options", buildJsonObject { options.forEach { (key, value) -> put(key, value) } })
-    })
-    put("approval", buildJsonObject { put("permission", "ask"); put("mode", "auto") })
-}
+internal fun AppStore.setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, done: (String?) -> Unit) =
+    action(threadModelKey(botId, taskId)) {
+        try {
+            callHost("setThreadModel", buildJsonObject { put("botId", botId); put("taskId", taskId); put("model", model.body()) })
+            done(null)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
+    }
+
+/** Busy while [botId]'s task [taskId] is being switched to another model. */
+internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

@@ -9,6 +9,7 @@ use super::{MAX_BRIEF, MAX_HOPS, MAX_TITLE, MAX_WAITING, dispatch, recall, sourc
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::mcp::ChatOf;
 use crate::store::now_ms;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -45,9 +46,9 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
 }
 
 /// The `chat` server's tools a thread neither lists (`mcp::chat_tools`) nor may call: `send_message` (its last message
-/// is its report), `react` (it answers no chat message), and what changes the bot, its skills or its box. What asks
-/// the user or shares with them goes to the thread's actor, which posts it in the bot's chat.
-pub fn chat_only(name: &str) -> bool {
+/// is its report), `react` (it answers no chat message, but see [`thread_may`]), and what changes the bot, its skills
+/// or its box. What asks the user or shares with them goes to the thread's actor, which posts it in the bot's chat.
+fn chat_only(name: &str) -> bool {
     use crate::chat::{fallbacks, profile, reactions, skills};
     ["send_message", reactions::TOOL, skills::TOOL].contains(&name)
         || TOOLS.contains(&name)
@@ -55,9 +56,15 @@ pub fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Refuses a thread a call to a [`chat_only`] tool.
+/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, a thread's none of the
+/// [`chat_only`] ones but `react` for a group reply thread, which answers its room's messages.
+pub fn thread_may(chat: ChatOf, name: &str) -> bool {
+    chat == ChatOf::Bot || !chat_only(name) || (chat == ChatOf::Room && name == crate::chat::reactions::TOOL)
+}
+
+/// Refuses a thread a call to a tool its `chat` server doesn't list ([`thread_may`]).
 pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
-    if chat_only(name) { refuse_in_thread(hub, bot, name) } else { Ok(()) }
+    if thread_may(ChatOf::of(bot), name) { Ok(()) } else { refuse_in_thread(hub, bot, name) }
 }
 
 pub fn tools() -> Vec<Value> {
@@ -76,7 +83,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "steer_task",
-            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
+            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now (once this turn ends); one that follows another (after) stops following it and starts in a thread of its own; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. A task that still waits comes back with a note saying why. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "The task's id."},
                 "how": {"type": "string", "enum": ["first", "now", "replace", "stop"]},
@@ -337,7 +344,13 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let properties = json!({"how": how, "by": "bot"});
     analytics::capture(hub, Event::WorkSteered, properties.as_object().cloned().unwrap_or_default());
     let status = tasks::load(&hub.store, bot).iter().find(|i| i.id == id).map(|i| i.status);
-    Ok(json!({"taskId": id, "status": status}))
+    let mut answer = json!({"taskId": id, "status": status});
+    if how == Steer::Now
+        && let Some(note) = steer::still_waits(hub, bot, id)
+    {
+        answer["note"] = note.into();
+    }
+    Ok(answer)
 }
 
 fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {

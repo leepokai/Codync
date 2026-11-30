@@ -1,0 +1,54 @@
+# A computer's heading in the bot list: a tap on the right half of its fold chevron, right beside the Workflows button,
+# folds that computer's bots and stays on the list. The button's touch area used to reach over the chevron and open
+# Workflows. Headings show only with several computers, so pair the simulator with the worktree's sandbox and with a
+# second host that has another name (docs/guides/dev-app.md#worktree-sandboxes: a second `codync-host serve --port <p>`
+# with its own CODYNC_HOME, named through `setComputerName`, then `pair` and `access approve`). Keep Group by computer
+# on and the list scrolled to the top. The tap is aimed by point, because the heading reads as a single accessibility
+# element: 71% across is the chevron's right half on iPhones from 402 to 440 points wide.
+# iPhone only, so an Android shard skips it: Android's heading has no Workflows button (the whole row folds).
+#   maestro --device "<simulator udid>" test --include-tags computer-heading apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - computer-heading
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+      # Both computers online: only then does a heading show its Workflows button (the tab bar has one too, so wait for the
+      # headings' "<name>, Online" instead).
+      - extendedWaitUntil:
+          visible:
+            text: ".*, Online"
+            index: 1
+          timeout: 60000
+      # The first computer's heading opens expanded, with its fold chevron and Workflows button. Its state is read above
+      # the second heading, so a fold elsewhere doesn't count (keep the first computer's own sections unfolded).
+      - assertVisible:
+          text: "Expanded"
+          above:
+            text: ".*, Online"
+            index: 1
+      - tapOn:
+          point: "71%,19%"
+      - waitForAnimationToEnd
+      # Still on the bot list (Workflows would show "No workflows yet" or its list), with the first computer folded.
+      - assertVisible:
+          text: "Collapsed"
+          above:
+            text: ".*, Online"
+            index: 1
+      - assertNotVisible: "No workflows yet"
+      - takeScreenshot: computer-heading-folded
+      - tapOn:
+          point: "71%,19%"
+      - waitForAnimationToEnd
+      - assertNotVisible:
+          text: "Collapsed"
+          above:
+            text: ".*, Online"
+            index: 1

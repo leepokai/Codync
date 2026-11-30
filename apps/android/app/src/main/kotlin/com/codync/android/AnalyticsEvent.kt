@@ -200,10 +200,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A tap on a computer's heading in the bot list: what it did (iOS `computerHeadingTapped`). */
+    data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
+        override val properties get() = mapOf("target" to target.json)
+    }
 }
 
 /** One of a property's catalog values, as sent. */
 internal interface CatalogValue { val wire: String }
+
+/** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 
@@ -358,7 +365,7 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"),
 }
 
 internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }

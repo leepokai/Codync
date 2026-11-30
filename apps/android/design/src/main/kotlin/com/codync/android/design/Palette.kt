@@ -40,4 +40,8 @@ object Palette {
     val codeBackground: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x111111)
     val added: Color @Composable @ReadOnlyComposable get() = pair(0x2E7D32, 0x8FD18B)
     val removed: Color @Composable @ReadOnlyComposable get() = pair(0xC62828, 0xF0A7A7)
+    /** A pull request's state, on its symbol only (`PullChip`): GitHub's colors, so it reads at a glance. */
+    val pullOpen: Color @Composable @ReadOnlyComposable get() = pair(0x1F883D, 0x3FB950)
+    val pullMerged: Color @Composable @ReadOnlyComposable get() = pair(0x8250DF, 0xA371F7)
+    val pullClosed: Color @Composable @ReadOnlyComposable get() = pair(0xCF222E, 0xF85149)
 }

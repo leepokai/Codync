@@ -107,10 +107,11 @@ pub enum Cmd {
         deadline: std::time::Instant,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
-    /// The user pressed one of a card's options (`respondDecision`).
+    /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,
         choice: String,
+        by: Option<crate::chat::work::external::StartedBy>,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
     Permission {
@@ -131,6 +132,11 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
+    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// its reply, for the bot's dreaming as its own chat's turns are.
+    Dream(crate::chat::naming::Turn),
+    /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.
+    DreamRecount,
     Shutdown,
 }
 

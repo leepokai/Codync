@@ -1,6 +1,9 @@
 # Event box
 
-Status: **being built**, 2026-11-15, on `feat/background-tasks`. Builds on background tasks as
+Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
+[bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
+went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is
+[bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Builds on background tasks as
 merged in 2.48.0 ([its first design](../archive/background-tasks-plan-2026-11-15.md)): what was "one task, a second
 refused" becomes a queue.
 
@@ -43,7 +46,7 @@ coordinator.
 
 ## The dispatcher
 
-*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, 3 unless changed).
+*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, or Unlimited (`null`) one step past 6 where `hello.unlimitedThreads`; 3 unless changed).
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
@@ -140,7 +143,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 **Settings** (the inspector's Settings tab; the phones' bot settings) gains what Details held: **Instructions** and
 **Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace (with **Threads at once**, a
-1 to 6 stepper), Activity, Connectors, Skills.
+1 to 6 stepper, then Unlimited one step past 6 where `hello.unlimitedThreads`), Activity, Connectors, Skills.
 
 **Cut in** asks with the client's dialog: `Let "<title>" cut in`, `Every thread is busy. Pick the task that gives
 way: its thread closes and the task starts again later.`, one row per working task (title, what it does, how long), `Cancel`.
@@ -151,7 +154,8 @@ part alone when the other is zero); else the last message.
 **The same on every client**: a task whose status the client doesn't know is left out; a waiting task with no
 reason reads `Waiting`; a host that sends no `maxThreads` gets no stepper, and the client counts 3 for whether every
 thread is busy; the Threads section shows only while the bot has a live or waiting task (an idle bot's Details has
-no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered).
+no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered); a `null` `maxThreads`
+is Unlimited: the heading reads `2 / ∞`, with no `Free` rows and no Cut in ([work](../features/work.md)).
 
 **Terminal**: the line over the composer says the same as the capsule; `B` opens the bot's Details page, which lists
 the same sections; on a row `↵` opens the transcript (the terminal's thread view), `X` stops (asks), `F` moves first, `C` cuts in (asks which),
@@ -331,7 +335,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   `docs/upstream-agents/`) were run for the agents installed on the computer. Codex, Hermes, oh-my-pi and OpenCode
   advertise fork and passed, so they fork; Antigravity, Cursor, DeepSeek Harness, Grok Build and pi don't advertise
   it and start from a brief (Grok Build wasn't signed in, so only its `initialize` was read). The spikes ran
-  without Codync's MCP servers: a fork with them attached was not checked for these agents.
+  without Codync's MCP servers: a fork with them attached was not checked for these agents. Since removed: every
+  thread now starts from a brief ([no fork](bots-projects-threads.md#no-fork)).
 - [x] **11. Talking to a thread** ([below](#stage-11-talking-to-a-thread)), on the host and the four clients: the
   host and the terminal ([as built](#as-built-host-and-terminal-stage-11)), then the iPhone, Android and desktop
   thread views, the where line and the git state in Settings

@@ -1,6 +1,6 @@
 # Learning from DeepSeek's Super-agent
 
-Status: building (2026-11-21), branch `feat/superagent-lessons`. Sources: DeepSeek Harness, "Exploring Super-agent
+Status: built on `dev` (2026-11-30), except [§2](#2-the-chat-hands-work-on), which the [spike](#spike) left unbuilt, and §4, built and then reverted. Sources: DeepSeek Harness, "Exploring Super-agent
 Design" (2026-10-31; English translation at offloop.org/learn/exploring-deepseek-super-agent-design) and its research
 prototype `deepseek-ai/dsh-superagent-prototype` (`docs/003-execution.md` for worker slots). Comparison page:
 https://claude.ai/artifact/987JgRa2UKyn26UoVrBCwz
@@ -12,10 +12,10 @@ a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. 
 | # | Lesson | Super-agent | Codync before | Codync now |
 |---|---|---|---|---|
 | 1 | Watchdog | An external control loop judges whether Workers make progress or drift | An hourly look at whether a thread's process is still there | Three layers, below |
-| 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the chat to hand work on | While the box holds work, the chat's own edits and commands are refused and it is told to hand them on |
+| 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the chat to hand work on | Unchanged: not built ([§2](#2-the-chat-hands-work-on)); the spike found a refusal reaches the user as a question or a card, not a task |
 | 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The chat could only replace a working task (its session closes) or queue more | `tell_task`: the chat passes words to a working thread, at its next step |
-| 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | It gives its seat up; at most one thread past the ceiling |
-| 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time; ended tasks are kept 30 days |
+| 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | Reverted in 2.55.0: it lent its seat, and the answer took the bot one past `maxThreads` ("6 working; at most 5"), which users read as a broken limit. It keeps its seat again |
+| 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time, over the last 30 days; ended threads are kept until the computer's Delete old threads |
 
 A sixth came from the same idea (the Router and the Workers needn't be one model): **Advisor mode**, below.
 
@@ -62,31 +62,32 @@ again as the chat's, never as the user's. Refused for an ended task, a routine's
 
 ## 4. Seats
 
-`dispatch::free_seats`: a working task whose thread waits on the user (its runtime `needsInput`) takes no seat, but every
-live thread counts toward a hard bound of `maxThreads + 1`, so only one seat is ever lent. A thread that starts to
-wait on the user looks the box over again (`Work::seat_freed`). Each task row carries `seat` on the wire (the one
-waiting task that lent its seat says `false`); clients show `in use / maxThreads`, Free rows and Cut in from it
-(older hosts: every live task takes one). Near the usage limit a waiting thread still counts as running. Where the
-next thread gets no worktree (no repository, Worktree per thread off, the bot's own folder) it shares the waiting one's
-folder, even at `maxThreads` 1, which the manual says ([working folders](../../web/content/docs/working-folders.mdx)).
+Built, then reverted in 2.55.0. A working task whose thread waited on the user (its runtime `needsInput`) took no seat,
+under a hard bound of `maxThreads + 1`, so only one seat was ever lent. Users read the answered card's "6 working; at
+most 5 run at once" as a broken limit, so such a thread keeps its seat again (`tasks::in_seats`) and nothing the
+dispatcher starts goes past `maxThreads` ([the dispatcher](../features/work.md#the-dispatcher)). Each task row still
+carries `seat` on the wire; clients show `in use / maxThreads`, Free rows and Cut in from it (older hosts: every live
+task takes one, or the one that lent its seat says `false`).
 
 ## 5. `recall_task`
 
 `recall_task {task?, query?, before?}`: with `task`, its brief, the user's words and notes, its full result, the ids
 it relates to (`after`, what follows it, its thread) and a page of its thread's steps (`before`: an entry id for the
 page before); with `query`, the tasks of the last 30 days whose title, brief or result has it. Read only, so allowed
-under a network ceiling. Ended tasks stay 30 days (at most 200 a bot); a thread and its transcript still go after 7.
-Built: at host start a task ended over a week ago leaves the box (which the wire and every change read whole) for kv
-`work-past.<bot>`, which only `recall_task` reads; `work_recalled` counts its use.
+under a network ceiling. It reads the last 30 days (at most 200 ended tasks a bot, `tasks::PAST_MS`, `PAST_MOST`)
+and never the user's own threads. Built: a task ended over a week ago leaves the box (which the wire and every change
+read whole) for the archive (`work/archive.rs`), which `recall_task` reads too (`archive::recent`); the archive and
+its threads are kept until the computer's `threadKeepDays` ([older threads](../features/work.md#older-threads)).
+`work_recalled` counts its use.
 
 ## 6. Advisor mode
 
 Bot settings → Agent → Advisor mode: the bot's threads run on an agent of their own, with their own fallbacks, while
 the chat stays on the bot's agent (a strong model that plans and routes, a cheaper or faster one that does the work, or
 another vendor's). `BotConfig.thread_agent` (none: off) and `thread_fallbacks`; `agent::fallback::threads` is the bot
-as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). A thread
-starts as a fork of the chat's session only on the chat's own agent and login (a model of its own is fine); on
-another it starts from a brief that tells it the chat. A thread keeps the agent it started on: a change of the chain
+as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). Every
+thread starts in a new session from its brief, on whichever agent ([no fork](bots-projects-threads.md#no-fork); as
+first built, one on the chat's own agent and login forked the chat's session). A thread keeps the agent it started on: a change of the chain
 reaches running threads whose first agent it is. Routine runs and other bots' requests are threads too, so they run
 on the threads' agent. Usage, rests and login profiles count both chains. `bot_updated` says `advisorMode`.
 

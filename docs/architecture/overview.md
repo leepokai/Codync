@@ -63,7 +63,7 @@ When a client needs data or behavior the host doesn't offer, add a host method o
 
 A relay link whose channel is busy (still sending a long catch-up) waits for room instead of closing; only one that stays unread for `LINK_STALL` closes (4008), and the device reconnects from its cursor.
 
-`agent/bot/` serializes each bot's turns and owns its ACP process. Its chat and group turns use its main session; each routine run has one of its own. Group turns are queued on member bots; the group itself has no harness. See [groups and replies](../features/groups-and-replies.md), [collaboration](../features/bot-collaboration.md) and [context/memory](../features/context-and-memory.md).
+`agent/bot/` serializes each bot's turns and owns its ACP process. Its chat turns use its main session. Work away from the chat runs in threads, each a bot row with its own actor, agent process and session: the threads that take the tasks of the bot's event box (its own work, routine runs, other bots' requests, threads the user or an outside app starts; `chat/work/`), and a reply thread per member and group (`chat/group/thread.rs`); the group itself has no harness. A bot with computer use or Manage the team still runs its routines in its chat, each run in a session of its own, unless the routine names a folder. How these fit together: [bots, threads and work](conversation-runtime.md#bots-threads-and-work). See [groups and replies](../features/groups-and-replies.md), [collaboration](../features/bot-collaboration.md) and [context/memory](../features/context-and-memory.md).
 
 ## Client state and routing
 

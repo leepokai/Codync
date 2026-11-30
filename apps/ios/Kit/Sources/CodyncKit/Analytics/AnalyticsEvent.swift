@@ -78,6 +78,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
+    case computerHeadingTapped(ComputerHeadingTarget)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
     case shareSent(ShareSent)
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
@@ -101,7 +103,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
-             whatsNewFilm = "whats_new_film", docs
+             whatsNewFilm = "whats_new_film", docs, pullRequest = "pull_request"
     }
     public enum ImageAction: String, Sendable { case zoom, copyImage = "copy_image", copyName = "copy_name", download }
     /// Where it was done: inside the full-size viewer, or from a picture's menu in a chat while the viewer is closed.
@@ -136,6 +138,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             self.recent = recent
         }
     }
+    public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
@@ -297,6 +300,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .computerHeadingTapped: "computer_heading_tapped"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
         }
@@ -316,6 +320,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found): return ["found": .bool(found)]
+        case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
             var p: [String: Analytics.Value] = ["action": .string(action.rawValue), "from": .string(from.rawValue)]

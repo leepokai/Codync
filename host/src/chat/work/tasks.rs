@@ -143,6 +143,22 @@ pub struct Model {
     pub options: BTreeMap<String, String>,
 }
 
+/// The longest model id or setting the host takes from a client.
+pub(super) const MAX_MODEL_TEXT: usize = 200;
+
+impl Model {
+    /// Whether a client's model is one to take: its id and settings are short words.
+    pub(super) fn check(&self) -> Result<()> {
+        let long = |text: &str| text.len() > MAX_MODEL_TEXT;
+        ensure!(
+            !self.id.as_deref().is_some_and(long)
+                && !self.options.iter().any(|(k, v)| k.is_empty() || long(k) || long(v)),
+            "a model's id and settings are short words"
+        );
+        Ok(())
+    }
+}
+
 /// How its requests are approved (`BotConfig::permission`, `mode`).
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct Approval {
@@ -288,6 +304,13 @@ pub(super) struct Task {
     /// gets a copy of each as it starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Value>,
+    /// The outside app that started it over MCP (`external`), for a thread of the user's: its turns run at the level
+    /// the app was given, and its words are the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<super::external::StartedBy>,
+    /// The pull request its thread is tied to, as last looked up (`pull`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<super::pull::Pull>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -371,6 +394,8 @@ impl Task {
             told: Vec::new(),
             said: None,
             files: Vec::new(),
+            started_by: None,
+            pull: None,
         }
     }
 
@@ -440,6 +465,45 @@ pub(super) fn last(tasks: &[Task]) -> i64 {
 /// How many of `tasks` a thread works on.
 pub(super) fn working(tasks: &[Task]) -> usize {
     tasks.iter().filter(|i| i.status == Status::Working).count()
+}
+
+/// Why more of a bot's work than its `maxThreads` takes seats (`work_over_ceiling`'s `cause`).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum OverCeiling {
+    /// The user wrote to a thread that had ended: it works again at once.
+    Reopened,
+    /// The dispatcher started work past the ceiling: a bug.
+    Dispatch,
+}
+
+impl OverCeiling {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Reopened => "reopened",
+            Self::Dispatch => "dispatch",
+        }
+    }
+}
+
+/// How many more than `most` work in `in_seats` seats, if more do (never with no ceiling).
+pub(super) fn over_ceiling(in_seats: usize, most: Option<u8>) -> Option<usize> {
+    in_seats.checked_sub(usize::from(most?)).filter(|over| *over > 0)
+}
+
+/// Counts `work_over_ceiling`: `over` more of a bot's work than its `maxThreads` takes seats, for `cause`.
+pub(super) fn note_over_ceiling(hub: &Hub, over: usize, cause: OverCeiling) {
+    let properties = json!({"cause": cause.as_str(), "over": over});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::WorkOverCeiling,
+        properties.as_object().cloned().unwrap_or_default(),
+    );
+}
+
+/// The working tasks of `tasks` that take one of the bot's seats under `maxThreads`: all but threads the user started.
+/// One whose thread waits on the user (a card, a sign-in) keeps its seat.
+pub(super) fn in_seats(tasks: &[Task]) -> usize {
+    tasks.iter().filter(|i| i.status == Status::Working && i.source.seated()).count()
 }
 
 /// The task `id`.
@@ -528,8 +592,6 @@ fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
 /// The bot's `work` on the wire.
 pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let shown = shown(hub, cfg);
-    // The one seat a thread waiting on the user lends: past it, one more waiting gives nothing (`dispatch::free_seats`).
-    let mut lent = false;
     // Each thread: where it works (a worktree's folder, or the bot's as it was when the thread began) and on what agent.
     let threads: HashMap<String, BotConfig> = if shown.is_empty() {
         HashMap::new()
@@ -540,20 +602,21 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         shown
             .into_iter()
             .map(|Shown { task, status, activity, wait, background }| {
-                // It takes one of the bot's seats.
-                let seat = task.source.seated()
-                    && match status {
-                        Status::Working => true,
-                        Status::NeedsYou => std::mem::replace(&mut lent, true),
-                        _ => false,
-                    };
+                // It takes one of the bot's seats, waiting on the user too.
+                let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
-                // A task waiting for its thread already knows the agent that thread will start on.
-                let runs_on = thread.map_or_else(
-                    || task.setup.over(&crate::agent::fallback::threads(cfg)).backend,
-                    |t| agent_of(&hub.store, t),
-                );
+                let planned;
+                let (runs_on, model) = if let Some(thread) = thread {
+                    runs(&hub.store, thread)
+                } else {
+                    // A task waiting for its thread already knows the agent and model that thread will start on.
+                    planned = task.setup.over(&crate::agent::fallback::threads(cfg));
+                    (planned.backend.clone(), Some(&planned))
+                };
                 let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
+                if let Some(on) = model {
+                    put_model(&mut row, on);
+                }
                 if !background.is_empty() {
                     row["background"] = json!(background);
                 }
@@ -563,10 +626,21 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     )
 }
 
+/// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model `on` runs with its
+/// settings, and the login of its agent (left out for the default one).
+pub(super) fn put_model(row: &mut Value, on: &BotConfig) {
+    row["model"] = json!({"id": on.model, "options": on.model_options});
+    if let Some(profile) = &on.login_profile {
+        row["loginProfile"] = profile.clone().into();
+    }
+}
+
 /// The agent `thread` runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
-/// its own.
-pub(super) fn agent_of(store: &Store, thread: &BotConfig) -> String {
-    crate::agent::fallback::effective(thread, crate::agent::bot::kept_step(store, thread)).backend
+/// its own. With it the thread whose model its row shows and `setThreadModel` switches: none while it is on a
+/// fallback, whose agent keeps that step's own model (`Cmd::Reconfigure`).
+pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> (String, Option<&'a BotConfig>) {
+    let step = crate::agent::bot::kept_step(store, thread);
+    (crate::agent::fallback::backend(thread, step).to_owned(), (step == 0).then_some(thread))
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent
@@ -609,6 +683,13 @@ pub(super) fn row(
     if let Some(worktree) = task.worktree.as_ref().and_then(Worktree::wire) {
         row["worktree"] = worktree;
     }
+    // The outside app that started it (`external`): every client names it on the thread.
+    if let Some(by) = &task.started_by {
+        row["startedBy"] = json!(by);
+    }
+    if let Some(pull) = &task.pull {
+        row["pr"] = json!(pull);
+    }
     // The agent a thread the user started runs on, where it isn't its bot's (always without a bot).
     if let Some(agent) = &task.setup.backend {
         row["agent"] = agent.clone().into();
@@ -650,8 +731,7 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them, and lends its seat
-/// (`dispatch::free_seats`).
+/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     task.status == Status::Working
         && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsInput)
@@ -710,16 +790,30 @@ pub fn put_working_for_test(store: &Store, bot: &str, thread: &str) {
     store.kv_set(&key(bot), &json!([task]).to_string()).expect("saved");
 }
 
-fn summary(live: &[(Status, &str, &str)], most: u8, whose: &str) -> Option<String> {
+fn summary(live: &[(Status, &str, &str)], most: Option<u8>, whose: &str) -> Option<String> {
     if live.is_empty() {
         return None;
     }
     let count = |wanted: fn(Status) -> bool| live.iter().filter(|(status, ..)| wanted(*status)).count();
+    let working = count(|s| s != Status::Waiting);
+    let ceiling = most.map_or_else(
+        || "no limit on how many run at once (one at a time near the usage limit)".to_owned(),
+        |most| format!("at most {most} run at once, the rest wait their turn"),
+    );
     let mut text = format!(
-        "{whose} work in the background: {} working, {} waiting; at most {most} run at once, the rest wait their turn.",
-        count(|s| s != Status::Waiting),
+        "{whose} work in the background: {working} working, {} waiting; {ceiling}.",
         count(|s| s == Status::Waiting)
     );
+    // Nothing new starts past the ceiling, but the user may write to a thread that ended, or lower the ceiling.
+    if let Some(most) = most
+        && let Some(over) = over_ceiling(working, Some(most))
+    {
+        let _ = write!(
+            text,
+            " {over} more than that work now (the user wrote to a thread that had ended, or lowered the ceiling); \
+             nothing new starts until fewer than {most} work."
+        );
+    }
     for (status, title, id) in live {
         let word = match status {
             Status::Waiting => "waiting",
@@ -866,13 +960,13 @@ mod tests {
 
     #[test]
     fn the_bot_reads_its_box_in_a_few_lines() {
-        assert_eq!(summary(&[], 3, "Your"), None, "an empty box says nothing");
+        assert_eq!(summary(&[], Some(3), "Your"), None, "an empty box says nothing");
         let live = [
             (Status::Working, "Fix login", "i1"),
             (Status::NeedsYou, "Run the suite", "i2"),
             (Status::Waiting, "Docs", "i3"),
         ];
-        let text = summary(&live, 2, "Your");
+        let text = summary(&live, Some(2), "Your");
         assert_eq!(
             text.as_deref(),
             Some(
@@ -881,11 +975,46 @@ mod tests {
                  - needs the user (its card in the chat): \"Run the suite\" (i2)\n- waiting: \"Docs\" (i3)"
             )
         );
-        let about = summary(&live[..1], 1, "Its").expect("lines");
+        // Over the ceiling (a thread the user wrote to after it ended, or a lowered ceiling): the line says so.
+        let over = summary(&live, Some(1), "Your").expect("lines");
+        assert!(
+            over.starts_with(
+                "Your work in the background: 2 working, 1 waiting; at most 1 run at once, the rest wait their turn. 1 \
+                 more than that work now (the user wrote to a thread that had ended, or lowered the ceiling)"
+            ),
+            "{over}"
+        );
+        let about = summary(&live[..1], Some(1), "Its").expect("lines");
         assert!(
             about.starts_with("Its work in the background: 1 working, 0 waiting; at most 1 run at once"),
             "{about}"
         );
+        let unlimited = summary(&live[..1], None, "Its").expect("lines");
+        assert!(
+            unlimited.contains("; no limit on how many run at once (one at a time near the usage limit).\n"),
+            "{unlimited}"
+        );
+    }
+
+    #[test]
+    fn a_threads_pull_request_is_kept_with_its_task_and_shown_in_its_row() {
+        let task: Task = serde_json::from_value(json!({
+            "id": "i", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0, "thread": "thread-1",
+            "pull": {"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"},
+        }))
+        .expect("a task");
+        let saved = serde_json::to_value(&task).expect("saved");
+        assert_eq!(saved["pull"]["state"], "merged", "it outlives the host");
+        let shown = row(task, Status::Done, "", None, false, None, None);
+        assert_eq!(
+            shown["pr"],
+            json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"})
+        );
+        let none: Task = serde_json::from_value(json!({
+            "id": "j", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0,
+        }))
+        .expect("a task from before pull requests");
+        assert!(row(none, Status::Done, "", None, false, None, None).get("pr").is_none());
     }
 
     #[test]
@@ -998,9 +1127,20 @@ mod tests {
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         let runs_on = || wire(&hub, &cfg)[0]["runsOn"].clone();
         assert_eq!(runs_on(), "claude", "its own agent");
+        let row = wire(&hub, &cfg)[0].clone();
+        assert_eq!(
+            (row["model"]["id"].as_str(), row.get("loginProfile")),
+            (Some("opus"), None),
+            "on its default login"
+        );
+        thread.login_profile = Some("work".into());
+        hub.store.save_bot(&thread).expect("saved");
+        assert_eq!(wire(&hub, &cfg)[0]["loginProfile"], "work", "the login its model panel lists the models of");
         // On its fallback, as the actor keeps it: still so once the thread's actor and its runtime are gone.
         hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::login(&thread, 1)).expect("saved");
         assert_eq!(runs_on(), "codex", "the fallback it switched to");
+        let row = wire(&hub, &cfg)[0].clone();
+        assert!(row.get("model").is_none() && row.get("loginProfile").is_none(), "that step keeps its own model");
         // Waiting for a seat, without a thread yet: the agent its thread will start on, in Advisor mode the threads'.
         cfg.thread_agent = Some(crate::store::Fallback { backend: "gemini".into(), ..Default::default() });
         let tasks = json!([{"id": "w", "title": "w", "brief": "x", "status": "waiting", "order": 1, "createdAt": 1}]);
@@ -1041,7 +1181,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_thread_waiting_on_the_user_lends_its_seat() {
+    fn a_thread_waiting_on_the_user_keeps_its_seat_on_the_wire() {
         let hub = crate::chat::calls::context::tests::hub();
         let cfg = crate::chat::calls::context::tests::bot("b-seat", "Mika", "/tmp");
         hub.store.save_bot(&cfg).expect("saved");
@@ -1049,21 +1189,15 @@ mod tests {
             json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": at,
                 "startedAt": at, "thread": format!("thread-{id}")})
         };
-        let tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        let mut tasks = json!([task("a", 1), task("b", 2), task("c", 3)]);
+        tasks[2]["source"] = json!({"kind": "user"});
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         let seats =
             || -> Vec<Value> { wire(&hub, &cfg).as_array().expect("rows").iter().map(|r| r["seat"].clone()).collect() };
-        assert_eq!(seats(), [true, true, true]);
         hub.set_runtime("thread-a", |r| r.status = BotStatus::NeedsInput);
         hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsInput);
-        assert_eq!(seats(), [false, true, true], "one seat is lent, as the dispatcher counts it");
-
-        let mut tasks = tasks;
-        tasks[2]["source"] = json!({"kind": "user"});
-        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsInput);
-        hub.set_runtime("thread-a", |r| r.status = BotStatus::Working);
-        assert_eq!(seats(), [true, false, false], "the user's thread takes no seat and leaves the lent one to b");
+        assert_eq!(seats(), [true, true, false], "as the dispatcher counts them; the user's thread takes none");
     }
 
     #[test]

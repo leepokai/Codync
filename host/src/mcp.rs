@@ -51,21 +51,39 @@ act on a control by its element_token, then look again. Use pixel coordinates on
 Never type a password yourself: use type_login with a saved login (request_login asks the user for one). \
 Don't approve payments: ask the user to do that from their phone.";
 
+/// An outside app's token for the `codync` server (`codync-host mcp network --token`), sent with each of its calls.
+static APP_TOKEN: OnceLock<String> = OnceLock::new();
+
+/// Serves the `codync` server for a session on this computer, with an outside app's `token` when it has one.
+pub async fn serve_network(port: u16, token: Option<String>) -> Result<()> {
+    if let Some(token) = token.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) {
+        // Set once, as the process starts: there is no earlier value to keep.
+        let _ = APP_TOKEN.set(token);
+    }
+    serve(String::new(), port, Server::Network).await
+}
+
 /// Serves MCP on stdio until the agent closes it.
 pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     let token = std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default();
     let token: Arc<str> = token.trim().into();
     let bot: Arc<str> = bot.into();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    // Requests run side by side (a manage approval can take minutes); their replies share stdout.
-    let (replies, mut outbox) = mpsc::unbounded_channel::<Value>();
+    // Requests run side by side (a manage approval can take minutes); their replies share stdout. A read of the
+    // session's mailbox is acknowledged once its reply is written (`Ack`), so mail a dead agent never got comes back.
+    let (replies, mut outbox) = mpsc::unbounded_channel::<(Value, Option<Ack>)>();
+    let writer_token = token.clone();
     tokio::spawn(async move {
         let mut out = tokio::io::stdout();
-        while let Some(msg) = outbox.recv().await {
+        while let Some((msg, ack)) = outbox.recv().await {
             let mut line = serde_json::to_vec(&msg)?;
             line.push(b'\n');
             out.write_all(&line).await?;
             out.flush().await?;
+            if let Some(Ack { params, body }) = ack {
+                let token = writer_token.clone();
+                tokio::spawn(async move { send(port, &token, Server::Network, &params, body).await });
+            }
         }
         anyhow::Ok(())
     });
@@ -80,8 +98,8 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync-workflows", crate::workflows::INSTRUCTIONS.to_owned(), crate::workflows::tool_list())
         }
         Server::Chat => {
-            let thread = crate::store::is_thread_id(&bot);
-            ("codync-chat", crate::chat::outbox::instructions(thread), chat_tools(thread))
+            let chat = ChatOf::of(&bot);
+            ("codync-chat", crate::chat::outbox::instructions(chat != ChatOf::Bot), chat_tools(chat))
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -122,29 +140,33 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     if first && matches!(server, Server::Network) && push::wanted(&agent, |k| std::env::var_os(k)) {
                         tokio::spawn(push::run(port));
                     }
-                    Ok(json!({
+                    let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")},
                         "instructions": instructions,
-                    }))
+                    });
+                    Ok((info, None))
                 }
-                "ping" => Ok(json!({})),
-                "tools/list" => Ok(match server {
-                    Server::Computer => computer_tools(port, &token).await,
-                    _ => json!({"tools": available_tools}),
-                }),
+                "ping" => Ok((json!({}), None)),
+                "tools/list" => Ok((
+                    match server {
+                        Server::Computer => computer_tools(port, &token).await,
+                        _ => json!({"tools": available_tools}),
+                    },
+                    None,
+                )),
                 "tools/call" => Ok(match server {
                     Server::Network => {
                         network_call(port, &token, client.get().map_or("", String::as_str), params).await
                     }
-                    _ => call(port, &token, &bot, params, server).await,
+                    _ => (call(port, &token, &bot, params, server).await, None),
                 }),
                 method => Err(json!({"code": -32601, "message": format!("unknown method {method}")})),
             };
             let _ = replies.send(match reply {
-                Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                Err(error) => json!({"jsonrpc": "2.0", "id": id, "error": error}),
+                Ok((result, ack)) => (json!({"jsonrpc": "2.0", "id": id, "result": result}), ack),
+                Err(error) => (json!({"jsonrpc": "2.0", "id": id, "error": error}), None),
             });
         });
         running.insert(key, request.abort_handle());
@@ -153,9 +175,31 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     Ok(())
 }
 
-/// The `chat` server's tools, from each part of the host that answers them; a thread's (`thread`) without
-/// `work::chat_only`'s, with `ask_chat`.
-pub(crate) fn chat_tools(thread: bool) -> Value {
+/// Whose `chat` server it is, for what it lists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ChatOf {
+    Bot,
+    /// A thread of the bot's box.
+    Thread,
+    /// A group reply thread (`chat::group::thread`): a thread that answers a room, so it reacts there.
+    Room,
+}
+
+impl ChatOf {
+    pub(crate) fn of(bot: &str) -> Self {
+        if crate::store::is_room_id(bot) {
+            Self::Room
+        } else if crate::store::is_thread_id(bot) {
+            Self::Thread
+        } else {
+            Self::Bot
+        }
+    }
+}
+
+/// The `chat` server's tools, from each part of the host that answers them: a bot's all of them; a thread's only
+/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`.
+pub(crate) fn chat_tools(chat: ChatOf) -> Value {
     let mut tools = crate::chat::outbox::tools();
     if let Some(list) = tools.as_array_mut() {
         list.extend(crate::chat::artifacts::tools());
@@ -165,8 +209,8 @@ pub(crate) fn chat_tools(thread: bool) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
-        if thread {
-            list.retain(|tool| !crate::chat::work::chat_only(tool["name"].as_str().unwrap_or_default()));
+        list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
+        if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
         }
     }
@@ -188,14 +232,21 @@ async fn computer_tools(port: u16, token: &str) -> Value {
     }
 }
 
+/// The call that acknowledges a read of the session's mailbox, made once its result was written.
+struct Ack {
+    params: Value,
+    body: Value,
+}
+
 /// A `network` tool call: the host learns which session calls (`network::sessions`). A Codync bot's
 /// agent that loads the user's own `codync` server gets nothing from it: the bot has its team tools.
-async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> Value {
+/// A read of its mailbox comes with the call that acknowledges it.
+async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> (Value, Option<Ack>) {
     // This server's process, with a nonce so a reused pid never takes over another's session.
     static PROCESS: LazyLock<String> =
         LazyLock::new(|| format!("{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
     if let Some(refusal) = refuse_bot(std::env::var_os(BOT_ENV)) {
-        return refusal;
+        return (refusal, None);
     }
     let kind = codync_network::AgentKind::of_mcp_client(client);
     let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
@@ -209,7 +260,24 @@ async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> V
         process: PROCESS.clone(),
         cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
     };
-    send(port, token, Server::Network, params, json!({"agent": caller})).await
+    let mut body = json!({"agent": caller});
+    if let Some(app) = APP_TOKEN.get() {
+        body["mcpToken"] = app.as_str().into();
+    }
+    let result = send(port, token, Server::Network, params, body.clone()).await;
+    let reads = params["name"] == "check_inbox" || params["name"] == "read_replies";
+    let cursor = reads.then(|| read_cursor(&result)).flatten();
+    let ack = cursor.map(|cursor| Ack {
+        params: json!({"name": crate::chat::team::mailbox::ACK_TOOL, "arguments": {"cursor": cursor}}),
+        body,
+    });
+    (result, ack)
+}
+
+/// The `cursor` of a read's result, as `send` wrote it for the agent.
+fn read_cursor(result: &Value) -> Option<String> {
+    let text = result["content"][0]["text"].as_str()?;
+    serde_json::from_str::<Value>(text).ok()?["cursor"].as_str().map(str::to_owned)
 }
 
 /// The network server's answer to an agent the host runs for a bot (`BOT_ENV` set): nothing.
@@ -259,8 +327,12 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Manage => ("manageCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
-        // A session may wait for its mail.
-        Server::Network if params["name"] == "check_inbox" => ("agentCall", WAIT_REPLY),
+        // A session may wait for its mail, or on a thread.
+        Server::Network if params["name"] == "check_inbox" || params["name"] == "thread_wait" => {
+            ("agentCall", WAIT_REPLY)
+        }
+        // Listing an agent's models starts it.
+        Server::Network if params["name"] == "worker_capabilities" => ("agentCall", Duration::from_mins(2)),
         // The first listing may wait for the other computers.
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
@@ -343,11 +415,11 @@ mod tests {
 
     #[test]
     fn a_threads_chat_server_lists_only_what_a_thread_may_call() {
-        let names = |thread: bool| -> Vec<String> {
-            let tools = chat_tools(thread);
+        let names = |chat: ChatOf| -> Vec<String> {
+            let tools = chat_tools(chat);
             tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
         };
-        let (chat, thread) = (names(false), names(true));
+        let (chat, thread, room) = (names(ChatOf::Bot), names(ChatOf::Thread), names(ChatOf::Room));
         let kept =
             ["request_decision", "send_file", "publish_artifact", "list_artifacts", "start_dev_server", "ask_chat"];
         for kept in kept {
@@ -361,6 +433,18 @@ mod tests {
         }
         assert!(!told.contains("(pass)"), "{told}");
         assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
+        // A group reply thread reacts in its room, and has no task to ask its bot about.
+        assert!(room.iter().any(|n| n == "react") && !room.iter().any(|n| n == "ask_chat" || n == "send_message"));
+        assert_eq!(ChatOf::of("thread-room-g.b"), ChatOf::Room);
+    }
+
+    #[test]
+    fn a_reads_cursor_is_found_in_the_result_written_for_the_agent() {
+        let read = json!({"cursor": "c1", "count": 1, "letters": "…", "you": "api-claude"});
+        let written = json!({"content": [{"type": "text", "text": read.to_string()}]});
+        assert_eq!(read_cursor(&written).as_deref(), Some("c1"));
+        let none = json!({"content": [{"type": "text", "text": "No letters."}]});
+        assert_eq!(read_cursor(&none), None);
     }
 
     #[test]

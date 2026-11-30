@@ -54,7 +54,12 @@ impl Hub {
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);
-        crate::network::publish(self);
+        if !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread() {
+            crate::access::set_open_to_cloud(&self.store, &cfg.id, false)?;
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         if !cfg.is_group() {
             self.spawn_bot(cfg.clone());
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
@@ -94,7 +99,16 @@ impl Hub {
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
-        crate::network::publish(self);
+        if let Some(open) = patch["reachableByAssistants"].as_bool() {
+            crate::access::set_open_to_cloud(&self.store, &id, open)?;
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
+        // A bot taken out of a group loses its reply thread there.
+        for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
+            crate::chat::group::thread::forget(self, &id, gone);
+        }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
                 crate::chat::memory::changed(self, Some(&id));
@@ -110,6 +124,7 @@ impl Hub {
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }
+            crate::chat::group::thread::follow(self, &cfg);
             self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
         }
         self.emit_bot(&id);
@@ -118,12 +133,20 @@ impl Hub {
     }
 
     pub fn delete_bot(&self, id: &str) -> Result<()> {
-        // Its threads go first: they are the bot's own work. Its box goes below.
+        // Its threads go first: they are the bot's own work. Its box goes below. A group's members lose their reply
+        // threads there; a member's go as it leaves its groups (`leave_groups`).
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
         }
+        if let Some(group) = self.store.bot(id)?.filter(|row| row.config.is_group()) {
+            for member in &group.config.members {
+                crate::chat::group::thread::forget(self, id, member);
+            }
+        }
         self.routines.disable_bot(&self.store, id)?;
         crate::workflows::clear_bot(self, id);
+        let had_rows =
+            !crate::store::is_thread_id(id) && crate::access::forget(&self.store, crate::access::Kind::Cloud, id)?;
         self.end_turn(id);
         self.ceilings.set(id, codync_network::Access::Allow);
         crate::chat::group::stop(self, id);
@@ -141,7 +164,11 @@ impl Hub {
             }
         }
         crate::chat::work::forget(self, id);
-        crate::network::publish(self);
+        if had_rows {
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted.
         let folders =
             [crate::chat::files::root(id), crate::chat::artifacts::root(id), crate::chat::uploads::data_root(id)];

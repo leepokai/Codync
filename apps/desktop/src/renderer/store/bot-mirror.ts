@@ -15,9 +15,11 @@ import {
   withoutRemoved,
 } from '@shared/models'
 import type { NetworkView, RecoveryCode } from '@shared/network'
+import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
 import { HostError, type HostClient, type HostRoute, type HostTransport } from '../client/host-client'
 import type { CloudPlacement } from '../lib/cloud-computer'
 import type { RunDetail, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
+import { readAccessGroups } from '../lib/access-rules'
 import { rosterOrder } from '../lib/computer-roster'
 import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
@@ -25,6 +27,7 @@ import { hostHasSections } from '../lib/roster-sections'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { canLoadHistory } from '@shared/mirror-window'
 import { fromOldBot, fromOldEntry } from '@shared/old-host'
+import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
 import { trNow } from '../lib/l10n.ts'
 import { ThreadTranscripts } from './thread-transcripts'
@@ -106,6 +109,13 @@ export class BotMirror extends Observable {
   cloud: CloudStatus | null = null
   /** This computer's network; null until known, and on hosts without `networkView`. */
   network: NetworkView | null = null
+  /** The computer's installs, running on their own or just ended (`agentSetups`). */
+  agentSetups: AgentSetup[] = []
+  /** The host keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends
+   *  it when its terminal closes. */
+  runsSetups = false
+  /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
+  setupNotices: AgentSetup[] = []
   /** A new network's recovery code until the user says they saved it: the host keeps it nowhere. */
   recoveryCode: RecoveryCode | null = null
   historyComplete = new Set<string>()
@@ -462,8 +472,34 @@ export class BotMirror extends Observable {
     }
   }
 
+  /** Where the installs stand now; answers whether one of them just finished, so the agent list is read again. */
+  protected applyAgentSetups(next: AgentSetup[]): boolean {
+    const noticed = changedToNotice(this.agentSetups, next)
+    const kept = this.setupNotices.filter((n) => next.some((s) => s.term === n.term && s.state === n.state))
+    this.setupNotices = [...kept.filter((n) => !noticed.some((s) => s.term === n.term)), ...noticed]
+    this.agentSetups = next
+    this.changed()
+    return noticed.some((s) => s.state === 'done' || s.state === 'failed')
+  }
+
+  /** The installs as a new stream finds them: no news, and a notice whose run moved on while away goes. */
+  protected resyncAgentSetups(next: AgentSetup[]) {
+    this.setupNotices = this.setupNotices.filter((n) => next.some((s) => s.term === n.term && s.state === n.state))
+    this.agentSetups = next
+  }
+
+  /** An install ended: what is on the computer changed. */
+  protected setupFinished() {}
+
+  /** The user saw how install `term` went (opened it, or put the notice away). */
+  dismissSetupNotice(term: string) {
+    this.setupNotices = this.setupNotices.filter((n) => n.term !== term)
+    this.changed()
+  }
+
+  /** The view as the host sends it, its access rules read once here (`readAccessGroups`). */
   setNetwork(network: NetworkView | null) {
-    this.network = network
+    this.network = network?.accessRules === undefined ? network : { ...network, accessRules: readAccessGroups(network.accessRules) }
     this.changed()
   }
 
@@ -512,7 +548,8 @@ export class BotMirror extends Observable {
       kept.push(...list.filter((e) => !e.id.startsWith('local-')).slice(-200))
       kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
     }
-    const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => bot)
+    // In the host's shape, since loading reads the cache as the host's bots.
+    const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => ({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads) }))
     // Saved partway through a refetch, the cache says so: the next launch begins it again.
     const stamp = this.refetched ? '' : this.cacheStamp ?? ''
     const cache = { stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept }

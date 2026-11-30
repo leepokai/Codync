@@ -13,8 +13,14 @@ The host records each exchange as one notice in both chats. Every client shows i
 When this computer is in a network with the user's other computers, `list_bots` also lists their bots (ids
 `name@computer`) and `message_bot` reaches them: the request travels as a letter, runs in that bot's chat on its
 computer, and the reply comes back as the same reply turn. `list_bots` takes `query`, `computer`, `online`, `kind`
-(`codync`, `claude-code`, `codex`, `terminal`, `other`), `limit` and `cursor`. Notices for such an exchange carry
+(`codync`, `claude-code`, `codex`, `terminal`, `cloud`, `other`), `limit` and `cursor`. Notices for such an exchange carry
 `botMessage.peerName`. Setup, roles and limits: [codync-network](codync-network.md).
+
+`list_bots` also lists the account's cloud assistants (`chatgpt@cloud`, kind `cloud`). `message_bot` to one leaves a
+letter in its mailbox on this computer (never crossing to other computers), and its answer comes back as the same
+reply turn. A bare name resolves to a bot here, then a session here, then a cloud assistant here, and only then to a
+bot on another computer; `x@cloud` and `name@computer` are never ambiguous:
+[mailboxes](cloud-assistants.md#mailboxes).
 
 ## Notice data
 
@@ -60,7 +66,7 @@ history paging is unaffected.
 - The reply then reaches the sender's queue as a turn of its own in its main chat (`[Codync: Owen replied to your message_bot request <id> ("<request>").]`, quoting the first 1,000 bytes of the request, since the session taking the reply, the main one, may not be the one that sent it: a routine run's, or one replaced by a new session). Replies that arrive while the sender is busy are taken together in one turn. That turn's final reply is an ordinary message to you, with the usual "done" push; the request turn itself sends no push. A failed request comes back the same way (`couldn't finish …`), so the sender can tell you.
 - A reply turn isn't the user speaking: memory doesn't take it as your words. If the sender wants another bot to have the answer, it messages that bot.
 - The recipient uses its own folder, tools, memory and permission policy. Permission cards appear in its chat (a thread's, with the task's line). The sender's transcript is not copied; only the request is passed. Requests are not treated as user facts by the memory keeper.
-- In a group room turn `message_bot` is refused: the reply would land in the member's own chat, away from the room. Members @-mention each other there instead ([groups](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grok-bots-design)).
+- A group room turn has no `message_bot` (a member answers there from its reply thread, which gets a thread's tools): the reply would land in the member's own chat, away from the room. Members @-mention each other there instead ([groups](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grok-bots-design)).
 - Native Claude Code/Codex subagents remain managed by the harness. Codync does not turn them into permanent bots or override their delegation settings.
 
 The team tools add no task scheduler or isolated worktrees. Give bots explicit file ownership when they share a working directory.

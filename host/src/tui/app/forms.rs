@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Toggle, cycle,
-    merge_toggles,
+    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads, Toggle,
+    cycle, merge_toggles,
 };
 use crate::tui::manage::Page;
 
@@ -246,8 +246,10 @@ impl App {
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::MaxThreads if !space => {
-                        let step = |n: u8| if d < 0 { n.saturating_sub(1) } else { n + 1 };
-                        f.max_threads = f.max_threads.map(|n| step(n).clamp(1, MAX_THREADS));
+                        // Unlimited is the step past six, on a host that has it.
+                        let top = MAX_THREADS + u8::from(self.unlimited_threads);
+                        let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
+                        f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
                     Field::Approvals => self.cycle_approval(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
@@ -354,7 +356,7 @@ impl Form {
             "backend": self.backend,
             "loginProfile": self.login_profile,
             "cwd": self.cwd,
-            "maxThreads": self.max_threads,
+            "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
             "permission": if self.auto { "auto" } else { "ask" },
             "mode": self.mode,
@@ -601,6 +603,20 @@ mod tests {
         assert_eq!(f.changes(), json!({"maxThreads": 6}), "six at most");
         let f = press(&mut app, f, [KeyCode::Left; 9]);
         assert_eq!(f.changes(), json!({"maxThreads": 1}), "one at least");
+
+        // A host that has Unlimited: the step past six, sent as null, and back down to six.
+        app.unlimited_threads = true;
+        let f = press(&mut app, f, [KeyCode::Right; 9]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}), "unlimited at most");
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 60)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
+        let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(drawn.contains("‹ Unlimited ›"), "{drawn}");
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor is open") };
+        let f = press(&mut app, f, [KeyCode::Left]);
+        assert_eq!(f.changes(), json!({"maxThreads": 6}));
+        app.unlimited_threads = false;
 
         // A host from before the box: no field to step to, and nothing sent.
         let old = json!({"id": "o", "name": "Old", "backend": "claude"});

@@ -6,7 +6,6 @@ use super::cloud::{self, Approval, Owner, RelayKind};
 use super::pairing_requests::{self, Answer, Question};
 use super::{certificate, crypto};
 use crate::LockExt;
-use crate::chat::team::assistant;
 use crate::hub::Hub;
 use crate::store::{DeviceAccount, Store, now_ms};
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -35,7 +34,7 @@ pub fn joins_account_on_enable(store: &Store) -> bool {
 
 /// Records the account the cloud reports. When it is another one than before (joining one, moving, or leaving),
 /// every device let in for another account goes; joining a first account keeps the phones paired before devices
-/// recorded their account. In an account, phones that paired with no account always go, and a claim being completed
+/// recorded their account, and the old account's cloud assistants go with their mail. In an account, phones that paired with no account always go, and a claim being completed
 /// is over, so it can't outlive the account. The first record after an upgrade only records. The devices go first, so
 /// a failure leaves the old account recorded and the next pull tries again.
 pub fn remember(hub: &Hub, now: Option<&Owner>) -> Result<()> {
@@ -62,6 +61,7 @@ pub fn remember(hub: &Hub, now: Option<&Owner>) -> Result<()> {
         if !gone.is_empty() {
             hub.auth_changed();
         }
+        super::assistants::forget_account(hub)?;
     }
     hub.store.kv_set(OWNER, &saved)?;
     // Phones read the relay address in `hello`, and the relay stays up only in an account.
@@ -77,12 +77,14 @@ pub fn while_unchanged<T>(hub: &Hub, f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// Out of an account, cloud assistants go off and the 6-digit check comes back on: the account this computer
-/// joins next is asked again. A cloud computer Codync runs for its user keeps approving that account's devices: it
-/// is out of the account only until its first claim completes.
+/// Out of an account, cloud assistants go off (none waits aside either) and the 6-digit check comes back on: the
+/// account this computer joins next is asked again. A cloud computer Codync runs for its user keeps approving that
+/// account's devices: it is out of the account only until its first claim completes.
 pub fn out_of_account(hub: &Hub) -> Result<()> {
-    if assistant::enabled(&hub.store) {
-        assistant::set_enabled(hub, false)?;
+    let was_on = crate::access::assistants_on(&hub.store);
+    crate::access::reset_cloud(&hub.store)?;
+    if was_on {
+        crate::access::api::applied(hub);
     }
     if cloud::approval(&hub.store) == Approval::Auto && !super::managed::is_managed(&hub.store) {
         cloud::set_approval(hub, Approval::Code)?;
@@ -341,6 +343,31 @@ mod tests {
         assert!(owner(&hub.store).is_none(), "a private relay has no accounts");
         hub.store.kv_set("cloud_enabled", "false").unwrap();
         assert!(owner(&hub.store).is_none(), "nor does a computer with its cloud off");
+    }
+
+    #[test]
+    fn out_of_an_account_or_in_another_nothing_waits_aside_for_cloud_assistants() {
+        use crate::access::{Row, assistants_on, load, set_assistants};
+        let hub = hub();
+        let allowed = || {
+            crate::access::change(&hub.store, |rows| {
+                rows.push(Row::new("cloud:https://claude.ai/client.json", "*", crate::access::Level::Allow));
+                Ok(())
+            })
+            .unwrap();
+            set_assistants(&hub.store, false).unwrap();
+        };
+        allowed();
+        out_of_account(&hub).unwrap();
+        set_assistants(&hub.store, true).unwrap();
+        let auto_only = |rows: Vec<Row>| rows.iter().all(|r| r.access <= crate::access::Level::Auto);
+        assert!(assistants_on(&hub.store) && auto_only(load(&hub.store)), "the next account starts at Auto");
+        // Moving to another account straight away drops it too.
+        remember(&hub, Some(&account("user_a"))).unwrap();
+        allowed();
+        remember(&hub, Some(&account("user_b"))).unwrap();
+        set_assistants(&hub.store, true).unwrap();
+        assert!(auto_only(load(&hub.store)));
     }
 
     #[test]

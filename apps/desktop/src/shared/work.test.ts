@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { contextLine, contextPercent, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
@@ -488,6 +488,19 @@ test('a thread an outside app started names it, and an older host says nothing',
   assert.equal(mine?.startedBy, 'Laptop agent')
   assert.equal(startedByLine(mine!, (t) => t), 'Started by Laptop agent (MCP)')
   assert.equal(startedByLine(other!, (t) => t), null)
+})
+
+test("a thread's context reads as sent, one without a window or unreadable is left out, and says its tokens", () => {
+  const [a, b, c, d] = normalizeWork([
+    { id: 'a', status: 'done', context: { used: 176000, size: 200000 } },
+    { id: 'b', status: 'done', context: { used: 5, size: 0 } },
+    { id: 'c', status: 'done', context: 'full' },
+    { id: 'd', status: 'done' },
+  ])
+  assert.deepEqual(a?.context, { used: 176000, size: 200000 })
+  assert.equal(contextPercent(a!.context!), 88)
+  assert.equal(contextLine(a!.context!, same), '88% full · 176k of 200k tokens')
+  assert.deepEqual([b, c, d].map((t) => t?.context), [undefined, undefined, undefined])
 })
 
 test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {

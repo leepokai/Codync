@@ -27,6 +27,13 @@ import java.util.Locale
     fun hasNoReading(service: UsageService): Boolean =
         service.shown && providers.none { it.id == service.id && it.logins.any { login -> login.windows.isNotEmpty() } }
 
+    /** The reading of [agent]'s login [profile] (null: its default login), and the agent: what a thread on it may still
+     *  use of its plan (iOS `Usage.login(agent:profile:)`). Null when the host shows no reading for that agent. */
+    fun login(agent: String, profile: String?): Pair<UsageProvider, UsageLogin>? {
+        val provider = providers.firstOrNull { it.id == agent || it.registry == agent } ?: return null
+        return provider.logins.firstOrNull { it.id == profile }?.let { provider to it }
+    }
+
     companion object { fun decode(value: JsonElement): UsageReport = WireJson.decodeFromJsonElement(value) }
 }
 

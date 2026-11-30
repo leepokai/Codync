@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.56.0
 ### zh-Hant
+- Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。
 - 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」：關掉後，接近上限時也會照設定的數量同時跑。
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
@@ -16,12 +17,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 - 很長的訊息現在顯示成簡短的佔位提示，不再整則載入，因此大型對話不會用盡 App 的記憶體；點一下就能開啟這則訊息的前段內容，完整內容仍保留在裝置上。
 ### en-US
-- Tasks waiting near a usage limit now say so, with Start anyway and a settings link.
-- New Threads-at-once setting: slow down near a usage limit, or turn it off.
-- Work no longer waits on a limit Codync cannot read, or one that reset.
-- Effort slider track shows in the model picker, with a haptic tick per level.
-- Opening a bot artifact no longer closes the app on Android 12 and earlier.
-- Very long messages open as a placeholder, so a big chat can't exhaust memory; tap to read its start.
+- Threads: a context ring, Try again, and a … menu with Rename.
+- Tasks near a usage limit now say why, with Start anyway and a settings link.
+- Threads-at-once: slow down near a usage limit, or turn it off.
+- Work never waits on a limit Codync cannot read (offline) or one that reset.
+- Effort slider: a visible track and a haptic tick per level.
+- An artifact opens without closing the app on Android 12 and older.
+- Very long messages open as a placeholder; tap one to read its start.
 
 ## 2.55.0
 ### zh-Hant

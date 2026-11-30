@@ -108,11 +108,14 @@ public struct UsageTicks: View {
     let percent: Double
     let tint: Color
     let height: CGFloat
+    /// The color from 90% on.
+    let full: Color
 
-    public init(percent: Double, tint: Color, height: CGFloat = 16) {
+    public init(percent: Double, tint: Color, height: CGFloat = 16, full: Color = Palette.danger) {
         self.percent = percent
         self.tint = tint
         self.height = height
+        self.full = full
     }
 
     public var body: some View {
@@ -120,7 +123,7 @@ public struct UsageTicks: View {
             let count = max(1, Int(geometry.size.width / 4))
             let value = percent.isFinite ? min(100, max(0, percent)) : 0
             let filled = Int((Double(count) * value / 100).rounded())
-            let color = value >= 90 ? Palette.danger : tint
+            let color = value >= 90 ? full : tint
             HStack(spacing: 1.5) {
                 ForEach(0..<count, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1)

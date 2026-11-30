@@ -24,6 +24,8 @@ public struct ThreadList: View {
     @AppStorage("foldedThreadSections") private var foldedKeys = ""
     @State private var showsAll = false
     @State private var question: WorkQuestion?
+    /// The thread whose new name the rename sheet asks for, from its row's menu.
+    @State private var renaming: ThreadRename?
     /// The thread pushed over the list (one just started there too).
     @Binding var thread: ThreadTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -61,6 +63,7 @@ public struct ThreadList: View {
         // The Bots tab's top edge: the list fades softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .workQuestion($question)
+        .threadRename($renaming)
     }
 
     /// What needs the user, the groups, then the rest.
@@ -204,38 +207,21 @@ public struct ThreadList: View {
         }
     }
 
-    /// Where it goes (its thread, its pull request in the browser, its bot's chat), what its bot's box does with it (as its bot's details offer), what
-    /// can be copied, and Drop last.
+    /// Its thread, its pull request, its bot's chat, what its bot's box does with it, what can be copied, and Drop last
+    /// (`ThreadMenu`).
     private func menu(_ item: ThreadSections<RosterItem>.Item) -> [MenuItem] {
         let (task, bot) = (item.task, item.of.bot)
         guard let store = store(item.of) else { return [] }
-        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
-        let offline = store.isOffline
-        let act = { (action: WorkAction) in
-            store.run(action, on: task, of: bot, ask: { question = $0 }, settings: { openDetails(item.of, .settings) })
-        }
-        var go: [MenuItem] = []
-        if task.thread != nil { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch") { thread = ThreadTarget(of: item.of, task: task) }) }
-        if let pr = task.pr {
-            go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") {
-                openURL.open(pr.url, as: .pullRequest)
-            })
-        }
-        // The box of threads without a bot has no chat of its own.
-        if !bot.plain {
-            go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left") { openChat(item.of, task) })
-        }
-        let inBox = actions.filter { $0 != .drop }.map { action in
-            MenuItem(action.title, icon: action.symbol, destructive: action.destructive, enabled: !offline) { act(action) }
-        }
-        let copy = [MenuItem("Copy title", icon: "doc.on.doc") { Pasteboard.copy(task.title) }]
-            + (task.wherePath.map { path in [MenuItem("Copy folder path", icon: "folder") { Pasteboard.copy(path) }] } ?? [])
-        let drop = actions.contains(.drop) ? [MenuItem("Drop", icon: "xmark", destructive: true, enabled: !offline) { act(.drop) }] : []
-        return [go, inBox, copy, drop].filter { !$0.isEmpty }.enumerated().flatMap { index, part in
-            var part = part
-            if index > 0 { part[0].divider = true }
-            return part
-        }
+        return ThreadMenu(
+            task: task, bot: bot, enabled: !store.isOffline,
+            openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
+            openChat: { openChat(item.of, task) },
+            rename: store.renamesThreads ? { renaming = ThreadRename(store: store, botId: bot.id, task: task) } : nil,
+            openPull: { openURL.open($0.url, as: .pullRequest) },
+            act: { action in
+                store.run(action, on: task, of: bot, ask: { question = $0 }, settings: { openDetails(item.of, .settings) })
+            }
+        ).items
     }
 
     private func toggle(_ key: String) {

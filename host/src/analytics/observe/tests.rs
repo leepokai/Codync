@@ -514,3 +514,15 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
 }
+
+#[test]
+fn a_thread_rename_reports_the_names_length_never_the_name() {
+    let b = json!({"botId": "b1", "taskId": "t1", "title": " Secret plan "});
+    let (event, p) = observe(&Caller::Local, "renameWork", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadRenamed);
+    let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
+    assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
+    let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
+}

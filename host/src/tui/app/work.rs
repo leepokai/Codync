@@ -75,6 +75,9 @@ pub struct WorkTask {
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
     /// this terminal can't read (a state it doesn't know, a link that isn't https).
     pub pr: Option<Pull>,
+    /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
+    /// until it says (and for an agent that never does), and from an older host.
+    pub context: Option<(u64, u64)>,
     /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
     pub dot: Option<Dot>,
     /// Who started it (`origin`): only a thread the user started is seen or unseen.
@@ -135,10 +138,22 @@ impl WorkTask {
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
+            context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
             dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
         })
+    }
+
+    /// The share of its thread's context window in use, 0 to 100, when its agent says.
+    pub fn context_percent(&self) -> Option<u64> {
+        self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
+    }
+
+    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+    /// bot's request, whose owner named it.
+    pub fn can_rename(&self) -> bool {
+        self.source.is_none()
     }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.

@@ -51,8 +51,8 @@ class OlderThreadsTest {
     @Test fun aRenamedOlderThreadTakesItsNameHere() {
         val list = OlderThreads(listOf(OlderThread("b1", task("t1", 50)), OlderThread("b2", task("t1", 40))), more = true)
             .keep("b1", listOf(task("t2", 90)), emptyList())
-            .retitle("b1", "t1", "New").retitle("b1", "t2", "Also new")
-        assertEquals(listOf("New", "Task t1"), list.threads.map { it.task.title })
+            .retitle("b1", "t1", " New\n  name ").retitle("b1", "t2", "Also new")
+        assertEquals(listOf("New name", "Task t1"), list.threads.map { it.task.title }, "as the computer saved it, on one line")
         assertEquals(listOf("Also new"), list.kept.map { it.task.title })
     }
 

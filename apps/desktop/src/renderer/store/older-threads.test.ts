@@ -85,10 +85,10 @@ test('a renamed older thread takes its name here, kept or paged, and another bot
   await list.loadNext(async () => ({ threads: [row('b1', 'a', 300), row('b2', 'a', 200)], more: false }))
   list.keep('b1', [row('b1', 'k', 900)] as never, [])
   const before = changes
-  list.retitle('b1', 'a', 'New')
+  list.retitle('b1', 'a', ' New\n  name ')
   list.retitle('b1', 'k', 'Also new')
   list.retitle('b1', 'none', 'Nothing')
-  assert.deepEqual(list.shown.map((t) => [t.botId, t.id, t.title]), [['b1', 'k', 'Also new'], ['b1', 'a', 'New'], ['b2', 'a', 'a']])
+  assert.deepEqual(list.shown.map((t) => [t.botId, t.id, t.title]), [['b1', 'k', 'Also new'], ['b1', 'a', 'New name'], ['b2', 'a', 'a']])
   assert.equal(changes - before, 2, 'a task not listed changes nothing')
 })
 

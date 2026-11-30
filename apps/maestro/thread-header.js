@@ -25,7 +25,7 @@ if (typeof CLEANUP !== 'undefined') {
     name: `Header check ${id}`, backend: 'custom', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
     notify: false,
   }).bot
-  output.bot = { id: bot.id, task, held, renamed: `Split the store ${id}` }
+  output.bot = { id: bot.id, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
   api('send', { botId: bot.id, text: `ADD ${task}|CONTEXT:176000/200000` })
   api('send', { botId: bot.id, text: `ADD ${held}|HOLD:${id}` })
 }

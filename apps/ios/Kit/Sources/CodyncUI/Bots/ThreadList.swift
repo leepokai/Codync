@@ -24,7 +24,7 @@ public struct ThreadList: View {
     @State private var showsAll = false
     @State private var question: WorkQuestion?
     /// The thread whose new name the rename sheet asks for, from its row's menu.
-    @State private var renaming: Renaming?
+    @State private var renaming: ThreadRename?
     /// The thread pushed over the list (one just started there too).
     @Binding var thread: ThreadTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,11 +62,7 @@ public struct ThreadList: View {
         // The Bots tab's top edge: the list fades softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .workQuestion($question)
-        .codyncSheet(item: $renaming) { target in
-            RenameSheet("Rename thread", prompt: "Thread name", name: target.task.title, fieldID: "thread-rename-field") {
-                try await target.store.renameWork(botId: target.botId, taskId: target.task.id, title: $0)
-            }
-        }
+        .threadRename($renaming)
     }
 
     /// What needs the user, the groups, then the rest.
@@ -219,7 +215,7 @@ public struct ThreadList: View {
             task: task, bot: bot, enabled: !store.isOffline,
             openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
             openChat: { openChat(item.of, task) },
-            rename: store.renamesThreads ? { renaming = Renaming(store: store, botId: bot.id, task: task) } : nil,
+            rename: store.renamesThreads ? { renaming = ThreadRename(store: store, botId: bot.id, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { action in store.run(action, on: task, of: bot) { question = $0 } }
         ).items
@@ -230,14 +226,6 @@ public struct ThreadList: View {
         if keys.remove(key) == nil { keys.insert(key) }
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { foldedKeys = keys.sorted().joined(separator: "\n") }
     }
-}
-
-/// A thread being renamed from its row: the computer it is on, its bot and its task.
-private struct Renaming: Identifiable {
-    let store: BotStore
-    let botId: String
-    let task: WorkTask
-    var id: String { "\(botId)/\(task.id)" }
 }
 
 private extension View {

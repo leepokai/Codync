@@ -69,10 +69,12 @@ private let hello = #"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos"
         list.add(OlderThreadsPage(threads: [OlderThread(botId: "b1", task: WorkTask(id: "t1", title: "Old", status: .done, endedAt: 5)),
                                             OlderThread(botId: "b2", task: WorkTask(id: "t1", title: "Other", status: .done, endedAt: 4))], more: false))
         list.keep("b1", was: [WorkTask(id: "t2", title: "Kept", status: .done, endedAt: 9)], now: [])
-        list.retitle("t1", of: "b1", to: "New")
+        list.retitle("t1", of: "b1", to: " New\n  name ")
         list.retitle("t2", of: "b1", to: "Also new")
-        #expect(list.rows.map(\.task.title) == ["New", "Other"], "another bot's task of the same id keeps its name")
+        #expect(list.rows.map(\.task.title) == ["New name", "Other"], "on one line, as the computer saved it; another bot's task of the same id keeps its name")
         #expect(list.kept.map(\.task.title) == ["Also new"])
+        #expect(list.task("t1", of: "b1")?.title == "New name", "an open thread page reads it")
+        #expect(list.task("t1", of: "b3") == nil)
     }
 
     @Test func theBotsOwnCopyWins() {

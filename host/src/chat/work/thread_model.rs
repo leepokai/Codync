@@ -94,7 +94,7 @@ fn switch(
         // one.
         let _g = hub.emit_lock.locked();
         let Some(row) = hub.store.bot(thread)?.filter(|row| !row.deleted) else { return Ok(Switched::default()) };
-        if tasks::runs(&hub.store, &row.config).1.is_none() {
+        if tasks::runs(&hub.store, &row.config).model.is_none() {
             let why = format!("\"{}\" runs on a fallback agent now, which keeps its own model", task.title);
             return Err(Refused::error("on_fallback", why));
         }

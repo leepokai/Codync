@@ -215,9 +215,13 @@ data class OlderThreads(
         dropped = dropped + (botId to taskId),
     )
 
-    /** [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it. */
+    /**
+     * [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it.
+     * It reads as the computer saved it, on one line with single spaces.
+     */
     fun retitle(botId: String, taskId: String, title: String): OlderThreads {
-        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = title)) else it }
+        val saved = title.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = saved)) else it }
         return copy(threads = threads.named(), kept = kept.named())
     }
 

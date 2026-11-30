@@ -94,7 +94,7 @@ struct ThreadChatView: View {
     @State private var confirmingStop = false
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
-    @State private var renaming = false
+    @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var following = true
@@ -117,7 +117,7 @@ struct ThreadChatView: View {
     }
 
     var body: some View {
-        let task = model.bots[botId]?.work.first { $0.id == self.task.id } ?? self.task
+        let task = current
         let live = task.status.isLive
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
         let transcript = entries.threadTranscript
@@ -145,11 +145,7 @@ struct ThreadChatView: View {
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
-            .codyncSheet(isPresented: $renaming) {
-                RenameSheet("Rename thread", prompt: "Thread name", name: task.title, fieldID: "thread-rename-field") {
-                    try await model.renameWork(botId: botId, taskId: task.id, title: $0)
-                }
-            }
+            .threadRename($renaming)
             .imageViewer($viewingImage)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
@@ -173,7 +169,13 @@ struct ThreadChatView: View {
     }
 
     /// The task's own `pr` as the bot carries it now.
-    private var carriedPull: PullRequest? { (model.bots[botId]?.work.first { $0.id == task.id } ?? task).pr }
+    private var carriedPull: PullRequest? { current.pr }
+
+    /// The task as it reads now: the bot's own copy while its `work` carries it, else its older thread as paged (which a
+    /// rename names), else as the page was opened with.
+    private var current: WorkTask {
+        model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
+    }
 
     /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how full its
     /// conversation is (when its agent says; a tap explains it), and ⋯ with the rest of what can be done to it.
@@ -199,7 +201,7 @@ struct ThreadChatView: View {
         return ThreadMenu(
             task: task, bot: bot, enabled: !model.isOffline,
             details: showsDetails ? { details = DetailsRequest() } : nil,
-            rename: model.renamesThreads ? { renaming = true } : nil,
+            rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { act($0, on: task) }
         ).items

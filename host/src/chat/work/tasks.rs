@@ -638,21 +638,18 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
                 let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
                 let planned;
-                let (runs_on, model) = if let Some(thread) = thread {
+                let on = if let Some(thread) = thread {
                     runs(&hub.store, thread)
                 } else {
                     // A task waiting for its thread already knows the agent and model that thread will start on.
                     planned = task.setup.over(&crate::agent::fallback::threads(cfg));
-                    (planned.backend.clone(), Some(&planned))
+                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None }
                 };
-                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
+                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
                 if let Some(dot) = dot {
                     row["dot"] = json!(dot);
                 }
-                if let Some(on) = model {
-                    put_model(&mut row, on);
-                }
-                put_fallback_login(&mut row, &hub.store, thread);
+                on.put(&mut row);
                 if !background.is_empty() {
                     row["background"] = json!(background);
                 }
@@ -666,35 +663,44 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     )
 }
 
-/// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model `on` runs with its
-/// settings, and the login of its agent (left out for the default one).
-pub(super) fn put_model(row: &mut Value, on: &BotConfig) {
-    row["model"] = json!({"id": on.model, "options": on.model_options});
-    if let Some(profile) = &on.login_profile {
-        row["loginProfile"] = profile.clone().into();
+/// What a thread runs on, as its work row shows it.
+pub(super) struct Runs<'a> {
+    /// The agent it runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
+    /// its own.
+    pub agent: String,
+    /// The thread whose model its row shows and `setThreadModel` switches: none while it is on a fallback, whose agent
+    /// keeps that step's own model (`Cmd::Reconfigure`).
+    pub model: Option<&'a BotConfig>,
+    /// The login profile of the fallback it is on, whose plan its usage reads; none on its own agent (whose login its
+    /// model carries) and on a fallback's default login.
+    pub fallback_login: Option<String>,
+}
+
+impl Runs<'_> {
+    /// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model it runs with its
+    /// settings and the login of its agent (left out for the default one); on a fallback, that fallback's login
+    /// (`runsOnLogin`).
+    pub fn put(&self, row: &mut Value) {
+        if let Some(on) = self.model {
+            row["model"] = json!({"id": on.model, "options": on.model_options});
+            if let Some(profile) = &on.login_profile {
+                row["loginProfile"] = profile.clone().into();
+            }
+        }
+        if let Some(profile) = &self.fallback_login {
+            row["runsOnLogin"] = profile.clone().into();
+        }
     }
 }
 
-/// Puts on a work `row` the login profile of the fallback `thread` runs on (`runsOnLogin`), whose plan its usage
-/// reads: a row on a fallback carries no model, so no `loginProfile` either. Left out on the thread's own agent and on a
-/// fallback on its agent's default login.
-pub(super) fn put_fallback_login(row: &mut Value, store: &Store, thread: Option<&BotConfig>) {
-    let Some(thread) = thread else { return };
+/// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
+pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
-    if step == 0 {
-        return;
+    Runs {
+        agent: crate::agent::fallback::backend(thread, step).to_owned(),
+        model: (step == 0).then_some(thread),
+        fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
     }
-    if let Some(profile) = crate::agent::fallback::effective(thread, step).login_profile {
-        row["runsOnLogin"] = profile.into();
-    }
-}
-
-/// The agent `thread` runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
-/// its own. With it the thread whose model its row shows and `setThreadModel` switches: none while it is on a
-/// fallback, whose agent keeps that step's own model (`Cmd::Reconfigure`).
-pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> (String, Option<&'a BotConfig>) {
-    let step = crate::agent::bot::kept_step(store, thread);
-    (crate::agent::fallback::backend(thread, step).to_owned(), (step == 0).then_some(thread))
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent

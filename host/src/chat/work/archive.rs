@@ -257,14 +257,14 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let (runs_on, model) = thread.as_ref().map(|c| tasks::runs(&hub.store, c)).unzip();
+            let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
+            let runs_on = on.as_ref().map(|on| on.agent.clone());
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
-            if let Some(on) = model.flatten() {
-                tasks::put_model(&mut row, on);
+            if let Some(on) = on {
+                on.put(&mut row);
             }
-            tasks::put_fallback_login(&mut row, &hub.store, thread.as_ref());
             if let Some(context) = context {
                 row["context"] = context;
             }

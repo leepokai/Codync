@@ -47,7 +47,7 @@ fn switch(hub: &Hub, thread: &str, model: &Model, title: &str) -> Result<()> {
     hub.store.save_bot(&cfg)?;
     if hub.has_actor(&cfg.id) {
         let id = cfg.id.clone();
-        hub.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+        hub.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg) })?;
     }
     Ok(())
 }
@@ -123,7 +123,7 @@ mod tests {
         let mut actor = hub.attach_bot_for_test("thread-1");
 
         set_model(&hub, "b1", "i1", sonnet()).expect("switched");
-        let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+        let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("the running thread is reconfigured") };
         assert_eq!(
             (cfg.model.as_deref(), cfg.model_options.get("effort").map(String::as_str)),
             (Some("sonnet"), Some("high"))

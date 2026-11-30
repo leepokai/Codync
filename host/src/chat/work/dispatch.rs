@@ -840,7 +840,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_box_pass_inside_a_resume_starts_no_thread() {
         let hub = hub();
-        hub.store.save_bot(&BotConfig { max_threads: 2, ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        hub.store.save_bot(&BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") }).expect("saved");
         let waiting =
             json!({"id": "w1", "title": "Work", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0});
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
@@ -873,7 +873,7 @@ mod tests {
 
         const BOT: &str = "pause-window";
         let hub = hub();
-        let config = || BotConfig { max_threads: 2, ..bot(BOT, "Mika", "/tmp") };
+        let config = || BotConfig { max_threads: Some(2), ..bot(BOT, "Mika", "/tmp") };
         hub.store.save_bot(&config()).expect("saved");
         let waiting =
             json!({"id": "w1", "title": "Work", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0});

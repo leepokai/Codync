@@ -118,7 +118,7 @@ pub(super) fn is_last(store: &Store, setup: &Setup) -> bool {
     kept_last(store).is_some_and(|last| last == kept(setup))
 }
 
-/// A thread without a bot started on `setup`: the next one starts on what of it is [`kept`] ([`last`]).
+/// The user started a thread without a bot on `setup`: the next one starts on what of it is [`kept`] ([`last`]).
 pub(super) fn remember(store: &Store, setup: &Setup) {
     let saved =
         serde_json::to_string(&kept(setup)).map_err(anyhow::Error::from).and_then(|last| store.kv_set(LAST, &last));
@@ -167,6 +167,11 @@ mod tests {
         let last = last_on(&hub, &agents(true)).expect("read").expect("remembered");
         assert_eq!(last, Setup { cwd: None, ..started }, "all but its folder");
         assert!(last_on(&hub, &agents(false)).expect("read").is_none(), "its agent went: the app's default");
+        let signed_out = serde_json::json!([{"id": "claude", "available": true, "signedIn": false}]);
+        let signed_out = signed_out.as_array().cloned().expect("a list");
+        assert!(last_on(&hub, &signed_out).expect("read").is_none(), "its login signed out: the app's default");
+        remember(&hub.store, &Setup { login_profile: Some("gone".into()), ..last });
+        assert!(last_on(&hub, &agents(true)).expect("read").is_none(), "its login went: the app's default");
     }
 
     #[test]

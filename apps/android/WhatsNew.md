@@ -14,10 +14,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 背景工作顯示在輸入框上方，跑完後 Claude Code 會自己接著處理。
 - 資料夾選擇器的最近資料夾集中在一張卡片，並有「取消」。
 - 推理強度旁顯示目前程度；「快速模式」改成開關。
-- Codync 建立的資料夾顯示「專屬資料夾」；無 bot 的 thread 歸在「No bot」。
+- Codync 建立的資料夾顯示「專屬資料夾」；無 bot 的 thread 歸在「No bot」，沿用上次 agent 和模型。
 - 打字時新訊息不再和輸入框重疊。
-- 擴充套件多了「登入設定」；登入代理時可「複製連結」和「貼上」。
-- 在 bot 聊天輸入 `/side` 可在它忙時問進度（Claude Code）。
+- 擴充套件多了「登入設定」，登入時可複製連結和貼上。
+- bot 忙時在聊天輸入 `/side` 問進度（Claude Code）。
 - 關掉安裝畫面後安裝會在電腦上繼續，失敗可重試。
 - 透過 MCP 開始的 thread 會標示來源 App，手機也能撤銷 MCP App。
 - Routine 設定改成三組卡片，頻率和星期直接點選。
@@ -25,15 +25,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「網路」頁列出雲端助理（如 chatgpt@cloud）、它的信與存取規則。
 
 ### en-US
-- Threads show their PR, colored by state; tap to open.
+- Threads show their PR by state; tap to open.
 - Threads: pick folder, model, agent, login.
-- Background work shows above the message box.
+- Background work shows above the box.
 - Folder picker: recents, Cancel.
 - Effort shows its level; Fast mode switch.
-- Bot-less threads: Own folder, one No bot group.
+- Bot-less threads: Own folder, one No bot group, last agent/model.
 - Replies no longer cover the message box.
 - Login profiles; `/side` for busy bots.
-- Background installs; simpler routines; Unlimited threads.
+- Background installs; simple routines; no thread cap.
 - MCP threads name their app.
 - Network: assistants, mail, access rules.
 

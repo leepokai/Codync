@@ -105,11 +105,14 @@ class ThreadSetupTest {
     }
 
     @Test fun aThreadWithoutABotStartsOnWhatTheLastOneDid() {
-        val setup = kotlinx.serialization.json.Json.parseToJsonElement(
-            """{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"ask","mode":"auto"}}""",
-        )
+        val json = { text: String -> kotlinx.serialization.json.Json.parseToJsonElement(text) }
+        val setup = ThreadSetup.decode(json(
+            """{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"allow","mode":null}}""",
+        ))!!
         assertEquals(ThreadPick(Login("codex"), ThreadSetup.Model("gpt-5", mapOf("effort" to "high"))), ThreadPick.lastOf(setup))
-        assertEquals(null, ThreadPick.lastOf(kotlinx.serialization.json.JsonNull))
-        assertEquals(null, ThreadPick.lastOf(kotlinx.serialization.json.Json.parseToJsonElement("""{"model":{"id":"x"}}""")))
+        assertEquals(ThreadSetup.Approval("allow"), setup.approval)
+        assertEquals("its approvals go with it", setup.approval, ThreadSetup.plain(Login("codex"), null, "gpt-5", emptyMap(), setup.approval).approval)
+        assertEquals(null, ThreadSetup.decode(kotlinx.serialization.json.JsonNull))
+        assertEquals(null, ThreadPick.lastOf(ThreadSetup.decode(json("""{"model":{"id":"x"}}"""))!!))
     }
 }

@@ -780,6 +780,28 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   }
 })
 
+test('a new thread without a bot starts on the agent the last one did', async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  try {
+    // A thread without a bot on another agent than the default (the stand-in Devin, which answers at once).
+    await api(page, 'startThread', { text: `Last choice e2e ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    // The next one without a bot opens on that agent.
+    await expect(start).toContainText('New thread with Devin')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
 test('a new thread starts with a picture: it opens with the file, read from the thread', async () => {
   const { browser, page } = await attach()
   const name = `Thread files e2e ${Date.now()}`

@@ -94,8 +94,10 @@ pub(super) fn add_thread_by(
     let place = setup.place;
     let cfg = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config);
     let plain = cfg.as_ref().is_some_and(|cfg| cfg.plain);
-    // Without a bot: whether it starts on what the last one did (the apps' first pick).
-    let last_choice = plain.then(|| super::plain::is_last(&hub.store, &setup));
+    // The user's own thread without a bot (not an outside app's) is the one the next starts on.
+    let users_plain = plain && by.is_none();
+    // Whether it starts on what the last one did (the apps' first pick).
+    let last_choice = users_plain.then(|| super::plain::is_last(&hub.store, &setup));
     let outcome = |outcome: &str, folder: Option<FolderKind>| {
         let properties = json!({
             "outcome": outcome, "after": false, "source": Source::User.kind(),
@@ -173,7 +175,7 @@ pub(super) fn add_thread_by(
         super::plain::forget_folders(std::slice::from_ref(&task));
         return Err(error);
     }
-    if plain {
+    if users_plain {
         super::plain::remember(&hub.store, &task.setup);
     }
     outcome("added", folder);

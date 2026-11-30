@@ -352,18 +352,10 @@ public extension HostClient {
 
     /// What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; nil when
     /// there was none or it can't run now.
-    func lastPlainThread() async throws -> ThreadPick? {
-        struct Setup: Decodable {
-            var backend: String
-            var loginProfile: String?
-            var model: ThreadSetup.Model?
-        }
-        struct Res: Decodable { var setup: Setup? }
+    func lastPlainThread() async throws -> ThreadSetup? {
+        struct Res: Decodable { var setup: ThreadSetup? }
         let res: Res = try await call("lastPlainThread", [String: String]())
-        return res.setup.map { last in
-            ThreadPick(login: AgentLogin(backend: last.backend, loginProfile: last.loginProfile.flatMap { $0.isEmpty ? nil : $0 }),
-                       model: last.model ?? ThreadSetup.Model(id: nil))
-        }
+        return res.setup
     }
 
     /// The chat read; a no-op when nothing there is unread.

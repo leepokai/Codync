@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -54,7 +53,15 @@ data class ThreadSetup(
         }
     }
 
-    data class Approval(val permission: String? = null, val mode: String? = null)
+    data class Approval(val permission: String? = null, val mode: String? = null) {
+        companion object {
+            /** As the host sends it; null for none. */
+            fun decode(value: JsonElement?): Approval? {
+                val fields = value as? JsonObject ?: return null
+                return Approval(fields.text("permission"), fields.text("mode"))
+            }
+        }
+    }
 
     /** As `startThread` takes it: what is null is left out. */
     fun body(): JsonObject = buildJsonObject {
@@ -72,13 +79,21 @@ data class ThreadSetup(
 
     companion object {
         /**
-         * A thread without a bot on [login]'s agent, in [home] (null or "": a folder the computer picks), on [model]: it
-         * asks, in the agent's Auto mode, as a new bot does (the desktop's `PLAIN_APPROVAL`).
+         * A thread without a bot on [login]'s agent, in [home] (null or "": a folder the computer picks), on [model],
+         * approved as [approval] (the last one's); null: it asks, in the agent's Auto mode, as a new bot does (the
+         * desktop's `PLAIN_APPROVAL`).
          */
-        fun plain(login: Login, home: String?, model: String?, options: Map<String, String>) = ThreadSetup(
+        fun plain(login: Login, home: String?, model: String?, options: Map<String, String>, approval: Approval? = null) = ThreadSetup(
             backend = login.backend, loginProfile = login.loginProfile.orEmpty(), cwd = home?.takeIf { it.isNotEmpty() },
-            model = Model.of(model, options), approval = Approval(permission = "ask", mode = "auto"),
+            model = Model.of(model, options), approval = approval ?: Approval(permission = "ask", mode = "auto"),
         )
+
+        /** As the host sends it (`lastPlainThread`'s `setup`; iOS's `Decodable`); null for none. */
+        fun decode(value: JsonElement?): ThreadSetup? {
+            val fields = value as? JsonObject ?: return null
+            return ThreadSetup(fields.text("backend"), fields.text("loginProfile"), fields.text("cwd"),
+                Model.decode(fields["model"]), Approval.decode(fields["approval"]))
+        }
 
         /** A thread with a bot, changing from its setup only the folder and model picked (null: the bot's); null when it changes nothing. */
         fun withBot(cwd: String?, model: Model?): ThreadSetup? = if (cwd == null && model == null) null else ThreadSetup(cwd = cwd, model = model)
@@ -91,14 +106,10 @@ data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
     fun picked(login: Login) = ThreadPick(login, if (login.backend == this.login.backend) model else ThreadSetup.Model())
 
     companion object {
-        /** The last thread without a bot's setup (`lastPlainThread`) as a pick; null for none, or one without an agent. */
-        fun lastOf(setup: JsonElement?): ThreadPick? {
-            val last = setup as? JsonObject ?: return null
-            val text = { json: JsonObject?, key: String -> (json?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } }
-            val backend = text(last, "backend") ?: return null
-            val model = last["model"] as? JsonObject
-            val options = (model?.get("options") as? JsonObject)?.mapValues { (_, value) -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() }
-            return ThreadPick(Login(backend, text(last, "loginProfile")), ThreadSetup.Model.of(text(model, "id"), options.orEmpty()))
+        /** The last thread without a bot's setup (`lastPlainThread`) as a pick (iOS `ThreadPick(last:)`); null without an agent. */
+        fun lastOf(setup: ThreadSetup): ThreadPick? {
+            val backend = setup.backend?.takeIf { it.isNotEmpty() } ?: return null
+            return ThreadPick(Login(backend, setup.loginProfile?.takeIf { it.isNotEmpty() }), setup.model ?: ThreadSetup.Model())
         }
 
         /**

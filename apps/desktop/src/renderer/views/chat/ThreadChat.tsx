@@ -80,7 +80,12 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
-    if (task.status === 'needsYou') void store.cardOf(bot.id, task.id).catch((e: unknown) => store.setError(e instanceof Error ? e.message : String(e)))
+    if (task.status !== 'needsYou') return
+    const controller = new AbortController()
+    void store.cardOf(bot.id, task.id, controller.signal).catch((e: unknown) => {
+      if (!controller.signal.aborted) store.setError(e instanceof Error ? e.message : String(e))
+    })
+    return () => controller.abort()
   }, [store, bot.id, task.id, task.status])
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)

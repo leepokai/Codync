@@ -329,15 +329,13 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
   useEffect(() => {
     if (!reveal) return
-    let current = true
+    const controller = new AbortController()
     void (async () => {
-      const entryId = (await store.cardOf(botId, reveal.taskId))?.id
-      if (current && entryId) setRevealed({ entryId })
+      const entryId = (await store.cardOf(botId, reveal.taskId, controller.signal))?.id
+      if (!controller.signal.aborted && entryId) setRevealed({ entryId })
     })()
-    return () => {
-      current = false
-    }
-  }, [reveal])
+    return () => controller.abort()
+  }, [store, botId, reveal])
   return (
     <ChatLog
       items={all}

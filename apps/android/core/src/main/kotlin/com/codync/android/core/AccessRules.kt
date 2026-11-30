@@ -1,6 +1,7 @@
 package com.codync.android.core
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encoding.Decoder
@@ -42,12 +43,8 @@ data class AccessGroup(
  * network's computers are in its own rules card. */
 fun List<AccessGroup>.ownRows(): List<AccessRule> = filter { it.kind != "computer" }.flatMap { it.rows }
 
-/** Any rule the user (or the migration) set: an app's, a bot's, or a catch-all off its default (CodyncKit hasRules). */
-fun List<AccessGroup>.hasRules(): Boolean = any { group ->
-    group.kind != "computer" && group.rows.any { row ->
-        !(row.from.endsWith(":*") && row.to == "*" && row.access == (if (group.kind == "cloud") "deny" else "auto"))
-    }
-}
+/** Any rule the user (or the migration) set: every row but a catch-all the host marks as its default (CodyncKit hasRules). */
+fun List<AccessGroup>.hasRules(): Boolean = ownRows().any { !it.isDefault }
 
 /** One row: `from` (`cloud:*`, `cloud:<clientId>`, `session:*`, `session:<address>`, `app:<id>`, `<agent>@<computer>`) to a bot, a session or `*`. */
 @Serializable
@@ -59,6 +56,8 @@ data class AccessRule(
     val label: String? = null,
     /** The bot's name when [to] names a bot. */
     val toLabel: String? = null,
+    /** A group's catch-all at its default, as the host says: no rule of the user's. */
+    @SerialName("default") val isDefault: Boolean = false,
 ) {
     /** How it reads: "{from} → {to}", [tr] translating the words for any sender or bot. */
     fun describe(tr: (String) -> String): String {

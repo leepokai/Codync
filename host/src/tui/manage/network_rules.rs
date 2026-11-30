@@ -251,30 +251,11 @@ impl App {
         Step::NewRule(form)
     }
 
-    /// Saves the network's rules as its rows of the computer's access rules; a host from before them takes
-    /// `setNetworkRules`.
+    /// Saves the network's rules: the host replaces that network's rows of the computer's access rules.
     fn save_rules(&self, n: &mut NetworkSheet, rules: &[Value]) {
         n.busy = true;
-        match n.view.as_ref().and_then(|v| v["accessRules"].as_array()) {
-            Some(groups) => {
-                let rows = with_network_rules(groups, &n.id(), rules);
-                self.net("setAccessRules", json!({"rows": rows}), NetReply::View);
-            }
-            None => self.net("setNetworkRules", json!({"network": n.id(), "rules": rules}), NetReply::View),
-        }
+        self.net("setNetworkRules", json!({"network": n.id(), "rules": rules}), NetReply::View);
     }
-}
-
-/// The whole access table with network `net`'s rows replaced by `rules` (`{fromComputer, fromAgent, toAgent, access}`).
-fn with_network_rules(groups: &[Value], net: &Value, rules: &[Value]) -> Vec<Value> {
-    let others = groups.iter().flat_map(|g| g["rows"].as_array().cloned().unwrap_or_default());
-    let mut rows: Vec<Value> = others.filter(|r| r["network"] != *net).collect();
-    rows.extend(rules.iter().map(|r| {
-        let (computer, agent) = (s(r, "fromComputer"), s(r, "fromAgent"));
-        let from = if computer == ANY && agent == ANY { ANY.to_owned() } else { format!("{agent}@{computer}") };
-        json!({"from": from, "to": r["toAgent"], "access": r["access"], "network": net})
-    }));
-    rows
 }
 
 #[cfg(test)]
@@ -311,32 +292,6 @@ mod tests {
         assert_eq!(form.from_agent, "coder", "only the laptop's agents once it's picked");
         assert!(matches!(app.rule_form_key(&mut n, form, key(KeyCode::Enter)), Step::Rules(_)));
         assert!(n.busy, "saved");
-    }
-
-    #[test]
-    fn a_networks_rules_save_as_its_rows_of_the_whole_table() {
-        let groups = [
-            json!({"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "auto"}]}),
-            json!({"kind": "computer", "network": "n", "rows": [{"from": "*", "to": "*", "access": "ask", "network": "n"}]}),
-            json!({"kind": "computer", "network": "m", "rows": [{"from": "*", "to": "*", "access": "deny", "network": "m"}]}),
-        ];
-        let rules = [
-            json!({"fromComputer": "laptop", "fromAgent": "*", "toAgent": "reviewer", "access": "allow"}),
-            json!({"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "deny"}),
-        ];
-        let rows = with_network_rules(&groups, &json!("n"), &rules);
-        let short: Vec<(Value, Value, Value)> =
-            rows.iter().map(|r| (r["from"].clone(), r["access"].clone(), r["network"].clone())).collect();
-        assert_eq!(
-            short,
-            [
-                (json!("cloud:*"), json!("auto"), Value::Null),
-                (json!("*"), json!("deny"), json!("m")),
-                (json!("*@laptop"), json!("allow"), json!("n")),
-                (json!("*"), json!("deny"), json!("n")),
-            ],
-            "the other rows stay as they were, and only this network's are replaced"
-        );
     }
 
     #[tokio::test]

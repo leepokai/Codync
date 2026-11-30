@@ -1,20 +1,26 @@
-import type { AccessLevel, AccessRow } from '@shared/network'
+import type { AccessLevel } from '@shared/network'
 import { CardSection, ChoicePicker, IconButton } from '../../components/Controls'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { accessRowLine, accessTable, changedRow, isCatchAll, levelLabel, ownGroups, readAccessGroups } from '../../lib/access-rules'
+import { ANY, accessRowLine, isCatchAll, levelLabel, ownGroups } from '../../lib/access-rules'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
 
 /**
  * Who may do what on this computer: the access rules for cloud assistants, this computer's sessions and the apps with
- * a token, in one card, the first that matches deciding; each network's computers stay in its own card. Saved whole.
+ * a token, in one card, the first that matches deciding; each network's computers stay in its own card. `change` sets row
+ * `at` of group `kind` to a level, or deletes it (`null`).
  */
-export function AccessRulesCard({ store, disabled, add, save }: { store: BotStore; disabled: boolean; add: () => void; save: (rows: AccessRow[]) => void }) {
+export function AccessRulesCard({ store, disabled, add, change }: {
+  store: BotStore
+  disabled: boolean
+  add: () => void
+  change: (kind: string, at: number, level: AccessLevel | null) => void
+}) {
   const tr = useTr()
   useModel(store)
-  const groups = readAccessGroups(store.network?.accessRules)
+  const groups = store.network?.accessRules ?? []
   // Cloud rows above Deny apply only while this computer is in the account: the host refuses them otherwise.
   const fixed = (kind: string) => disabled || (kind === 'cloud' && !store.network?.assistantsAvailable)
   const rows = groups.filter((g) => ownGroups.includes(g.kind)).flatMap((g) => g.rows.map((row, i) => ({ g, row, i })))
@@ -33,11 +39,12 @@ export function AccessRulesCard({ store, disabled, add, save }: { store: BotStor
             <ChoicePicker
               selection={row.access}
               options={(row.levels?.length ? row.levels : g.levels).map((l) => ({ id: l, label: levelLabel(l, row) }))}
-              onChange={(level: AccessLevel) => save(accessTable(changedRow(groups, g.kind, i, level)))}
+              onChange={(level: AccessLevel) => change(g.kind, i, level)}
             />
           )}
-          {isCatchAll(row) || g.kind === 'app' ? null : (
-            <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => save(accessTable(changedRow(groups, g.kind, i, null)))} />
+          {/* An app's own level (to any bot) stays with the app; only a row naming one bot goes. */}
+          {isCatchAll(row) || (g.kind === 'app' && row.to === ANY) ? null : (
+            <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => change(g.kind, i, null)} />
           )}
         </HStack>
       ))}

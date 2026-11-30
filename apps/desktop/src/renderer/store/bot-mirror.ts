@@ -19,6 +19,7 @@ import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
 import { HostError, type HostClient, type HostRoute, type HostTransport } from '../client/host-client'
 import type { CloudPlacement } from '../lib/cloud-computer'
 import type { RunDetail, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
+import { readAccessGroups } from '../lib/access-rules'
 import { rosterOrder } from '../lib/computer-roster'
 import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
@@ -496,8 +497,9 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** The view as the host sends it, its access rules read once here (`readAccessGroups`). */
   setNetwork(network: NetworkView | null) {
-    this.network = network
+    this.network = network?.accessRules === undefined ? network : { ...network, accessRules: readAccessGroups(network.accessRules) }
     this.changed()
   }
 

@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { accessRowLine, accessTable, changedRow, isCatchAll, levelLabel, readAccessGroups, withNetworkRules, withRow } from './access-rules.ts'
-import type { Network } from '../../shared/network.ts'
+import { accessRowLine, accessTable, changedRow, isCatchAll, levelLabel, readAccessGroups, withRow } from './access-rules.ts'
 
 const raw = [
   { kind: 'cloud', levels: ['deny', 'read', 'ask', 'auto', 'allow'], rows: [
@@ -38,9 +37,6 @@ test('the whole table goes back in order, without what only the apps read', () =
   assert.equal(accessTable(changedRow(groups, 'cloud', 0, null)).length, 5, 'deleted')
   const added = withRow(groups, 'session', { from: 'session:api', to: 'b1', access: 'read' })
   assert.deepEqual(added.find((g) => g.kind === 'session')!.rows.map((r) => r.from), ['session:api', 'session:*'])
-  const net = { id: 'n' } as Network
-  const rows = withNetworkRules(groups, net, [{ fromComputer: 'laptop', fromAgent: 'lead', toAgent: '*', access: 'deny' }])
-  assert.deepEqual(rows.filter((r) => r.network === 'n'), [{ from: 'lead@laptop', to: '*', access: 'deny', network: 'n' }])
 })
 
 test('a row reads as whom it names, and a mailbox row says Delivered', () => {

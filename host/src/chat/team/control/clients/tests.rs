@@ -37,14 +37,14 @@ fn the_settings_switch_lets_an_app_run_routines_and_workflows_and_keeps_its_othe
     let (client, _) = create(&hub, grant(json!({"label": "Editor", "scopes": ["threads", "allThreads"]}))).unwrap();
     assert_eq!(client["runs"], false);
     let id = client["id"].as_str().unwrap();
-    let on = update(&hub.store, id, grant(json!({"runs": true}))).unwrap();
+    let on = update(&hub, id, grant(json!({"runs": true}))).unwrap();
     assert_eq!(
         (&on["runs"], &on["scopes"]),
         (&json!(true), &json!(["threads", "allThreads", "routines", "workflows"]))
     );
-    let again = update(&hub.store, id, grant(json!({"runs": true}))).unwrap();
+    let again = update(&hub, id, grant(json!({"runs": true}))).unwrap();
     assert_eq!(again["scopes"], on["scopes"], "on twice is on once");
-    let off = update(&hub.store, id, grant(json!({"runs": false}))).unwrap();
+    let off = update(&hub, id, grant(json!({"runs": false}))).unwrap();
     assert_eq!((&off["runs"], &off["scopes"]), (&json!(false), &json!(["threads", "allThreads"])));
 }
 
@@ -53,8 +53,8 @@ fn a_revoked_or_expired_app_is_refused() {
     let hub = hub();
     let (client, token) = create(&hub, grant(json!({"label": "A"}))).unwrap();
     let id = client["id"].as_str().unwrap();
-    update(&hub.store, id, grant(json!({"days": 1}))).unwrap();
-    let renewed = update(&hub.store, id, grant(json!({"renew": true}))).unwrap();
+    update(&hub, id, grant(json!({"days": 1}))).unwrap();
+    let renewed = update(&hub, id, grant(json!({"renew": true}))).unwrap();
     assert!(renewed["expiresAt"].as_i64().unwrap() > now_ms() + (DEFAULT_DAYS - 1) * DAY_MS, "renewed for 30 days");
     change(&hub.store, |all| {
         all[0].expires_at = now_ms() - 1;
@@ -66,7 +66,7 @@ fn a_revoked_or_expired_app_is_refused() {
     revoke(&hub, id).unwrap();
     let revoked = local(&hub.store, Some(&token), "s").unwrap_err();
     assert_eq!(revoked.downcast_ref::<Refusal>().unwrap().code, Code::Revoked);
-    assert!(update(&hub.store, id, grant(json!({"access": "full"}))).is_err(), "a revoked app isn't widened again");
+    assert!(update(&hub, id, grant(json!({"access": "full"}))).is_err(), "a revoked app isn't widened again");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn an_apps_level_is_its_row_sessions_default_to_auto_and_the_audit_keeps_no_argu
     assert_eq!(client["access"], "ask");
     let id = client["id"].as_str().unwrap();
     assert_eq!(rules::load(&hub.store), [Row::new(format!("app:{id}"), "*", Level::Ask)]);
-    assert_eq!(update(&hub.store, id, grant(json!({"access": "allow"}))).unwrap()["access"], "allow");
+    assert_eq!(update(&hub, id, grant(json!({"access": "allow"}))).unwrap()["access"], "allow");
     assert_eq!(local(&hub.store, Some(&token), "s").unwrap().approved, Level::Allow);
     revoke(&hub, id).unwrap();
     assert_eq!(rules::load(&hub.store), [], "its row goes with it");

@@ -202,8 +202,8 @@ What stays different for cloud assistants:
   `read_replies` marked deprecated; `GET`/`PATCH`/`DELETE /v1/assistants` for the apps; `assistants` in
   `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` after the release).
 - **Host API**: `networkView` gains `assistants` (address, label, domain, last call, unread) and the grouped
-  `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` and `setAssistants` stay as
-  aliases until cleanup.
+  `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` stays, replacing one
+  network's rows (the network rule editors use it); `setAssistants` stays as an alias until cleanup.
 - **Crate**: `AgentKind::Cloud` (one minor `codync-network` bump); `cloud` stays a name a computer may take. Letters:
   `meta.cloud` only (host level; under `MAX_META`).
 - **Mixed versions**: the Worker ships first. An older host ignores `client` and keeps answering for the shared
@@ -276,7 +276,7 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    back; the phones and the desktop list the cloud, session and app rows in one card, "Who may do what here", beside
    the account's Cloud assistants card.
 4. **D: cleanup.** `read_replies` removed once the numbers say so; later a `minApp` raise drops `assistants`,
-   `reachableByAssistants`, `setAssistants`, `setNetworkRules` and the old kv keys, held by the release gate until
+   `reachableByAssistants`, `setAssistants` and the old kv keys, held by the release gate until
    both stores have the apps.
 
 ## Decisions (owner, 2026-11-29)

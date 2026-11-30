@@ -245,6 +245,7 @@
     "event:hello.network.accessRules[].rows": "array",
     "event:hello.network.accessRules[].rows[]": "object",
     "event:hello.network.accessRules[].rows[].access": "string",
+    "event:hello.network.accessRules[].rows[].default": "bool",
     "event:hello.network.accessRules[].rows[].from": "string",
     "event:hello.network.accessRules[].rows[].label": "null",
     "event:hello.network.accessRules[].rows[].levels": "array",

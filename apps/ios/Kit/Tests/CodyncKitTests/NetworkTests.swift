@@ -119,7 +119,7 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(rules.ownRows.count == 6, "the cloud, session and app rows in one card; the network's are in its own")
     #expect(rules.hasRules)
     // Only the catch-alls at their defaults: nothing the user set, so the page needn't show for them.
-    let defaults = #"{"joined":false,"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"deny"}]},{"kind":"session","rows":[{"from":"session:*","to":"*","access":"auto"}]}]}"#
+    let defaults = #"{"joined":false,"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"deny","default":true}]},{"kind":"session","rows":[{"from":"session:*","to":"*","access":"auto","default":true}]}]}"#
     let plain = try JSONDecoder().decode(NetworkView.self, from: Data(defaults.utf8))
     #expect(!plain.hasContent)
     let denied = defaults.replacingOccurrences(of: #"[{"from":"cloud:*""#, with: #"[{"from":"cloud:*","to":"b1","access":"deny"},{"from":"cloud:*""#)

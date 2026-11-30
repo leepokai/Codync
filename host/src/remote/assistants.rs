@@ -163,7 +163,9 @@ pub fn forget_account(hub: &Hub) -> Result<()> {
     crate::chat::team::remote::forget_cloud_requests(hub);
     hub.network.sessions.forget_clouds(&hub.store, |_| true)?;
     hub.store.kv_delete(KV)?;
-    crate::network::emit(hub);
+    // What the old account's assistants were let do goes too: the next account is asked again.
+    crate::access::reset_cloud(&hub.store)?;
+    crate::access::api::applied(hub);
     Ok(())
 }
 

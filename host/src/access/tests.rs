@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::migrate::{Old, rows as migrated};
+use super::switches::ON;
 use super::*;
 use crate::store::{BotConfig, Store};
 
@@ -15,6 +16,32 @@ fn bot(id: &str) -> BotConfig {
 
 fn cloud() -> Sender {
     Sender::Cloud("https://chatgpt.com/client.json".into())
+}
+
+#[tokio::test]
+async fn a_table_saved_keeps_the_rows_of_a_network_the_apps_dont_show() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let hidden = Row { network: Some("away".into()), ..Row::new("*@laptop", "*", Level::Deny) };
+    change(&hub.store, |rows| {
+        rows.push(hidden.clone());
+        Ok(())
+    })
+    .unwrap();
+    let rows = serde_json::json!([{"from": "session:*", "to": "*", "access": "ask"}]);
+    api::set(&hub, &rows).await.unwrap();
+    assert_eq!(load(&hub.store), [Row::new("session:*", "*", Level::Ask), hidden.clone()], "its rules stay");
+    let theirs = serde_json::json!([{"from": "*@laptop", "to": "*", "access": "allow", "network": "away"}]);
+    assert!(api::set(&hub, &theirs).await.is_err(), "and the apps can't write them");
+}
+
+#[test]
+fn a_bots_switch_off_wins_over_a_row_naming_one_assistant() {
+    let rows = vec![
+        Row::new("cloud:https://chatgpt.com/client.json", "*", Level::Auto),
+        Row::new("cloud:*", "b1", Level::Deny),
+    ];
+    assert_eq!(on_bot_in(&rows, &cloud(), &bot("b1"), None), Level::Deny);
+    assert_eq!(on_bot_in(&rows, &cloud(), &bot("b2"), None), Level::Auto);
 }
 
 #[test]

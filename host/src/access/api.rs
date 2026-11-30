@@ -2,15 +2,16 @@
 //! computer, Apps and each network's computers, every row with the levels it can take; and `setAccessRules`, the
 //! whole table at once (loopback only, like the network rules it holds).
 
-use super::{Kind, Level, Row, check, counts, load, network_rules};
+use super::{Kind, Level, Row, assistants_on, check, counts, load, network_rules};
 use crate::hub::Hub;
 use anyhow::{Context, Result};
 use codync_network::rules::ANY;
 use serde_json::{Value, json};
 
 /// The groups the apps show, each with the levels a new row of it can take, and its rows in order, each with its
-/// own levels, `label` (whom `from` names, as the apps show it) and `toLabel` (a bot's name).
-/// Each group shows its catch-all row even when the table has none (its default), and Apps a row for each app.
+/// own levels, `label` (whom `from` names, as the apps show it), `toLabel` (a bot's name) and `default` (a catch-all
+/// at its kind's default, which is no rule of the user's). Each group shows its catch-all row even when the table has
+/// none, and Apps a row for each app.
 pub fn view(hub: &Hub) -> Value {
     let rows = load(&hub.store);
     let assistants = crate::remote::assistants::view(hub);
@@ -18,15 +19,15 @@ pub fn view(hub: &Hub) -> Value {
     let shown = |r: &Row| row(hub, r, &assistants, &apps);
     let of = |kind: Kind| rows.iter().filter(move |r| r.kind() == kind);
     let mut groups = Vec::new();
-    for (kind, catch_all) in [(Kind::Cloud, Some(Level::Deny)), (Kind::Session, Some(Level::Auto)), (Kind::App, None)] {
+    for kind in [Kind::Cloud, Kind::Session, Kind::App] {
         let mut list: Vec<Row> = of(kind).cloned().collect();
-        if let Some(default) = catch_all.filter(|_| !list.iter().any(Row::is_catch_all)) {
-            list.push(Row::new(format!("{}{ANY}", kind.prefix()), ANY, default));
+        if kind != Kind::App && !list.iter().any(Row::is_catch_all) {
+            list.push(Row::new(format!("{}{ANY}", kind.prefix()), ANY, kind.default_level()));
         }
         if kind == Kind::App {
             for (id, _) in &apps {
                 if !list.iter().any(|r| r.who() == id && r.to == ANY) {
-                    list.push(Row::new(format!("app:{id}"), ANY, Level::Auto));
+                    list.push(Row::new(format!("app:{id}"), ANY, kind.default_level()));
                 }
             }
         }
@@ -61,47 +62,77 @@ fn row(hub: &Hub, r: &Row, assistants: &Value, apps: &[(String, String)]) -> Val
     v["levels"] = json!(levels(hub, r));
     v["label"] = json!(label);
     v["toLabel"] = json!(bot.map(|b| b.config.name));
+    v["default"] = json!(r.kind() != Kind::Computer && r.is_catch_all() && r.access == r.kind().default_level());
     v
+}
+
+/// Whether `to` is a session's mailbox on this computer, which another computer's letter is delivered to or not.
+fn is_mailbox(hub: &Hub, to: &str) -> bool {
+    hub.network.sessions.by_address(&hub.store, to).is_some()
 }
 
 /// The levels `r` can take: a row to a session's mailbox only deny or delivered.
 fn levels(hub: &Hub, r: &Row) -> &'static [Level] {
-    if r.kind() == Kind::Computer && hub.network.sessions.by_address(&hub.store, &r.to).is_some() {
+    if r.kind() == Kind::Computer && is_mailbox(hub, &r.to) {
         return &Level::MAILBOX;
     }
     r.kind().levels()
 }
 
-/// `setAccessRules`: the whole table, in order (`rows`: `{from, to, access, network?}`). A row to a session's mailbox
-/// at a ceiling (which a session can't be held to) is saved as deny, so saving the rest still works.
+/// What a row from another computer to `to` at `level` is saved at: a session can't be held to a ceiling, so one at
+/// ask or auto (an older rule, or from the API) denies it instead, and saving the rest still works.
+pub fn to_mailbox(hub: &Hub, to: &str, level: Level) -> Level {
+    if Level::MAILBOX.contains(&level) || !is_mailbox(hub, to) { level } else { Level::Deny }
+}
+
+/// A row naming a bot by its address names it by its id, as every bot's own check reads it.
+fn by_bot_id(hub: &Hub, r: &mut Row) {
+    if r.kind() == Kind::Computer || r.to == ANY || hub.store.bot(&r.to).ok().flatten().is_some() {
+        return;
+    }
+    let bots = hub.store.bots().unwrap_or_default();
+    let named = |id: &str| hub.network.handle_of(id).is_some_and(|h| h.eq_ignore_ascii_case(&r.to));
+    if let Some(bot) = bots.into_iter().find(|b| !b.deleted && named(&b.config.id)) {
+        r.to = bot.config.id;
+    }
+}
+
+/// `setAccessRules`: the whole table, in order (`rows`: `{from, to, access, network?}`), save the rows of a network the
+/// apps don't show now (one whose node didn't start), which stay as they were.
 pub async fn set(hub: &Hub, rows: &Value) -> Result<Value> {
     let mut rows: Vec<Row> = serde_json::from_value(rows.clone()).context("rows are {from, to, access, network?}")?;
     for r in &mut rows {
-        if !levels(hub, r).contains(&r.access) && r.kind() == Kind::Computer {
-            r.access = Level::Deny;
+        if r.kind() == Kind::Computer {
+            r.access = to_mailbox(hub, &r.to, r.access);
         }
+        by_bot_id(hub, r);
     }
     check(&rows, crate::chat::team::assistant::available(hub))?;
     let _one = hub.network.changing.lock().await;
-    let slots = hub.network.slots();
-    if let Some(r) = rows.iter().find(|r| r.network.as_ref().is_some_and(|n| !slots.iter().any(|s| s.id == *n))) {
+    let shown: Vec<String> =
+        hub.network.slots().into_iter().filter(|s| s.node.name().is_some()).map(|s| s.id).collect();
+    let hidden = |r: &Row| r.network.as_ref().is_some_and(|n| !shown.contains(n));
+    if let Some(r) = rows.iter().find(|r| hidden(r)) {
         anyhow::bail!("this computer isn't in the network {}", r.network.as_deref().unwrap_or_default());
     }
     super::change(&hub.store, |table| {
-        *table = rows;
+        table.retain(hidden);
+        table.extend(rows);
         Ok(())
     })?;
-    applied(hub, &slots);
+    applied(hub);
     Ok(crate::network::status(hub))
 }
 
-/// After a change to the table: each network's node gets its rows, the apps and the network what changed.
-pub fn applied(hub: &Hub, slots: &[crate::network::Slot]) {
-    for slot in slots {
+/// After a change to the table: each network's node gets its rows, the apps and the network what changed, and the
+/// cloud status whether assistants are let in.
+pub fn applied(hub: &Hub) {
+    for slot in hub.network.slots() {
         if let Err(error) = slot.node.set_rules(network_rules(&hub.store, &slot.id)) {
             tracing::warn!(network = slot.name, error = format!("{error:#}"), "couldn't apply a network's rules");
         }
     }
+    crate::remote::cloud::update_status(hub, |s| s.assistants = assistants_on(&hub.store));
     let rows = load(&hub.store);
     tracing::info!(rows = rows.len(), "access rules changed");
     crate::analytics::capture(hub, crate::analytics::Event::AccessRulesChanged, counts(&rows));

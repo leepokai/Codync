@@ -7,8 +7,11 @@
 
 pub mod api;
 pub mod migrate;
+mod switches;
 #[cfg(test)]
 mod tests;
+
+pub use switches::{assistants_on, open_to_cloud, reset_cloud, set_assistants, set_open_to_cloud};
 
 use crate::LockExt;
 use crate::store::{BotConfig, Store};
@@ -20,12 +23,10 @@ use serde_json::Value;
 use std::sync::Mutex;
 
 const KV: &str = "access_rules";
-/// The cloud rows an older app's Cloud assistants switch turned off, kept for when it turns them on again.
-const ASIDE_KV: &str = "access_rules_aside";
 /// The most rows the table holds (each network's still at most `codync_network::rules::MAX_RULES`).
 const MAX_ROWS: usize = 400;
 /// A `from` or `to`'s longest, in bytes (a cloud client id is a URL).
-const MAX_PART: usize = 300;
+pub const MAX_PART: usize = 300;
 
 /// How far a sender may go with an agent here, least first.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
@@ -123,6 +124,15 @@ impl Kind {
         match self {
             Self::Computer => &Level::COMPUTER,
             _ => &Level::ALL,
+        }
+    }
+
+    /// What a sender of this kind gets where no row names it: `auto` wherever it can be held to it; a cloud assistant
+    /// nothing until the user lets cloud assistants in (another computer's default is its network's).
+    pub fn default_level(self) -> Level {
+        match self {
+            Self::Cloud => Level::Deny,
+            Self::Session | Self::App | Self::Computer => Level::Auto,
         }
     }
 
@@ -231,13 +241,9 @@ impl Sender {
         }
     }
 
-    /// What it gets where no row names it: `auto` wherever it can be held to it; a cloud assistant nothing until the
-    /// user lets cloud assistants in.
+    /// What it gets where no row names it (`Kind::default_level`).
     pub fn default_level(&self) -> Level {
-        match self {
-            Self::Cloud(_) => Level::Deny,
-            Self::Session(_) | Self::App(_) => Level::Auto,
-        }
+        self.parts().0.default_level()
     }
 }
 
@@ -273,9 +279,9 @@ pub fn rows_for(hub: &crate::hub::Hub, sender: &Sender) -> Vec<Row> {
 }
 
 /// What `sender` may do with `bot` (its address `handle`) under `rows`. A cloud assistant never reaches the box of
-/// threads without a bot or a thread.
+/// threads without a bot or a thread, nor a bot whose Reachable by cloud assistants is off, whatever row names it.
 pub fn on_bot_in(rows: &[Row], sender: &Sender, bot: &BotConfig, handle: Option<&str>) -> Level {
-    if matches!(sender, Sender::Cloud(_)) && closed_to_cloud(bot) {
+    if matches!(sender, Sender::Cloud(_)) && !open_to_cloud(rows, bot) {
         return Level::Deny;
     }
     let names: Vec<&str> = std::iter::once(bot.id.as_str()).chain(handle).collect();
@@ -332,84 +338,16 @@ pub fn drop_network(store: &Store, network: &str) -> Result<()> {
     })
 }
 
-/// The row an older app's Reachable by cloud assistants switch shows: `cloud:* → <bot> deny`.
-fn bot_row(r: &Row, bot: &str) -> bool {
-    r.from == "cloud:*" && r.to == bot && r.access == Level::Deny
-}
-
-/// Whether `bot`'s Reachable by cloud assistants shows on: no `cloud:* → <bot> deny` row.
-pub fn open_to_cloud(rows: &[Row], bot: &BotConfig) -> bool {
-    !closed_to_cloud(bot) && !rows.iter().any(|r| bot_row(r, &bot.id))
-}
-
-/// The bot editor's Reachable by cloud assistants switch: adds or removes `bot`'s one row, and nothing else (any
-/// paired device may).
-pub fn set_open_to_cloud(store: &Store, bot: &str, open: bool) -> Result<()> {
+/// A deleted bot or app takes its rows along (another computer's rows name addresses, which never move); whether
+/// it had any.
+pub fn forget(store: &Store, kind: Kind, id: &str) -> Result<bool> {
     change(store, |rows| {
-        rows.retain(|r| !bot_row(r, bot));
-        if !open {
-            rows.push(Row::new("cloud:*", bot, Level::Deny));
-        }
-        Ok(())
-    })
-}
-
-/// A deleted bot or app takes its rows along (another computer's rows name addresses, which never move).
-pub fn forget(store: &Store, kind: Kind, id: &str) -> Result<()> {
-    change(store, |rows| {
+        let before = rows.len();
         rows.retain(|r| match kind {
             Kind::App => !(r.kind() == Kind::App && r.who() == id),
             _ => !(r.kind() != Kind::Computer && r.to == id),
         });
-        Ok(())
-    })
-}
-
-/// What older apps read as the Cloud assistants switch: a cloud row above deny.
-pub fn assistants_on(store: &Store) -> bool {
-    load(store).iter().any(|r| r.kind() == Kind::Cloud && r.access > Level::Deny)
-}
-
-/// The level turning cloud assistants on gives every assistant and bot (`cloud:* → *`).
-pub const ON: Level = Level::Auto;
-
-/// An older app's Cloud assistants switch. Off puts the cloud rows aside and leaves `cloud:* → * deny`; on brings back
-/// the rows put aside (and any the bots' switches added since), or `cloud:* → * auto` when none let anyone in.
-pub fn set_assistants(store: &Store, on: bool) -> Result<()> {
-    change(store, |rows| {
-        let (cloud, rest): (Vec<Row>, Vec<Row>) = rows.drain(..).partition(|r| r.kind() == Kind::Cloud);
-        *rows = rest;
-        if on {
-            let aside: Vec<Row> =
-                store.kv_get(ASIDE_KV).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let mut back: Vec<Row> = cloud.into_iter().filter(|r| !r.is_catch_all()).collect();
-            let restored: Vec<Row> =
-                aside.into_iter().filter(|a| !back.iter().any(|b| b.from == a.from && b.to == a.to)).collect();
-            back.extend(restored);
-            if !back.iter().any(|r| r.access > Level::Deny) {
-                back.retain(|r| !r.is_catch_all());
-                back.push(Row::new("cloud:*", ANY, ON));
-            }
-            rows.extend(back);
-            store.kv_delete(ASIDE_KV)?;
-        } else {
-            if cloud.iter().any(|r| r.access > Level::Deny) {
-                store.kv_set(ASIDE_KV, &serde_json::to_string(&cloud)?)?;
-            }
-            rows.extend(cloud.into_iter().filter(|r| r.access == Level::Deny && !r.is_catch_all()));
-            rows.push(Row::new("cloud:*", ANY, Level::Deny));
-        }
-        Ok(())
-    })
-}
-
-/// Out of the user's account: every cloud row above deny goes, and none waits aside, so the account this computer
-/// joins next is asked again.
-pub fn reset_cloud(store: &Store) -> Result<()> {
-    store.kv_delete(ASIDE_KV)?;
-    change(store, |rows| {
-        rows.retain(|r| r.kind() != Kind::Cloud || r.access == Level::Deny);
-        Ok(())
+        Ok(rows.len() != before)
     })
 }
 

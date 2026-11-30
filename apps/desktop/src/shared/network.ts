@@ -104,6 +104,8 @@ export interface AccessRow {
   label?: string | null
   /** The bot `to` names. */
   toLabel?: string | null
+  /** A group's catch-all at its kind's default: no rule of the user's. */
+  default?: boolean
 }
 
 /** One group of the access rules; a newer host may send a kind this app doesn't know, which it skips. */

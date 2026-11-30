@@ -4,15 +4,15 @@ import { CardSection, ChoiceList, ChoicePicker, IconButton, Reveal, Spinner, Val
 import { ModalHeader, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { ANY, accessLevels, accessTable, readAccessGroups, withRow } from '../../lib/access-rules'
+import { ANY, accessLevels } from '../../lib/access-rules'
 import type { BotStore } from '../../store/bot-store'
 import { network } from '../../store/network'
 import { errorText } from './parts'
 
-/** A new rule for a cloud assistant or one of this computer's sessions: how far, who, which bot. Saves the whole table. */
+/** A new rule for a cloud assistant or one of this computer's sessions: how far, who, which bot. */
 export function AccessRuleSheet({ store }: { store: BotStore }) {
   const dismiss = useDismiss()
-  const groups = readAccessGroups(store.network?.accessRules)
+  const groups = store.network?.accessRules ?? []
   // Cloud assistants first while they can reach this computer, else this computer's sessions.
   const [from, setFrom] = useState(store.network?.assistantsAvailable ? 'cloud:*' : 'session:*')
   const kind = from.startsWith('cloud:') ? 'cloud' : 'session'
@@ -34,7 +34,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
     setBusy(true)
     setProblem(null)
     try {
-      await network.setAccess(store, accessTable(withRow(groups, kind, { from, to, access })))
+      await network.addAccessRow(store, kind, { from, to, access })
       dismiss()
     } catch (e) {
       setProblem(errorText(e))

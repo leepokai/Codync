@@ -68,7 +68,7 @@ impl Client {
         v
     }
 
-    /// It may run routines and workflows (with Full access): the switch the settings show beside its level.
+    /// It may run routines and workflows (at Allow): the switch the settings show beside its level.
     pub fn runs(&self) -> bool {
         RUNS.iter().all(|s| self.scopes.contains(s))
     }
@@ -84,13 +84,12 @@ pub struct Principal {
     pub sender: Sender,
     /// The rules that apply to it now (none of a cloud assistant's while this computer isn't in the account).
     pub rows: Vec<Row>,
-    /// The most the rules let it do with any bot here (before its own limit); each bot's row may narrow it.
+    /// The most the rules let it do with any bot here (before its own limit): what lets a call in at all. What it
+    /// does is held to each bot's row ([`Self::level_on`]), or without one to its catch-all ([`Self::level_anywhere`]).
     pub approved: Level,
     pub scopes: Vec<Scope>,
     /// The bots it may reach; `None` every one.
     pub bots: Option<Vec<String>>,
-    /// A cloud assistant, whose calls come through the Codync cloud.
-    pub cloud: bool,
     pub folders: Vec<PathBuf>,
     pub plain_threads: bool,
     /// The cloud assistant app a call came through, as the cloud names it (its OAuth client), for the record.
@@ -106,7 +105,6 @@ impl Principal {
             id: id.to_owned(),
             label: label.to_owned(),
             approved: rules::widest(&rows, &sender),
-            cloud: matches!(sender, Sender::Cloud(_)),
             sender,
             rows,
             scopes: vec![Scope::Threads, Scope::Routines, Scope::Workflows],
@@ -118,9 +116,25 @@ impl Principal {
         }
     }
 
+    /// A cloud assistant, whose calls come through the Codync cloud.
+    pub fn is_cloud(&self) -> bool {
+        matches!(self.sender, Sender::Cloud(_))
+    }
+
     /// What it may do with `bot`: its row for the bot, never above what lets it in.
     pub fn level_on(&self, bot: &BotConfig) -> Level {
         rules::on_bot_in(&self.rows, &self.sender, bot, None).min(self.approved)
+    }
+
+    /// What it may do where no bot's row applies (a thread without a bot, a workflow): the rows naming any agent.
+    pub fn level_anywhere(&self) -> Level {
+        rules::level(&self.rows, &self.sender, &[]).min(self.approved)
+    }
+
+    /// What it may do with `cfg`'s threads: its row for the bot, or for the box of threads without one, the rows
+    /// naming any agent.
+    pub fn level_in(&self, cfg: &BotConfig) -> Level {
+        if cfg.plain { self.level_anywhere() } else { self.level_on(cfg) }
     }
 
     pub fn reaches(&self, bot: &BotConfig) -> bool {
@@ -178,13 +192,15 @@ pub fn list(store: &Store) -> Value {
 }
 
 /// Gives app `id` `level`: its one row in the access rules (`app:<id> → *`).
-fn set_level(store: &Store, id: &str, level: Level) -> Result<()> {
-    rules::change(store, |rows| {
+fn set_level(hub: &Hub, id: &str, level: Level) -> Result<()> {
+    rules::change(&hub.store, |rows| {
         let from = format!("app:{id}");
         rows.retain(|r| !(r.from == from && r.to == "*"));
         rows.push(Row::new(from, "*", level));
         Ok(())
-    })
+    })?;
+    rules::api::applied(hub);
+    Ok(())
 }
 
 /// What `mcpClientCreate` and `mcpClientUpdate` take.
@@ -294,8 +310,10 @@ pub fn create(hub: &Hub, grant: Grant) -> Result<(Value, String)> {
         all.push(client.clone());
         Ok(())
     })?;
-    if let Some(level) = level {
-        set_level(&hub.store, &id, level)?;
+    match level {
+        Some(level) => set_level(hub, &id, level)?,
+        // The apps' view lists it at the default.
+        None => crate::network::emit(hub),
     }
     let shown = client.json(&rules::load(&hub.store));
     crate::analytics::capture(hub, crate::analytics::Event::McpClientCreated, props(&shown));
@@ -309,7 +327,8 @@ fn props(client: &Value) -> serde_json::Map<String, Value> {
 }
 
 /// `mcpClientUpdate`: changes what an app may do (wider or narrower), its name or how long it lasts.
-pub fn update(store: &Store, id: &str, grant: Grant) -> Result<Value> {
+pub fn update(hub: &Hub, id: &str, grant: Grant) -> Result<Value> {
+    let store = &hub.store;
     let level = grant.access;
     let client = change(store, |all| {
         let client = all.iter_mut().find(|c| c.id == id && c.revoked_at.is_none()).context("unknown app")?;
@@ -317,7 +336,7 @@ pub fn update(store: &Store, id: &str, grant: Grant) -> Result<Value> {
         Ok(client.clone())
     })?;
     if let Some(level) = level {
-        set_level(store, id, level)?;
+        set_level(hub, id, level)?;
     }
     Ok(client.json(&rules::load(store)))
 }
@@ -329,7 +348,12 @@ pub fn revoke(hub: &Hub, id: &str) -> Result<()> {
         client.revoked_at.get_or_insert(now_ms());
         Ok(())
     })?;
-    rules::forget(&hub.store, Kind::App, id)?;
+    if rules::forget(&hub.store, Kind::App, id)? {
+        rules::api::applied(hub);
+    } else {
+        // Its row in the apps' view goes all the same.
+        crate::network::emit(hub);
+    }
     crate::analytics::capture(hub, crate::analytics::Event::McpClientRevoked, serde_json::Map::new());
     Ok(())
 }

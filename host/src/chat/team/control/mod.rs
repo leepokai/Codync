@@ -36,9 +36,15 @@ pub struct Caller<'a> {
 }
 
 impl Caller<'_> {
-    /// The level it acts under.
+    /// The level it acts under, before any bot's row narrows it.
     pub fn ceiling(&self) -> Level {
         self.admitted.ceiling
+    }
+
+    /// The level it acts under on `cfg`'s threads (none: where no bot's row applies): the lesser of its ceiling and
+    /// that bot's row, or the rows naming any agent.
+    pub fn ceiling_in(&self, cfg: Option<&BotConfig>) -> Level {
+        cfg.map_or_else(|| self.principal.level_anywhere(), |c| self.principal.level_in(c)).min(self.ceiling())
     }
 }
 
@@ -88,9 +94,9 @@ pub fn has(tool: &str) -> bool {
 pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
     let outcome = admitted(hub, principal, tool, args).await;
     // Every cloud assistant is filed under the one cloud row; `via` names which.
-    let client = if principal.cloud { clients::CLOUD } else { principal.id.as_str() };
+    let client = if principal.is_cloud() { clients::CLOUD } else { principal.id.as_str() };
     let who = json!({"client": client, "via": principal.via});
-    keep(hub, who, principal.cloud, tool, args, outcome.as_ref().err());
+    keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
     outcome
 }
 

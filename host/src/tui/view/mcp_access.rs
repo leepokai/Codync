@@ -9,6 +9,7 @@ use super::buffer::{centered, frame_box, hline, put, restyle, rput};
 use super::network::wrapped;
 use super::overlay::field_line;
 use super::style::theme;
+use crate::access::Kind;
 use serde_json::Value;
 
 /// What each level reads as, as the desktop app's picker says it.
@@ -25,11 +26,11 @@ fn level_name(level: &str) -> String {
 }
 
 /// How a rule reads: "chatgpt@cloud → Reviewer", "Any assistant → any bot".
-fn rule_text(kind: &str, rule: &Value) -> String {
+fn rule_text(kind: Kind, rule: &Value) -> String {
     let from = rule["from"].as_str().unwrap_or_default();
     let who = from.split_once(':').map_or(from, |(_, who)| who);
     let from = match (who, kind) {
-        ("*", "cloud") => tr("Any assistant").into_owned(),
+        ("*", Kind::Cloud) => tr("Any assistant").into_owned(),
         ("*", _) => tr("Any session").into_owned(),
         _ => rule["label"].as_str().unwrap_or(who).to_owned(),
     };
@@ -155,7 +156,7 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
     y += 2;
     let rows = [
         (McpDraftField::Access, "Access", level_name(d.access.word())),
-        (McpDraftField::From, "From", d.senders.get(d.from).map(|s| s.2.clone()).unwrap_or_default()),
+        (McpDraftField::From, "From", d.senders.get(d.from).map(|s| s.label.clone()).unwrap_or_default()),
         (McpDraftField::To, "To bot", d.bots.get(d.to).map(|b| b.1.clone()).unwrap_or_default()),
     ];
     for (field, name, value) in rows {
@@ -203,11 +204,11 @@ mod tests {
     #[test]
     fn a_rule_reads_as_whom_it_names() {
         let any = serde_json::json!({"from": "cloud:*", "to": "*"});
-        assert_eq!(rule_text("cloud", &any), "Any assistant → any bot");
+        assert_eq!(rule_text(Kind::Cloud, &any), "Any assistant → any bot");
         let one =
             serde_json::json!({"from": "cloud:https://x", "label": "chatgpt@cloud", "to": "b1", "toLabel": "Reviewer"});
-        assert_eq!(rule_text("cloud", &one), "chatgpt@cloud → Reviewer");
-        assert_eq!(rule_text("session", &serde_json::json!({"from": "session:api", "to": "*"})), "api → any bot");
+        assert_eq!(rule_text(Kind::Cloud, &one), "chatgpt@cloud → Reviewer");
+        assert_eq!(rule_text(Kind::Session, &serde_json::json!({"from": "session:api", "to": "*"})), "api → any bot");
         assert_eq!(level_name("full"), "Deny", "an unknown level reads as the least");
     }
 

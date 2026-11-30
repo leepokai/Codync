@@ -23,7 +23,10 @@ Every call has a principal (`clients::Principal`):
 | A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<sha256 of the client>`, so one never sees another's threads; the audit files them all under `cloud` | its `cloud:` row, Deny until cloud assistants are on, then Auto | the bots its rows open |
 
 Each level is a row of the computer's [access rules](codync-network.md#access-rules) (an app's is `app:<id> → *`),
-looked up per bot, so one app can be Auto on one bot and Read only on another. There is no computer-wide maximum.
+looked up per bot: the clients give an app one level on every bot, and a cloud assistant or a session a level per
+bot. A call is let in at the most any of its rows allows, then held to the bot's own row (a thread without a bot,
+or a workflow, to the rows naming any agent: `Caller::ceiling_in`), so Allow on one bot never runs another's
+routine or a workflow. There is no computer-wide maximum.
 Every default is Auto or below, never Allow: Allow is only ever given by hand. A token lasts 30 days by default and
 at most 90, and can be renewed or revoked. Revoked or expired tokens are refused with their own code. At most 50 apps.
 Any program the user runs can act as a session on this computer, which is why its level is a setting of its own.

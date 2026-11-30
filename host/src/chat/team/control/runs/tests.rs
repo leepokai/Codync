@@ -53,6 +53,29 @@ async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_
 }
 
 #[tokio::test]
+async fn owner_work_is_held_to_the_bots_row_and_a_workflow_to_the_rows_naming_any_agent() {
+    let hub = hub();
+    for id in ["reviewer", "secrets"] {
+        hub.store.save_bot(&bot(id, id, "/tmp")).unwrap();
+    }
+    let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
+    let id = hub.routines.save(&hub, "secrets", &routine).unwrap()["routine"]["id"].as_str().unwrap().to_owned();
+    hub.workflows.create(&hub, "Ship", None, None, None, None).unwrap();
+    // Allow on one bot lets it in; the rest stays at the catch-all's Auto.
+    let rows = vec![Row::new("session:*", "reviewer", Level::Allow), Row::new("session:*", "secrets", Level::Read)];
+    let s = Principal {
+        scopes: vec![Scope::Routines, Scope::Workflows],
+        ..Principal::new("local", "a session", Sender::Session("api".into()), rows)
+    };
+    assert_eq!(s.approved, Level::Allow);
+    let run = json!({"botId": "secrets", "routineId": id});
+    assert_eq!(code(&call(&hub, &s, "routine_run", &run).await.unwrap_err()), Code::CapabilityDenied);
+    let workflow = hub.workflows.list(&hub).unwrap()["workflows"][0]["id"].clone();
+    let started = call(&hub, &s, "workflow_run", &json!({"workflowId": workflow})).await.unwrap_err();
+    assert_eq!(code(&started), Code::CapabilityDenied, "no bot's row lets a workflow run at Allow");
+}
+
+#[tokio::test]
 async fn workflows_are_not_limited_by_bot_and_a_run_names_its_workflow() {
     let hub = hub();
     hub.workflows.create(&hub, "Ship", None, None, None, None).unwrap();

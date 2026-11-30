@@ -63,12 +63,10 @@ fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String,
     Ok((cfg, task.to_owned(), target))
 }
 
-/// [`resolve`], for a call that acts on the thread: its level must be within the caller's.
+/// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
 fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
-    // A thread without a bot has no bot row of its own to narrow it.
-    let ceiling = if found.0.plain { me.ceiling() } else { me.principal.level_on(&found.0).min(me.ceiling()) };
-    within(found.2.level, ceiling, "That thread")?;
+    within(found.2.level, me.ceiling_in(Some(&found.0)), "That thread")?;
     Ok(found)
 }
 
@@ -78,7 +76,7 @@ fn by(me: &Caller, level: Level) -> StartedBy {
 
 /// How long `thread_wait` waits for `p` at most.
 pub fn wait_secs(p: &Principal) -> u64 {
-    if p.cloud { WAIT_CLOUD_SECS } else { WAIT_LOCAL_SECS }
+    if p.is_cloud() { WAIT_CLOUD_SECS } else { WAIT_LOCAL_SECS }
 }
 
 /// Refuses another thread to app `client` while [`MAX_LIVE`] of its own are going. Under [`calls::gate`].
@@ -116,7 +114,8 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
     let key = key.map(str::to_owned);
-    let (hub2, p, started, ceiling) = (hub.clone(), me.principal.clone(), by(me, me.ceiling()), me.ceiling());
+    let ceiling = me.ceiling_in(Some(&cfg));
+    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, ceiling));
     let bot = cfg.id.clone();
     let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
         let _g = calls::gate();
@@ -271,7 +270,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         "list" => Ok(json!({"pending": cards.iter().map(card).collect::<Vec<_>>()})),
         "read" => Ok(card(named()?)),
         "answer" => {
-            within(target.level, me.ceiling(), "That thread")?;
+            within(target.level, me.ceiling_in(Some(&cfg)), "That thread")?;
             let found = named()?;
             if !crate::chat::decision::is_card(found) {
                 return Err(denied(format!(

@@ -174,6 +174,15 @@ async fn a_launch_never_asks_for_more_than_the_app_may() {
         refused(&hub, &narrowed_on_bot, "thread_launch", launch(json!({"approval": "auto"}))).await,
         Code::ModeEscalationDenied
     );
+    // Allow on one bot never lifts a thread without a bot above the rows naming any agent.
+    let one_bot = Principal::new(
+        "f",
+        "App f",
+        Sender::App("f".into()),
+        vec![Row::new("app:f", "b1", Level::Allow), Row::new("app:f", "*", Level::Ask)],
+    );
+    let plain = json!({"message": "x", "agent": "codex", "approval": "allow"});
+    assert_eq!(refused(&hub, &one_bot, "thread_launch", plain).await, Code::ModeEscalationDenied);
     let narrowed = launch(json!({"approval": "full", "accessLimit": "ask"}));
     assert_eq!(refused(&hub, &full, "thread_launch", narrowed).await, Code::ModeEscalationDenied);
     // Where it works and on what.
@@ -206,6 +215,20 @@ async fn a_launch_never_asks_for_more_than_the_app_may() {
         put_task(&hub, "b1", &format!("live-{n}"), &format!("thread-{n}"), Some(("a", Level::Ask)), json!({}));
     }
     assert_eq!(refused(&hub, &auto, "thread_launch", launch(json!({}))).await, Code::RateLimited);
+}
+
+#[tokio::test]
+async fn a_bots_own_row_holds_writes_to_its_threads_whatever_another_bot_allows() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "mine", "thread-m", Some(("f", Level::Auto)), json!({}));
+    // Allow on another bot lets it in; b1's own row is Ask, below the thread's Auto.
+    let rows = vec![Row::new("app:f", "b1", Level::Ask), Row::new("app:f", "b9", Level::Allow)];
+    let f = Principal { scopes: vec![Scope::Threads], ..Principal::new("f", "App f", Sender::App("f".into()), rows) };
+    let send = json!({"botId": "b1", "taskId": "mine", "message": "go on"});
+    assert_eq!(refused(&hub, &f, "thread_send", send).await, Code::ModeEscalationDenied);
+    let answer = json!({"botId": "b1", "taskId": "mine", "action": "answer", "requestId": "x", "option": "A"});
+    assert_eq!(refused(&hub, &f, "thread_pending", answer).await, Code::ModeEscalationDenied);
 }
 
 #[tokio::test]

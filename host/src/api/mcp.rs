@@ -19,7 +19,7 @@ pub(super) fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow
             let (client, token) = clients::create(hub, grant(&b)?)?;
             json!({"client": client, "command": clients::command(&token), "token": token})
         }
-        "mcpClientUpdate" => json!({"client": clients::update(&hub.store, str_arg(&b, "id")?, grant(&b)?)?}),
+        "mcpClientUpdate" => json!({"client": clients::update(hub, str_arg(&b, "id")?, grant(&b)?)?}),
         "mcpClientRevoke" => {
             clients::revoke(hub, str_arg(&b, "id")?)?;
             json!({})

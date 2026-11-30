@@ -44,13 +44,9 @@ public struct AccessRules: Codable, Hashable, Sendable {
         groups.filter { $0.kind != .computer }.flatMap(\.rows)
     }
 
-    /// Any rule the user (or the migration) set: an app's, a bot's, or a catch-all off its default.
+    /// Any rule the user (or the migration) set: every row but a catch-all the host marks as its default.
     public var hasRules: Bool {
-        groups.contains { group in
-            group.kind != .computer && group.rows.contains { row in
-                !(row.from.hasSuffix(":*") && row.to == "*" && row.access == (group.kind == .cloud ? .deny : .auto))
-            }
-        }
+        ownRows.contains { $0.isDefault != true }
     }
 
     public struct Group: Codable, Hashable, Sendable {
@@ -84,6 +80,13 @@ public struct AccessRules: Codable, Hashable, Sendable {
         public var label: String?
         /// The bot's name when `to` names a bot.
         public var toLabel: String?
+        /// A group's catch-all at its default, as the host says: no rule of the user's.
+        public var isDefault: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case from, to, access, levels, label, toLabel
+            case isDefault = "default"
+        }
 
         /// "Any assistant → any bot", translated.
         public var text: String {

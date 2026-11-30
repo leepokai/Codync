@@ -28,7 +28,10 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
     }
     let bots: Vec<Value> = reachable(hub, p)
         .iter()
-        .map(|c| json!({"botId": c.id, "name": c.name, "agent": c.backend, "folder": c.cwd, "projects": c.projects}))
+        .map(|c| {
+            json!({"botId": c.id, "name": c.name, "agent": c.backend, "folder": c.cwd, "projects": c.projects,
+                "level": me.ceiling_in(Some(c))})
+        })
         .collect();
     let mut out = json!({
         "you": {
@@ -49,7 +52,7 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
         },
     });
     if let Some(agent) = args["agent"].as_str().filter(|a| !a.is_empty()) {
-        if p.cloud {
+        if p.is_cloud() {
             out["models"] = Value::Null;
             out["note"] = "Model lists aren't fetched over the cloud: leave model out for the agent's default.".into();
         } else {

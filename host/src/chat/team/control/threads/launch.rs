@@ -89,8 +89,8 @@ pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let p = me.principal;
     let message = message(args)?;
     let on_bot = args["botId"].as_str().map(|bot| usable(hub, p, bot).ok_or_else(not_found)).transpose()?;
-    // The bot's own row may narrow what the caller may do anywhere.
-    let ceiling = on_bot.as_ref().map_or(me.ceiling(), |c| p.level_on(c).min(me.ceiling()));
+    // The bot's own row, or without one the rows naming any agent, may narrow what lets the caller in.
+    let ceiling = me.ceiling_in(on_bot.as_ref());
     let (approval, mut setup) = setup_of(ceiling, args)?;
     let cfg = match on_bot {
         Some(cfg) => Some(cfg),
@@ -112,7 +112,7 @@ pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     .await?;
     let properties = json!({"agent": args["agent"].as_str().or(cfg.as_ref().map(|c| c.backend.as_str())),
         "plain": cfg.is_none(), "folder": args["folder"].is_string(), "approval": approval, "replayed": replayed,
-        "cloud": p.cloud});
+        "cloud": p.is_cloud()});
     crate::analytics::capture(
         hub,
         crate::analytics::Event::McpThreadLaunched,

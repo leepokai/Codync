@@ -8,17 +8,17 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay, copy, cycle};
-use crate::access::Level;
+use crate::access::{Kind, Level};
 
 /// The groups of the access rules the sheet lists before the apps: the host's kind, its name, what it is.
-pub const GROUPS: [(&str, &str, &str); 2] = [
+pub const GROUPS: [(Kind, &str, &str); 2] = [
     (
-        "cloud",
+        Kind::Cloud,
         "Cloud assistants",
         "ChatGPT or Claude through your Codync account. Codync's cloud can read these calls.",
     ),
     (
-        "session",
+        Kind::Session,
         "Sessions on this computer",
         "Coding agents here without a token. Any program of yours can act as one.",
     ),
@@ -49,11 +49,18 @@ pub enum DraftField {
 
 const DRAFT_FIELDS: [DraftField; 3] = [DraftField::Access, DraftField::From, DraftField::To];
 
+/// One sender the add-rule form offers.
+pub struct DraftSender {
+    pub kind: Kind,
+    /// What `from` names after its kind, `*` for any.
+    pub id: String,
+    pub label: String,
+}
+
 /// A new rule as the form builds it: who (a group's kind and a sender of it, `*` for any), which bot, how far.
 /// The choices are taken when it opens, so a `network` event under the form doesn't move a pick.
 pub struct RuleDraft {
-    /// (kind, sender id, how it reads).
-    pub senders: Vec<(&'static str, String, String)>,
+    pub senders: Vec<DraftSender>,
     /// (bot id, its name), `*` first.
     pub bots: Vec<(String, String)>,
     pub from: usize,
@@ -64,14 +71,14 @@ pub struct RuleDraft {
 
 impl RuleDraft {
     /// The sender kind picked.
-    pub fn kind(&self) -> &'static str {
-        self.senders.get(self.from).map_or("cloud", |s| s.0)
+    pub fn kind(&self) -> Kind {
+        self.senders.get(self.from).map_or(Kind::Cloud, |s| s.kind)
     }
 
     /// The row it adds.
     pub fn row(&self) -> Value {
-        let (kind, who, _) = &self.senders[self.from];
-        json!({"from": format!("{kind}:{who}"), "to": self.bots[self.to].0, "access": self.access})
+        let s = &self.senders[self.from];
+        json!({"from": format!("{}:{}", s.kind.word(), s.id), "to": self.bots[self.to].0, "access": self.access})
     }
 }
 
@@ -107,9 +114,9 @@ impl McpSheet {
     }
 
     /// The cloud and session rules the sheet lists, in order: each with its group's kind.
-    pub fn rule_rows(&self) -> Vec<(&'static str, &Value)> {
+    pub fn rule_rows(&self) -> Vec<(Kind, &Value)> {
         let groups = self.rules.as_array().into_iter().flatten();
-        let ours = groups.filter_map(|g| Some((GROUPS.iter().find(|k| g["kind"] == k.0)?.0, g)));
+        let ours = groups.filter_map(|g| Some((GROUPS.iter().find(|k| g["kind"] == k.0.word())?.0, g)));
         ours.flat_map(|(kind, g)| g["rows"].as_array().into_iter().flatten().map(move |r| (kind, r))).collect()
     }
 
@@ -126,7 +133,7 @@ impl McpSheet {
     /// The selected rule, as the sheet shows it.
     fn rule_mut(&mut self) -> Option<&mut Value> {
         let mut at = self.cursor;
-        for g in self.rules.as_array_mut()?.iter_mut().filter(|g| GROUPS.iter().any(|k| g["kind"] == k.0)) {
+        for g in self.rules.as_array_mut()?.iter_mut().filter(|g| GROUPS.iter().any(|k| g["kind"] == k.0.word())) {
             let rows = g["rows"].as_array_mut()?;
             if at < rows.len() {
                 return rows.get_mut(at);
@@ -166,7 +173,14 @@ impl McpSheet {
         if let Some(app) = self.app_mut() {
             let level = step_level(app["access"].as_str().unwrap_or_default(), by, &Level::ALL);
             app["access"] = json!(level);
-            return Some(("mcpClientUpdate", json!({"id": app["id"], "access": level})));
+            let id = app["id"].clone();
+            // Its row in the table too, so a table saved before the host answers carries it.
+            let from = format!("app:{}", id.as_str().unwrap_or_default());
+            let rows = self.rules.as_array_mut().into_iter().flatten().filter_map(|g| g["rows"].as_array_mut());
+            for row in rows.flatten().filter(|r| r["from"] == from.as_str() && r["to"] == "*") {
+                row["access"] = json!(level);
+            }
+            return Some(("mcpClientUpdate", json!({"id": id, "access": level})));
         }
         let rule = self.rule_mut()?;
         let levels: Vec<Level> = serde_json::from_value(rule["levels"].clone()).unwrap_or_else(|_| Level::ALL.to_vec());
@@ -175,19 +189,19 @@ impl McpSheet {
     }
 
     /// The levels a new rule of `kind` can take, as the host sends them with its group.
-    pub fn levels_of(&self, kind: &str) -> Vec<Level> {
-        let group = self.rules.as_array().into_iter().flatten().find(|g| g["kind"] == kind);
+    pub fn levels_of(&self, kind: Kind) -> Vec<Level> {
+        let group = self.rules.as_array().into_iter().flatten().find(|g| g["kind"] == kind.word());
         group.and_then(|g| serde_json::from_value(g["levels"].clone()).ok()).unwrap_or_else(|| Level::ALL.to_vec())
     }
 
     /// Adds `row` at the top of its group (a rule naming one sender or bot comes first anyway), replacing one for the
     /// same sender and bot, and the call that saves the table.
-    pub fn add(&mut self, kind: &str, row: Value) -> Option<(&'static str, Value)> {
+    pub fn add(&mut self, kind: Kind, row: Value) -> Option<(&'static str, Value)> {
         let groups = self.rules.as_array_mut()?;
-        if !groups.iter().any(|g| g["kind"] == kind) {
+        if !groups.iter().any(|g| g["kind"] == kind.word()) {
             groups.push(json!({"kind": kind, "rows": []}));
         }
-        let group = groups.iter_mut().find(|g| g["kind"] == kind)?;
+        let group = groups.iter_mut().find(|g| g["kind"] == kind.word())?;
         let rows = group["rows"].as_array_mut()?;
         rows.retain(|r| !(r["from"] == row["from"] && r["to"] == row["to"]));
         rows.insert(0, row);
@@ -315,22 +329,23 @@ impl App {
     /// The add-rule form, with every sender and bot this computer knows of.
     fn rule_draft(&self, s: &McpSheet) -> RuleDraft {
         let any = |label: &str| ("*".to_owned(), super::super::l10n::tr(label).into_owned());
+        let sender = |kind, (id, label)| DraftSender { kind, id, label };
         let list = |key: &str| self.network[key].as_array().cloned().unwrap_or_default();
-        let mut senders = vec![("cloud", any("Any assistant").0, any("Any assistant").1)];
+        let mut senders = vec![sender(Kind::Cloud, any("Any assistant"))];
         senders.extend(list("cloudAssistants").iter().map(|a| {
             let address = a["address"].as_str().unwrap_or_default();
-            ("cloud", a["clientId"].as_str().unwrap_or_default().to_owned(), format!("{address}@cloud"))
+            sender(Kind::Cloud, (a["clientId"].as_str().unwrap_or_default().to_owned(), format!("{address}@cloud")))
         }));
-        senders.push(("session", "*".into(), any("Any session").1));
+        senders.push(sender(Kind::Session, any("Any session")));
         senders.extend(list("sessions").iter().map(|x| {
             let address = x["address"].as_str().unwrap_or_default().to_owned();
-            ("session", address.clone(), address)
+            sender(Kind::Session, (address.clone(), address))
         }));
         let mut bots: Vec<(String, String)> =
             self.bots.values().filter(|b| !b.hidden).map(|b| (b.id.clone(), b.name.clone())).collect();
         bots.sort_by_key(|b| b.1.to_lowercase());
         bots.insert(0, any("Any bot here"));
-        let access = *s.levels_of("cloud").first().unwrap_or(&Level::Deny);
+        let access = *s.levels_of(Kind::Cloud).first().unwrap_or(&Level::Deny);
         RuleDraft { senders, bots, from: 0, to: 0, access, field: DraftField::default() }
     }
 
@@ -504,22 +519,26 @@ mod tests {
     fn a_new_rule_goes_first_in_its_group_and_replaces_one_for_the_same_sender_and_bot() {
         let mut sheet = McpSheet { rules: rules(), ..McpSheet::default() };
         let d = RuleDraft {
-            senders: vec![("cloud", "*".into(), "Any".into()), ("session", "api".into(), "api".into())],
+            senders: vec![
+                DraftSender { kind: Kind::Cloud, id: "*".into(), label: "Any".into() },
+                DraftSender { kind: Kind::Session, id: "api".into(), label: "api".into() },
+            ],
             bots: vec![("*".into(), "Any".into()), ("b1".into(), "Reviewer".into())],
             from: 1,
             to: 1,
             access: Level::Read,
             field: DraftField::default(),
         };
-        assert_eq!(d.kind(), "session");
+        assert_eq!(d.kind(), Kind::Session);
         let (method, body) = sheet.add(d.kind(), d.row()).unwrap();
         assert_eq!(method, "setAccessRules");
         let table = body["rows"].as_array().unwrap();
         assert_eq!(table[2], json!({"from": "session:api", "to": "b1", "access": "read"}), "before the catch-all");
         assert_eq!(table[3]["from"], "session:*");
-        let (_, again) = sheet.add("session", json!({"from": "session:api", "to": "b1", "access": "deny"})).unwrap();
+        let (_, again) =
+            sheet.add(Kind::Session, json!({"from": "session:api", "to": "b1", "access": "deny"})).unwrap();
         assert_eq!(again["rows"].as_array().unwrap().len(), 5, "the same sender and bot replace, never double");
-        assert_eq!(sheet.levels_of("cloud").len(), 5);
+        assert_eq!(sheet.levels_of(Kind::Cloud).len(), 5);
     }
 
     #[test]

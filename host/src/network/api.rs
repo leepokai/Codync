@@ -262,24 +262,20 @@ pub fn recover(hub: &Hub, network: Option<&str>, code: &str) -> Result<Value> {
     Ok(json!({}))
 }
 
-/// `setNetworkRules`, an older app's: who on a network's other computers may write to this computer's bots, in
-/// order (the first match decides), as that network's rows of the access rules (`setAccessRules` takes the whole
-/// table); a computer no rule matches gets [`super::DEFAULT_ACCESS`].
+/// `setNetworkRules`: who on one network's other computers may write to this computer's bots, in order (the first
+/// match decides), replacing only that network's rows of the access rules (`setAccessRules` takes the whole table);
+/// a computer no rule matches gets [`super::DEFAULT_ACCESS`].
 pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value) -> Result<Value> {
+    use crate::access::{Level, api::to_mailbox};
     let mut rules: Vec<Rule> =
         serde_json::from_value(rules.clone()).context("rules are {fromComputer, fromAgent, toAgent, access}")?;
-    // A session can't be held to Auto or Ask: such a rule (an older one, or from the API) denies it
-    // instead, so saving the rest of the list still works and nothing gets more access.
     for r in &mut rules {
-        let session = || hub.network.sessions.by_address(&hub.store, &r.to_agent).is_some();
-        if !super::sessions::LEVELS.contains(&r.access) && session() {
-            r.access = codync_network::Access::Deny;
-        }
+        r.access = to_mailbox(hub, &r.to_agent, Level::of(r.access)).access();
     }
     // The saved list has one writer at a time: a create or join holds it while its node starts.
     let _one = hub.network.changing.lock().await;
     let slot = joined(hub, network)?;
     crate::access::set_network(&hub.store, &slot.id, &rules)?;
-    crate::access::api::applied(hub, &hub.network.slots());
+    crate::access::api::applied(hub);
     Ok(status(hub))
 }

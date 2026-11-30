@@ -162,16 +162,27 @@ pub fn admit(tool: &str, args: &Value, ceiling: Level, scopes: &[Scope]) -> anyh
     if ceiling == Level::Read && !matches!(class, Class::Messages | Class::Reads) {
         return denied(format!("{tool} changes things, and this app may only read here. {ACT_DIRECTLY}"));
     }
-    if class == Class::WritesOwnerWork && ceiling < Level::Allow {
-        return denied(format!(
-            "{tool} starts the user's own work, which picks its own approvals: only an app at Allow may. \
-             {ACT_DIRECTLY}"
-        ));
+    if class == Class::WritesOwnerWork {
+        owner_work(tool, ceiling)?;
     }
     if let Some(scope) = needs.filter(|s| !scopes.contains(s)) {
         return denied(format!("this app wasn't given {} access here", json!(scope).as_str().unwrap_or_default()));
     }
     Ok(Admitted { ceiling, _made_here: () })
+}
+
+/// Refuses the owner's own work (a routine's or a workflow's run, which picks its own approvals) to a caller under
+/// `ceiling` below Allow: checked on the way in, and again against the bot's own row, or the rows naming any agent.
+pub fn owner_work(tool: &str, ceiling: Level) -> anyhow::Result<()> {
+    if ceiling < Level::Allow {
+        return Err(Refusal::err(
+            Code::CapabilityDenied,
+            format!(
+                "{tool} starts the user's own work, which picks its own approvals: only an app at Allow may. {ACT_DIRECTLY}"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a thread at `level` to a caller under `ceiling`: it could make the thread work more freely than it may.

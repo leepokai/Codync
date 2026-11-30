@@ -277,7 +277,8 @@ and nothing new crosses the wire beyond a refusal's reason.
   one to an unknown agent. It still messages bots elsewhere and hears back (the node sends as it without offering
   it, `Node::set_senders`). It's a bot setting, so any paired device may change it.
 - **Reachable by cloud assistants**, per bot: a view of the bot's one row in the [access rules](#access-rules)
-  (`cloud:* → <bot> deny`), which every client's bot editor shows and any paired device may add or remove. A letter
+  (`cloud:* → <bot> deny`), which every client's bot editor shows and any paired device may add or remove. Off wins
+  over any row naming one assistant (`access::on_bot_in`). A letter
   from a cloud assistant through another computer (`cloud-assistant@desk`, with `meta.cloud`) meets this computer's
   own cloud rows (`remote::take`).
 - **Rules**, per network: an ordered list of `{fromComputer, fromAgent, toAgent, access}` (`allow`, `auto`, `ask`
@@ -332,13 +333,20 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer`
   group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
   its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's
-  name); the cloud and session groups always show their catch-all, the app group a row per app.
-  `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI); a row to a
-  session's mailbox at a ceiling is saved as `deny`. Phones show the table read-only on the Network page.
+  name) and `default` (a catch-all at its kind's default, `Kind::default_level`: no rule of the user's); the cloud
+  and session groups always show their catch-all, the app group a row per app.
+  `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI), save the
+  rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
+  address is saved under the bot's id, and a row to a session's mailbox at a ceiling as `deny`
+  (`access::api::to_mailbox`, shared with `setNetworkRules`). `setNetworkRules {network, rules}` replaces one
+  network's rows. Every change to the table (the bot switch, an app's level or revoke, a deleted bot) ends in
+  `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a `network` event, so every open
+  client reads the table again. Phones show the table read-only on the Network page.
 - **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
-  and each network's `rules`, and takes `setNetworkRules` (that network's rows) and `setAssistants`: off puts the
-  cloud rows aside (kv `access_rules_aside`) and leaves `cloud:* → * deny`; on brings them back, or adds
-  `cloud:* → * auto` when none let anyone in. An older app shows `read` as Deny.
+  and each network's `rules`, and takes `setAssistants`: off puts the
+  cloud rows aside (kv `access_rules_aside`, `access/switches.rs`) and leaves `cloud:* → * deny`; on brings them
+  back, or adds `cloud:* → * auto` when none let anyone in. Leaving the account, or moving to another, drops what
+  waits aside too. An older app shows `read` as Deny.
 - **Migration**, once at the first start of a host with the table (kv `access_migrated`, `access::migrate`), a cap
   never a raise: Cloud assistants on → `cloud:* → * auto`; a bot with Reachable by cloud assistants off →
   `cloud:* → <bot> deny`; `mcpLocalAccess` under the maximum, when below Auto → `session:* → *` at it; each app →
@@ -347,14 +355,16 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved as its rows of the table with `setAccessRules`; `setNetworkRules` only on a host
-  before the table); iPhone and Android `NetworkSheet` (read-only), whose Network page also shows when the table
-  holds a rule of the user's (an app's, a bot's, or a catch-all off its default).
+  (each network's rows, saved with `setNetworkRules`); iPhone and Android `NetworkSheet` (read-only), whose Network
+  page also shows when the table holds a rule of the user's (any row but one the host marks `default`). An app has
+  one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
+  card deletes it.
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
   (`cloud_auto`, …), never whom they name.
 - Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration
   matrix), `host/tests/network_e2e.rs` (each network's rows, a bot's cloud switch, an agent held to Auto working as
-  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted).
+  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted),
+  `apps/maestro/access-rules.yaml` (the phones' card, read-only, for a rule of the user's alone).
 
 ### Ceilings: `auto` and `ask`
 

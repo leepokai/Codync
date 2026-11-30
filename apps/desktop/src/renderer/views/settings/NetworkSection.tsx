@@ -125,7 +125,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
           store={store}
           disabled={busy || !manageable}
           add={() => setOpen({ kind: 'access' })}
-          save={(rows) => run(() => network.setAccess(store, rows))}
+          change={(kind, at, level) => run(() => network.setAccessRow(store, kind, at, level))}
         />
       ) : null}
       {master ? null : (

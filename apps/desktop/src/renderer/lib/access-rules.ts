@@ -1,7 +1,7 @@
 // The access rules as the host groups them (`networkView`'s `accessRules`), and the whole table `setAccessRules` takes:
 // docs/features/codync-network.md#access-rules.
 
-import type { AccessGroup, AccessLevel, AccessRow, Network, NetworkRule } from '@shared/network'
+import type { AccessGroup, AccessLevel, AccessRow } from '@shared/network'
 
 export const ANY = '*'
 
@@ -60,13 +60,6 @@ export function changedRow(groups: AccessGroup[], kind: string, at: number, chan
 /** The groups with `row` added to group `kind`, before its catch-all (the host puts rows naming one sender or bot first anyway). */
 export function withRow(groups: AccessGroup[], kind: string, row: AccessRow): AccessGroup[] {
   return groups.map((g) => (g.kind === kind ? { ...g, rows: [row, ...g.rows.filter((r) => !(r.from === row.from && r.to === row.to))] } : g))
-}
-
-/** The whole table with network `net`'s rows replaced by `rules` (the rule editor's list). */
-export function withNetworkRules(groups: AccessGroup[], net: Network, rules: NetworkRule[]): AccessRow[] {
-  const others = accessTable(groups).filter((r) => r.network !== net.id)
-  const from = (r: NetworkRule) => (r.fromAgent === ANY && r.fromComputer === ANY ? ANY : `${r.fromAgent}@${r.fromComputer}`)
-  return [...others, ...rules.map((r) => ({ from: from(r), to: r.toAgent, access: r.access, network: net.id }))]
 }
 
 /** "chatgpt@cloud → Reviewer", "Any assistant → any bot", through `tr`. */

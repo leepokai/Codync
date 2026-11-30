@@ -107,8 +107,7 @@ pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
     }
     rules::set_assistants(&hub.store, on)?;
     tracing::info!(on, "cloud assistants changed");
-    cloud::update_status(hub, |s| s.assistants = rules::assistants_on(&hub.store));
-    rules::api::applied(hub, &hub.network.slots());
+    rules::api::applied(hub);
     Ok(hub.cloud.status())
 }
 
@@ -462,7 +461,7 @@ fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target,
     // A cloud assistant's letter still says cloud-assistant, for older computers, and which one it is for newer ones.
     let meta = match &asker.sender {
         Sender::Cloud(client) => Some(
-            json!({"cloud": {"client": codync_agent::acp::truncate(client, 200), "address": asker.mailbox.address}}),
+            json!({"cloud": {"client": codync_agent::acp::truncate(client, rules::MAX_PART), "address": asker.mailbox.address}}),
         ),
         _ => None,
     };

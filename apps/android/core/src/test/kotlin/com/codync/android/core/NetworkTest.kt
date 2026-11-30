@@ -139,8 +139,8 @@ class NetworkTest {
         assertEquals("the cloud, session and app rows in one card", 6, read.accessRules.ownRows().size)
         assertTrue("the user's rules alone are worth showing", read.shown)
         fun shown(json: String) = NetworkView.decode(WireJson.parseToJsonElement(json)).shown
-        val defaults = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "deny"}]},
-            {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto"}]}"""
+        val defaults = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "deny", "default": true}]},
+            {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto", "default": true}]}"""
         assertFalse("the catch-alls at their defaults alone aren't", shown("""{"joined": false, "accessRules": [$defaults]}"""))
         val denied = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "b1", "access": "deny"}]}"""
         assertTrue("a bot's deny row alone is", shown("""{"joined": false, "accessRules": [$denied]}"""))

@@ -68,6 +68,17 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::manage::Shell;
 use super::net::Client;
 
+/// How long a failed read receipt waits before it is sent again.
+const READ_RETRY: Duration = Duration::from_secs(5);
+
+/// Where a chat's or thread's read receipt stands.
+#[derive(Clone, Copy)]
+enum Receipt {
+    Sent,
+    /// It failed; sent again from this time.
+    RetryAt(Instant),
+}
+
 #[derive(Clone)]
 struct PendingSend {
     text: String,
@@ -172,7 +183,7 @@ pub struct App {
     /// A setup terminal holding the screen.
     pub shell: Option<Shell>,
     /// Chats marked read since their bot's unread count last changed, and threads since their dot last changed.
-    reading: HashSet<String>,
+    reading: HashMap<String, Receipt>,
     history_busy: HashSet<String>,
     /// Permission cards whose answer is on its way, with the chosen option.
     pub answering: HashMap<String, String>,
@@ -269,7 +280,7 @@ impl App {
             fast_mode: HashSet::new(),
             modes: HashMap::new(),
             shell: None,
-            reading: HashSet::new(),
+            reading: HashMap::new(),
             history_busy: HashSet::new(),
             answering: HashMap::new(),
             history_done: HashSet::new(),
@@ -485,19 +496,11 @@ impl App {
         if self.hint.as_ref().is_some_and(|(_, until)| *until <= now) {
             self.hint = None;
         }
-        if self.chat_visible()
-            && self.term_focused
-            && let Some(b) = self.bot()
-            && b.unseen() > 0
-        {
-            let id = b.id.clone();
-            if self.reading.insert(id.clone()) {
-                self.call("markRead", json!({"botId": id}), After::Nothing);
-            }
+        if let Some(id) = self.chat_to_mark() {
+            self.mark_read(id);
         }
-        if let Some(thread) = self.thread_to_mark() {
-            self.reading.insert(thread.clone());
-            self.call("markRead", json!({"botId": thread}), After::Nothing);
+        if let Some(id) = self.thread_to_mark() {
+            self.mark_read(id);
         }
         if self.chat_top && self.chat_visible() {
             self.load_history();
@@ -505,12 +508,38 @@ impl App {
         self.refresh_shown_thread_pr();
     }
 
+    /// The chat on screen, when it has replies the user hasn't seen.
+    fn chat_to_mark(&self) -> Option<String> {
+        let b = self.bot().filter(|b| self.chat_visible() && self.term_focused && b.unseen() > 0)?;
+        self.read_due(&b.id).then(|| b.id.clone())
+    }
+
     /// The thread open on screen, when its row's dot is white or red: it is seen now (amber waits for the answer).
     fn thread_to_mark(&self) -> Option<String> {
         let Some(Overlay::Thread(sheet)) = self.overlays.last() else { return None };
         let task = self.bots.get(&sheet.bot)?.work.iter().find(|t| t.id == sheet.task)?;
         let news = task.dot.is_some_and(crate::hub::Dot::clears_on_open);
-        (self.term_focused && news && !self.reading.contains(&sheet.thread)).then(|| sheet.thread.clone())
+        (self.term_focused && news && self.read_due(&sheet.thread)).then(|| sheet.thread.clone())
+    }
+
+    /// Whether `id` needs a receipt now: connected, and not sent already or failed too recently.
+    fn read_due(&self, id: &str) -> bool {
+        self.online
+            && match self.reading.get(id) {
+                None => true,
+                Some(Receipt::Sent) => false,
+                Some(Receipt::RetryAt(at)) => *at <= Instant::now(),
+            }
+    }
+
+    fn mark_read(&mut self, id: String) {
+        self.reading.insert(id.clone(), Receipt::Sent);
+        self.call("markRead", json!({"botId": id.clone()}), After::Read(id));
+    }
+
+    /// A receipt that failed is sent again after a pause, not on the next tick.
+    fn read_failed(&mut self, id: String) {
+        self.reading.insert(id, Receipt::RetryAt(Instant::now() + READ_RETRY));
     }
 
     fn load_history(&mut self) {

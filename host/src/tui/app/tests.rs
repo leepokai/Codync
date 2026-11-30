@@ -171,7 +171,16 @@ async fn the_chat_on_screen_is_marked_read() {
     app.selected = Some("b".into());
     (app.width, app.term_focused) = (Width::Wide, true);
     app.tick();
-    assert!(app.reading.contains("b"));
+    assert!(!app.reading.contains_key("b"), "nothing is sent while offline");
+    app.online = true;
+    app.tick();
+    assert!(matches!(app.reading.get("b"), Some(Receipt::Sent)));
+    // A receipt that fails waits a moment, then goes again, so the dot can't stay stuck.
+    app.on_msg(Msg::Reply(After::Read("b".into()), Err("offline".into())));
+    assert_eq!(app.chat_to_mark(), None, "not resent on the next tick");
+    assert!(app.hint.is_none(), "a background receipt shows no error");
+    app.reading.insert("b".into(), Receipt::RetryAt(Instant::now()));
+    assert_eq!(app.chat_to_mark().as_deref(), Some("b"));
 }
 
 #[tokio::test]
@@ -337,11 +346,17 @@ async fn an_open_thread_with_a_white_or_red_dot_is_marked_seen_once_and_amber_wa
             "status": "failed", "thread": "thread-1", "origin": "user", "dot": dot}]}})
     };
     app.on_msg(Msg::Event(work("needsYou")));
+    app.online = true;
     app.overlays.push(Overlay::Thread(crate::tui::manage::ThreadSheet::new("b".into(), "i".into(), "thread-1".into())));
     assert_eq!(app.thread_to_mark(), None, "amber waits for the answer");
     app.on_msg(Msg::Event(work("failed")));
     assert_eq!(app.thread_to_mark().as_deref(), Some("thread-1"));
     app.tick();
-    assert!(app.reading.contains("thread-1"));
+    assert!(app.reading.contains_key("thread-1"));
     assert_eq!(app.thread_to_mark(), None, "marked once, not on every tick");
+    // A receipt that fails waits a moment, then goes again.
+    app.on_msg(Msg::Reply(After::Read("thread-1".into()), Err("offline".into())));
+    assert_eq!(app.thread_to_mark(), None, "not resent on the next tick");
+    app.reading.insert("thread-1".into(), Receipt::RetryAt(Instant::now()));
+    assert_eq!(app.thread_to_mark().as_deref(), Some("thread-1"));
 }

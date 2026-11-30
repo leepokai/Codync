@@ -243,6 +243,8 @@ impl App {
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
+                    // A background receipt: it is retried, not shown.
+                    After::Read(id) => self.read_failed(id),
                     After::Saved => match self.overlays.last_mut() {
                         Some(Overlay::Form(f)) => {
                             f.saving = false;
@@ -274,6 +276,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Nothing
+            | After::Read(_)
             | After::Tracked
             | After::Answered(_)
             | After::Sheet(_)

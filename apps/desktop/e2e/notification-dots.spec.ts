@@ -116,3 +116,66 @@ test("a routine's run never notifies: its row has no dot and the rail none of it
     await browser.close()
   }
 })
+
+test('a thread its panel covers is not read: a reply under the maximized panel keeps its dot until the thread shows again', async () => {
+  const { browser, page } = await attach()
+  const title = `Dots covered ${Date.now()}`
+  let started: Started | undefined
+  const restore = await withPrefs(page, { appLanguage: 'en', threadsGroup: 'none' })
+  try {
+    await standInAgent(page, 'devin')
+    started = await plainThread(page, title, 'done')
+    await openPage(page, 'Threads')
+    await threadRow(page, title).click()
+    await expect(dotOf(threadRow(page, title))).toHaveCount(0)
+
+    // The panel over the whole thread: what the thread says now isn't seen.
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
+    const maximize = page.getByRole('button', { name: 'Maximize panel', exact: true })
+    if (await maximize.count()) await maximize.click()
+    await expect(page.locator('.thread-chat .conversation')).toHaveAttribute('inert', '')
+    const { botId, taskId } = started
+    await api(page, 'send', { botId, taskId, text: 'once more' })
+    await expect.poll(async () => (await taskOf(page, botId, taskId))?.dot ?? null, { timeout: 20_000 }).toBe('unread')
+    await expect(dotOf(threadRow(page, title))).toHaveAttribute('data-dot', 'unread')
+
+    // Back in sight, it is read.
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
+    await expect.poll(async () => (await taskOf(page, botId, taskId))?.dot ?? null).toBe(null)
+  } finally {
+    if (started) await api(page, 'dropWork', { botId: started.botId, taskId: started.taskId }).catch(() => {})
+    await restore()
+    await browser.close()
+  }
+})
+
+test('a chat its panel covers is not read: a reply under the maximized panel keeps its dot until the chat shows again', async () => {
+  const { browser, page } = await attach()
+  const name = `Dots covered chat ${Date.now()}`
+  let botId: string | undefined
+  const restore = await withPrefs(page, { appLanguage: 'en' })
+  try {
+    await standInAgent(page, 'devin')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'devin', connectors: [], skills: [], notify: false })
+    botId = bot.id
+    const row = page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })
+    await row.click()
+    await expect(page.locator('.chat-view:not(.thread-chat)')).toBeVisible()
+
+    // The panel over the whole conversation: the reply that comes now isn't seen.
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
+    const maximize = page.getByRole('button', { name: 'Maximize panel', exact: true })
+    if (await maximize.count()) await maximize.click()
+    await expect(page.locator('.chat-view:not(.thread-chat) > .conversation')).toHaveAttribute('inert', '')
+    await api(page, 'send', { botId, text: 'hello' })
+    await expect(row.locator('[data-dot]')).toHaveAttribute('data-dot', 'unread', { timeout: 20_000 })
+
+    // Back in sight, it is read.
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
+    await expect(row.locator('[data-dot]')).toHaveCount(0)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await restore()
+    await browser.close()
+  }
+})

@@ -68,8 +68,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
   const pr = useThreadPr(bot, task)
-  // On screen, the thread is read: its row's dot goes on every device.
-  useReading(store, threadId)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
@@ -96,6 +94,11 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const [panelWidth, setPanelWidth] = usePref(prefs.detailsPanelWidth)
   const view = useRef<HTMLDivElement>(null)
   const panel = useSidePanelWidth(view, CONVERSATION_MIN, panelWidth)
+  // Maximized, or with no room beside it, the panel fills the window; open, it covers the thread.
+  const filled = panelFilled || !panel.beside
+  const covered = panelOpen && filled
+  // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
+  useReading(store, threadId, !covered)
   const [stopping, setStopping] = useState(false)
   const bar = useContext(WindowBarSlots)
   const root = useRef<HTMLDivElement>(null)
@@ -145,7 +148,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   return (
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" ref={root} inert={panelOpen && (panelFilled || !panel.beside)}>
+      <div className="conversation" ref={root} inert={covered}>
         <div className="top-chrome">
           <div className="top-fade" />
           {bar.title ? createPortal(<>
@@ -213,7 +216,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         </div>
         {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
-      <ChatSidePanel open={panelOpen} filled={!panel.beside || panelFilled} width={panel.width} max={panel.max} onResize={(w) => setPanelWidth(panel.fit(w))}>
+      <ChatSidePanel open={panelOpen} filled={filled} width={panel.width} max={panel.max} onResize={(w) => setPanelWidth(panel.fit(w))}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane
             pane={pane}

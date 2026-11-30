@@ -178,11 +178,12 @@ impl Actor {
             }
             return;
         }
-        // The row check the send path (queue.rs:44) and the batch start (queue.rs:574) make, for an answer that
-        // arrives after `Hub::delete_bot`: it comes from the agent's own task, not the command channel, so the
-        // `Shutdown` sent behind the steer can be handled after it. `user_message_started` would put back the
-        // hop-limit entry the delete just dropped: one entry per create/delete cycle in a long-lived host. The row is
-        // the authority, and the delete took the transcript this message joined with it.
+        // The row check the send path (queue.rs:44) and the batch start (queue.rs:574) make, for an answer
+        // queued by the agent's own task on the same command channel, ahead of `Shutdown`, and handled
+        // after the delete's row write and `team.forget`: `steered` then called `user_message_started` with no row
+        // check, so the answer re-created the hop-limit entry the delete just dropped (one entry per create/delete
+        // cycle in a long-lived host). The row is the authority, and the delete took the transcript the message
+        // joined with it.
         //
         // Only a row that is known to be gone drops the answer. A read that failed is not a delete: the message
         // joined the running turn, so it is taken as before.

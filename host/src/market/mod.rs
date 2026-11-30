@@ -55,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MCP_REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0/servers";
@@ -247,14 +248,14 @@ impl Installed {
 }
 
 /// A connector or skill installed on the computer is on for every bot; each bot can turn it off.
-pub fn enable_new(hub: &crate::hub::Hub, kind: Installed, before: &[String]) -> Result<()> {
+pub fn enable_new(hub: &Arc<crate::hub::Hub>, kind: Installed, before: &[String]) -> Result<()> {
     let new: Vec<String> = kind.ids(&hub.store)?.into_iter().filter(|id| !before.contains(id)).collect();
     turn_on(hub, kind, &new, None)
 }
 
 /// Turns `ids` on for `bot`, or for every bot. One call at a time reads and writes the bots' lists, so two
 /// installs can't drop each other's ids; a bot that can't take the change (its folder is gone, say) is skipped.
-pub fn turn_on(hub: &crate::hub::Hub, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
+pub fn turn_on(hub: &Arc<crate::hub::Hub>, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
     static TURN_ON: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if ids.is_empty() {
         return Ok(());
@@ -483,6 +484,39 @@ mod tests {
         let skills = |id: &str| hub.store.bot(id).expect("read").expect("bot").config.skills;
         let pdf = vec!["pdf".to_owned()];
         assert_eq!((skills("a"), skills("b")), (pdf.clone(), pdf), "new skills too, but not one a bot wrote");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_live_bot_without_an_actor_is_spawned_when_a_new_install_is_turned_on() {
+        let dir = std::env::temp_dir().join(format!("codync-unknown-bot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let cfg: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "a", "name": "a", "backend": "fixture", "command": "true", "cwd": dir, "connectors": [], "notify": false
+        }))
+        .expect("bot config");
+        store.save_bot(&cfg).expect("save bot");
+        save_connectors(
+            &store,
+            &[serde_json::from_value(json!({"id": "linear", "name": "linear", "url": "https://example.com/mcp"}))
+                .expect("connector")],
+        )
+        .expect("save");
+        let hub = crate::hub::Hub::new(
+            store,
+            "test".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).expect("identity"),
+            "test".into(),
+            19222,
+        );
+        hub.start().expect("start");
+        assert!(hub.has_actor("a"));
+        hub.stop_actor("a");
+        assert!(!hub.has_actor("a"), "the live row has no actor");
+        enable_new(&hub, Installed::Connectors, &[]).expect("enable");
+        assert!(hub.has_actor("a"), "update_bot starts an actor instead of unknown bot");
+        assert_eq!(hub.store.bot("a").expect("read").expect("bot").config.connectors, ["linear"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

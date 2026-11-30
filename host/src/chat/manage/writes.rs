@@ -10,7 +10,7 @@ use crate::store::{BotConfig, Store};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Who changed a bot when no manager's change left it as it is.
 const SOMEONE: &str = "The user or another bot";
@@ -46,7 +46,7 @@ impl Writes {
     }
 
     /// Applies the host's own change to a bot (auto-naming) under the team lock: no manager's card goes stale for it.
-    pub fn host_update(&self, hub: &Hub, patch: &Value) -> Result<Value> {
+    pub fn host_update(&self, hub: &Arc<Hub>, patch: &Value) -> Result<Value> {
         let mut writing = self.lock();
         let id = patch["id"].as_str().unwrap_or_default();
         let from = hub.store.bot(id)?.map(|row| Seen::of(hub, &row.config));

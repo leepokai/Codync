@@ -69,7 +69,7 @@ impl Hub {
         Ok(self.bot_value(&cfg.id).unwrap_or(Value::Null))
     }
 
-    pub fn update_bot(&self, patch: &Value) -> Result<Value> {
+    pub fn update_bot(self: &Arc<Self>, patch: &Value) -> Result<Value> {
         self.update_bot_if(patch, |_| Ok(()))
     }
 
@@ -77,7 +77,7 @@ impl Hub {
     /// the write: a caller that waited on an approval card can refuse a stale edit without another read-then-write
     /// window.
     pub fn update_bot_if(
-        &self,
+        self: &Arc<Self>,
         patch: &Value,
         check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
     ) -> Result<Value> {
@@ -125,7 +125,12 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::thread::follow(self, &cfg);
-            self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+            // A live row can lack an actor until the host restarts; spawn it with the saved config.
+            if self.has_actor(&id) {
+                self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+            } else {
+                self.spawn_bot(cfg);
+            }
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);

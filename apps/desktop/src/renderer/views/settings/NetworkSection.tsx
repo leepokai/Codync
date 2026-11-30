@@ -12,6 +12,8 @@ import { copyOf, network, refreshNetwork } from '../../store/network'
 import { NetworkCard, type RulesOf } from './NetworkCard'
 import { CloudAssistantsCard } from './CloudAssistantsCard'
 import { SessionsCard } from './SessionsCard'
+import { AccessRulesCard } from './AccessRulesCard'
+import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
 import { errorText } from './parts'
 import { RuleSheet } from './RuleSheet'
@@ -22,6 +24,7 @@ type Open =
   | { kind: 'create' | 'join' }
   | { kind: 'invite' | 'recover' | 'leave'; net: Network }
   | { kind: 'rule'; of: RulesOf }
+  | { kind: 'access' }
   | { kind: 'remove'; net: Network; computer: NetworkComputer }
 
 /**
@@ -77,6 +80,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   const invite = sheetFor('invite')
   const recover = sheetFor('recover')
   const rule = open?.kind === 'rule' ? open.of : null
+  const accessRule = open?.kind === 'access'
   const removing = open?.kind === 'remove' ? open : null
   const leaving = open?.kind === 'leave' ? open.net : null
 
@@ -103,7 +107,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
             remove: (computer) => setOpen({ kind: 'remove', net, computer }),
             add: (other) => run(() => network.add(store, net, other)),
             addRule: (of) => setOpen({ kind: 'rule', of }),
-            setRules: (of, rules) => run(() => network.setRules(of.store, of.net.id, rules)),
+            setRules: (of, rules) => run(() => network.setRules(of.store, of.net, rules)),
           }}
         />
       ))}
@@ -114,6 +118,14 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
           disabled={busy || store.connection.kind !== 'online'}
           rename={(a, name) => run(() => network.renameAssistant(store, a.clientId, name))}
           forget={(a) => run(() => network.forgetAssistant(store, a.clientId))}
+        />
+      ) : null}
+      {!master && view.accessRules ? (
+        <AccessRulesCard
+          store={store}
+          disabled={busy || !manageable}
+          add={() => setOpen({ kind: 'access' })}
+          change={(kind, at, level) => run(() => network.setAccessRow(store, kind, at, level))}
         />
       ) : null}
       {master ? null : (
@@ -137,6 +149,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
       </Sheet>
       <Sheet open={rule !== null} onClose={close}>
         {rule ? <RuleSheet key={`${rule.store.computer.id}/${rule.net.id}`} store={rule.store} net={rule.net} /> : null}
+      </Sheet>
+      <Sheet open={accessRule} onClose={close}>
+        {accessRule ? <AccessRuleSheet store={store} /> : null}
       </Sheet>
       {/* Escape and the dim don't close it: only "I saved it" does. */}
       <Sheet open={store.recoveryCode !== null} onClose={() => {}}>

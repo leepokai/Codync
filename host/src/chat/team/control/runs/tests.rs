@@ -1,22 +1,18 @@
 #![allow(clippy::unwrap_used)]
 use super::super::access::{Code, Level, Refusal, Scope};
+use super::super::call;
 use super::super::clients::Principal;
-use super::super::{call, clients};
+use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
 use serde_json::{Value, json};
 
 fn app(level: Level, bots: Option<Vec<String>>) -> Principal {
+    let rows = vec![Row::new("app:a", "*", level)];
     Principal {
-        id: "a".into(),
-        label: "App a".into(),
-        approved: level,
         scopes: vec![Scope::Routines, Scope::Workflows],
         bots,
-        cloud: false,
-        folders: Vec::new(),
         plain_threads: false,
-        via: None,
-        session: None,
+        ..Principal::new("a", "App a", Sender::App("a".into()), rows)
     }
 }
 
@@ -27,7 +23,6 @@ fn code(e: &anyhow::Error) -> Code {
 #[tokio::test]
 async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_runs_once() {
     let hub = hub();
-    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
     for id in ["b1", "b2"] {
         hub.store.save_bot(&bot(id, "Mika", "/tmp")).unwrap();
     }
@@ -36,7 +31,7 @@ async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_
     for id in ["b1", "b2"] {
         ids.push(hub.routines.save(&hub, id, &routine).unwrap()["routine"]["id"].as_str().unwrap().to_owned());
     }
-    let a = app(Level::Full, Some(vec!["b1".into()]));
+    let a = app(Level::Allow, Some(vec!["b1".into()]));
     let listed = call(&hub, &a, "routine_list", &json!({})).await.unwrap();
     let bots: Vec<&Value> = listed["bots"].as_array().unwrap().iter().map(|b| &b["botId"]).collect();
     assert_eq!(bots, [&json!("b1")], "only the bots it may use");
@@ -58,12 +53,34 @@ async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_
 }
 
 #[tokio::test]
+async fn owner_work_is_held_to_the_bots_row_and_a_workflow_to_the_rows_naming_any_agent() {
+    let hub = hub();
+    for id in ["reviewer", "secrets"] {
+        hub.store.save_bot(&bot(id, id, "/tmp")).unwrap();
+    }
+    let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
+    let id = hub.routines.save(&hub, "secrets", &routine).unwrap()["routine"]["id"].as_str().unwrap().to_owned();
+    hub.workflows.create(&hub, "Ship", None, None, None, None).unwrap();
+    // Allow on one bot lets it in; the rest stays at the catch-all's Auto.
+    let rows = vec![Row::new("session:*", "reviewer", Level::Allow), Row::new("session:*", "secrets", Level::Read)];
+    let s = Principal {
+        scopes: vec![Scope::Routines, Scope::Workflows],
+        ..Principal::new("local", "a session", Sender::Session("api".into()), rows)
+    };
+    assert_eq!(s.approved, Level::Allow);
+    let run = json!({"botId": "secrets", "routineId": id});
+    assert_eq!(code(&call(&hub, &s, "routine_run", &run).await.unwrap_err()), Code::CapabilityDenied);
+    let workflow = hub.workflows.list(&hub).unwrap()["workflows"][0]["id"].clone();
+    let started = call(&hub, &s, "workflow_run", &json!({"workflowId": workflow})).await.unwrap_err();
+    assert_eq!(code(&started), Code::CapabilityDenied, "no bot's row lets a workflow run at Allow");
+}
+
+#[tokio::test]
 async fn workflows_are_not_limited_by_bot_and_a_run_names_its_workflow() {
     let hub = hub();
-    clients::set_levels(&hub.store, &json!({"max": "full"})).unwrap();
     hub.workflows.create(&hub, "Ship", None, None, None, None).unwrap();
     // An app given no bot at all sees every workflow, as the user does (docs/features/mcp-access.md).
-    let a = app(Level::Full, Some(Vec::new()));
+    let a = app(Level::Allow, Some(Vec::new()));
     let listed = call(&hub, &a, "workflow_list", &json!({})).await.unwrap();
     assert_eq!(listed, hub.workflows.list(&hub).unwrap());
     assert_eq!(listed["workflows"].as_array().unwrap().len(), 1);

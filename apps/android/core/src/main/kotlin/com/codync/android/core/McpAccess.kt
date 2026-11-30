@@ -13,17 +13,12 @@ import kotlin.math.ceil
  */
 @Serializable data class McpApp(
     val id: String, val label: String,
-    /** `readOnly` | `ask` | `auto` | `full`; an unknown one reads as Read only. */
-    val access: String = "readOnly",
+    /** `deny` | `read` | `ask` | `auto` | `allow`; an unknown one reads as Deny. */
+    val access: String = "deny",
     val createdAt: Long = 0, val expiresAt: Long = 0, val revokedAt: Long? = null,
 ) {
     /** The name of its level, as the computer's settings say it. */
-    val levelName: String get() = when (access) {
-        "ask" -> "Ask for every request"
-        "auto" -> "Auto"
-        "full" -> "Full access"
-        else -> "Read only"
-    }
+    val levelName: String get() = accessLevelName(access)
 
     /** Whole days until it stops working, 0 once it has. */
     fun daysLeft(nowMillis: Long = System.currentTimeMillis()): Int = maxOf(0, ceil((expiresAt - nowMillis) / 86_400_000.0).toInt())

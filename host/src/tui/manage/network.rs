@@ -162,8 +162,11 @@ impl App {
     pub(in crate::tui) fn network_changed(&mut self, view: &Value) {
         self.network = view.clone();
         for o in &mut self.overlays {
-            if let Overlay::Network(n) = o {
-                n.show(view.clone());
+            match o {
+                Overlay::Network(n) => n.show(view.clone()),
+                // A change made elsewhere (an app's level, a bot's switch) shows, unless the sheet's own is on its way.
+                Overlay::Mcp(s) if !s.saving() => s.rules = view["accessRules"].clone(),
+                _ => {}
             }
         }
     }

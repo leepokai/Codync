@@ -146,6 +146,10 @@ pub enum Event {
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
+    /// The access rules were made from the settings before them, once (`access::migrate`): rows by kind and level.
+    AccessMigrated,
+    /// The access rules changed (`setAccessRules`, `setNetworkRules`, `setAssistants`): rows by kind and level.
+    AccessRulesChanged,
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
@@ -367,6 +371,8 @@ impl Event {
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
+            Self::AccessMigrated => "access_migrated",
+            Self::AccessRulesChanged => "access_rules_changed",
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",

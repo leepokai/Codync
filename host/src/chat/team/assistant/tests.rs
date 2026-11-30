@@ -27,6 +27,12 @@ fn gpt_box() -> String {
     crate::network::sessions::cloud_key(GPT)
 }
 
+/// The user lets `from` (`cloud:*`, `session:*`) work with any bot as it is set: the fixture agent lists no modes, so
+/// under a ceiling it wouldn't take the request (`modes::sync_mode_under`).
+async fn allow(hub: &Hub, from: &str) {
+    crate::access::api::set(hub, &json!([{"from": from, "to": "*", "access": "allow"}])).await.unwrap();
+}
+
 fn refused(v: &Value, why: &str) {
     assert!(v["ok"] == false && v["error"].as_str().unwrap().contains(why), "{v}");
 }
@@ -52,6 +58,7 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
     set_enabled(hub, true).unwrap();
     assert!(hub.cloud.status().assistants);
     refused(&call(hub, "user_2", "list_bots", &json!({})).await, "isn't in your Codync account");
+    allow(hub, "cloud:*").await;
 
     let listed = call(hub, "user_1", "list_bots", &json!({"query": "b"})).await;
     assert_eq!((&listed["id"], &listed["result"]["bots"][0]["id"]), (&json!("c1"), &json!("b")));
@@ -132,7 +139,7 @@ async fn off_works_on_a_private_relay_too() {
     cloud::update_status(hub, |s| cloud::show(s, cloud::current(&hub.store).as_ref()));
     assert!(set_enabled(hub, true).unwrap_err().to_string().contains("private relay"));
     set_enabled(hub, false).unwrap();
-    assert!(!enabled(&hub.store));
+    assert!(!crate::access::assistants_on(&hub.store));
     f.shutdown().await;
 }
 
@@ -142,6 +149,7 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     let hub = &f.hub;
     in_account(hub);
     set_enabled(hub, true).unwrap();
+    allow(hub, "cloud:*").await;
     let ask = async |message: &str| {
         let sent = call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": message})).await;
         sent["result"]["requestId"].as_str().unwrap().to_owned()
@@ -193,16 +201,14 @@ async fn a_bot_closed_to_cloud_assistants_is_neither_listed_nor_reached() {
     let listed = call(hub, "user_1", "list_bots", &json!({})).await;
     let ids: Vec<&Value> = listed["result"]["bots"].as_array().unwrap().iter().map(|b| &b["id"]).collect();
     assert!(!ids.contains(&&json!("b")), "{listed}");
-    refused(
-        &call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "hi"})).await,
-        "isn't open to cloud assistants",
-    );
+    refused(&call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "hi"})).await, "isn't open to you");
     // Nor through another of the user's computers: this computer's switches decide its letters too.
     let bot = |id: &str| hub.store.bot(id).unwrap().unwrap().config;
-    assert!(admit_letter(hub, &bot("b")).unwrap_err().to_string().contains("isn't open to cloud assistants"));
-    assert!(admit_letter(hub, &bot("c")).is_ok());
+    let letter = |id: &str| letter_access(hub, Some(GPT), &[id], Some(&bot(id)));
+    assert!(letter("b").unwrap_err().to_string().contains("isn't open to you"));
+    assert_eq!(letter("c").unwrap(), Access::Auto, "turning them on lets them in at Auto");
     set_enabled(hub, false).unwrap();
-    assert!(admit_letter(hub, &bot("c")).unwrap_err().to_string().contains("Cloud assistants are off"));
+    assert!(letter("c").unwrap_err().to_string().contains("Cloud assistants are off"));
     f.shutdown().await;
 }
 
@@ -262,6 +268,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     let hub = &f.hub;
     // No cloud switch or account: it's on the computer, and the cloud scope doesn't apply to it.
     hub.update_bot(&json!({"id": "b", "reachableByAssistants": false})).unwrap();
+    allow(hub, "session:*").await;
     let claude = session(ClaudeCode, "s1");
     let listed = local_call(hub, &claude, None, "list_bots", &json!({})).await.unwrap();
     assert!(listed["bots"].as_array().unwrap().iter().any(|b| b["id"] == "b"), "{listed}");
@@ -278,6 +285,28 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     let history = hub.store.history("b", i64::MAX, 50).unwrap();
     let notice = history.into_iter().find(|e| e.data["delegationId"] == *request).unwrap();
     assert_eq!(notice.data["botMessage"]["peerName"], "api-claude (this computer)");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_session_sends_to_another_only_as_its_rows_for_that_address_say() {
+    use codync_network::AgentKind::{ClaudeCode, Codex};
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, codex) = (session(ClaudeCode, "s1"), session(Codex, "t1"));
+    local_call(hub, &codex, None, "whoami", &json!({})).await.unwrap();
+    let hi = json!({"botId": "api-codex", "message": "hi"});
+    let send = || local_call(hub, &claude, None, "message_bot", &hi);
+    // A row naming the other session denies it, whatever the catch-all lets in.
+    let deny = json!([{"from": "session:*", "to": "api-codex", "access": "deny"}]);
+    crate::access::api::set(hub, &deny).await.unwrap();
+    assert!(send().await.unwrap_err().to_string().contains("isn't open to you"));
+    // Read only lists and reads: it sends nothing, to a session either.
+    let read = json!([{"from": "session:*", "to": "*", "access": "read"}]);
+    crate::access::api::set(hub, &read).await.unwrap();
+    assert!(send().await.unwrap_err().to_string().contains("only to read"));
+    crate::access::api::set(hub, &json!([])).await.unwrap();
+    assert_eq!(send().await.unwrap()["status"], "delivered");
     f.shutdown().await;
 }
 
@@ -335,7 +364,7 @@ async fn sessions_mail_each_other_and_read_it_once() {
 async fn the_cloud_answers_who_it_is_and_an_older_cloud_is_refused() {
     let f = Fixture::new();
     let hub = &f.hub;
-    hub.store.kv_set("cloud_assistants", "on").unwrap();
+    crate::access::set_assistants(&hub.store, true).unwrap();
     in_account(hub);
     // The Worker answers these itself.
     for tool in ["whoami", "set_name"] {
@@ -344,6 +373,29 @@ async fn the_cloud_answers_who_it_is_and_an_older_cloud_is_refused() {
     assert_eq!(call(hub, "user_1", "check_inbox", &json!({})).await["result"]["count"], 0);
     let old = json!({"t": "assistant.call", "id": "c", "user": "user_1", "tool": "list_bots", "args": {}});
     refused(&answer(hub, &old).await, "older than this computer's Codync");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_cloud_letter_through_another_computer_is_held_to_this_computers_rows_for_its_app() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    crate::access::change(&hub.store, |rows| {
+        rows.push(Row::new(format!("cloud:{GPT}"), "b", Level::Ask));
+        Ok(())
+    })
+    .unwrap();
+    let bot = hub.store.bot("b").unwrap().unwrap().config;
+    let letter = |client: Option<&str>| letter_access(hub, client, &["b"], Some(&bot)).unwrap();
+    assert_eq!(letter(Some(GPT)), Access::Ask, "its app's own row");
+    assert_eq!(letter(Some("https://claude.ai/x")), Access::Auto, "another app: cloud:*");
+    assert_eq!(letter(None), Access::Auto, "a letter from an older computer names no app: cloud:* only");
+    // The sending computer's row for it counts too: the stricter wins.
+    assert_eq!(crate::access::stricter(Access::Allow, letter(Some(GPT))), Access::Ask);
+    cloud::update_status(hub, |s| s.owner = None);
+    assert!(letter_access(hub, Some(GPT), &["b"], Some(&bot)).is_err(), "out of the account, no cloud row applies");
     f.shutdown().await;
 }
 

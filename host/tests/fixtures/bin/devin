@@ -8,6 +8,7 @@ folder and signs in in a terminal, which is all a stand-in needs to be:
 - `devin acp` answers each message with the login it runs on."""
 
 import json
+import time
 import os
 import sys
 
@@ -33,6 +34,18 @@ def send(value):
     print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
 
 
+def ask():
+    """Asks to edit a file, and waits for the answer: a permission card the user answers."""
+    call = {"toolCallId": "edit-1", "title": "Edit notes.md", "kind": "edit", "status": "pending"}
+    options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+               {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]
+    send({"id": "ask-1", "method": "session/request_permission",
+          "params": {"sessionId": "s1", "toolCall": call, "options": options}})
+    for line in sys.stdin:
+        if json.loads(line).get("id") == "ask-1":
+            return
+
+
 def acp():
     for line in sys.stdin:
         message = json.loads(line)
@@ -44,6 +57,14 @@ def acp():
         elif method == "session/new":
             send({"id": rid, "result": {"sessionId": "s1"}})
         elif method == "session/prompt":
+            said = " ".join(b.get("text", "") for b in message.get("params", {}).get("prompt", []))
+            if "[fail]" in said:
+                send({"id": rid, "error": {"code": -32603, "message": "The Devin stand-in failed, as asked."}})
+                continue
+            if "[slow]" in said:
+                time.sleep(30)
+            if "[ask]" in said:
+                ask()
             state = "signed in" if LOGIN and os.path.isfile(LOGIN) else "signed out"
             text = f"Devin stand-in on {PROFILE or 'the default login'}, {state}"
             update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}

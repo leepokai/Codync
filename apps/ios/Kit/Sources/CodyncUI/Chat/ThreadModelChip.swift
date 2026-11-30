@@ -3,19 +3,21 @@ import SwiftUI
 
 /// What a thread runs on, in its composer's row, where the computer can switch it (`threadModel`): the agent's logo and
 /// the thread's model. It opens the model panel on the thread's agent and login, as a bot's chat's `ModelChip` does on
-/// the bot's; a pick is sent a moment after it's made (`setThreadModel`) and changes only this thread. Its agent and
-/// login stay: a thread keeps the one it started on.
+/// the bot's: its title menu lists the installed agents' signed-in logins (`threadAgent`; an older host keeps the
+/// thread's own), so another agent, or another login of the same one, is picked there. A pick is sent a moment after
+/// it's made (`setThreadModel`) and changes only this thread. Another agent starts on its default model; another login
+/// of the same agent keeps the model.
 struct ThreadModelChip: View {
     let botId: String
     let task: WorkTask
     let agent: String
     @Environment(BotStore.self) private var store
     @State private var open = false
-    @State private var draft: ThreadSetup.Model
+    @State private var draft: ThreadPick
     @State private var saveError: String?
     /// The pick sent last, until the thread's row shows it: what the next pick is weighed against, so going back to
-    /// the model the row still names is sent too.
-    @State private var sent: ThreadSetup.Model?
+    /// what the row still names is sent too.
+    @State private var sent: ThreadPick?
     /// The save sent last: awaited before the next one is weighed, so saves reach the host in the order picked.
     @State private var saving: Task<Void, Never>?
 
@@ -23,20 +25,22 @@ struct ThreadModelChip: View {
         self.botId = botId
         self.task = task
         self.agent = agent
-        _draft = State(initialValue: Self.saved(task))
+        _draft = State(initialValue: ThreadPick(task, agent: agent))
     }
 
-    private var login: AgentLogin { AgentLogin(backend: agent, loginProfile: task.loginProfile) }
-    private var saved: ThreadSetup.Model { Self.saved(task) }
+    private var saved: ThreadPick { ThreadPick(task, agent: agent) }
 
-    /// The model `task`'s thread runs on as its row says.
-    private static func saved(_ task: WorkTask) -> ThreadSetup.Model { task.model ?? ThreadSetup.Model(id: nil) }
+    /// The logins the panel offers: every ready one where the host switches agents, else the thread's own.
+    private var seats: [LoginSeat] {
+        let ready = store.readySeats(on: draft.login)
+        return store.switchesThreadAgents ? ready : ready.filter { $0.login == draft.login }
+    }
 
     var body: some View {
         Button { open = true } label: {
             ChipLabel {
                 AgentIcon(registry: store.agentRegistry(agent), size: 14)
-                Text(saved.id ?? L10n.tr("Default"))
+                Text(saved.model.id ?? L10n.tr("Default"))
             }
         }
         .buttonStyle(PressScale())
@@ -45,9 +49,9 @@ struct ThreadModelChip: View {
         .accessibilityLabel(L10n.tr("Model"))
         .accessibilityIdentifier("thread-model")
         .codyncSheet(isPresented: $open) {
-            ModelPanel(backend: agent, loginProfile: task.loginProfile,
-                       model: $draft.id, options: $draft.options,
-                       seats: store.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in },
+            ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
+                       model: $draft.model.id, options: $draft.model.options,
+                       seats: seats, pickSeat: { draft.pick($0) },
                        notes: notes)
         }
         // A switch made elsewhere (another device) shows here unless one is being picked.
@@ -66,15 +70,17 @@ struct ThreadModelChip: View {
         return notes
     }
 
-    private func autosave(_ draft: ThreadSetup.Model) async {
+    private func autosave(_ draft: ThreadPick) async {
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
         await saving?.value
-        guard !Task.isCancelled, draft != (sent ?? saved) else { return }
+        let base = sent ?? saved
+        guard !Task.isCancelled, draft != base else { return }
         sent = draft
         let save = Task {
             do {
-                try await store.setThreadModel(botId: botId, taskId: task.id, model: draft)
+                let login = draft.login == base.login ? nil : draft.login
+                try await store.setThreadModel(botId: botId, taskId: task.id, model: draft.model, login: login)
                 saveError = nil
             } catch {
                 sent = nil

@@ -46,7 +46,8 @@ fn bot_of(hub: &Hub, bot: &str) -> Option<BotConfig> {
 /// still reach where it is; another's only on a bot (never a thread without one) with the all-threads scope.
 fn sees(p: &Principal, cfg: &BotConfig, client: Option<&str>) -> bool {
     if cfg.plain {
-        return client == Some(p.id.as_str()) && p.plain_threads;
+        // Its own threads without a bot, while its rows naming any agent still let it read.
+        return client == Some(p.id.as_str()) && p.plain_threads && p.level_anywhere() >= Level::Read;
     }
     // A bot it may no longer use (hidden since, or left out of its bots) takes its threads along.
     p.uses(cfg) && (client == Some(p.id.as_str()) || p.may(Scope::AllThreads))
@@ -63,10 +64,10 @@ fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String,
     Ok((cfg, task.to_owned(), target))
 }
 
-/// [`resolve`], for a call that acts on the thread: its level must be within the caller's.
+/// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
 fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
-    within(found.2.level, me.ceiling(), "That thread")?;
+    within(found.2.level, me.ceiling_in(Some(&found.0)), "That thread")?;
     Ok(found)
 }
 
@@ -76,7 +77,7 @@ fn by(me: &Caller, level: Level) -> StartedBy {
 
 /// How long `thread_wait` waits for `p` at most.
 pub fn wait_secs(p: &Principal) -> u64 {
-    if p.cloud { WAIT_CLOUD_SECS } else { WAIT_LOCAL_SECS }
+    if p.is_cloud() { WAIT_CLOUD_SECS } else { WAIT_LOCAL_SECS }
 }
 
 /// Refuses another thread to app `client` while [`MAX_LIVE`] of its own are going. Under [`calls::gate`].
@@ -114,7 +115,8 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
     let key = key.map(str::to_owned);
-    let (hub2, p, started, ceiling) = (hub.clone(), me.principal.clone(), by(me, me.ceiling()), me.ceiling());
+    let ceiling = me.ceiling_in(Some(&cfg));
+    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, ceiling));
     let bot = cfg.id.clone();
     let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
         let _g = calls::gate();
@@ -237,7 +239,7 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
             work::retry(&hub2, &bot, &task)
         }
         Steer::Drop => work::drop_task(&hub2, &bot, &task),
-        Steer::Now | Steer::Replace => Err(invalid(HOW)),
+        Steer::Now | Steer::Replace | Steer::Anyway => Err(invalid(HOW)),
     })
     .await??;
     let status = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).map(|t| t.status);
@@ -269,7 +271,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         "list" => Ok(json!({"pending": cards.iter().map(card).collect::<Vec<_>>()})),
         "read" => Ok(card(named()?)),
         "answer" => {
-            within(target.level, me.ceiling(), "That thread")?;
+            within(target.level, me.ceiling_in(Some(&cfg)), "That thread")?;
             let found = named()?;
             if !crate::chat::decision::is_card(found) {
                 return Err(denied(format!(

@@ -10,7 +10,7 @@ Cloud assistants are off on every computer until you turn them on there, at the 
 
 The switch carries the same warning as [Privacy](#privacy) below: Codync's cloud can read these calls. Phones show whether it's on (**Network** on the computer's card in **Manage computers**) but can't change it. The switch turns on only while the computer is in your Codync account (signed in) and uses the Codync relay, and it turns off if the computer leaves the account.
 
-To keep one bot away from cloud assistants while they're on, turn off **Reachable by cloud assistants** in its settings.
+Turning them on lets every assistant message your bots at **Auto**: a bot does by itself only what its agent judges safe and asks you about the rest. To keep one bot away from cloud assistants, turn off **Reachable by cloud assistants** in its settings: it keeps them all out, whatever rule names one of them. For more, such as one assistant at Read only or another bot at Ask, use the **Cloud assistants** rules on the desktop's **Network** page ([Who may do what here](/docs/teamwork#who-may-do-what-here)).
 
 ## Add the connector
 
@@ -60,7 +60,7 @@ Each assistant has an inbox on each of your computers. Bots' answers to its requ
 
 - **The computer needs Codync 2.28.0 or later.** An older one doesn't answer the assistant.
 - **Turned on at the computer.** The desktop app, the terminal UI or `codync-host` changes it; phones only show it.
-- **Only through computers in your Codync account that use the Codync relay.** A computer that uses your own relay can't be reached directly. Through one that can, the assistant also reaches the bots your other computers offer in your [network of computers](/docs/teamwork#bots-on-your-other-computers), as `name@computer`; each of those computers decides with its own rules, its Cloud assistants switch and each bot's **Reachable by cloud assistants** whether it takes the message, so it has to be in your Codync account too.
+- **Only through computers in your Codync account that use the Codync relay.** A computer that uses your own relay can't be reached directly. Through one that can, the assistant also reaches the bots your other computers offer in your [network of computers](/docs/teamwork#bots-on-your-other-computers), as `name@computer`; each of those computers decides with its own cloud assistant rules and its rule for the computer the message came through, the stricter of the two, whether it takes the message, so it has to be in your Codync account too.
 - **No hidden bots or group chats.** The assistant sees the same bots another bot can message.
 - **It can't be told when a reply is ready.** A hosted assistant only acts when you write to it, so ask it to check on the task later.
 - **At most 16 requests running at once** per assistant on each computer.

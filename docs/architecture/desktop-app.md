@@ -47,7 +47,7 @@ Order and folded sections stay on this device; the iPhone and other computers ke
 independent orders even when signed in to the same account. Filtering a computer out
 does not discard its position. One selected computer gets no heading. Inside each computer,
 the lead bot comes first, then pinned rows, then foldable section headers in device-local order, initially sorted by name (name,
-bot count, and the unread total while folded; folded state saved on this device), then rows in no
+bot count, and while folded the highest [notification dot](../design/notification-dots.md) of what's inside, no count; folded state saved on this device), then rows in no
 section (under a "Bots" label when there are sections). A row's right-click menu has Move to
 section (not the lead's), a section header's has Rename section and Remove section (both only for
 a host at 2.32.0 or newer); a move or rename the host refuses is put back. Bots stay among their

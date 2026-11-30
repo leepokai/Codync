@@ -123,7 +123,15 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   owed carries it as it is, and a switch of login before the next message adds the line as above. A thread without a
   bot (`plain`) hears that recap before the user's words too, without the `search_history` pointer its agent has no
   tool for. A thread with no actor only saves the new model (`setThreadModel`): its next start reopens the saved
-  session on it, so nothing is owed. A row kept by an older host has no `change`: one without a line was a folder move.
+  session on it, so nothing is owed; a switch of its agent or login owes the line and recap as above
+  (`owe_switch`, [a thread's model](work.md#a-threads-model)). A row kept by an older host has no `change`: one
+  without a line was a folder move.
+  Another login of the same agent, where its logins share their sessions (`codync_agent::accounts::Agent::shares_sessions`:
+  every agent but OpenCode and Devin, whose slots keep their own), reopens the session instead: the agent process stops
+  before the next turn (`restart_before_turn`) and starts on the new login in the same session, so nothing is told,
+  and the line ends `switched` with `resumed: true` ("Same session"). The handoff is still owed (`Owed.resume`) for
+  when the session doesn't open there: the new session hears the recap and the line says "Context handed off". A
+  bot's chat and a thread alike.
 - **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
   answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). The turn's messages wait on the sign-in card
   of the first agent it left signed out, and go out again once that agent is signed in. A routine run's 1/5/15-minute retries still

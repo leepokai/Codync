@@ -17,11 +17,11 @@ fn with(mut properties: Value, more: Value) -> Value {
     properties
 }
 
-const LIMIT: &str = "Act at most at this level for this call (readOnly, ask, auto or full): it can narrow what the user gave this app, never widen it.";
+const LIMIT: &str = "Act at most at this level for this call (read, ask, auto or allow): it can narrow what the user gave this app, never widen it.";
 
 pub fn tools() -> Vec<Value> {
     let limit =
-        json!({"accessLimit": {"type": "string", "enum": ["readOnly", "ask", "auto", "full"], "description": LIMIT}});
+        json!({"accessLimit": {"type": "string", "enum": ["read", "ask", "auto", "allow"], "description": LIMIT}});
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
     let writes = json!({"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false});
     vec![
@@ -44,7 +44,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_launch",
-            "description": "Start a thread: a coding agent working on your message, on one of the user's bots (botId) or without a bot on any agent here (agent). It returns at once; follow it with thread_wait and thread_read. approval is how its requests are handled: ask (default: every request is an approval card on the user's devices), auto (the agent's own auto mode; what it asks for is a card), full (requests approved by themselves, in the agent mode you pick). You can't ask for more than worker_capabilities says you may. Approvals are never answered through these tools: the user answers them in Codync. Give clientRequestId so a retry never starts a second thread.",
+            "description": "Start a thread: a coding agent working on your message, on one of the user's bots (botId) or without a bot on any agent here (agent). It returns at once; follow it with thread_wait and thread_read. approval is how its requests are handled: ask (default: every request is an approval card on the user's devices), auto (the agent's own auto mode; what it asks for is a card), allow (requests approved by themselves, in the agent mode you pick). You can't ask for more than worker_capabilities says you may. Approvals are never answered through these tools: the user answers them in Codync. Give clientRequestId so a retry never starts a second thread.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "message": {"type": "string", "description": "The task, relevant context, file paths and the expected result. The thread is named from it."},
                 "botId": {"type": "string", "description": "A bot from worker_capabilities. Leave out to run an agent without a bot."},
@@ -52,9 +52,9 @@ pub fn tools() -> Vec<Value> {
                 "folder": {"type": "string", "description": "Full path of the folder it works in: one of the bot's projects or a folder worker_capabilities lists. Without a bot and without a folder it gets a folder of its own."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "here: in the folder itself; worktree: in a git worktree of its own. Left out, the bot's setting decides."},
                 "model": {"type": "string", "description": "A model id (worker_capabilities with agent lists them); left out, the agent's default."},
-                "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's own settings: full access only."},
-                "approval": {"type": "string", "enum": ["ask", "auto", "full"]},
-                "mode": {"type": "string", "description": "The agent's own mode id, with approval full only."},
+                "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's own settings: approval allow only."},
+                "approval": {"type": "string", "enum": ["ask", "auto", "allow"]},
+                "mode": {"type": "string", "description": "The agent's own mode id, with approval allow only."},
                 "loginProfile": {"type": "string", "description": "One of the agent's login profiles from worker_capabilities."},
                 "clientRequestId": {"type": "string", "description": "Your id for this launch: the same id again returns the same thread (replayed)."},
             }), limit.clone()), "required": ["message"]},
@@ -122,7 +122,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "routine_run",
-            "description": "Run one of a bot's routines now (full access only): it runs with the bot's own setup and approvals.",
+            "description": "Run one of a bot's routines now (level allow only): it runs with the bot's own setup and approvals.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "botId": {"type": "string"},
                 "routineId": {"type": "string"},
@@ -138,7 +138,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "workflow_run",
-            "description": "Start a workflow (full access only): its steps message the bots in it, with their own tools and approvals.",
+            "description": "Start a workflow (level allow only): its steps message the bots in it, with their own tools and approvals.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "workflowId": {"type": "string"},
                 "input": {"type": "string"},

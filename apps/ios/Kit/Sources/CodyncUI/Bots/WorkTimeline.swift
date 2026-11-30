@@ -10,6 +10,8 @@ struct WorkTimeline<Between: View>: View {
     let openCard: ((WorkTask) -> Void)?
     /// Shows the thread that has or had a task.
     let openThread: (WorkTask) -> Void
+    /// Shows the bot's settings, where slowing down near the usage limit is turned off.
+    let openSettings: () -> Void
     @ViewBuilder let between: Between
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,8 +49,8 @@ struct WorkTimeline<Between: View>: View {
         ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
             let card = task.status == .needsYou ? model.chat(bot.id).card(for: task) : nil
             WorkRow(task: task, number: numbered ? index + 1 : nil, subtitle: card?.ask ?? task.line(),
-                    actions: work.actions(for: task, maxThreads: bot.maxThreads),
-                    open: opener(task, card: card)) { model.run($0, on: task, of: bot) { question = $0 } }
+                    actions: work.actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit),
+                    open: opener(task, card: card)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
         }
     }
 
@@ -170,7 +172,7 @@ struct WorkMark: View {
             case .working: ThinkingOrb(size: 13, color: Palette.secondary)
             case .waiting: Circle().strokeBorder(Palette.tertiary, lineWidth: 1.5).frame(width: 10, height: 10)
             case .done: Circle().strokeBorder(Palette.secondary, lineWidth: 1.5).frame(width: 10, height: 10)
-            case .failed, .stopped: Circle().fill(Palette.danger).frame(width: 8, height: 8)
+            case .failed, .stopped: NotificationDotView(.failed, label: status.word)
             }
         }
         .frame(width: 16, height: 16)

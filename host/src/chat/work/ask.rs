@@ -1,11 +1,12 @@
-//! The bot asks one of its working tasks a question and gets the answer (`ask_task`): the question goes into the
-//! thread's running turn as `tell_task`'s `now` does, marked as the bot asking; the thread's next message after it
+//! The bot asks one of its working threads a question and gets the answer (`ask_thread`): the question goes into the
+//! thread's running turn as `tell_thread`'s `now` does, marked as the bot asking; the thread's next message after it
 //! (`answered`, from its actor as the message ends) is the call's result, not its report. The call waits [`WAIT`];
 //! after that it says there is no answer yet, and the answer, when it comes, is a turn of its own in the bot's chat
 //! (`Cmd::TaskAnswer`), as a `message_bot` reply is. Refused for a task that waits or ended, a thread the user started,
 //! a routine's run and another bot's request; one question at a time a task.
 
 use super::tasks::{self, Status};
+use super::tell::{self, Passed};
 use super::thread::{self, Refused};
 use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
@@ -21,7 +22,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 /// The tool's name.
-pub const TOOL: &str = "ask_task";
+pub const TOOL: &str = "ask_thread";
 /// How long the bot's call waits for the thread's answer.
 pub const WAIT: Duration = Duration::from_mins(1);
 
@@ -54,7 +55,7 @@ fn counted(hub: &Hub, outcome: Outcome) {
     analytics::capture(hub, Event::TaskAsked, properties.as_object().cloned().unwrap_or_default());
 }
 
-/// `ask_task {task, question}` from `bot`'s chat: `{taskId, answer}`, or `{taskId, status: "no answer yet"}`.
+/// `ask_thread {thread, question}` from `bot`'s chat: `{taskId, answer}`, or `{taskId, status: "no answer yet"}`.
 pub(super) async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let (h, b, a) = (hub.clone(), bot.to_owned(), args.clone());
     let put = tokio::task::spawn_blocking(move || put(&h, &b, &a)).await?;
@@ -74,7 +75,7 @@ pub(super) async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value
 fn put(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<(String, String, oneshot::Receiver<String>)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| Refused::error("invalid", why);
-    let id = text("task").ok_or_else(|| invalid("task is required: its id, from work_status".into()))?;
+    let id = tell::named(args)?;
     let question = text("question").ok_or_else(|| invalid("question is required".into()))?;
     if question.len() > MAX_BRIEF {
         return Err(invalid(format!("question is at most {MAX_BRIEF} bytes")));
@@ -88,10 +89,15 @@ fn put(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<(String, String, onesh
             Status::Working => {}
             Status::Waiting => {
                 let why =
-                    format!("\"{title}\" hasn't started yet: nothing can answer. tell_task passes words on to it");
+                    format!("\"{title}\" hasn't started yet: nothing can answer. tell_thread passes words on to it");
                 return Err(Refused::error("not_started", why));
             }
-            _ => return Err(Refused::error("ended", format!("\"{title}\" has ended: its report came to you already"))),
+            _ => {
+                return Err(Refused::error(
+                    "ended",
+                    format!("\"{title}\" has ended: its report came to you already. tell_thread it to go on"),
+                ));
+            }
         }
         let thread = thread::thread_of(&hub.store, task)?;
         let (tx, rx) = oneshot::channel();
@@ -113,8 +119,7 @@ fn put(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<(String, String, onesh
             asks.insert(thread.id.clone(), pending);
         }
         // Never kept with the task (`relayed`): a session that starts it again would read it as an instruction.
-        let posted =
-            thread::post_to(hub, &thread, json!({"text": question, "from": "host", "relay": true, "ask": true}));
+        let posted = thread::post_to(hub, &thread, Passed::Asked.data(question));
         let (entry, queued) = posted.inspect_err(|_| drop(hub.work.asks.locked().remove(&thread.id)))?;
         Ok((rx, thread.id, entry.id, queued))
     })?;
@@ -151,7 +156,7 @@ fn mark(hub: &Hub, cfg: &BotConfig, entries: &[String], heard: bool) {
     if !cfg.is_thread() || !hub.work.asks.locked().contains_key(&cfg.id) {
         return;
     }
-    if entries.iter().any(|id| hub.store.entry(id).is_some_and(|e| e.data["ask"] == true))
+    if entries.iter().any(|id| hub.store.entry(id).is_some_and(|e| Passed::of(&e.data) == Some(Passed::Asked)))
         && let Some(pending) = hub.work.asks.locked().get_mut(&cfg.id)
     {
         pending.heard = heard;
@@ -238,7 +243,7 @@ mod tests {
         ]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
         let category = |task: &str, question: &str| {
-            let error = put(&hub, "b1", &json!({"task": task, "question": question})).expect_err("refused");
+            let error = put(&hub, "b1", &json!({"thread": task, "question": question})).expect_err("refused");
             error.downcast_ref::<Refused>().map(|refused| refused.category)
         };
         assert_eq!(category("w", "how far?"), Some("not_started"));

@@ -22,6 +22,8 @@
   --danger-fill: #e02e2a;
   --on-danger: #ffffff;
   --warning: #f0a030;
+  /* A notification dot for what failed (docs/design/notification-dots.md): a coral beside the amber, not --danger. */
+  --dot-failed: #c4503e;
   --star: #b88700;
   --on-warning: #000000;
   --attention: #936000;
@@ -125,6 +127,7 @@
     --accent-dim: #333333;
     --danger: #ff6764;
     --danger-fill: #e02e2a;
+    --dot-failed: #e07a66;
     --code-background: #111111;
     --attention: #ecaf52;
     --added: #8fd18b;

@@ -190,6 +190,12 @@ impl Agent {
         slot::share(self.shared, user_home, &user_home.join(self.home), &slot.join(self.mirror))
     }
 
+    /// Whether a session one of its logins opened can be reopened on another (the computer's own login and every
+    /// account share its sessions folder): false for an agent whose slot keeps its own sessions (`OpenCode`, Devin).
+    pub fn shares_sessions(&self) -> bool {
+        !matches!(self.shared, Shared::Nothing)
+    }
+
     /// Whether `slot` is signed in, for an agent whose login is a file in it; `None` for one its CLI is asked
     /// about ([`SignedIn::AgentCheck`], [`SignedIn::Lists`]).
     pub fn signed_in_on_disk(&self, slot: &Path) -> Option<bool> {
@@ -254,6 +260,13 @@ mod tests {
         std::fs::write(slot.join("data/devin/credentials.toml"), "").unwrap();
         assert_eq!(devin.signed_in_on_disk(&slot), Some(true));
         assert_eq!(agent("claude").unwrap().signed_in_on_disk(&slot), None, "its CLI is asked");
+    }
+
+    #[test]
+    fn a_session_carries_to_another_login_where_the_slots_share_it() {
+        let shares = |id: &str| agent(id).unwrap().shares_sessions();
+        assert!(["claude", "codex", "gemini", "pi", "antigravity"].into_iter().all(shares));
+        assert!(!shares("opencode") && !shares("devin"), "each slot keeps its own sessions");
     }
 
     #[test]

@@ -1,4 +1,6 @@
 import { isBelow } from '../../shared/compat.ts'
+import type { Dot } from '../../shared/dot.ts'
+import { chatsDot } from './notification-dot.ts'
 import { orderedSections } from './roster-section-order.ts'
 import { rosterBand } from './computer-roster.ts'
 
@@ -10,19 +12,17 @@ export function hostHasSections(version: string): boolean {
   return !isBelow(version, ROSTER_SECTIONS_HOST)
 }
 
-/** What placing a bot in the roster reads: its pin, the section the user put it in, its unread count and how
- * many of those are cards waiting on the user. */
+/** What placing a bot in the roster reads: its pin, the section the user put it in and its chat's notification dot. */
 interface Placed {
   pinned: boolean
   section?: string
-  unread: number
-  waiting: number
+  dot: Dot | null
 }
 
 /** One line of a computer's roster: a bot's row, a section header holding its rows, or the "Bots" label. */
 export type RosterLine<T> =
   | { kind: 'row'; item: T }
-  | { kind: 'section'; name: string; count: number; unread: number; waiting: boolean; folded: boolean; items: T[] }
+  | { kind: 'section'; name: string; count: number; dot: Dot | null; folded: boolean; items: T[] }
   | { kind: 'label' }
 
 /**
@@ -45,7 +45,7 @@ export function rosterGroups<T extends { bot: Placed }>(items: T[], folded: read
   const names = [...sectionNames(unpinned.map((item) => item.bot)), ...(unpinned.some((item) => !item.bot.section) ? [''] : [])]
   return orderedSections(names, order).map((name) => {
     const rows = unpinned.filter((item) => (item.bot.section ?? '') === name)
-    return { kind: 'section', name, count: rows.length, unread: rows.reduce((sum, item) => sum + item.bot.unread, 0), waiting: rows.some((item) => item.bot.waiting > 0), folded: name !== '' && folded.includes(name), items: rows }
+    return { kind: 'section', name, count: rows.length, dot: chatsDot(rows.map((item) => item.bot)), folded: name !== '' && folded.includes(name), items: rows }
   })
 }
 

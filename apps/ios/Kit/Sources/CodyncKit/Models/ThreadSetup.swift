@@ -3,7 +3,7 @@ import Foundation
 /// What a thread the user starts runs on instead of its bot's setup (`startThread`'s `setup`, the desktop's
 /// `ThreadSetup`): what it leaves out is the bot's. A thread without a bot names all of it: there is no bot's setup to
 /// fall back on.
-public struct ThreadSetup: Encodable, Hashable, Sendable {
+public struct ThreadSetup: Codable, Hashable, Sendable {
     /// A model with its own settings (effort…): a thread's own, as it starts (`setup.model`) and after
     /// (`WorkTask.model`, `setThreadModel`).
     public struct Model: Codable, Hashable, Sendable {
@@ -29,7 +29,7 @@ public struct ThreadSetup: Encodable, Hashable, Sendable {
         }
     }
 
-    public struct Approval: Encodable, Hashable, Sendable {
+    public struct Approval: Codable, Hashable, Sendable {
         /// `ask` / `auto`.
         public var permission: String
         /// Nil: the agent's default mode.
@@ -53,11 +53,12 @@ public struct ThreadSetup: Encodable, Hashable, Sendable {
         self.approval = approval
     }
 
-    /// A thread without a bot on `login`'s agent, in `home`, on `model`: it asks, in the agent's Auto mode, as a new
-    /// bot does (the desktop's `PLAIN_APPROVAL`).
-    public static func plain(_ login: AgentLogin, home: String?, model: String?, options: [String: String]) -> ThreadSetup {
+    /// A thread without a bot on `login`'s agent, in `home`, on `model`, approved as `approval` (the last one's); nil:
+    /// it asks, in the agent's Auto mode, as a new bot does (the desktop's `PLAIN_APPROVAL`).
+    public static func plain(_ login: AgentLogin, home: String?, model: String?, options: [String: String],
+                             approval: Approval? = nil) -> ThreadSetup {
         ThreadSetup(backend: login.backend, loginProfile: login.loginProfile ?? "", cwd: home,
-                    model: Model(id: model, options: options), approval: Approval(permission: "ask", mode: "auto"))
+                    model: Model(id: model, options: options), approval: approval ?? Approval(permission: "ask", mode: "auto"))
     }
 
     /// A thread with a bot, changing from its setup only the folder and model picked (nil: the bot's); nil when it
@@ -72,5 +73,35 @@ extension Bot {
     /// else its own; with that agent's login and model.
     public var threadsAgent: BotFallback {
         threadAgent ?? BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)
+    }
+}
+
+/// What a thread runs on as its model chip picks it: the agent and login, and the model with its settings.
+public struct ThreadPick: Hashable, Sendable {
+    public var login: AgentLogin
+    public var model: ThreadSetup.Model
+
+    public init(login: AgentLogin, model: ThreadSetup.Model) {
+        self.login = login
+        self.model = model
+    }
+
+    /// `task`'s thread as its row says, on `agent`.
+    public init(_ task: WorkTask, agent: String) {
+        login = AgentLogin(backend: agent, loginProfile: task.loginProfile)
+        model = task.model ?? ThreadSetup.Model(id: nil)
+    }
+
+    /// The last thread without a bot's setup (`lastPlainThread`) as a pick; nil without an agent.
+    public init?(last setup: ThreadSetup) {
+        guard let backend = setup.backend, !backend.isEmpty else { return nil }
+        login = AgentLogin(backend: backend, loginProfile: setup.loginProfile.flatMap { $0.isEmpty ? nil : $0 })
+        model = setup.model ?? ThreadSetup.Model(id: nil)
+    }
+
+    /// On `login`: another login of the same agent keeps the model, another agent starts on its default one.
+    public mutating func pick(_ login: AgentLogin) {
+        if login.backend != self.login.backend { model = ThreadSetup.Model(id: nil) }
+        self.login = login
     }
 }

@@ -148,6 +148,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "held": hub.store.scheduled_pending()?,
             });
             merge_keys(&mut hello, capabilities);
+            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
+            // the object above is as long as `json!` takes.
+            hello["threadAgent"] = true.into();
             hello
         }
         "refreshBackends" => {

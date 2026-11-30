@@ -142,9 +142,9 @@ internal fun until(at: Long, now: Long): String {
 }
 
 /** Fine, separated ticks keep low and high usage legible without a heavy gauge. */
-@Composable internal fun UsageTicks(percent: Double, tint: Color, height: Dp) {
+@Composable internal fun UsageTicks(percent: Double, tint: Color, height: Dp, full: Color = Palette.danger) {
     val value = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
-    val color = if (value >= 90) Palette.danger else tint
+    val color = if (value >= 90) full else tint
     Canvas(Modifier.fillMaxWidth().height(height)) {
         val gap = 1.5.dp.toPx()
         val count = maxOf(1, (size.width / 4.dp.toPx()).toInt())

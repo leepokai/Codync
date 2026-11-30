@@ -142,6 +142,8 @@ impl Store {
                 format!("cache.life.{id}"),
             ],
         )?;
+        // A thread's context use (`chat::work::context_use`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         Ok(rev)

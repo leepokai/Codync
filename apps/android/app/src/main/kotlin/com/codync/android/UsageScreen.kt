@@ -142,5 +142,5 @@ import kotlin.math.roundToInt
 }
 
 /** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
-@Composable private fun usedText(value: Double?) =
+@Composable internal fun usedText(value: Double?) =
     value?.let { tr("{percent}% used").replace("{percent}", "${it.roundToInt()}") } ?: "—"

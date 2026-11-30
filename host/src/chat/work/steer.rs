@@ -42,6 +42,11 @@ impl Steer {
     }
 }
 
+/// The settings of live bot `bot`.
+fn config(hub: &Hub, bot: &str) -> Result<BotConfig> {
+    Ok(hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config)
+}
+
 fn waiting<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
     let task = find(tasks, id)?;
     if task.status != Status::Waiting {
@@ -130,7 +135,7 @@ fn giver(tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -
 /// the front to start again in a new session. With a thread free, or when the task couldn't start anyway (no work can
 /// give way, it waits for usage), this is [`first`], and it still follows what it followed.
 pub fn cut_in(hub: &Arc<Hub>, bot: &str, id: &str, instead_of: Option<&str>) -> Result<()> {
-    let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let cfg = config(hub, bot)?;
     let released = tasks::change(hub, bot, |tasks| cut_in_box(hub, &cfg, tasks, id, instead_of))?;
     settle(hub, bot, released);
     Ok(())
@@ -170,9 +175,9 @@ fn cut_in_box(
 /// the front. It starts beside what runs, in a free seat or as a thread the user started (which takes none); nothing
 /// ever gives way to it. Once every seat is taken (another app started one first), it waits first in line for a seat.
 pub fn start_anyway(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
-    let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let cfg = config(hub, bot)?;
     tasks::change(hub, bot, |tasks| start_anyway_box(hub, &cfg, tasks, id))?;
-    dispatch(hub, bot);
+    settle(hub, bot, None);
     Ok(())
 }
 
@@ -239,7 +244,7 @@ fn project_of(tasks: &[Task], id: &str) -> Option<String> {
 
 /// Why `bot`'s task `id` still waits after `steer_task now`, in words for the bot; none once it works.
 pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
-    let cfg = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?.config;
+    let cfg = config(hub, bot).ok()?;
     let mut tasks = tasks::load(&hub.store, bot);
     let task = tasks.iter().find(|i| i.id == id && i.status == Status::Waiting)?;
     if dispatch::held(hub, task) {

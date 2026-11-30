@@ -256,13 +256,14 @@ public extension HostClient {
     }
 
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
-    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last).
+    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last), `workStartAnyway` (a task that
+    /// waits for usage starts beside the others, closing none).
     func work(_ method: String, botId: String, taskId: String) async throws {
         let _: Empty = try await call(method, ["botId": botId, "taskId": taskId])
     }
 
-    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later. Without one, a task
-    /// that waits for usage starts beside the others (Start anyway).
+    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later. Without one, the
+    /// thread that started last gives way.
     func workCutIn(botId: String, taskId: String, insteadOf: String? = nil) async throws {
         struct Body: Encodable { var botId: String; var taskId: String; var insteadOf: String? }
         let _: Empty = try await call("workCutIn", Body(botId: botId, taskId: taskId, insteadOf: insteadOf))

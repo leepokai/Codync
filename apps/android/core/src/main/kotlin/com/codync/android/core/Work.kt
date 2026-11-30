@@ -418,7 +418,7 @@ enum class WorkAction(val title: String, val symbol: String) {
 
 /**
  * What [task]'s row offers among a bot's [work], the one that shows on the row first. [slowNearLimit]: the bot's setting, null
- * from a host without it, whose cut-in has no Start anyway.
+ * from a host without it, which has no Start anyway.
  */
 fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNearLimit: Boolean? = null): List<WorkAction> = when (task.status) {
     WorkStatus.Working, WorkStatus.NeedsYou -> listOf(WorkAction.Stop)

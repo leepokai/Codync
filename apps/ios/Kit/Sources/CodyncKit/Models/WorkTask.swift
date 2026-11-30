@@ -434,7 +434,7 @@ public struct WorkSections: Equatable, Sendable {
     }
 
     /// What a task's row offers, the one that shows on the row first. `slowNearLimit`: the bot's setting, nil from a
-    /// host without it, whose cut-in has no Start anyway.
+    /// host without it, which has no Start anyway.
     public func actions(for task: WorkTask, maxThreads: ThreadLimit?, slowNearLimit: Bool? = nil) -> [WorkAction] {
         switch task.status {
         case .working, .needsYou: [.stop]

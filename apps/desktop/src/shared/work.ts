@@ -498,8 +498,10 @@ export const givesWay = (task: WorkTask) => isLive(task) && task.source === null
 /** It waits only because `bot` slows down near its agent's usage limit: the user may start it anyway
  * (`workStartAnyway`), or turn the slowing off in the bot's Settings (`slowNearLimit`). Never from a host without
  * that setting, which has no Start anyway. */
-export const waitsForUsage = (bot: Pick<Bot, 'slowNearLimit'>, task: WorkTask) =>
-  bot.slowNearLimit !== null && task.status === 'waiting' && task.wait?.kind === 'usage'
+export const waitsForUsage = (bot: Pick<Bot, 'slowNearLimit'>, task: WorkTask) => bot.slowNearLimit !== null && heldForUsage(task)
+
+/** It waits near its agent's usage limit: its row reads the reason whole, on its own line under the title. */
+export const heldForUsage = (task: WorkTask) => task.status === 'waiting' && task.wait?.kind === 'usage'
 
 /** Every seat is taken, so the task first in line can only start now if a thread gives way, and one may. Not one that
  * follows unfinished work or waits for usage: a freed thread wouldn't start it. */

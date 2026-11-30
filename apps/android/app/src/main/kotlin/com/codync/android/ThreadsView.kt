@@ -338,7 +338,7 @@ private fun threadMenu(task: WorkTask, bot: Bot, enabled: Boolean, showThread: (
         // The box of threads without a bot has no chat of its own.
         MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left") { openChat() }.takeIf { !bot.plain },
     )
-    val actions = workActions(task, bot.work, bot.maxThreads)
+    val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
     val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->
         MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0, enabled = enabled) { run(action) }
     }

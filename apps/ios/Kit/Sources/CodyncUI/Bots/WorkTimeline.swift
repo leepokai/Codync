@@ -49,7 +49,7 @@ struct WorkTimeline<Between: View>: View {
         ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
             let card = task.status == .needsYou ? model.chat(bot.id).card(for: task) : nil
             WorkRow(task: task, number: numbered ? index + 1 : nil, subtitle: card?.ask ?? task.line(),
-                    actions: work.actions(for: task, maxThreads: bot.maxThreads),
+                    actions: work.actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit),
                     open: opener(task, card: card)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
         }
     }

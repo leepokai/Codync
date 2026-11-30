@@ -156,10 +156,13 @@ test("the tray menu and the notch island say a bot's line in the roster row's or
 
 test('only a task held by the usage guard can start anyway', () => {
   const usage = { kind: 'usage', ahead: 0, agent: 'Claude Code' } as const
-  assert.equal(waitsForUsage(task('a', 'waiting', { wait: usage })), true)
-  assert.equal(waitsForUsage(task('a', 'waiting', { wait: { kind: 'next', ahead: 0 } })), false)
-  assert.equal(waitsForUsage(task('a', 'waiting')), false, 'no reason from the host')
-  assert.equal(waitsForUsage(task('a', 'working', { wait: usage })), false, 'it started already')
+  const bot = { slowNearLimit: true }
+  assert.equal(waitsForUsage(bot, task('a', 'waiting', { wait: usage })), true)
+  assert.equal(waitsForUsage({ slowNearLimit: false }, task('a', 'waiting', { wait: usage })), true, 'the guard was on as it waited')
+  assert.equal(waitsForUsage({ slowNearLimit: null }, task('a', 'waiting', { wait: usage })), false, 'a host without the setting')
+  assert.equal(waitsForUsage(bot, task('a', 'waiting', { wait: { kind: 'next', ahead: 0 } })), false)
+  assert.equal(waitsForUsage(bot, task('a', 'waiting')), false, 'no reason from the host')
+  assert.equal(waitsForUsage(bot, task('a', 'working', { wait: usage })), false, 'it started already')
 })
 
 test('a waiting task says why it waits', () => {

@@ -42,8 +42,8 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   connected services, tells the user what deserves their attention or takes a step for them, asks for access it
   lacks (once), and otherwise returns `(pass)`, which is silent. It is an ordinary routine: the user changes its
   times, pauses or deletes it in the bot's routines. Its id is kept in kv `lead.checkIn`; a scheduled run of it is
-  cancelled while the agent's plan is above 75% in any window (`usage::near_limit`, the same headroom dreaming
-  keeps), so it never spends the user's last usage. Test runs still run.
+  cancelled while the agent is near its usage limit (`usage::near_limit`, the same headroom dreaming keeps; what
+  counts: [the usage guard](work.md#the-usage-guard)), so it never spends the user's last usage. Test runs still run.
 - **It speaks first on a call.** When a call's audio is first live (the moment `voice_call_started` is counted),
   the iPhone, Android and desktop apps send `callStarted {botId, callId}` once per call (an engine switch doesn't send it
   again), only for a bot marked lead. Unless a turn is under way (working, or waiting on an approval), the host starts

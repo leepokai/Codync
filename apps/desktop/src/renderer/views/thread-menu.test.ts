@@ -53,7 +53,8 @@ test('one the usage guard holds starts anyway or opens its setting first, and ca
   assert.deepEqual(titles, ['Open chat', 'New thread', '—', 'Start anyway', 'Slow down near usage limit', '—', 'Copy title', '—', 'Drop'])
   for (const item of items.slice(2, 4)) item.action?.()
   assert.deepEqual(did, ['startAnyway', 'settings'])
-  assert.ok(!menu(bot([working, held], { slowNearLimit: null }), held).titles.includes('Slow down near usage limit'), 'a host without the setting')
+  const old = menu(bot([working, held], { slowNearLimit: null }), held).titles
+  assert.ok(!old.includes('Start anyway') && !old.includes('Slow down near usage limit'), 'a host without the setting')
 })
 
 test('an ended one is tried again unless another bot asked for it, and the box without a bot has no chat', () => {

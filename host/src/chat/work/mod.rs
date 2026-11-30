@@ -45,7 +45,7 @@ pub use prompts::Writer;
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
-pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
+pub use steer::{By, Steer, cut_in, drop_task, first, retry, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{

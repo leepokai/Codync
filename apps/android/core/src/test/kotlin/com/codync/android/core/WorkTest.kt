@@ -172,8 +172,13 @@ class WorkTest {
         val first = task("u", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage, agent = "Claude Code"))
         val behind = task("v", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage))
         val work = listOf(task("a", WorkStatus.Working), first, behind)
-        for (maxThreads in listOf(1, 3, UNLIMITED_THREADS)) for (waiting in listOf(first, behind)) {
-            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop), workActions(waiting, work, maxThreads))
+        for (maxThreads in listOf(1, 3, UNLIMITED_THREADS)) {
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop), workActions(first, work, maxThreads, true))
+            // Behind another, it may still go first.
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads, false))
+            // An older host has neither (its cut-in would close a thread): the row offers what any waiting one does.
+            assertEquals(listOf(WorkAction.Drop), workActions(first, work, maxThreads))
+            assertEquals(listOf(WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads))
         }
         assertEquals("play.fill", WorkAction.StartAnyway.symbol)
         assertEquals("gearshape", WorkAction.Settings.symbol)

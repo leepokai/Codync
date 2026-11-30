@@ -44,8 +44,9 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
     ...(canStart ? [{ title: 'New thread', icon: 'square.and.pencil', action: act.startAnother }] : []),
   ]
   const inBox: MenuItem[] = [
-    ...(waitsForUsage(task) ? [{ title: 'Start anyway', icon: 'play.fill', action: act.startAnyway }] : []),
-    ...(waitsForUsage(task) && bot.slowNearLimit !== null ? [{ title: 'Slow down near usage limit', icon: 'gearshape', action: act.openSettings }] : []),
+    ...(waitsForUsage(bot, task)
+      ? [{ title: 'Start anyway', icon: 'play.fill', action: act.startAnyway }, { title: 'Slow down near usage limit', icon: 'gearshape', action: act.openSettings }]
+      : []),
     ...(isLive(task) ? [{ title: 'Stop', icon: 'stop.circle', action: act.stop }] : []),
     ...(at > 0 ? [{ title: 'First', icon: 'arrow.up.to.line', action: act.first }] : []),
     ...(at === 0 && canCutIn(bot.work, bot.maxThreads) ? [{ title: 'Cut in', icon: 'arrow.turn.down.right', action: act.cutIn }] : []),

@@ -262,8 +262,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         let behind = task("v", .waiting, wait: .init(.usage))
         let work = sections(task("a"), first, behind)
         for max in [ThreadLimit.count(1), .count(3), .unlimited] {
-            #expect(work.actions(for: first, maxThreads: max) == [.startAnyway, .settings, .drop])
-            #expect(work.actions(for: behind, maxThreads: max) == [.startAnyway, .settings, .drop])
+            #expect(work.actions(for: first, maxThreads: max, slowNearLimit: true) == [.startAnyway, .settings, .drop])
+            #expect(work.actions(for: behind, maxThreads: max, slowNearLimit: false) == [.startAnyway, .settings, .first, .drop])
+            // An older host has neither (its cut-in would close a thread): the row offers what any waiting one does.
+            #expect(work.actions(for: first, maxThreads: max) == [.drop])
+            #expect(work.actions(for: behind, maxThreads: max) == [.first, .drop])
         }
         #expect(WorkAction.startAnyway.symbol == "play.fill" && !WorkAction.startAnyway.destructive)
         #expect(WorkAction.settings.symbol == "gearshape" && !WorkAction.settings.destructive)

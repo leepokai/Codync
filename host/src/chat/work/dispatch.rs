@@ -48,9 +48,19 @@ pub enum Wait {
     Behind { ahead: usize },
     /// It follows a task that isn't finished.
     After,
-    /// The agent is near its usage limit and the bot slows down there (`slowNearLimit`). Its row names the agent
-    /// (`wait.agent`, [`super::tasks::wire`]).
+    /// It would start now, but the agent is near its usage limit and the bot slows down there (`slowNearLimit`). Its
+    /// row names the agent ([`guarded_agent`], `wait.agent`).
     Usage,
+}
+
+/// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
+pub(super) fn usage_guard_note() -> String {
+    format!(
+        "over {}% of a plan window, so the bot runs one thread at a time. Tell the user that is why work waits: they \
+         can start a task anyway from its row, or turn off Slow down near usage limit in your Settings to run up to \
+         Threads at once.",
+        crate::usage::HEADROOM_PERCENT
+    )
 }
 
 /// What the dispatcher does with a waiting task now.
@@ -125,18 +135,19 @@ pub(super) fn standings(
         })
         .collect();
     for (task, standing) in waiting.iter().zip(found.iter_mut()).filter(|(_, s)| s.is_none()) {
-        *standing = Some(if capacity.near_limit && running > 0 && !task.past_limit {
-            Standing::Wait(Wait::Usage)
-        } else if task.source.is_user() {
-            // The user started it by hand: it starts now, past the bot's ceiling and its own turn.
-            running += 1;
-            Standing::Start
-        } else if free > 0 && capacity.chat_free {
-            free -= 1;
-            running += 1;
-            Standing::Start
-        } else {
+        // The user started it by hand: it starts now, past the bot's ceiling and its own turn.
+        let user = task.source.is_user();
+        *standing = Some(if !user && (free == 0 || !capacity.chat_free) {
             in_line(&mut ahead)
+        } else if capacity.near_limit && running > 0 && !task.past_limit {
+            // Only one that would start now waits for usage: one that waits for a seat waits for that.
+            Standing::Wait(Wait::Usage)
+        } else {
+            if !user {
+                free -= 1;
+            }
+            running += 1;
+            Standing::Start
         });
     }
     waiting.iter().zip(found).filter_map(|(task, standing)| Some((task.id.clone(), standing?))).collect()
@@ -179,11 +190,20 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     let chat_free = over == Some(cfg.id.as_str())
         || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
-    // The limit of the agent a new thread starts on (the threads' own in Advisor mode): past a resting one, its
-    // fallback's.
-    let starts_on = fallback::starting(&hub.store, &fallback::threads(cfg), now_ms());
-    let near_limit = cfg.slow_near_limit && crate::usage::near_limit(hub, &starts_on);
+    let near_limit = cfg.slow_near_limit && crate::usage::near_limit(hub, &starts_on(hub, cfg));
     Capacity { free, running, near_limit, chat_free }
+}
+
+/// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (in Advisor
+/// mode), past a resting one its fallback.
+fn starts_on(hub: &Hub, cfg: &BotConfig) -> BotConfig {
+    fallback::starting(&hub.store, &fallback::threads(cfg), now_ms())
+}
+
+/// The backend whose usage limit holds `cfg`'s work back, as a row (`wait.agent`), the bot's box lines and
+/// `usage_guard` name it.
+pub(super) fn guarded_agent(hub: &Hub, cfg: &BotConfig) -> String {
+    starts_on(hub, cfg).backend
 }
 
 /// How many more of `cfg`'s threads may work at once now (`tasks`: its box), past those working or still stopping.
@@ -207,10 +227,6 @@ fn seats_left(cfg: &BotConfig, tasks: &[Task], stopping: usize) -> usize {
     cfg.max_threads.map_or(usize::MAX, |most| usize::from(most).saturating_sub(tasks::in_seats(tasks) + stopping))
 }
 
-/// Tasks that waited near the usage limit already, so `usage_guard` `held` counts each once.
-static HELD_NEAR_LIMIT: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
 /// What the usage guard did (`usage_guard`'s `action`).
 #[derive(Serialize, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
@@ -224,8 +240,7 @@ pub(super) enum GuardAction {
 /// Counts `usage_guard`: what it did to one of `cfg`'s tasks, and on which agent, so a guard that holds work back
 /// when the agent wasn't near its limit shows.
 pub(super) fn usage_guard(hub: &Hub, cfg: &BotConfig, action: GuardAction) {
-    let agent = fallback::starting(&hub.store, &fallback::threads(cfg), now_ms()).backend;
-    let properties = json!({"action": action, "agent": agent});
+    let properties = json!({"action": action, "agent": guarded_agent(hub, cfg)});
     crate::analytics::capture(
         hub,
         crate::analytics::Event::UsageGuard,
@@ -330,7 +345,10 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     let seated = tasks::in_seats(tasks);
     let standings = standings(tasks, &capacity, |thread| thread_state(hub, thread, over), |task| held(hub, task));
     for (id, standing) in standings {
-        if standing == Standing::Wait(Wait::Usage) && HELD_NEAR_LIMIT.locked().insert(id.clone()) {
+        if standing == Standing::Wait(Wait::Usage)
+            && let Some(task) = tasks.iter_mut().find(|i| i.id == id && !i.usage_held)
+        {
+            task.usage_held = true;
             usage_guard(hub, cfg, GuardAction::Held);
         }
         if matches!(standing, Standing::Wait(_)) {
@@ -686,6 +704,13 @@ mod tests {
         let near = Capacity { near_limit: true, ..unlimited };
         let standings = stand(&three, near, ThreadState::Gone);
         assert_eq!(standings.iter().filter(|(_, s)| *s == Standing::Start).count(), 1, "one at a time");
+        // Every seat taken: they wait for a seat, which the guard has nothing to do with.
+        let full = Capacity { near_limit: true, ..capacity(0, 1) };
+        let standings = stand(&tasks, full, ThreadState::Gone);
+        assert_eq!(
+            of(&standings),
+            [("a", &Standing::Wait(Wait::Next)), ("b", &Standing::Wait(Wait::Behind { ahead: 1 }))]
+        );
     }
 
     #[test]

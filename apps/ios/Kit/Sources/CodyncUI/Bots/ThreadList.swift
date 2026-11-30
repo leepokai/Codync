@@ -209,7 +209,7 @@ public struct ThreadList: View {
     private func menu(_ item: ThreadSections<RosterItem>.Item) -> [MenuItem] {
         let (task, bot) = (item.task, item.of.bot)
         guard let store = store(item.of) else { return [] }
-        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads)
+        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
         let offline = store.isOffline
         let act = { (action: WorkAction) in
             store.run(action, on: task, of: bot, ask: { question = $0 }, settings: { openDetails(item.of, .settings) })

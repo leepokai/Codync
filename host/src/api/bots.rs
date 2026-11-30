@@ -54,7 +54,7 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
         let named = || task.as_deref().ok_or_else(|| anyhow!("taskId required"));
         match steer {
             Steer::First => work::first(&hub, &bot, named()?),
-            Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref(), true),
+            Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref(), work::By::User),
             Steer::Drop => work::drop_task(&hub, &bot, named()?),
             Steer::Retry => work::retry(&hub, &bot, named()?),
             // One task, or every one that is working or waiting.

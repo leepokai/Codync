@@ -28,14 +28,15 @@ const POLL_EVERY: Duration = Duration::from_mins(5);
 const REFRESH_WAIT: Duration = Duration::from_mins(1);
 /// Usage of a plan above which background work (dreaming, the lead's check-ins) waits, and a bot that slows down near
 /// its limit runs one thread at a time.
-const HEADROOM_PERCENT: f64 = 75.0;
-/// A reading older than this says nothing about now: the agent's checks fail (offline, the API unreachable) or no
-/// turn of it brought one since. Six polls.
+pub(crate) const HEADROOM_PERCENT: f64 = 75.0;
+/// While the agent's checks fail (offline, the API unreachable), a reading older than this says nothing about now.
+/// Checks that succeed keep their reading however old: a reader that reads seldom (Copilot's, every 30 minutes)
+/// or only on a turn (Claude's status line) still knows, and a window that reset since no longer counts.
 const STALE_AFTER_MS: i64 = 30 * 60 * 1000;
 
 /// Usage of the plan `cfg`'s agent runs on (its login profile's, or the default login's) above
 /// [`HEADROOM_PERCENT`] in any window. A note (today's tokens, a dollar balance) is not a plan window. Not knowing is
-/// not near: no reading, one older than [`STALE_AFTER_MS`], or a window that has reset since.
+/// not near: no reading, one older than [`STALE_AFTER_MS`] while checks fail, or a window that has reset since.
 pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
     let profile = crate::agent::login_profiles::of_bot(&hub.store, &cfg.backend, cfg);
     let model = cfg.model.as_deref().unwrap_or_default();
@@ -54,9 +55,9 @@ fn for_model(windows: &[Window], model: &str) -> Vec<Window> {
 }
 
 fn over_headroom(windows: &[Window], checked: Checked, now: i64) -> bool {
-    let fresh = now - checked.updated_at < STALE_AFTER_MS;
+    let stale = checked.updated_at == 0 || (checked.failed_at.is_some() && now - checked.updated_at >= STALE_AFTER_MS);
     let counts = |w: &&Window| w.text.is_none() && w.resets_at.is_none_or(|at| at > now);
-    fresh && windows.iter().filter(counts).any(|w| w.percent > HEADROOM_PERCENT)
+    !stale && windows.iter().filter(counts).any(|w| w.percent > HEADROOM_PERCENT)
 }
 
 /// Everything the apps show about limits (wire shape of the `usage` event).
@@ -556,6 +557,8 @@ mod tests {
         assert!(over_headroom(&high, read(60_000, true), now), "one failed check keeps a fresh reading");
         // Checks failing for an hour (the API unreachable): what was read then says nothing about now.
         assert!(!over_headroom(&high, read(STALE_AFTER_MS + 1, true), now));
+        // A reader that reads seldom (Copilot's, every 30 minutes) or on a turn only: its last reading still holds.
+        assert!(over_headroom(&high, read(31 * 60 * 1000, false), now), "an old reading no check contradicts");
         assert!(!over_headroom(&high, Checked::default(), now), "never read");
         let reset = [Window::new("five_hour", "5-hour", 90.0, Some(now - 1))];
         assert!(!over_headroom(&reset, read(60_000, false), now), "a window that has reset since is empty again");

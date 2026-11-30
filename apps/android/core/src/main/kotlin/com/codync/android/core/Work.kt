@@ -416,14 +416,21 @@ enum class WorkAction(val title: String, val symbol: String) {
     val destructive: Boolean get() = this == Stop || this == Drop
 }
 
-/** What [task]'s row offers among a bot's [work], the one that shows on the row first. */
-fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): List<WorkAction> = when (task.status) {
+/**
+ * What [task]'s row offers among a bot's [work], the one that shows on the row first. [slowNearLimit]: the bot's setting, null
+ * from a host without it, whose cut-in has no Start anyway.
+ */
+fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNearLimit: Boolean? = null): List<WorkAction> = when (task.status) {
     WorkStatus.Working, WorkStatus.NeedsYou -> listOf(WorkAction.Stop)
-    WorkStatus.Waiting -> when {
-        task.wait?.kind == WaitKind.Usage -> listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop)
-        task.id != work.firstOrNull { it.status == WorkStatus.Waiting }?.id -> listOf(WorkAction.First, WorkAction.Drop)
-        canCutIn(work, maxThreads) -> listOf(WorkAction.CutIn, WorkAction.Drop)
-        else -> listOf(WorkAction.Drop)
+    WorkStatus.Waiting -> {
+        val first = task.id == work.firstOrNull { it.status == WorkStatus.Waiting }?.id
+        when {
+            task.wait?.kind == WaitKind.Usage && slowNearLimit != null ->
+                listOf(WorkAction.StartAnyway, WorkAction.Settings) + (if (first) emptyList<WorkAction>() else listOf(WorkAction.First)) + WorkAction.Drop
+            !first -> listOf(WorkAction.First, WorkAction.Drop)
+            canCutIn(work, maxThreads) -> listOf(WorkAction.CutIn, WorkAction.Drop)
+            else -> listOf(WorkAction.Drop)
+        }
     }
     WorkStatus.Failed, WorkStatus.Stopped -> if (canRetry(task)) listOf(WorkAction.Retry, WorkAction.Drop) else listOf(WorkAction.Drop)
     WorkStatus.Done -> listOf(WorkAction.Drop)

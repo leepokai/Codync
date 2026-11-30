@@ -433,11 +433,13 @@ public struct WorkSections: Equatable, Sendable {
         "\(inUse) / \(ThreadLimit.atOnce(maxThreads).map(String.init) ?? "∞")"
     }
 
-    /// What a task's row offers, the one that shows on the row first.
-    public func actions(for task: WorkTask, maxThreads: ThreadLimit?) -> [WorkAction] {
+    /// What a task's row offers, the one that shows on the row first. `slowNearLimit`: the bot's setting, nil from a
+    /// host without it, whose cut-in has no Start anyway.
+    public func actions(for task: WorkTask, maxThreads: ThreadLimit?, slowNearLimit: Bool? = nil) -> [WorkAction] {
         switch task.status {
         case .working, .needsYou: [.stop]
-        case .waiting where task.wait?.kind == .usage: [.startAnyway, .settings, .drop]
+        case .waiting where task.wait?.kind == .usage && slowNearLimit != nil:
+            [.startAnyway, .settings] + (task.id == waiting.first?.id ? [] : [.first]) + [.drop]
         case .waiting where task.id == waiting.first?.id: canCutIn(maxThreads: maxThreads) ? [.cutIn, .drop] : [.drop]
         case .waiting: [.first, .drop]
         case .failed, .stopped: task.canRetry ? [.retry, .drop] : [.drop]

@@ -58,8 +58,12 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
-          {waitsForUsage(task) ? <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workCutIn(bot.id, task.id)} /> : null}
-          {waitsForUsage(task) && bot.slowNearLimit !== null ? <IconButton title="Slow down near usage limit" icon="gearshape" size={24} onClick={openSettings} /> : null}
+          {waitsForUsage(bot, task) ? (
+            <>
+              <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workCutIn(bot.id, task.id)} />
+              <IconButton title="Slow down near usage limit" icon="gearshape" size={24} onClick={openSettings} />
+            </>
+          ) : null}
           {at > 0 ? <IconButton title="First" icon="arrow.up.to.line" size={24} disabled={offline} onClick={() => store.workFirst(bot.id, task.id)} /> : null}
           <IconButton title="Drop" icon="xmark" size={24} disabled={offline} onClick={() => store.dropWork(bot.id, task.id)} />
         </>

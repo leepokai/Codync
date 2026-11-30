@@ -102,7 +102,7 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
                 else -> task.thread?.let { { openThread(task) } }
             }
-            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads), enabled, open, state.home,
+            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, open, state.home,
                 number = (index + 1).takeIf { numbered }, source = { SourceMark(task, state.bots) }) { store.runWork(it, task, bot, ask = { question = it }, settings = openSettings) }
         }
     }

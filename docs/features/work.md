@@ -521,7 +521,8 @@ computer's, so the chat and every thread skip a resting login together.
 ### The usage guard
 
 Near its agent's usage limit a bot runs one thread at a time, so its last headroom isn't spent by several threads at
-once. What counts (`usage::near_limit`):
+once. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
+one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
 
 - **Over 75%** (`HEADROOM_PERCENT`) of any plan window of the login the new thread would start on
   (`fallback::starting`, its login profile or the default login). The windows come from `hub.usage`: the agent's
@@ -530,23 +531,26 @@ once. What counts (`usage::near_limit`):
 - **A model's own weekly window** (Claude's `seven_day_opus`, `seven_day_sonnet`, `seven_day_fable`) counts only for a
   bot whose model names that family: a full Opus week doesn't slow a bot on Sonnet, and a bot on the default model
   can't tell which one it runs on.
-- **Not knowing is not near.** No reading, a reading older than 30 minutes (`STALE_AFTER_MS`: the checks fail, as when
-  the network or the API is unreachable, and a failed check keeps the last numbers), and a window whose reset time has
-  passed don't count. Before this change a failing check left the last high reading holding work back until a check
-  succeeded again.
+- **Not knowing is not near.** No reading, a reading older than 30 minutes while the checks fail (`STALE_AFTER_MS`: as
+  when the network or the API is unreachable; a failed check keeps the last numbers), and a window whose reset time
+  has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
+  and Claude's status line comes only with a turn.
 
 **Slow down near usage limit** (`slowNearLimit`, per bot, on unless turned off, `updateBot`) is the switch: off, the
 bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is per bot like
 Threads at once, beside it in Settings: whether to spend the last headroom fast is a choice about that bot's work, and
-two bots on the same agent may want it differently. Dreaming and the lead's check-ins still wait near the limit
-whatever it says: they are background work the user didn't ask for.
+two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
+(`watch.rs`, `Skip::NearLimit`) still wait near the limit whatever it says: they are background work the user didn't
+ask for.
 
 A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
 limit** on its row with **Start anyway** and a way to the switch (**Slow down near usage limit** opens the bot's
-Settings; the terminal UI's `S` and `U`). Start anyway is `workCutIn` without `insteadOf`: from the user it marks the
-task `pastLimit`, which the guard lets start beside the thread that works (a bot's own `steer_task now` doesn't:
-it is told why the task waits, and to tell the user). The bot's box lines name the reason and both ways out, so the
-bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, `started_anyway`), `bot_updated`'s
+Settings; the terminal UI's `S` and `U`), from a host that has the setting (an older one's cut-in has no Start
+anyway). Start anyway is `workCutIn` without `insteadOf`: from the user (`steer::By::User`) it marks the task
+`pastLimit`, which the guard lets start beside the thread that works, and nothing gives way to it (a bot's own
+`steer_task now` doesn't: it is told why the task waits, and to tell the user). The row, the box lines and
+`usage_guard` name the same agent (`dispatch::guarded_agent`: the one a new thread starts on). The bot's box lines name the reason and both ways out, so the
+bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, kept as `usageHeld` on it, `started_anyway`), `bot_updated`'s
 `slowNearLimit`.
 
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask

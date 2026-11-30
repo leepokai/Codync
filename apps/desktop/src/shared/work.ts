@@ -5,7 +5,7 @@
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
-import type { Entry } from './models'
+import type { Bot, Entry } from './models'
 import { isTold } from './threads.ts'
 
 /** The six words for work, the same on the wire and in every client. */
@@ -495,9 +495,11 @@ export const canRetry = (task: WorkTask) => (task.status === 'failed' || task.st
  * run or another bot's request is stopped, never set aside, and a thread the user started (no seat) never gives way. */
 export const givesWay = (task: WorkTask) => isLive(task) && task.source === null && task.seat !== false
 
-/** It waits only because the bot slows down near its agent's usage limit: the user may start it anyway (`workCutIn`
- * without `insteadOf`), or turn the slowing off in the bot's Settings (`slowNearLimit`). */
-export const waitsForUsage = (task: WorkTask) => task.status === 'waiting' && task.wait?.kind === 'usage'
+/** It waits only because `bot` slows down near its agent's usage limit: the user may start it anyway (`workCutIn`
+ * without `insteadOf`), or turn the slowing off in the bot's Settings (`slowNearLimit`). Never from a host without
+ * that setting, whose cut-in has no Start anyway. */
+export const waitsForUsage = (bot: Pick<Bot, 'slowNearLimit'>, task: WorkTask) =>
+  bot.slowNearLimit !== null && task.status === 'waiting' && task.wait?.kind === 'usage'
 
 /** Every seat is taken, so the task first in line can only start now if a thread gives way, and one may. Not one that
  * follows unfinished work or waits for usage: a freed thread wouldn't start it. */

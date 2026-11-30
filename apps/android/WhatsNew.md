@@ -13,11 +13,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」：關掉後，接近上限時也會照設定的數量同時跑。
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
+- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 ### en-US
-- A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
-- New in a bot's settings, under Threads at once: Slow down near usage limit. Turn it off to keep running up to Threads at once near the limit.
-- Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
-- The Effort slider's track now shows when picking a model in a bot's Settings, and each level gives a haptic tick as you drag.
+- Tasks waiting near an agent's usage limit now say so, with Start anyway and a link to the setting.
+- New bot setting under Threads at once: Slow down near usage limit, which you can turn off.
+- Work no longer waits on a usage limit Codync couldn't read (offline) or one that has reset.
+- The Effort slider's track now shows in a bot's model picker, with a haptic tick per level.
+- Opening a bot's artifact no longer closes the app on Android 12 and earlier.
 
 ## 2.55.0
 ### zh-Hant

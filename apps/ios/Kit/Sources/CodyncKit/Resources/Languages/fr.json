@@ -2606,5 +2606,6 @@
   "{agent} plan": "Forfait {agent}",
   "Running one thread at a time: near the usage limit": "Un fil à la fois : limite d’utilisation proche",
   "Rename thread": "Renommer le fil",
-  "Thread name": "Nom du fil"
+  "Thread name": "Nom du fil",
+  "R renames": "R renomme"
 }

@@ -205,7 +205,7 @@ public struct ThreadList: View {
         let (task, bot) = (item.task, item.of.bot)
         guard let store = store(item.of) else { return [] }
         return ThreadMenu(
-            task: task, bot: bot, store: store,
+            task: task, bot: bot, enabled: !store.isOffline,
             openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
             openChat: { openChat(item.of, task) },
             openPull: { openURL.open($0.url, as: .pullRequest) },

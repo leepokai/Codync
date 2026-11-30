@@ -5,16 +5,17 @@ import SwiftUI
 /// (when the computer reads it), and whether the computer holds the bot to one thread at a time for it.
 struct ThreadUsageSheet: View {
     let botId: String
-    let taskId: String
+    /// The task as its page has it; the bot's own copy is read while it carries one.
+    let task: WorkTask
     @Environment(BotStore.self) private var model
 
     var body: some View {
         let bot = model.bots[botId]
-        let task = bot?.work.first { $0.id == taskId }
+        let task = bot?.work.first { $0.id == self.task.id } ?? self.task
         VStack(spacing: 0) {
             ModalHeader("Usage") { EmptyView() }
             CardForm {
-                if let context = task?.context {
+                if let context = task.context {
                     CardSection("Context") {
                         HStack(spacing: 16) {
                             ContextRing(context: context, size: 52)
@@ -30,7 +31,7 @@ struct ThreadUsageSheet: View {
                         .accessibilityIdentifier("thread-usage-context")
                     }
                 }
-                if let bot, let task, let agent = task.agent(of: bot),
+                if let bot, let agent = task.agent(of: bot),
                    let reading = model.usage.login(agent: agent, profile: task.loginProfile), !reading.login.limits.isEmpty {
                     CardSection(L10n.fill(L10n.tr("{agent} plan"), ["agent": reading.provider.name])) {
                         VStack(alignment: .leading, spacing: 14) {

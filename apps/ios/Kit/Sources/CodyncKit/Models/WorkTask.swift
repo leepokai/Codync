@@ -146,20 +146,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         /// Where the ring turns amber.
         public static let nearFull = 80
 
-        /// `176K of 200K tokens`.
+        /// `176k of 200k tokens`.
         public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-            L10n.fill(tr("{used} of {size} tokens"), ["used": Self.short(used), "size": Self.short(size)])
-        }
-
-        /// A token count in a few characters: `950`, `176K`, `1M`, `1.5M`.
-        public static func short(_ tokens: Int64) -> String {
-            func trimmed(_ value: Double, _ unit: String) -> String {
-                let rounded = (value * 10).rounded() / 10
-                return (rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)) + unit
-            }
-            if tokens >= 1_000_000 { return trimmed(Double(tokens) / 1_000_000, "M") }
-            if tokens >= 1_000 { return "\(Int((Double(tokens) / 1_000).rounded()))K" }
-            return String(tokens)
+            L10n.fill(tr("{used} of {size} tokens"), ["used": compactCount(used), "size": compactCount(size)])
         }
     }
 

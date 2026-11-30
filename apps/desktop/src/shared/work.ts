@@ -2,6 +2,7 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { compactCount } from './compact-count.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import type { Entry } from './models'
@@ -106,17 +107,10 @@ export function contextPercent(context: WorkContext): number {
   return Math.min(100, Math.max(0, Math.floor((context.used * 100) / Math.max(context.size, 1))))
 }
 
-/** A token count in a few characters: `950`, `176K`, `1M`, `1.5M`. */
-export function shortTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`
-  return String(tokens)
-}
-
-/** `88% full · 176K of 200K tokens`. */
+/** `88% full · 176k of 200k tokens`. */
 export function contextLine(context: WorkContext, tr: Translate): string {
   const full = tr('{percent}% full').replace('{percent}', String(contextPercent(context)))
-  const tokens = tr('{used} of {size} tokens').replace('{used}', shortTokens(context.used)).replace('{size}', shortTokens(context.size))
+  const tokens = tr('{used} of {size} tokens').replace('{used}', compactCount(context.used)).replace('{size}', compactCount(context.size))
   return `${full} · ${tokens}`
 }
 
@@ -125,6 +119,12 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   if (!raw || typeof raw !== 'object') return {}
   const { used, size } = raw as { used?: unknown; size?: unknown }
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
+}
+
+/** The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+ * bot's request, whose owner named it. */
+export function canRename(task: WorkTask): boolean {
+  return !task.source
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */

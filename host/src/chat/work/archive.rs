@@ -258,10 +258,14 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
             let (runs_on, model) = thread.as_ref().map(|c| tasks::runs(&hub.store, c)).unzip();
+            let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(on) = model.flatten() {
                 tasks::put_model(&mut row, on);
+            }
+            if let Some(context) = context {
+                row["context"] = context;
             }
             row["botId"] = bot.into();
             row
@@ -339,8 +343,10 @@ mod tests {
             (opened["thread"]["title"].as_str(), opened["entries"].as_array().map(Vec::len)),
             (Some("Fix login"), Some(1))
         );
+        super::super::context_use::record(&hub, THREAD, 176_000, 200_000);
         let page = older(&hub, None, None).expect("a page");
         let row = &page["threads"][0];
+        assert_eq!(row["context"], json!({"used": 176_000, "size": 200_000}), "its ring, as when it ended");
         assert_eq!(
             (
                 row["botId"].as_str(),

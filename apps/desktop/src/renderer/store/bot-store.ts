@@ -300,6 +300,11 @@ export class BotStore extends BotSync {
     return this.hello?.threadAgent === true
   }
 
+  /** A thread can be renamed here (`renameWork`). */
+  get renamesThreads() {
+    return this.hello?.renameThreads === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true
@@ -691,6 +696,11 @@ export class BotStore extends BotSync {
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
     this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+  }
+
+  /** Names a task anew; sync brings its row with it. */
+  renameWork(botId: string, taskId: string, title: string) {
+    this.perform((c) => c.call('renameWork', { botId, taskId, title }))
   }
 
   /** Puts a stopped or failed task back in the box, last. */

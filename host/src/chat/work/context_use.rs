@@ -51,9 +51,17 @@ pub fn forget(hub: &Hub, thread: &str) {
     }
 }
 
+/// Where the ring turns amber: the phones' `nearFull`, the desktop's `CONTEXT_NEAR_FULL`, the terminal's heading.
+pub const NEAR_FULL: u64 = 80;
+
+/// The whole percent of a `size` window that `used` tokens fill, 0 to 100.
+pub fn percent(used: u64, size: u64) -> u64 {
+    (used.saturating_mul(100) / size.max(1)).min(100)
+}
+
 /// What the apps show of a reading: its whole percent, and the window.
 fn shown((used, size): (u64, u64)) -> (u64, u64) {
-    (used.saturating_mul(100) / size.max(1), size)
+    (percent(used, size), size)
 }
 
 #[cfg(test)]

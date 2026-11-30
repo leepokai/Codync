@@ -16,7 +16,7 @@ pub fn rename(hub: &Hub, bot: &str, id: &str, title: &str) -> Result<()> {
     if title.chars().count() > MAX_TITLE {
         return Err(Refused::error("too_long", format!("a thread's name is at most {MAX_TITLE} characters")));
     }
-    archive::bring_back(hub, bot, id)?;
+    archive::bring_back_if(hub, bot, id, writable)?;
     tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         writable(task)?;
@@ -74,5 +74,22 @@ mod tests {
         assert_eq!(category(&rename(&hub, "b1", "r1", "Mine").expect_err("a routine's")), "read_only");
         assert_eq!(title(&hub, "t1"), "Fix it");
         assert_eq!(title(&hub, "r1"), "Nightly");
+    }
+
+    #[test]
+    fn a_refused_rename_leaves_an_archived_task_in_the_archive() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let ended = crate::store::now_ms() - 10 * 24 * 60 * 60 * 1000;
+        put(
+            &hub,
+            &json!({"id": "r1", "title": "Nightly", "brief": "b", "status": "done", "order": 1, "createdAt": 1,
+            "endedAt": ended, "source": {"kind": "routine", "id": "n", "run": "r"}}),
+        );
+        super::super::age(&hub, "b1");
+        assert!(archive::task(&hub.store, "b1", "r1").is_some(), "archived");
+        assert_eq!(category(&rename(&hub, "b1", "r1", "Mine").expect_err("a routine's")), "read_only");
+        assert!(archive::task(&hub.store, "b1", "r1").is_some(), "still archived");
+        assert!(tasks::load(&hub.store, "b1").is_empty(), "not back in the box");
     }
 }

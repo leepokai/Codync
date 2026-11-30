@@ -474,13 +474,12 @@ class WorkTest {
         val context = requireNotNull(bot.work[0].context)
         assertEquals(88, context.percent)
         assertTrue(context.nearFull)
-        assertEquals("176K of 200K tokens", context.line { it })
+        assertEquals("176k of 200k tokens", context.line { it })
         assertTrue("no window, unreadable, an older host: none", bot.work.drop(1).all { it.context == null })
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
     }
 
-    @Test fun `a context reads in a few characters and turns amber near its end`() {
-        assertEquals(listOf("950", "33K", "176K", "1M", "1.5M"), listOf(950L, 33_421L, 176_000L, 1_000_000L, 1_500_000L).map(WorkContext::short))
+    @Test fun `a context turns amber near its end`() {
         assertFalse(WorkContext(159_000, 200_000).nearFull)
         assertTrue(WorkContext(160_000, 200_000).nearFull)
         assertEquals(100, WorkContext(300_000, 200_000).percent)

@@ -96,6 +96,7 @@ struct ThreadChatView: View {
     @State private var showingUsage = false
     @State private var renaming = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @State private var following = true
     @State private var toldOpen = false
     @State private var details: DetailsRequest?
@@ -141,8 +142,12 @@ struct ThreadChatView: View {
             .task(id: task.status == .needsYou) { if task.status == .needsYou { _ = await model.card(for: task, in: botId) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
-            .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, taskId: task.id) }
-            .codyncSheet(isPresented: $renaming) { ThreadRenameSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $renaming) {
+                RenameSheet("Rename thread", prompt: "Thread name", name: task.title, fieldID: "thread-rename-field") {
+                    try await model.renameWork(botId: botId, taskId: task.id, title: $0)
+                }
+            }
             .imageViewer($viewingImage)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
@@ -190,9 +195,9 @@ struct ThreadChatView: View {
     private func menu(_ task: WorkTask) -> [MenuItem] {
         guard let bot else { return [] }
         return ThreadMenu(
-            task: task, bot: bot, store: model,
+            task: task, bot: bot, enabled: !model.isOffline,
             details: showsDetails ? { details = DetailsRequest() } : nil,
-            rename: { renaming = true },
+            rename: model.renamesThreads ? { renaming = true } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { act($0, on: task) }
         ).items
@@ -201,6 +206,8 @@ struct ThreadChatView: View {
     private func act(_ action: WorkAction, on task: WorkTask) {
         guard let bot else { return }
         model.run(action, on: task, of: bot) { question = $0 }
+        // Dropped, the task is gone from the box: nothing is left to show here.
+        if action == .drop { dismiss() }
     }
 
     /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and the actions.

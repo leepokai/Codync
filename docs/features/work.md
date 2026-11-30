@@ -996,7 +996,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   a new session forgets it, and so does deleting the thread. An agent that never reports one (or a host before
   `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
   `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
-  `176K of 200K tokens`, then the plan windows of the agent and login the thread runs on, as the computer reads them
+  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on, as the computer reads them
   for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
   "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
   setting, not this sheet's.
@@ -1008,8 +1008,10 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`).
 
 The desktop shows the same ring after the pull request in the window's bar, its tokens on hover, and keeps its
-thread actions in the Threads row's menu and the panel; renaming a thread and the Usage sheet are phone-only for now.
-The terminal adds `Context 88% full` (amber from 80%) to the thread's heading.
+thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the
+panel. Its ring stays a tooltip rather than the Usage sheet: the desktop's plan windows are on its Usage page and in
+the menu bar/tray, a click away at all times. The terminal adds `Context 88% full` (amber from 80%) to the thread's
+heading, and `R` on the thread page renames it.
 
 ## Stored data from before the rename
 

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::app::{After, App, Editor, Entry, Focus, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
-use super::{Reply, ctrl, open_browser};
+use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
 use crate::analytics::reported::{Link, Reported};
 use crate::chat::work::pull::Pull;
 use serde::Deserialize as _;
@@ -437,6 +437,13 @@ impl App {
                 return None;
             }
             KeyCode::Char('T') => s.full = !s.full,
+            // `R`: a new name for it, the phones' Rename (`N` denies a card).
+            KeyCode::Char('R') if task.as_ref().is_some_and(WorkTask::can_rename) => {
+                let fields = rename_fields(s.bot.clone(), task.as_ref().expect("checked above"));
+                self.overlays.push(Overlay::Thread(s));
+                self.overlays.push(Overlay::Fields(Box::new(fields)));
+                return None;
+            }
             // `p`: its pull request, in the browser.
             KeyCode::Char('p') => {
                 if let Some(pr) = s.pr(task.as_ref())
@@ -464,6 +471,29 @@ impl App {
             }
         }
         Some(Overlay::Thread(s))
+    }
+}
+
+/// `R` on a thread: its title in a field of its own.
+fn rename_fields(bot: String, task: &WorkTask) -> Fields {
+    Fields {
+        title: "Rename thread".into(),
+        note: String::new(),
+        choices: vec![],
+        choice: 0,
+        inputs: vec![Input {
+            name: "title".into(),
+            label: "Thread name".into(),
+            secret: false,
+            required: true,
+            multiline: false,
+            placeholder: String::new(),
+            ed: Editor::with(&task.title),
+        }],
+        cursor: 0,
+        error: None,
+        saving: false,
+        submit: Submit::RenameThread { bot, task: task.id.clone() },
     }
 }
 

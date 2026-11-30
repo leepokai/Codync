@@ -2606,5 +2606,6 @@
   "{agent} plan": "Plan de {agent}",
   "Running one thread at a time: near the usage limit": "Un hilo a la vez: cerca del límite de uso",
   "Rename thread": "Renombrar hilo",
-  "Thread name": "Nombre del hilo"
+  "Thread name": "Nombre del hilo",
+  "R renames": "R cambia el nombre"
 }

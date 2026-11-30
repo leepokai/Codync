@@ -779,13 +779,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     let context = try #require(work[0].context)
     #expect(context.percent == 88)
     #expect(context.isNearFull)
-    #expect(context.line(english) == "176K of 200K tokens")
+    #expect(context.line(english) == "176k of 200k tokens")
     #expect(work.dropFirst().allSatisfy { $0.context == nil }, "no window, unreadable, an older host: none")
     #expect(work.count == 4, "the task itself still reads")
 }
 
-@Test func aContextReadsInAFewCharactersAndTurnsAmberNearItsEnd() {
-    #expect([950, 33_421, 176_000, 1_000_000, 1_500_000].map { WorkTask.Context.short($0) } == ["950", "33K", "176K", "1M", "1.5M"])
+@Test func aContextTurnsAmberNearItsEnd() {
     #expect(!WorkTask.Context(used: 159_000, size: 200_000).isNearFull)
     #expect(WorkTask.Context(used: 160_000, size: 200_000).isNearFull)
     #expect(WorkTask.Context(used: 300_000, size: 200_000).percent == 100)

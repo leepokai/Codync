@@ -135,7 +135,13 @@ impl WorkTask {
 
     /// The share of its thread's context window in use, 0 to 100, when its agent says.
     pub fn context_percent(&self) -> Option<u64> {
-        self.context.map(|(used, size)| (used.saturating_mul(100) / size.max(1)).min(100))
+        self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
+    }
+
+    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+    /// bot's request, whose owner named it.
+    pub fn can_rename(&self) -> bool {
+        self.source.is_none()
     }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.

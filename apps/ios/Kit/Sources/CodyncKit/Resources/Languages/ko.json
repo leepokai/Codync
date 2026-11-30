@@ -2606,5 +2606,6 @@
   "{agent} plan": "{agent} 요금제",
   "Running one thread at a time: near the usage limit": "사용 한도에 가까워 스레드를 한 번에 하나만 실행 중",
   "Rename thread": "스레드 이름 변경",
-  "Thread name": "스레드 이름"
+  "Thread name": "스레드 이름",
+  "R renames": "R 이름 변경"
 }

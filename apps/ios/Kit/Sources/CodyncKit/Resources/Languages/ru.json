@@ -2606,5 +2606,6 @@
   "{agent} plan": "Тариф {agent}",
   "Running one thread at a time: near the usage limit": "По одному потоку: лимит использования близко",
   "Rename thread": "Переименовать поток",
-  "Thread name": "Название потока"
+  "Thread name": "Название потока",
+  "R renames": "R переименовывает"
 }

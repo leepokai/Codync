@@ -2606,5 +2606,6 @@
   "{agent} plan": "{agent} 套餐",
   "Running one thread at a time: near the usage limit": "接近用量上限：一次只运行一个 thread",
   "Rename thread": "重命名 thread",
-  "Thread name": "Thread 名称"
+  "Thread name": "Thread 名称",
+  "R renames": "R 重命名"
 }

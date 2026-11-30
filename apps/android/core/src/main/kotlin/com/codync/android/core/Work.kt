@@ -84,22 +84,12 @@ data class Worktree(val branch: String, val path: String = "")
     /** Close enough to the window's end that the ring turns amber. */
     val nearFull: Boolean get() = percent >= NEAR_FULL
 
-    /** `176K of 200K tokens`. */
-    fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to short(used), "size" to short(size))
+    /** `176k of 200k tokens`. */
+    fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
 
     companion object {
         /** Where the ring turns amber. */
         const val NEAR_FULL = 80
-
-        /** A token count in a few characters: `950`, `176K`, `1M`, `1.5M`. */
-        fun short(tokens: Long): String = when {
-            tokens >= 1_000_000 -> {
-                val rounded = Math.round(tokens / 100_000.0) / 10.0
-                (if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()) + "M"
-            }
-            tokens >= 1_000 -> "${Math.round(tokens / 1_000.0)}K"
-            else -> tokens.toString()
-        }
     }
 }
 

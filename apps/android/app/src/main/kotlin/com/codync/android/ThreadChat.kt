@@ -63,6 +63,7 @@ import com.codync.android.core.PendingSend
 import com.codync.android.core.PullRequest
 import com.codync.android.core.ShownPull
 import com.codync.android.core.WhereLine
+import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.hidingQueue
@@ -92,9 +93,6 @@ import kotlinx.coroutines.CancellationException
  */
 /** How often a shown thread's pull request is looked up again. */
 private const val PR_REFRESH_MS = 2 * 60 * 1000L
-
-/** The longest name the computer keeps for a thread (`renameWork`). */
-private const val THREAD_TITLE_MAX = 80
 
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
     openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, back: () -> Unit) {
@@ -176,7 +174,11 @@ private const val THREAD_TITLE_MAX = 80
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
-            openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot) { question = it } }) {
+            openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
+                store.runWork(action, task, bot) { question = it }
+                // Dropped, the task is gone from the box: nothing is left to show here.
+                if (action == WorkAction.Drop) back()
+            }) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, Modifier.padding(top = top))
@@ -217,7 +219,7 @@ private const val THREAD_TITLE_MAX = 80
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
     WorkQuestionDialogs(question) { question = null }
-    NameDialog(naming, "Thread name", { naming = null }, limit = { it.take(THREAD_TITLE_MAX) })
+    NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
     CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }

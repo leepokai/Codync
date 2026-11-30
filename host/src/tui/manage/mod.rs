@@ -314,6 +314,11 @@ pub enum Submit {
         bot: String,
         artifact: String,
     },
+    /// A thread's new name (`renameWork`).
+    RenameThread {
+        bot: String,
+        task: String,
+    },
     /// A login profile's name, or empty for who it signs in; no `login_profile`: the agent's default one.
     RenameLoginProfile {
         backend: String,

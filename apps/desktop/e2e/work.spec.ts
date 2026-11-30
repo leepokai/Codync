@@ -843,16 +843,16 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     // The … shows on hover, in the mark's place, and opens the menu: the last in line can go first.
     await item('Last job').hover()
     await item('Last job').getByRole('button', { name: 'More actions for Last job' }).click()
-    expect(await titles()).toEqual(['Open chat', 'New thread', 'First', 'Copy title', 'Drop'])
+    expect(await titles()).toEqual(['Rename', 'Open chat', 'New thread', 'First', 'Copy title', 'Drop'])
     await menu.getByRole('menuitem', { name: 'First' }).click()
     // Now first in line with every place taken, it can cut in instead.
     await item('Last job').click({ button: 'right' })
-    expect(await titles()).toEqual(['Open chat', 'New thread', 'Cut in', 'Copy title', 'Drop'])
+    expect(await titles()).toEqual(['Rename', 'Open chat', 'New thread', 'Cut in', 'Copy title', 'Drop'])
     await page.keyboard.press('Escape')
 
     // A working one stops, asked first; then it can be tried again or dropped.
     await item('Long job').click({ button: 'right' })
-    expect(await titles()).toEqual(['Open thread', 'Open chat', 'New thread', 'Stop', 'Copy title', 'Copy folder path'])
+    expect(await titles()).toEqual(['Open thread', 'Rename', 'Open chat', 'New thread', 'Stop', 'Copy title', 'Copy folder path'])
     await menu.getByRole('menuitem', { name: 'Stop' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(section.locator('[data-thread-row="Long job"]')).toHaveAttribute('data-work-status', 'stopped')

@@ -2606,5 +2606,6 @@
   "{agent} plan": "{agent} のプラン",
   "Running one thread at a time: near the usage limit": "使用上限が近いため、スレッドは一度に1つ",
   "Rename thread": "スレッド名を変更",
-  "Thread name": "スレッド名"
+  "Thread name": "スレッド名",
+  "R renames": "R で名前を変更"
 }

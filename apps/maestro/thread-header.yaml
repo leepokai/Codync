@@ -54,7 +54,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "88% full"
     timeout: 10000
-- assertVisible: "176K of 200K tokens"
+- assertVisible: "176k of 200k tokens"
 - takeScreenshot: thread-header-usage
 - tapOn: "Close"
 - waitForAnimationToEnd

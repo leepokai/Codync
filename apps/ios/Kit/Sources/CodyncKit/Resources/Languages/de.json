@@ -2606,5 +2606,6 @@
   "{agent} plan": "{agent}-Tarif",
   "Running one thread at a time: near the usage limit": "Ein Thread nach dem anderen: Nutzungslimit fast erreicht",
   "Rename thread": "Thread umbenennen",
-  "Thread name": "Thread-Name"
+  "Thread name": "Thread-Name",
+  "R renames": "R benennt um"
 }

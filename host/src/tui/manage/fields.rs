@@ -105,6 +105,10 @@ impl App {
                 let body = json!({"botId": bot, "artifactId": artifact, "title": values["title"]});
                 self.sheet("renameArtifact", body, Reply::FieldsSaved);
             }
+            Submit::RenameThread { bot, task } => {
+                let body = json!({"botId": bot, "taskId": task, "title": values["title"]});
+                self.sheet("renameWork", body, Reply::FieldsSaved);
+            }
             Submit::RenameLoginProfile { backend, login_profile } => {
                 let name: String = values
                     .get("name")

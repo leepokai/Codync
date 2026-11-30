@@ -35,7 +35,10 @@ impl Actor {
                 self.report_kept(Keeping::Failed);
                 self.conn = None;
                 shim::stop(&kept).await;
-                self.resume_interrupted(lane, done_tx).await;
+                // An old turn is resumed only as any cut-off turn would be.
+                if super::inflight::resumable(&self.hub.store, &self.cfg.id) {
+                    self.resume_interrupted(lane, done_tx).await;
+                }
             }
         }
     }
@@ -47,6 +50,9 @@ impl Actor {
         let attached = codync_agent::acp::Acp::attach(&kept.socket, kept.ack, Some(kept.prompt)).await?;
         let mut conn = Conn::new(attached.acp, attached.inbox, kept.init.clone(), &kept.command);
         conn.loaded.insert(kept.session.clone(), Instant::now());
+        if let Some(renamed) = &kept.renamed {
+            conn.renamed.insert(kept.session.clone(), renamed.clone());
+        }
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
@@ -74,6 +80,9 @@ impl Actor {
         self.last_text.clone_from(&kept.last_text);
         self.prompt_id = Some(kept.prompt);
         self.hub.team.start_turn(&self.cfg.id, crate::chat::team::Turn::Chat(0));
+        // What its memory folders change from here is this turn's, as `start_turn` marks it.
+        let asked = kept.message.clone().filter(|_| !self.cfg.is_thread());
+        crate::chat::memory::turns::begin_turn(&self.cfg, &kept.session, asked);
         // Its process was set up by the last host: a new one, set up by this one, takes the next turn.
         self.restart_before_turn = true;
         let (session, message) = (kept.session.clone(), kept.message.clone());
@@ -129,7 +138,7 @@ impl Actor {
             socket,
             ack,
             prompt,
-            session,
+            session: session.clone(),
             backend: self.cfg.backend.clone(),
             command: conn.command.clone(),
             init: conn.init.clone(),
@@ -138,6 +147,7 @@ impl Actor {
             sent: self.sent.clone(),
             last_text: self.last_text.clone(),
             message: self.hub.runtime(&self.cfg.id).message,
+            renamed: conn.renamed.get(&session).cloned(),
         };
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept turn");

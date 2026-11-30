@@ -120,6 +120,19 @@ async fn kill_stops_a_detached_agent() {
 }
 
 #[tokio::test]
+async fn an_agent_that_quits_leaves_its_last_words() {
+    let dir = shim_dir();
+    let socket = dir.join("q.sock");
+    let spec = Spec { command: "echo signed out >&2; exit 3".into(), cwd: dir.display().to_string(), env: vec![] };
+    let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
+    tokio::spawn(agent.run(listener));
+    let mut attached = Acp::attach(&socket, 0, None).await.expect("attach");
+    let closed = tokio::time::timeout(Duration::from_secs(10), attached.inbox.recv()).await.expect("it ends");
+    let Some(Incoming::Closed { stderr_tail }) = closed else { panic!("{closed:?}") };
+    assert_eq!(stderr_tail, "signed out");
+}
+
+#[tokio::test]
 async fn an_agent_that_cant_start_says_why() {
     let dir = shim_dir();
     let spec = Spec { command: "true".into(), cwd: dir.join("missing").display().to_string(), env: vec![] };

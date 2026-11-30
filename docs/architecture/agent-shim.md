@@ -23,6 +23,9 @@ codync-host serve ──socket──▶ codync-host agent-shim <socket> ──st
   path too long), the agent starts as before.
 - Only bots' agents run under shims (`agent/bot/launch.rs`, `codync-host serve` only); sign-in checks, model lists
   and usage reads start theirs directly.
+- The shim runs a copy of the host's executable (`<data dir>/shim/codync-host-<size>-<mtime>`, made once per build),
+  so an install that replaces or overwrites `codync-host` never touches a running shim. A new build's copy replaces the
+  last one; a shim still running it keeps it until it ends.
 - `CODYNC_AGENT_SHIMS=off` starts agents without shims (the host test suite's default).
 - macOS and Linux only. Windows keeps the agent as the host's child, and a restart resumes the turn as before.
 
@@ -54,9 +57,12 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
   turn's `session/prompt` id, the `initialize` answer and what the turn has shown so far (tool entries, plan, sent
   messages). The record is written after the detach; a failed save stops the agent.
-- **As the next host starts** (`Adoptions::restore`, before any actor): records are taken out of kv, and every shim
-  none of them names is stopped. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
-  `session/prompt` answer, and the turn goes on with what the agent says next. Its next turn starts a fresh process
+- **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
+  names is stopped. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
+  it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
+  task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
+  `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
+  once, as if nothing happened). Its next turn starts a fresh process
   (`restart_before_turn`), set up and loaded by this host.
 - Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes)
   stops the kept agent **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two
@@ -72,4 +78,7 @@ listening before a call fails (`mcp::host_call`), so a tool call made during the
 ## Tests
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
-restarted mid-turn, a permission asked again, a crash that resumes as before).
+restarted mid-turn, two hours in, a permission asked again, a crash that resumes as before), plus
+`work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`.
+
+Not carried over: the host's dev servers stop with it, as before; the agent sees them gone.

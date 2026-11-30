@@ -254,7 +254,7 @@ impl Hub {
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
         // Before any actor starts, as each takes its own.
-        self.adoptions.restore(&self.store);
+        self.adoptions.restore(self);
         for row in self.store.bots()? {
             if row.deleted {
                 self.routines.disable_bot(&self.store, &row.config.id)?;

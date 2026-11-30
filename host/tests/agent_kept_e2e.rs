@@ -68,7 +68,13 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     let pid = starts(&folder)[0].clone();
 
-    host.restart(|_| {}).await;
+    // Two hours in: a turn its agent still works on is taken over however long it has run.
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
+        db.execute("UPDATE kv SET v = ?1 WHERE k LIKE 'turn.inflight.%'", [hours_ago.to_string()]).unwrap();
+    })
+    .await;
     assert!(common::alive(&pid), "the agent kept working while no host ran");
     std::fs::write(folder.join("release"), "").unwrap();
     wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;

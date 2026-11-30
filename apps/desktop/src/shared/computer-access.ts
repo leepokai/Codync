@@ -8,6 +8,8 @@ export interface ScreenAgentState {
 
 export type ComputerPermission = 'capture' | 'input' | 'portal'
 export type ComputerAccessStep = 'host' | 'unavailable' | 'enable' | 'background' | 'helper' | ComputerPermission | 'ready'
+/** A page of the desktop's computer access setup. */
+export type AccessPage = 'helper' | 'capture' | 'input' | 'portal' | 'control' | 'star'
 
 /** First registration is explicit; only a previously enabled helper resumes after an app update. */
 export function shouldSyncScreenAgent(enabled: boolean, status: string, resumeAfterUpdate: boolean): boolean {

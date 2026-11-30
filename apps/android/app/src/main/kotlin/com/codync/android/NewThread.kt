@@ -94,7 +94,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     LaunchedEffect(plain?.computer?.id) {
         val setup = plain?.let { accounts.store(it.computer.id) }?.lastPlainThread() ?: return@LaunchedEffect
         val last = ThreadPick.lastOf(setup) ?: return@LaunchedEffect
-        if (model == null && login == initial) {
+        if (model == null && options.isEmpty() && login == initial) {
             login = last.login; model = last.model.id; options = last.model.options; approval = setup.approval
         }
     }

@@ -96,7 +96,7 @@ public struct NewThreadView: View {
             // user picked already.
             .task(id: plain?.computer.id) {
                 let initial = Self.defaultLogin(on: plain)
-                guard let setup = await plain?.lastPlainThread(), let last = ThreadPick(last: setup), model == nil, login == initial
+                guard let setup = await plain?.lastPlainThread(), let last = ThreadPick(last: setup), model == nil, options.isEmpty, login == initial
                 else { return }
                 login = last.login
                 model = last.model.id

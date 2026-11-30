@@ -74,3 +74,26 @@ extension Bot {
         threadAgent ?? BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)
     }
 }
+
+/// What a thread runs on as its model chip picks it: the agent and login, and the model with its settings.
+public struct ThreadPick: Hashable, Sendable {
+    public var login: AgentLogin
+    public var model: ThreadSetup.Model
+
+    public init(login: AgentLogin, model: ThreadSetup.Model) {
+        self.login = login
+        self.model = model
+    }
+
+    /// `task`'s thread as its row says, on `agent`.
+    public init(_ task: WorkTask, agent: String) {
+        login = AgentLogin(backend: agent, loginProfile: task.loginProfile)
+        model = task.model ?? ThreadSetup.Model(id: nil)
+    }
+
+    /// On `login`: another login of the same agent keeps the model, another agent starts on its default one.
+    public mutating func pick(_ login: AgentLogin) {
+        if login.backend != self.login.backend { model = ThreadSetup.Model(id: nil) }
+        self.login = login
+    }
+}

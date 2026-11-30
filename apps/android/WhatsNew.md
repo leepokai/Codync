@@ -10,7 +10,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.55.0
 ### zh-Hant
 - Thread 的 GitHub PR 依狀態上色顯示在上方與清單中，點一下打開。
-- 開新 thread 可選資料夾和模型，thread 裡也能換模型、agent 或登入設定檔。
+- 新 thread 可選資料夾，也能換模型、agent、登入。
 - 背景工作顯示在輸入框上方，跑完後 Claude Code 會自己接著處理。
 - 資料夾選擇器的最近資料夾集中在一張卡片，並有「取消」。
 - 推理強度旁顯示目前程度；「快速模式」改成開關。
@@ -26,7 +26,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ### en-US
 - Threads show their PR, colored by state; tap to open.
-- New threads: pick the folder and model; switch a thread's model, agent or login.
+- Threads: pick folder, model, agent, login.
 - Background work shows above the message box.
 - Folder picker: recents, Cancel.
 - Effort shows its level; Fast mode switch.

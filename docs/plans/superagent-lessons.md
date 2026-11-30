@@ -87,8 +87,8 @@ the chat stays on the bot's agent (a strong model that plans and routes, a cheap
 another vendor's). `BotConfig.thread_agent` (none: off) and `thread_fallbacks`; `agent::fallback::threads` is the bot
 as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). Every
 thread starts in a new session from its brief, on whichever agent ([no fork](bots-projects-threads.md#no-fork); as
-first built, one on the chat's own agent and login forked the chat's session). A thread keeps the agent it started on: a change of the chain
-reaches running threads whose first agent it is. Routine runs and other bots' requests are threads too, so they run
+first built, one on the chat's own agent and login forked the chat's session). A change of the threads' agent leaves a thread already started on its own (the
+user can move one from its model chip): a change of the chain reaches running threads whose first agent it is. Routine runs and other bots' requests are threads too, so they run
 on the threads' agent. Usage, rests and login profiles count both chains. `bot_updated` says `advisorMode`.
 
 ## Spike

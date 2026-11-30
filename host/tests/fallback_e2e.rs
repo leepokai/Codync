@@ -715,6 +715,103 @@ async fn another_login_that_cant_reopen_the_session_hears_the_conversation() {
     assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
 }
 
+/// A thread of a bot on Gemini CLI that worked in its own folder and is done, moved by the user to a login profile of
+/// Gemini CLI (`setThreadModel`). The bot, its task and that folder.
+async fn a_thread_on_another_login(host: &Host) -> (String, Value, PathBuf) {
+    let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let started =
+        host.call("startThread", json!({"botId": bot, "text": "Fix the login tests", "setup": {"cwd": folder}}));
+    let id = started.await["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let task = loop {
+        let work = bot_value(host, &bot).await["work"].clone();
+        if let Some(task) = work.as_array().unwrap().iter().find(|t| t["id"] == id && t["status"] == "done") {
+            break task.clone();
+        }
+        assert!(Instant::now() < deadline, "the thread never finished: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
+    let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+    host.call("setLoginProfileKeys", json!({"loginProfile": profile, "vars": {"GEMINI_API_KEY": "key"}})).await;
+    let model = json!({"id": null, "options": {}});
+    let picked = json!({"botId": bot, "taskId": id, "model": model, "backend": "gemini", "loginProfile": profile});
+    let switched = host.call("setThreadModel", picked).await;
+    assert_eq!((&switched["agentChanged"], &switched["loginChanged"]), (&json!(false), &json!(true)), "{switched}");
+    (bot, task, folder)
+}
+
+/// The entry of `task`'s thread that `found` picks, within 30 s.
+async fn in_thread(host: &Host, bot: &str, task: &Value, what: &str, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let entries = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
+        if let Some(e) = entries["entries"].as_array().unwrap().iter().rev().find(|e| found(e)) {
+            return e.clone();
+        }
+        assert!(Instant::now() < deadline, "no {what}: {entries}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The user writes `text` to `task`'s thread.
+async fn tell(host: &Host, bot: &str, task: &Value, text: &str) {
+    let nonce = uuid::Uuid::new_v4().to_string();
+    host.call("send", json!({"botId": bot, "taskId": task["id"], "text": text, "clientNonce": nonce})).await;
+}
+
+/// The fixture agent's requests in `folder`, and the last prompt it got there once it has `prompts` of them.
+async fn heard_in(folder: &std::path::Path, prompts: usize) -> (Vec<Value>, String) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let log = std::fs::read_to_string(folder.join("primary.jsonl")).unwrap_or_default();
+        let log: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let asked: Vec<&Value> = log.iter().filter(|r| r["method"] == "session/prompt").collect();
+        if asked.len() >= prompts {
+            let text = asked[prompts - 1]["params"]["prompt"][0]["text"].as_str().unwrap().to_owned();
+            return (log, text);
+        }
+        assert!(Instant::now() < deadline, "the agent got {} prompts", asked.len());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_thread_moved_to_another_login_of_its_agent_carries_on_in_its_session() {
+    let host = gemini_host().await;
+    let (bot, task, folder) = a_thread_on_another_login(&host).await;
+    let line = in_thread(&host, &bot, &task, "pending line", |e| state(e, "pending")).await;
+
+    tell(&host, &bot, &task, "And the signup tests").await;
+    let (log, prompt) = heard_in(&folder, 2).await;
+    assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login reopened the session");
+    assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
+    let done =
+        in_thread(&host, &bot, &task, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
+    assert_eq!(done["data"]["agentSwitch"]["resumed"], true, "{done}");
+}
+
+#[tokio::test]
+async fn a_thread_on_a_login_that_cant_reopen_its_session_picks_its_work_up_in_a_new_one() {
+    let host = gemini_host().await;
+    let (bot, task, folder) = a_thread_on_another_login(&host).await;
+    let line = in_thread(&host, &bot, &task, "pending line", |e| state(e, "pending")).await;
+    std::fs::write(folder.join("primary.noload"), "").unwrap();
+
+    tell(&host, &bot, &task, "And the signup tests").await;
+    let (log, prompt) = heard_in(&folder, 2).await;
+    assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login tried the session");
+    // A new session: the thread picks its work up from what it was (`work::picked_up`), not as the same session.
+    assert!(prompt.contains("Fix the login tests") && prompt.contains("primary answered"), "{prompt}");
+    let ended = |e: &Value| e["id"] == line["id"] && (state(e, "handedOff") || state(e, "switched"));
+    let done = in_thread(&host, &bot, &task, "line no longer pending", ended).await;
+    assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
+    assert!(!done["data"]["text"].as_str().unwrap().starts_with("Same session"), "{done}");
+}
+
 /// The host moves `bot`, which works in a project, to its own folder (`hub::projects::migrate`, at a host start):
 /// its store is set back to before projects, and the host starts again.
 async fn moved_home(host: &mut Host, bot: &str) {

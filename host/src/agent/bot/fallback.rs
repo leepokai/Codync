@@ -77,16 +77,6 @@ pub(super) struct Relay {
     pub(super) held: Option<Held>,
 }
 
-/// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
-/// profile ("Claude Code (Work)").
-fn named(store: &crate::store::Store, backend: &str, login_profile: Option<&str>) -> String {
-    let agent = fallback::name(backend);
-    match crate::agent::login_profiles::name_of(store, backend, login_profile) {
-        Some(profile) => format!("{agent} ({profile})"),
-        None => agent,
-    }
-}
-
 /// The bot as it runs on `current`'s agent with `base`'s settings, also when that agent is no longer in its chain.
 pub(super) fn running(base: &BotConfig, current: &BotConfig) -> BotConfig {
     match fallback::step_of(base, &fallback::login::of(current)) {
@@ -173,8 +163,10 @@ impl Actor {
             let kept = self.owed();
             let recap = self.relay.recap.take().or_else(|| kept.as_ref().map(|o| (o.from.clone(), o.session.clone())));
             if let Some((agent, session)) = recap {
-                // Another login of the agent reopened the session it left: it knows the conversation already.
-                resumed = kept.as_ref().is_some_and(|o| o.resume) && !self.session_fresh;
+                // Another login of the agent reopened the session it left (the main session is still that one, not one
+                // opened for this message or since): it knows the conversation already.
+                let reopened = |o: &handoff::Owed| o.session.is_some() && o.session == self.session_id;
+                resumed = !self.session_fresh && kept.as_ref().is_some_and(|o| o.resume && reopened(o));
                 if !resumed {
                     let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
                     carried.extend(self.recap(&agent, session.as_deref(), change));
@@ -210,7 +202,7 @@ impl Actor {
 
     /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none).
     pub(super) fn named(&self, backend: &str, login_profile: Option<&str>) -> String {
-        named(&self.hub.store, backend, login_profile)
+        fallback::named(&self.hub.store, backend, login_profile)
     }
 
     /// The chat line for a move from the agent `from` ran on to step `target`'s (`carry_in` adds what the new agent

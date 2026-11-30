@@ -8,7 +8,7 @@
 //! installed or a login known to be signed out is refused, and nothing changes.
 
 use super::archive;
-use super::tasks::{self, Model, Setup};
+use super::tasks::{self, Model, Setup, Task};
 use super::thread::{Refused, writable};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -65,7 +65,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, model: Model, agent: Option<Agent>, ag
         }
         setup.model.clone_from(&applied.model);
         let switched = if let Some(thread) = task.thread.as_deref() {
-            switch(hub, thread, &applied, agents, &task.title)?
+            switch(hub, &owner, thread, &applied, agents, task)?
         } else {
             // As it will start (`dispatch`): in Advisor mode on the threads' agent.
             let threads = crate::agent::fallback::threads(&owner);
@@ -79,19 +79,31 @@ fn set_on(hub: &Hub, bot: &str, id: &str, model: Model, agent: Option<Agent>, ag
     Ok(switched)
 }
 
-/// Puts the thread bot `thread` of the task `title` on `applied`, and its actor while it runs. Refused while the
+/// Puts the thread bot `thread` of `task` (of bot `owner`) on `applied`, and its actor while it runs. Refused while the
 /// thread is on a fallback: that step's agent keeps its own model.
-fn switch(hub: &Hub, thread: &str, applied: &Setup, agents: &[Value], title: &str) -> Result<Switched> {
+fn switch(
+    hub: &Hub,
+    owner: &BotConfig,
+    thread: &str,
+    applied: &Setup,
+    agents: &[Value],
+    task: &Task,
+) -> Result<Switched> {
     let (row, cfg, switched) = {
         // Saved and sent under one lock, as `fallbacks_changed` does, so a later change reaches the thread after this
         // one.
         let _g = hub.emit_lock.locked();
         let Some(row) = hub.store.bot(thread)?.filter(|row| !row.deleted) else { return Ok(Switched::default()) };
         if tasks::runs(&hub.store, &row.config).1.is_none() {
-            let why = format!("\"{title}\" runs on a fallback agent now, which keeps its own model");
+            let why = format!("\"{}\" runs on a fallback agent now, which keeps its own model", task.title);
             return Err(Refused::error("on_fallback", why));
         }
-        let cfg = applied.over(&row.config);
+        let mut cfg = applied.over(&row.config);
+        // A thread that ended may have lost the worktree it worked in: it goes back to its task's folder, as a message
+        // to it does (`thread::back_to_folder`).
+        if !std::path::Path::new(&cfg.cwd).is_dir() {
+            cfg.cwd = task.folder(owner);
+        }
         let switched = check(hub, &row.config, &cfg, agents)?;
         hub.store.save_bot(&cfg)?;
         if hub.has_actor(&cfg.id) {
@@ -103,9 +115,8 @@ fn switch(hub: &Hub, thread: &str, applied: &Setup, agents: &[Value], title: &st
     };
     // No actor runs it (under the box's lock, which a thread starts under): the handoff is owed here, its line written
     // outside the emit lock, which writing an entry takes.
-    if switched.login && !crate::agent::bot::owe_switch(hub, &row.config, &cfg, row.session_id) {
-        // Another agent can't reopen the session it left: it starts a new one, told the thread so far.
-        hub.store.set_session(&cfg.id, None)?;
+    if switched.login {
+        crate::agent::bot::owe_switch(hub, &row.config, &cfg, row.session_id)?;
     }
     Ok(switched)
 }
@@ -138,11 +149,7 @@ fn ready(hub: &Hub, run: &BotConfig, agents: &[Value]) -> Result<()> {
         None => agent["signedIn"] == false,
     };
     if signed_out {
-        let login = crate::agent::login_profiles::name_of(&hub.store, &run.backend, run.login_profile.as_deref());
-        let who = match login {
-            Some(login) => format!("{name} ({login})"),
-            None => name,
-        };
+        let who = crate::agent::fallback::named(&hub.store, &run.backend, run.login_profile.as_deref());
         return Err(Refused::error("signed_out", format!("{who} is signed out: sign in to it first")));
     }
     Ok(())
@@ -328,6 +335,17 @@ mod tests {
         assert_eq!(owed(&hub)["resume"], true, "the recap is only for when the session doesn't open");
         let rows = tasks::wire(&hub, &hub.store.bot("b1").expect("read").expect("there").config);
         assert_eq!(rows[0]["loginProfile"], "p1");
+    }
+
+    #[test]
+    fn a_thread_whose_worktree_went_moves_back_to_its_folder_on_another_agent() {
+        let hub = box_with_a_thread();
+        let gone = BotConfig { cwd: "/tmp/codync-no-such-worktree".into(), ..thread(&hub).config };
+        hub.store.save_bot(&gone).expect("saved");
+        let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
+        set_on(&hub, "b1", "i1", opus(), Some(on("codex", None)), &agents).expect("switched");
+        let row = thread(&hub);
+        assert_eq!((row.config.backend.as_str(), row.config.cwd.as_str()), ("codex", "/tmp"));
     }
 
     #[tokio::test]

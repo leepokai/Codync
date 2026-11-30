@@ -87,8 +87,8 @@ adapter reports such work itself; when it ends, the agent's own turn becomes the
 message taken into the running turn (`Steer::Joined`, [context and memory](../features/context-and-memory.md)).
 
 **Talking to a thread.** The user writes to a thread of their own or of the bot's own task as to a chat: queued
-while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model it runs on
-(`setThreadModel`), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
+while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model, agent or login it
+runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-model)), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
 `gh`). Ended threads leave the box for the archive after a week and are kept until the computer's
 `threadKeepDays` says otherwise ([older threads](../features/work.md#older-threads)).
 

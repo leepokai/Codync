@@ -91,21 +91,3 @@ struct ThreadModelChip: View {
         await save.value
     }
 }
-
-/// What a thread runs on as its model chip picks it: the agent and login, and the model with its settings.
-struct ThreadPick: Hashable {
-    var login: AgentLogin
-    var model: ThreadSetup.Model
-
-    /// `task`'s thread as its row says, on `agent`.
-    init(_ task: WorkTask, agent: String) {
-        login = AgentLogin(backend: agent, loginProfile: task.loginProfile)
-        model = task.model ?? ThreadSetup.Model(id: nil)
-    }
-
-    /// On `login`: another login of the same agent keeps the model, another agent starts on its default one.
-    mutating func pick(_ login: AgentLogin) {
-        if login.backend != self.login.backend { model = ThreadSetup.Model(id: nil) }
-        self.login = login
-    }
-}

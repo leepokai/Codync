@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The user moved the bot to another login (iOS `UserSwitchRow`): a divider saying its next message carries the
@@ -33,7 +35,7 @@ import kotlinx.serialization.json.JsonObject
     val switchState = change.text("state")
     val label = when {
         // Another login of the same agent reopened the session it was in.
-        switchState != null && change.text("resumed") == "true" -> "Same session"
+        switchState != null && change["resumed"]?.jsonPrimitive?.booleanOrNull == true -> "Same session"
         switchState == "pending" -> "Context handoff pending"
         switchState == "handedOff" -> "Context handed off"
         switchState == "switched" -> "Switched"

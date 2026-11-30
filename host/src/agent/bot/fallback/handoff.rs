@@ -105,11 +105,11 @@ pub(in crate::agent::bot) fn carries_session(from: &str, to: &BotConfig) -> bool
 }
 
 /// Thread `from`, as saved, moved by the user to `to`'s login while no actor runs it (`setThreadModel`): its next
-/// message carries the conversation of `session` (its main one), as `Actor::switched_by_user` does. Whether that
-/// session can still be reopened on `to` (`carries_session`); when not, the caller lets it go.
-pub(crate) fn owe_switch(hub: &Hub, from: &BotConfig, to: &BotConfig, session: Option<String>) -> bool {
+/// message carries the conversation of `session` (its main one), as `Actor::switched_by_user` does. A login that can't
+/// reopen that session (`carries_session`) lets it go: it starts a new one, told the thread so far.
+pub(crate) fn owe_switch(hub: &Hub, from: &BotConfig, to: &BotConfig, session: Option<String>) -> anyhow::Result<()> {
     if fallback::login::of(to) == fallback::login::of(from) {
-        return true;
+        return Ok(());
     }
     let owed: Option<Owed> = hub.store.kv_get(&key(&from.id)).and_then(|v| serde_json::from_str(&v).ok());
     let left = owed.as_ref().map(|o| (o.from.clone(), o.session.clone()));
@@ -118,12 +118,15 @@ pub(crate) fn owe_switch(hub: &Hub, from: &BotConfig, to: &BotConfig, session: O
     if owe(hub, &from.id, from, to, owed, left) {
         crate::analytics::agent_switched_by_user(hub, &to.backend, to.login_profile.is_some());
     }
-    resume
+    if !resume {
+        hub.store.set_session(&to.id, None)?;
+    }
+    Ok(())
 }
 
 /// What the chat calls the agent `cfg` runs, with its login profile ("Claude Code (Work)").
 fn called(store: &Store, cfg: &BotConfig) -> String {
-    super::named(store, &cfg.backend, cfg.login_profile.as_deref())
+    fallback::named(store, &cfg.backend, cfg.login_profile.as_deref())
 }
 
 /// Owes `bot`'s next message a recap of `left` (the agent and session the conversation was on) for the user's switch

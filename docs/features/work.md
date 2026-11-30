@@ -366,7 +366,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
-  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have.
+  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
+  when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
   `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work

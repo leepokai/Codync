@@ -53,8 +53,8 @@ pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
     json!({"tools": tools})
 }
 
-/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
-pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+/// `bot`'s config, when it may use the computer now.
+fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
     // A thread uses the computer only while its bot does, as `manage::call` checks both.
     let bot_on = !row.config.is_thread()
@@ -62,10 +62,27 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
     if !(row.config.computer && bot_on) {
         bail!("Computer use is turned off for this bot.");
     }
-    let screen = &hub.screen;
-    if !screen.computer_use() {
+    if !hub.screen.computer_use() {
         bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
     }
+    Ok(row.config)
+}
+
+/// `bot`'s switches again once `call` has the computer, as they may have been turned off while it waited: one turned
+/// off gives the computer back.
+fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<super::lock::Call<'a>> {
+    if let Err(error) = allowed(hub, bot) {
+        drop(call);
+        hub.screen.release(bot);
+        return Err(error);
+    }
+    Ok(call)
+}
+
+/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
+pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+    let cfg = allowed(hub, bot)?;
+    let screen = &hub.screen;
     let backend = backend();
     let read_only = match backend {
         _ if name == TYPE_LOGIN => false,
@@ -74,7 +91,7 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::read_only(name),
     };
-    super::lock::take(hub, &row.config, read_only).await?;
+    let _call = recheck(hub, bot, super::lock::take(hub, &cfg, read_only).await?)?;
     if name == TYPE_LOGIN {
         return type_login(hub, bot, backend, args).await;
     }
@@ -171,6 +188,24 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_call_whose_computer_use_was_turned_off_while_it_waited_gives_the_computer_back() {
+        let dir = std::env::temp_dir().join(format!("codync-computer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "computer-test".into(), identity, "t".into(), 0);
+        let mika: crate::store::BotConfig =
+            serde_json::from_value(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp"})).unwrap();
+        hub.store.save_bot(&mika).unwrap();
+        let call = super::super::lock::take(&hub, &mika, false).await.unwrap();
+        assert_eq!(hub.screen.state()["agentBot"], "mika");
+        let refused = recheck(&hub, "mika", call).err().expect("refused").to_string();
+        assert_eq!(refused, "Computer use is turned off for this bot.");
+        assert!(hub.screen.state()["agentBot"].is_null(), "it gave the computer back");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn type_login_names_its_target() {

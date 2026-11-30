@@ -346,6 +346,17 @@ async fn a_turn_the_agent_begins_as_its_threads_turn_ends_joins_it() {
     assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
 }
 
+/// A turn the agent joins to its thread's turn and that fails fails the task, though that turn itself ended well.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_joined_turn_that_fails_fails_its_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review JOIN TURNFAILS").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "its agent failed: its agent's turn failed", "{failed}");
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]

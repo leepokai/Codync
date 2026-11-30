@@ -128,6 +128,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,
+        joined_failure: None,
         active_request: None,
         task_source: crate::chat::work::Source::Bot,
         reply_hops: None,
@@ -353,6 +354,8 @@ struct Actor {
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
     agent_turn: Option<background_tasks::AgentTurn>,
+    /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
+    joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     done_tx: Option<mpsc::UnboundedSender<Done>>,
     plan_entry: Option<String>,
@@ -428,6 +431,7 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await

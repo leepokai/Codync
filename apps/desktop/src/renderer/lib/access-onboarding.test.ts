@@ -27,7 +27,7 @@ test('a completed permission can continue before the whole computer is ready', (
 
 test('reopening mid-setup returns to the saved page, or past it once its permission is granted', () => {
   const pages = accessPages('darwin').map((page) => page.id)
-  const screen = { enabled: true, connected: true, capture: false, input: false } as ScreenState
+  const screen = { enabled: true, connected: true, platform: 'macos', capture: false, input: false } as ScreenState
   assert.equal(resumedPage(pages, 'capture', 'capture', screen), 'capture')
   assert.equal(resumedPage(pages, 'capture', 'input', { ...screen, capture: true }), 'input')
   assert.equal(resumedPage(pages, 'capture', 'ready', { ...screen, capture: true, input: true }), 'star')
@@ -35,4 +35,8 @@ test('reopening mid-setup returns to the saved page, or past it once its permiss
   // Still waiting for the host or the helper: no decision yet.
   assert.equal(resumedPage(pages, 'capture', 'host', null), null)
   assert.equal(resumedPage(pages, 'capture', 'helper', { ...screen, connected: false }), null)
+  // A helper that just reconnected reads as connected with nothing granted until its first status.
+  assert.equal(resumedPage(pages, 'capture', 'capture', { ...screen, platform: '' }), null)
+  // Windows has no helper: its one page is decided by the host alone.
+  assert.equal(resumedPage(accessPages('win32').map((page) => page.id), 'control', 'ready', { ...screen, platform: '', computerUse: true }), 'star')
 })

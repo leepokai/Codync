@@ -87,6 +87,8 @@ pub enum Event {
     RoutineDeleted,
     RoutineRun,
     RoutineRetried,
+    /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
+    RoutineWebhookRefused,
     /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
@@ -349,6 +351,7 @@ impl Event {
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
+            Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
             Self::RoutineProgressSaved => "routine_progress_saved",

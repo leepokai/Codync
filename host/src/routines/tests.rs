@@ -111,7 +111,7 @@ fn a_delivery_while_the_first_waits_for_its_busy_bot_is_queued() {
 }
 
 #[test]
-fn a_delivery_waits_while_a_run_has_started_or_the_queue_is_full() {
+fn a_delivery_is_refused_only_while_the_queue_is_full() {
     let (store, routines) = seeded();
     let deliver = |n: usize| routines.enqueue(&store, "bot", "routine", json!({"n": n}), Some(format!("d{n}")), false);
     for n in 0..MAX_QUEUED {
@@ -120,9 +120,55 @@ fn a_delivery_waits_while_a_run_has_started_or_the_queue_is_full() {
     let refusal = |e: anyhow::Error| e.downcast::<Refused>().unwrap();
     assert_eq!(refusal(deliver(99).unwrap_err()), Refused::Busy, "the queue is full");
     assert!(deliver(0).is_ok(), "a retried delivery still finds its run");
-    routines.state.locked().runs.truncate(1);
+}
+
+#[test]
+fn a_delivery_while_a_run_is_under_way_is_queued_behind_it() {
+    // Issue #702: refusing it left the delivery to cloud retries backing off up to 15 min, out of order.
+    let (store, routines) = seeded();
+    routines.enqueue(&store, "bot", "routine", json!({"n": 1}), Some("d1".into()), false).unwrap();
     routines.state.locked().runs[0].status = Status::Running;
-    assert_eq!(refusal(deliver(99).unwrap_err()), Refused::Busy, "a run has started");
+    for n in 2..=3 {
+        let queued = routines.enqueue(&store, "bot", "routine", json!({"n": n}), Some(format!("d{n}")), false);
+        assert!(queued.is_ok(), "delivery d{n} refused while d1 runs: {:?}", queued.err().map(|e| e.to_string()));
+    }
+    let runs: Vec<_> = routines.state.locked().runs.iter().map(|r| r.delivery_id.clone().unwrap()).collect();
+    assert_eq!(runs, ["d1", "d2", "d3"], "queued in arrival order");
+    let d2 = routines.state.locked().runs[1].id.clone();
+    assert!(routines.waits_its_turn(&d2), "d2 waits for d1 to end");
+}
+
+#[test]
+fn a_webhook_queues_behind_a_run_under_way_and_is_retried_once_the_queue_is_full() {
+    let dir = std::env::temp_dir().join(format!("codync-receive-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
+    let mut r = routine();
+    r.triggers = vec![Trigger::Webhook];
+    let mut running = new_run(&r, Value::Null, None);
+    running.status = Status::Running;
+    let seeded = hub.routines.change(&hub.store, |s| {
+        s.routines.push(r);
+        s.runs.push(running);
+        Ok(())
+    });
+    seeded.unwrap();
+    let deliver = |n: usize| {
+        let headers = hooks::Headers::from([
+            ("authorization".to_owned(), "Bearer secret".to_owned()),
+            ("x-delivery-id".to_owned(), format!("d{n}")),
+        ]);
+        hub.routines.receive(&hub, "routine", &headers, br#"{"n":1}"#)
+    };
+    for n in 0..MAX_QUEUED {
+        assert!(deliver(n).is_ok(), "delivery d{n} queued behind the run under way");
+    }
+    let refused = deliver(MAX_QUEUED).unwrap_err();
+    assert_eq!(refused, Refused::Busy);
+    assert!(refused.retry(), "the cloud retries it later");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

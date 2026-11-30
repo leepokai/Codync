@@ -140,6 +140,7 @@ host answers and sends it once the host is up.
 | `routine_deleted` | host | `deleteRoutine` | — |
 | `routine_run` | host | `runRoutine` | — |
 | `routine_retried` | host | `retryRoutineRun` (the retry button on a failed run's notice) | — |
+| `routine_webhook_refused` | host | A routine's webhook refused a matching delivery it could not queue (a wrong key, a paused routine, a ping or a malformed delivery aren't sent) | `reason` (`busy`: 16 runs of the routine already wait, the cloud retries it later; `invalid`: the host couldn't queue it), `queued` (runs of the routine waiting then; `busy` with fewer than 16 is issue #702, a run under way refusing it, again) |
 | `chain_limit_reached` | host | A bot chain stopped at its handoff limit and left the user its Continue notice, once a turn ([bot collaboration](../features/bot-collaboration.md#limits)) | `via` (`message`: `message_bot`, here or to another computer, `work`: `add_task`, or `tell_thread` having an ended thread go on) |
 | `chain_continued` | host | `continueChain` (Continue on that notice) | — |
 | `routine_progress_saved` | host | A bot's `save_progress` finished ([progress note](../features/routines.md#progress-note)) | `outcome` (`saved`, `too_long`, `not_found`, why its text was refused: `hidden`, `prompt_link`, `instruction`, `secret`, `other`, or `failed`: the host couldn't save it), `tokens` (the note's estimated size, never its text) |

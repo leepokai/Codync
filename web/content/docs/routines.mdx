@@ -60,7 +60,7 @@ For one more look at something in a conversation you're already having ("check t
 
 ## Test, pause, delete
 
-- **Test run** (the play button in the editor; `r` in the terminal UI's list) runs the routine now. It does the real work, side effects included, and works on a paused routine. If a retry is waiting, Test run runs it now. The bot doesn't test a routine it just created unless you ask it to.
+- **Test run** (the play button in the editor; `r` in the terminal UI's list) runs the routine now. It does the real work, side effects included, and works on a paused routine. If a retry is waiting, Test run runs it now; if a run is under way, the new one waits for it to finish (up to 16 can wait). The bot doesn't test a routine it just created unless you ask it to.
 - **Pause** with the routine's switch (space in the terminal UI). A paused routine has no next run and refuses webhook deliveries. Pausing cancels runs that haven't started; a run already under way can finish.
 - **Delete** with the trash button (`x` in the terminal UI). It cancels pending runs. What the routine already posted stays in the chat.
 
@@ -117,7 +117,7 @@ Codync doesn't register the webhook with the other service. You (or the bot, wit
 - **GitHub:** set the Payload URL to the routine's URL, the content type to `application/json`, and the secret to the key. GitHub's test ping succeeds without running the routine. Each delivery reaches the routine with its event (such as `pull_request.opened`), repository and sender, so the bot can set up an event trigger for just the events you want.
 - **Other services:** an event trigger can also match a JSON delivery by its `source` and `event` fields. Codync recognizes GitHub's deliveries by itself; for other senders, the JSON they post has to carry those fields.
 - A delivery that arrives twice with the same delivery ID runs once. Bodies can be up to 64 KB.
-- Deliveries that arrive while the bot is busy wait their turn, up to 16 per routine, and each runs once, in the order it arrived. While a run of the routine is under way, or 16 already wait, a new delivery is refused (`409`). The local URL leaves trying again to the sender; deliveries to the public URL are kept by the Codync cloud and tried again, after 30 seconds and then at doubling waits up to 15 minutes, for up to 72 hours. The sender has already been told its delivery was accepted, so it doesn't see a delivery that runs late or expires.
+- Deliveries that arrive while the bot is busy, or while a run of the routine is under way, wait their turn, up to 16 per routine, and each runs once, in the order it arrived. While 16 already wait, a new delivery is refused (`409`). The local URL leaves trying again to the sender; deliveries to the public URL are kept by the Codync cloud and tried again, after 30 seconds and then at doubling waits up to 15 minutes, for up to 72 hours. The sender has already been told its delivery was accepted, so it doesn't see a delivery that runs late or expires.
 - Replacing the key stops the old one at once. Senders using it stop working until they get the new key.
 
 The run's prompt tells the bot that the delivery's contents are untrusted data to read, and that it shouldn't follow them as instructions. Still, keep secrets out of routine instructions and payloads.

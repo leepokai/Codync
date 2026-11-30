@@ -16,6 +16,15 @@ export function accessPageReady(page: AccessPage, step: ComputerAccessStep, scre
   }
 }
 
+/** Where setup picks up after the app reopened in the middle of it (System Settings' Quit & Reopen after a grant):
+ * the page it was on, or the first page after it still missing its permission. `null` until the helper answers again,
+ * since a permission reads as missing while it reconnects. */
+export function resumedPage(pages: AccessPage[], saved: AccessPage, step: ComputerAccessStep, screen: ScreenState | null): AccessPage | null {
+  if (!screen || !['capture', 'input', 'portal', 'ready'].includes(step)) return null
+  const from = pages.indexOf(saved)
+  return pages.find((page, i) => i >= from && !accessPageReady(page, step, screen)) ?? saved
+}
+
 /** Only list permissions that can actually be granted on this desktop. */
 export function accessPages(platform: string): { id: AccessPage; label: string }[] {
   if (platform === 'win32') return [{ id: 'control', label: trNow('Computer control') }, { id: 'star', label: trNow('GitHub Star') }]

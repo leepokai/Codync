@@ -66,6 +66,8 @@ export type AnalyticsEvent =
   | { event: 'window_opened' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
+  /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
+  | { event: 'computer_access_resumed'; page: string; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
   | { event: 'signed_in'; provider?: SignInProvider }

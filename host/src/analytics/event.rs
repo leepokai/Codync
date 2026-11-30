@@ -14,6 +14,8 @@ pub enum Event {
     HostRestartedStuck,
     OnboardingCompleted,
     ComputerAccessFinished,
+    /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
+    ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
     SignedIn,
@@ -298,6 +300,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
+            Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",

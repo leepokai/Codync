@@ -495,9 +495,9 @@ export const canRetry = (task: WorkTask) => (task.status === 'failed' || task.st
  * run or another bot's request is stopped, never set aside, and a thread the user started (no seat) never gives way. */
 export const givesWay = (task: WorkTask) => isLive(task) && task.source === null && task.seat !== false
 
-/** It waits only because `bot` slows down near its agent's usage limit: the user may start it anyway (`workCutIn`
- * without `insteadOf`), or turn the slowing off in the bot's Settings (`slowNearLimit`). Never from a host without
- * that setting, whose cut-in has no Start anyway. */
+/** It waits only because `bot` slows down near its agent's usage limit: the user may start it anyway
+ * (`workStartAnyway`), or turn the slowing off in the bot's Settings (`slowNearLimit`). Never from a host without
+ * that setting, which has no Start anyway. */
 export const waitsForUsage = (bot: Pick<Bot, 'slowNearLimit'>, task: WorkTask) =>
   bot.slowNearLimit !== null && task.status === 'waiting' && task.wait?.kind === 'usage'
 

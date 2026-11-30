@@ -509,8 +509,13 @@ extension BotStore {
         perform { try await $0.work("retryWork", botId: botId, taskId: task) }
     }
 
-    /// Starts a waiting task now in the place of the working task `insteadOf`; without one, a task that waits for
-    /// usage starts beside the others (Start anyway).
+    /// A task the usage guard holds starts now beside what runs, or waits first for a seat; nothing gives way to it.
+    public func workStartAnyway(_ botId: String, task: String) {
+        perform { try await $0.work("workStartAnyway", botId: botId, taskId: task) }
+    }
+
+    /// Starts a waiting task now in the place of the working task `insteadOf` (none: the host picks the one that
+    /// started last).
     public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
     }

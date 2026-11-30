@@ -76,7 +76,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           startAnother: () => start(of.ref),
           stop: () => setAsking({ of, task, kind: 'stop' }),
           cutIn: () => setAsking({ of, task, kind: 'cutIn' }),
-          startAnyway: () => of.store.workCutIn(of.bot.id, task.id),
+          startAnyway: () => of.store.workStartAnyway(of.bot.id, task.id),
           openSettings: () => editBot(of),
           first: () => of.store.workFirst(of.bot.id, task.id),
           retry: () => of.store.retryWork(of.bot.id, task.id),

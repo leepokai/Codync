@@ -315,7 +315,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let how = Steer::deserialize(&args["how"]).map_err(|_| refused())?;
     match how {
         Steer::First => steer::first(hub, bot, id)?,
-        Steer::Now => steer::cut_in(hub, bot, id, text("insteadOf"), steer::By::Bot)?,
+        Steer::Now => steer::cut_in(hub, bot, id, text("insteadOf"))?,
         Steer::Replace => {
             let brief = text("brief").ok_or_else(|| anyhow!("replace needs the new brief"))?;
             if brief.len() > MAX_BRIEF {
@@ -324,7 +324,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
             steer::replace(hub, bot, id, brief)?;
         }
         Steer::Stop => steer::stop(hub, bot, Some(id))?,
-        Steer::Drop | Steer::Retry => return Err(refused()),
+        Steer::Drop | Steer::Retry | Steer::Anyway => return Err(refused()),
     }
     // What the user said about it stays with it: a thread that starts it again reads it.
     if let Some(words) = users_words(hub, bot) {

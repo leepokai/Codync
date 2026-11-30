@@ -181,7 +181,7 @@ impl WorkTask {
 
     /// It waits because its bot's agent is near its usage limit.
     pub fn near_limit(&self) -> bool {
-        self.status == WorkStatus::Waiting && self.wait == Some(Wait::Usage) && !self.cut_in
+        self.status == WorkStatus::Waiting && self.wait == Some(Wait::Usage)
     }
 
     /// Still in the box's hands: a thread has it, or it waits for one.

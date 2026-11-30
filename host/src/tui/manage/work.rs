@@ -119,7 +119,7 @@ pub enum WorkAct {
     Stop,
     First,
     CutIn,
-    /// A task waiting near the usage limit starts now, beside the thread that works (`workCutIn` without `insteadOf`).
+    /// A task waiting near the usage limit starts now, beside the thread that works (`workStartAnyway`).
     StartAnyway,
     /// The bot's Settings, where Slow down near usage limit is, from a task that waits near the limit.
     UsageSetting,
@@ -133,7 +133,7 @@ pub struct Offers {
     /// The first in line may cut in (`can_cut_in`).
     pub cut_in: bool,
     /// The host has the usage guard's setting (`slowNearLimit`): a task it holds starts anyway, or opens the setting.
-    /// An older host's `workCutIn` has no Start anyway.
+    /// An older host has no `workStartAnyway`.
     pub usage_guard: bool,
 }
 
@@ -194,7 +194,7 @@ impl WorkAct {
             Self::First => Some("workFirst"),
             Self::Drop => Some("dropWork"),
             Self::Retry => Some("retryWork"),
-            Self::StartAnyway => Some("workCutIn"),
+            Self::StartAnyway => Some("workStartAnyway"),
             Self::Open | Self::Stop | Self::CutIn | Self::UsageSetting => None,
         }
     }
@@ -575,11 +575,18 @@ pub(in crate::tui) mod tests {
             WorkAct::keys(&second, offers),
             ["S Start anyway", "U Slow down near usage limit", "F First", "D Drop"]
         );
+        // One that gave way earlier (`cutIn`) and now waits for usage offers the same.
+        let mut gave_way = waiting.clone();
+        gave_way.cut_in = true;
+        assert_eq!(
+            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..2],
+            ["S Start anyway", "U Slow down near usage limit"]
+        );
         // An older host has no Start anyway (its cut-in would close a thread) and no setting to open.
         let old = Offers { usage_guard: false, ..offers };
         assert_eq!(WorkAct::keys(&row, old), ["D Drop"]);
         assert_eq!(WorkAct::keys(&second, old), ["F First", "D Drop"]);
-        assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workCutIn"));
+        assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workStartAnyway"));
         details(&mut app);
         pick(&mut app, "q");
         key(&mut app, 'U');

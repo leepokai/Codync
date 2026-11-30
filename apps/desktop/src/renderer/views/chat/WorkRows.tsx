@@ -60,7 +60,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         <>
           {waitsForUsage(bot, task) ? (
             <>
-              <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workCutIn(bot.id, task.id)} />
+              <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workStartAnyway(bot.id, task.id)} />
               <IconButton title="Slow down near usage limit" icon="gearshape" size={24} onClick={openSettings} />
             </>
           ) : null}

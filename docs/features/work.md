@@ -546,9 +546,10 @@ ask for.
 A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
 limit** on its row with **Start anyway** and a way to the switch (**Slow down near usage limit** opens the bot's
 Settings; the terminal UI's `S` and `U`), from a host that has the setting (an older one's cut-in has no Start
-anyway). Start anyway is `workCutIn` without `insteadOf`: from the user (`steer::By::User`) it marks the task
-`pastLimit`, which the guard lets start beside the thread that works, and nothing gives way to it (a bot's own
-`steer_task now` doesn't: it is told why the task waits, and to tell the user). The row, the box lines and
+anyway). Start anyway is its own method, `workStartAnyway` (the user's alone, `steer::start_anyway`): it marks the task
+`pastLimit`, which the guard lets start beside the thread that works, and moves it first; nothing ever gives way to it,
+so a request that arrives after another app took the last seat leaves it waiting first for a seat rather than closing
+a thread. A bot's own `steer_task now` is an ordinary cut-in: it is told why the task waits, and to tell the user. The row, the box lines and
 `usage_guard` name the same agent (`dispatch::guarded_agent`: the one a new thread starts on). The bot's box lines name the reason and both ways out, so the
 bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, kept as `usageHeld` on it, `started_anyway`), `bot_updated`'s
 `slowNearLimit`.
@@ -996,7 +997,8 @@ only recalled, never listed.
   looked up again (at most once a minute; within that, the answer is what was saved) and the answer is the thread's
   pull request as saved then (null: none). It also comes in the bot's `work[].pr`; an older thread, past `work`, shows
   the answer. An older host refuses the method, which the apps ignore.
-- `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `dropWork {botId, taskId}`,
+- `workFirst {botId, taskId}`, `workCutIn {botId, taskId, insteadOf?}`, `workStartAnyway {botId, taskId}` (a host
+  with `slowNearLimit`), `dropWork {botId, taskId}`,
   `stopWork {botId, taskId?}`, `retryWork {botId, taskId}`.
 
 A thread's id is opaque: a client never tests its prefix.

@@ -14,7 +14,7 @@ export interface ThreadMenuActions {
   stop: () => void
   /** Asks which task gives way (`CutInDialog`). */
   cutIn: () => void
-  /** Starts one the usage guard holds, beside what runs (`workCutIn` without `insteadOf`). */
+  /** Starts one the usage guard holds, beside what runs (`workStartAnyway`). */
   startAnyway: () => void
   /** Opens the bot's settings, where the usage guard is turned off. */
   openSettings: () => void

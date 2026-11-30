@@ -119,7 +119,7 @@ internal class WorkQuestion(val cutIn: Boolean, val task: WorkTask, val bot: Bot
 internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask: (WorkQuestion) -> Unit, settings: () -> Unit) = when (action) {
     WorkAction.Stop -> ask(WorkQuestion(cutIn = false, task, bot, this))
     WorkAction.CutIn -> ask(WorkQuestion(cutIn = true, task, bot, this))
-    WorkAction.StartAnyway -> workCutIn(bot.id, task.id)
+    WorkAction.StartAnyway -> workStartAnyway(bot.id, task.id)
     WorkAction.Settings -> settings()
     WorkAction.First -> workFirst(bot.id, task.id)
     WorkAction.Drop -> dropWork(bot.id, task.id)

@@ -19,7 +19,7 @@ extension BotStore {
         switch action {
         case .stop: ask(WorkQuestion(kind: .stop, task: task, bot: bot, store: self))
         case .cutIn: ask(WorkQuestion(kind: .cutIn, task: task, bot: bot, store: self))
-        case .startAnyway: workCutIn(bot.id, task: task.id)
+        case .startAnyway: workStartAnyway(bot.id, task: task.id)
         case .settings: settings()
         case .first: workFirst(bot.id, task: task.id)
         case .drop: dropWork(bot.id, task: task.id)

@@ -191,7 +191,7 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
             ),
             params![bot_id, nonce],
             row_entry,
@@ -509,6 +509,20 @@ impl Store {
             |r| r.get(0),
         );
         logged("last spoke", n).unwrap_or(0)
+    }
+
+    /// `bot_id`'s newest finished agent reply, however many steps came after it.
+    pub fn last_reply(&self, bot_id: &str) -> Option<Entry> {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'agent'
+                   AND json_extract(data, '$.final') = 1 AND {NOT_REMOVED} ORDER BY seq DESC LIMIT 1"
+            ),
+            [bot_id],
+            row_entry,
+        );
+        logged("last reply", row.optional()).flatten()
     }
 
     /// Every exchange notice of requests between this computer's bots that one of them shows still open (`queued`,

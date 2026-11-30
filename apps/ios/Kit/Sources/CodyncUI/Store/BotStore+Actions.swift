@@ -566,6 +566,43 @@ extension BotStore {
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
     }
 
+    /// Renames one of the account's cloud assistants; the network is read again.
+    public func renameAssistant(_ clientId: String, name: String) async {
+        await attempt { client in
+            try await client.renameAssistant(clientId: clientId, name: name)
+            await refreshNetwork()
+        }
+    }
+
+    /// Forgets one of the account's cloud assistants; the network is read again.
+    public func forgetAssistant(_ clientId: String) async {
+        await attempt { client in
+            try await client.forgetAssistant(clientId: clientId)
+            await refreshNetwork()
+        }
+    }
+
+    /// Reads the apps given MCP access again (the sheet opening). A failure shows in the dialog and keeps the list.
+    public func loadMcpApps() async {
+        await attempt { try await readMcpApps($0) }
+    }
+
+    /// Its token stops working right away; the list is read again.
+    public func revokeMcpApp(_ id: String) async {
+        await attempt { client in
+            try await client.revokeMcpApp(id: id)
+            try await readMcpApps(client)
+        }
+    }
+
+    /// Only the newest read shows: one started before a revoke that answers after it never brings the app back.
+    private func readMcpApps(_ client: HostClient) async throws {
+        mcpAppsRead += 1
+        let read = mcpAppsRead
+        let apps = try await client.mcpApps().active
+        if read == mcpAppsRead { mcpApps = apps }
+    }
+
     public func loadOlder(_ botId: String) async {
         // Held while everything is fetched again, like `canLoadOlder`.
         guard let client, refetched == nil, !historyComplete.contains(botId) else { return }

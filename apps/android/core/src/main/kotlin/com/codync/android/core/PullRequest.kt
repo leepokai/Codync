@@ -9,7 +9,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * The pull request a thread is tied to (`work[].pr`), as its host looked it up with the user's `gh`: the newest
- * for its worktree's branch, else one its thread reported. The same words and symbols as the iPhone's
+ * for its worktree's branch, else one its thread reported. The same words as the iPhone's
  * `PullRequest` and the desktop's `shared/pull-request.ts`.
  */
 @Serializable
@@ -30,18 +30,18 @@ data class PullRequest(
 }
 
 @Serializable
-enum class PullState(val wire: String, val symbol: String, val word: String) {
-    @SerialName("open") Open("open", "arrow.triangle.pull", "In review"),
-    @SerialName("draft") Draft("draft", "arrow.triangle.pull", "Draft"),
-    @SerialName("merged") Merged("merged", "arrow.triangle.merge", "Merged"),
-    @SerialName("closed") Closed("closed", "xmark.circle", "Closed"),
+enum class PullState(val wire: String, val word: String) {
+    @SerialName("open") Open("open", "In review"),
+    @SerialName("draft") Draft("draft", "Draft"),
+    @SerialName("merged") Merged("merged", "Merged"),
+    @SerialName("closed") Closed("closed", "Closed"),
 }
 
 @Serializable
-enum class PullChecks(val wire: String, val symbol: String, val word: String) {
-    @SerialName("passing") Passing("passing", "checkmark", "Checks passing"),
-    @SerialName("failing") Failing("failing", "xmark", "Checks failing"),
-    @SerialName("pending") Pending("pending", "clock", "Checks running"),
+enum class PullChecks(val wire: String, val word: String) {
+    @SerialName("passing") Passing("passing", "Checks passing"),
+    @SerialName("failing") Failing("failing", "Checks failing"),
+    @SerialName("pending") Pending("pending", "Checks running"),
 }
 
 @Serializable

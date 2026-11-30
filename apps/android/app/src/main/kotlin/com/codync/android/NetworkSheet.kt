@@ -37,12 +37,13 @@ import com.kyant.shapes.Capsule
 
 /**
  * The paired computer's networks, read-only (iOS `NetworkSheet`): in each, the computers with the bots each offers
- * and who may message the bots here; and whether cloud assistants may reach its bots. Changes are made on a computer.
+ * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access); and
+ * whether cloud assistants may reach its bots. Other changes are made on a computer.
  */
-@Composable internal fun NetworkSheet(view: NetworkView, refresh: () -> Unit) {
+@Composable internal fun NetworkSheet(view: NetworkView, store: AppStore) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Network))
     // Presence as of now: the host asks the others when stale, and its event updates this.
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { store.refreshNetwork() }
     var showOlder by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader({
@@ -77,6 +78,7 @@ import com.kyant.shapes.Capsule
                     }
                 }
             }
+            if (view.cloudAssistants.isNotEmpty()) CloudAssistantsCard(view.cloudAssistants, store)
             if (view.assistantsAvailable) CardSection(footer = "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                 row { ValueRow("Cloud assistants", if (view.assistants) "On" else "Off") }
             }

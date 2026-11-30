@@ -62,6 +62,7 @@ fn mail_waits_for_its_session_and_follows_a_rename() {
         body: format!("letter {n}"),
         reply_to: None,
         at: 0,
+        ..Mail::default()
     };
     for n in 0..MAIL_MAX + 2 {
         sessions.post(&store, &s.key, mail(n)).unwrap();
@@ -72,9 +73,12 @@ fn mail_waits_for_its_session_and_follows_a_rename() {
     let again = sessions.rename(&store, &s.key, "reviewer", || book("reviewer")).unwrap();
     assert_eq!(again.address, "reviewer", "the same name again keeps its address");
     assert_eq!(sessions.by_address(&store, "Reviewer").map(|s| s.key), Some(s.key.clone()));
-    let taken = sessions.take(&store, &s.key).unwrap();
-    assert_eq!((taken.len(), taken[0].id.as_str()), (MAIL_MAX, "2"), "the oldest went first");
-    assert_eq!(sessions.unread(&store, &s.key), 0, "read once taken");
+    let read =
+        inbox::Read { acks: None, only: inbox::Only::All, max: MAIL_MAX, max_bytes: usize::MAX, cursors_back: false };
+    let taken = sessions.read(&store, &s.key, &read).unwrap();
+    assert_eq!((taken.letters.len(), taken.letters[0].id.as_str()), (MAIL_MAX, "2"), "the oldest went first");
+    assert_eq!(sessions.unread(&store, &s.key), 0, "returned, so no longer unread");
+    assert_eq!(sessions.ack(&store, &s.key, &taken.cursor.unwrap()).unwrap(), MAIL_MAX, "acknowledged, they go");
     let back = register(&sessions, &store, &caller(AgentKind::Codex, Some("t"), "/elsewhere"), &mut book).0;
     assert_eq!(back.address, "reviewer", "the address never follows anything but set_name");
 }
@@ -85,7 +89,14 @@ fn a_session_unseen_for_long_is_forgotten_unless_mail_waits() {
     let quiet = register(&sessions, &store, &caller(AgentKind::Codex, Some("quiet"), "/work/api"), &mut book).0;
     let waiting = register(&sessions, &store, &caller(AgentKind::Codex, Some("waiting"), "/work/api"), &mut book).0;
     let temporary = register(&sessions, &store, &caller(AgentKind::Other, None, "/"), &mut book).0;
-    let mail = Mail { id: "1".into(), from: "lead@laptop".into(), body: "hi".into(), reply_to: None, at: 0 };
+    let mail = Mail {
+        id: "1".into(),
+        from: "lead@laptop".into(),
+        body: "hi".into(),
+        reply_to: None,
+        at: 0,
+        ..Mail::default()
+    };
     sessions.post(&store, &waiting.key, mail.clone()).unwrap();
     sessions.post(&store, &temporary.key, mail).unwrap();
     let mut all = load(&store);
@@ -113,7 +124,14 @@ fn a_hook_tells_of_new_mail_once_and_never_registers() {
         .unwrap();
     assert_eq!(s.key, session_key(AgentKind::Codex, "t1"));
     assert_eq!(s.tier, Tier::Pull);
-    let letter = |id: &str| Mail { id: id.into(), from: "x".into(), body: "hi".into(), reply_to: None, at: 0 };
+    let letter = |id: &str| Mail {
+        id: id.into(),
+        from: "x".into(),
+        body: "hi".into(),
+        reply_to: None,
+        at: 0,
+        ..Mail::default()
+    };
     assert_eq!(
         sessions.hook(&store, &s.key, Tier::Turn).unwrap(),
         Some(Hooked { unread: 0, newest: None, raised: true })
@@ -279,4 +297,37 @@ fn a_session_whose_process_moved_on_to_another_is_offline() {
     let codex = |s: Session| Session { kind: AgentKind::Codex, ..s };
     let all = [codex(old.clone()), codex(new)];
     assert_eq!(Live::read(&all[0], &all), Some(Live::Online), "Codex threads share a process");
+}
+
+#[test]
+fn a_cloud_mailbox_is_no_session_and_goes_with_its_assistant() {
+    let (store, sessions) = (store(), Sessions::default());
+    let gpt = sessions.keep_cloud(&store, "https://chatgpt.com/c.json", "chatgpt", "ChatGPT").unwrap();
+    assert_eq!(
+        (gpt.key.as_str(), gpt.kind, gpt.tier, gpt.temporary),
+        ("cloud:https://chatgpt.com/c.json", AgentKind::Cloud, Tier::Pull, false)
+    );
+    sessions.post(&store, &gpt.key, Mail::new(None, "reviewer", "hi", None)).unwrap();
+    // Never a session: not listed, offered or written to by address, and never forgotten for being unseen.
+    assert!(sessions.all(&store).is_empty() && sessions.listed(&store, |_| true).is_empty());
+    assert!(sessions.by_address(&store, "chatgpt").is_none());
+    let mut all = load(&store);
+    for s in all.values_mut() {
+        s.seen -= 2 * KEPT_FOR_MS;
+    }
+    save(&store, &all).unwrap();
+    register(&sessions, &store, &caller(AgentKind::Codex, Some("t"), "/"), &mut book());
+    let renamed = sessions.keep_cloud(&store, "https://chatgpt.com/c.json", "work-gpt", "ChatGPT").unwrap();
+    assert_eq!(sessions.cloud_by_address(&store, "Work-GPT").map(|s| s.key), Some(renamed.key.clone()));
+    assert_eq!(sessions.unread(&store, &renamed.key), 1, "its mail follows a rename");
+    // Unread past its 30 days, a letter goes without the assistant ever reading: from the count, then from disk.
+    let old = Mail { at: now_ms() - kept_for(AgentKind::Cloud).unwrap(), ..Mail::new(None, "reviewer", "old", None) };
+    let mut mail = load_mail(&store);
+    mail.get_mut(&renamed.key).unwrap().insert(0, old);
+    save_mail(&store, &mail).unwrap();
+    assert_eq!(sessions.unread(&store, &renamed.key), 1, "the old one isn't counted");
+    assert_eq!(load_mail(&store)[&renamed.key].len(), 1, "nor kept");
+    assert!(!sessions.forget_clouds(&store, |s| s.key != renamed.key).unwrap());
+    assert!(sessions.forget_clouds(&store, |_| true).unwrap(), "forgotten with the account's list");
+    assert_eq!((sessions.clouds(&store).len(), sessions.unread(&store, &renamed.key)), (0, 0));
 }

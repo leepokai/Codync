@@ -327,12 +327,21 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "agentCall" => {
             let caller: crate::network::sessions::Caller =
                 serde_json::from_value(b["agent"].clone()).context("agent is {kind, session, process, cwd}")?;
-            crate::chat::team::assistant::local_call(hub, &caller, str_arg(&b, "name")?, &b["arguments"]).await?
+            // A cloud assistant's mailbox shares the sessions' keys: no session here is one.
+            if caller.kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
+            // An outside app's token, when the session brought one (`codync-host mcp network --token`).
+            let token = b["mcpToken"].as_str();
+            crate::chat::team::assistant::local_call(hub, &caller, token, str_arg(&b, "name")?, &b["arguments"]).await?
         }
         // The turn tier: a coding agent's hook asks whether letters wait (`codync-host network hook`).
         "networkHook" => {
             use crate::network::sessions;
             let kind: codync_network::AgentKind = serde_json::from_value(b["kind"].clone()).context("kind")?;
+            if kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
             let ask = crate::chat::team::mailbox::HookAsk {
                 told: b["told"].as_str(),
                 failed: b["failed"].as_str(),
@@ -668,7 +677,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {
-            crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?).await?
+            crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;

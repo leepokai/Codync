@@ -128,7 +128,7 @@ It builds iroh on rustls with ring. An app that already uses rustls with aws-lc-
 aren't built in together (rustls then can't pick a provider by itself):
 
 ```toml
-codync-network = { version = "0.4", default-features = false, features = ["tls-aws-lc-rs"] }
+codync-network = { version = "0.5", default-features = false, features = ["tls-aws-lc-rs"] }
 ```
 
 ## Try it
@@ -196,8 +196,8 @@ while let Some(message) = inbox.recv().await {
 ```
 
 An agent's `kind` (`AgentKind`: Codync, ClaudeCode, Codex, Gemini, Cursor, Copilot, Opencode, Pi, Amp, Grok,
-Antigravity, Terminal, Other; `AgentKind::ALL`, `as_str` for its wire spelling) says what it is, so others can pick
-one kind; a kind a computer doesn't know reads as `Other`, and a `match` on it needs a catch-all arm. `set_agents`
+Antigravity, Terminal, Cloud (one of the user's cloud assistant apps connected to Codync, `x@cloud`), Other;
+`AgentKind::ALL`, `as_str` for its wire spelling) says what it is, so others can pick one kind; a kind a computer doesn't know reads as `Other`, and a `match` on it needs a catch-all arm. `set_agents`
 sets it to ClaudeCode or Codex for a `Reach::ClaudeCode` or `Reach::Codex` agent.
 
 `Reach::Mailbox { session }` is for a coding agent's session that reads its mail itself (an MCP tool): its letters

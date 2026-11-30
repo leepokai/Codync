@@ -54,6 +54,8 @@ pub enum AgentKind {
     Grok,
     Antigravity,
     Terminal,
+    /// A cloud assistant the user connected to Codync, reading its mail through Codync's cloud: `x@cloud`.
+    Cloud,
     /// Not said (a computer from before kinds), or one this version doesn't know.
     #[default]
     #[serde(other)]
@@ -61,7 +63,7 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Codync,
         Self::ClaudeCode,
         Self::Codex,
@@ -74,6 +76,7 @@ impl AgentKind {
         Self::Grok,
         Self::Antigravity,
         Self::Terminal,
+        Self::Cloud,
         Self::Other,
     ];
 
@@ -92,6 +95,7 @@ impl AgentKind {
             Self::Grok => "grok",
             Self::Antigravity => "antigravity",
             Self::Terminal => "terminal",
+            Self::Cloud => "cloud",
             Self::Other => "other",
         }
     }

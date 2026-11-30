@@ -5,17 +5,17 @@
 use serde_json::{Value, json};
 use std::time::Duration;
 
-use super::reading::{self, Stage};
+use super::reading::{self, Outcome, Stage};
 use super::{App, Started, Window, acp_read, iso_ms};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(20);
 
-pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
-    reading::guarded(app, "grok", read(app)).await
+pub async fn collect(app: &dyn App) -> Outcome {
+    reading::guarded(app, "grok", None, read(app)).await
 }
 
 async fn read(app: &dyn App) -> Result<Vec<Window>, Stage> {
-    let Started { acp, inbox: _inbox, .. } = acp_read::start(app, "grok").await?;
+    let Started { acp, inbox: _inbox, .. } = acp_read::start(app, "grok", None).await?;
     // ACP's extension methods take a leading underscore, which not every build expects.
     let ask = async {
         match acp.request("x.ai/billing", json!({})).await {

@@ -44,20 +44,25 @@ use tokio::sync::mpsc;
 /// What the readers that need it take from the app that runs the agents: starting one the way the app does, the
 /// session kept for its readings, and how each check ended.
 pub trait App: Sync {
-    /// `backend`'s ACP server past `initialize`, on the computer's own login with the keys the app keeps for it,
-    /// `extra` added to its environment. A first start can download the agent: no timeout wraps this.
-    fn start<'a>(&'a self, backend: &'a str, extra: &'a [(&'a str, &'a str)])
-    -> BoxFuture<'a, anyhow::Result<Started>>;
+    /// `backend`'s ACP server past `initialize`, on `account` (none: the computer's own login) with the keys the app
+    /// keeps for it, `extra` added to its environment. A first start can download the agent: no timeout wraps this.
+    fn start<'a>(
+        &'a self,
+        backend: &'a str,
+        account: Option<&'a str>,
+        extra: &'a [(&'a str, &'a str)],
+    ) -> BoxFuture<'a, anyhow::Result<Started>>;
 
-    /// The session kept for `backend`'s readings, when there is one.
-    fn kept_session(&self, backend: &str) -> Option<String>;
+    /// The session kept for `backend`'s readings on `account` (none: the computer's own login), when there is one.
+    fn kept_session(&self, backend: &str, account: Option<&str>) -> Option<String>;
 
-    /// Keeps `id` as `backend`'s session for the next readings: each new session leaves a conversation behind.
-    fn keep_session(&self, backend: &str, id: &str) -> anyhow::Result<()>;
+    /// Keeps `id` as `backend`'s session on `account` for the next readings: each new session leaves a conversation
+    /// behind.
+    fn keep_session(&self, backend: &str, account: Option<&str>, id: &str) -> anyhow::Result<()>;
 
-    /// How a check of `agent` ended: read, or the [`Stage`] it stopped at. A check that found nothing to read (the
-    /// CLI isn't installed, signed out) reports nothing.
-    fn report(&self, agent: &str, check: Result<(), Stage>);
+    /// How a check of `agent` on `account` ended: read, or the [`Stage`] it stopped at. A check that found nothing to
+    /// read (the CLI isn't installed, signed out) reports nothing.
+    fn report(&self, agent: &str, account: Option<&str>, check: Result<(), Stage>);
 }
 
 /// An agent [`App::start`] started.

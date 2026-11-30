@@ -12,12 +12,13 @@ mod services;
 
 pub use claude::{ingest_claude_rate_limit, ingest_statusline};
 pub use codync_agent::usage::Window;
+pub use reading::forget_profile;
 pub use ring::{Level, Ring};
 pub use services::{bots_changed, login_profiles_changed, set_order, set_shown};
 
 use crate::LockExt;
 use crate::hub::Hub;
-use codync_agent::usage::{self, Outcome};
+use codync_agent::usage::Outcome;
 use futures::future::BoxFuture;
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde::Serialize;
@@ -391,20 +392,14 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
     for reader in readers {
         if default_logins {
             readings.push(Box::pin(async move {
-                let reading = match (reader.read)(hub).await {
-                    Outcome::Read(windows) => Reading::All(windows),
-                    // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
-                    Outcome::Skipped => return,
-                    Outcome::Failed if usage::busy(reader.id) => return,
-                    Outcome::Failed => Reading::Unknown,
-                };
-                hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
+                let outcome = (reader.read)(hub).await;
+                land_outcome(hub, reader, None, outcome);
             }));
         }
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
-                let reading = read_profile(hub, reader, &profile).await.map_or(Reading::Unknown, Reading::All);
-                hub.update_usage(|usage| usage.land(reader, reader.source, Some(&profile), reading));
+                let outcome = read_profile(hub, reader, &profile).await;
+                land_outcome(hub, reader, Some(&profile), outcome);
             }));
         }
     }
@@ -418,6 +413,16 @@ fn default_logins_read() -> bool {
     std::env::var("CODYNC_DEFAULT_LOGIN_USAGE").map_or(true, |value| value != "off")
 }
 
+fn land_outcome(hub: &Hub, reader: &Reader, profile: Option<&str>, outcome: Outcome) {
+    let reading = match outcome {
+        Outcome::Read(windows) => Reading::All(windows),
+        // Skipped while the login is being read already, whose reading lands instead, or on purpose.
+        Outcome::Skipped => return,
+        Outcome::Failed => Reading::Unknown,
+    };
+    hub.update_usage(|usage| usage.land(reader, reader.source, profile, reading));
+}
+
 /// The login profiles listed under `reader`'s agent, when it can read one.
 fn listed_profiles(hub: &Hub, reader: &Reader) -> Vec<String> {
     if reader.read_profile.is_none() {
@@ -428,21 +433,21 @@ fn listed_profiles(hub: &Hub, reader: &Reader) -> Vec<String> {
     rows.unwrap_or_default().iter().map(|row| row.id.clone()).collect()
 }
 
-/// `profile`'s windows, read by its agent's own CLI pointed at the profile's folder. `None`: it couldn't tell.
-async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<Window>> {
+/// `profile`'s windows, read by its agent's own CLI or server pointed at the profile's folder.
+async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Outcome {
     use crate::agent::login_profiles;
     use anyhow::Context;
-    let read = reader.read_profile?;
+    let Some(read) = reader.read_profile else { return Outcome::Failed };
     let ready = || {
-        // Held while the CLI runs, so the profile isn't removed under it.
+        // Held while the check runs, so the profile isn't removed under it.
         let running = login_profiles::hold(&hub.store, reader.id, Some(profile))?.context("another agent's profile")?;
         anyhow::Ok((running, login_profiles::env(&hub.store, reader.id, Some(profile))?.0))
     };
     match ready() {
-        Ok((_running, env)) => read(env).await,
+        Ok((_running, env)) => read(hub, profile, env).await,
         Err(error) => {
             tracing::debug!(agent = reader.id, error = format!("{error:#}"), "couldn't read a login profile's usage");
-            None
+            Outcome::Failed
         }
     }
 }

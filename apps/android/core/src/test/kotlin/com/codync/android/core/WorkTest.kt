@@ -479,6 +479,13 @@ class WorkTest {
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
     }
 
+    @Test fun `a thread on a fallback reads the login it runs on`() {
+        val tasks = work("""[{"id":"a","title":"A","status":"working","runsOn":"claude","runsOnLogin":"work"},
+            {"id":"b","title":"B","status":"working","runsOn":"claude","model":{"id":"opus","options":{}},"loginProfile":"home"},
+            {"id":"c","title":"C","status":"working","runsOn":"claude"}]""")
+        assertEquals(listOf("work", "home", null), tasks.map { it.runningLogin })
+    }
+
     @Test fun `a context turns amber near its end`() {
         assertFalse(WorkContext(159_000, 200_000).nearFull)
         assertTrue(WorkContext(160_000, 200_000).nearFull)

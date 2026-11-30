@@ -29,7 +29,7 @@ import com.codync.android.design.*
 @Composable internal fun ThreadUsageSheet(bot: Bot, task: WorkTask, state: AppState) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.ThreadUsage))
     val report = remember(state.usage) { runCatching { UsageReport.decode(state.usage) }.getOrNull() ?: UsageReport() }
-    val reading = task.agentOf(bot)?.let { report.login(it, task.loginProfile) }?.takeIf { it.second.limits.isNotEmpty() }
+    val reading = task.agentOf(bot)?.let { report.login(it, task.runningLogin) }?.takeIf { it.second.limits.isNotEmpty() }
     Column {
         ModalHeader("Usage")
         CardForm(padding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {

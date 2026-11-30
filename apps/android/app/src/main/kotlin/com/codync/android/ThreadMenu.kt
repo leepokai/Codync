@@ -10,7 +10,7 @@ import com.codync.android.design.MenuItem
 
 /**
  * Where a thread's menu goes and what it runs. A place leaves out what it shows already (null): the thread's page has no
- * Open thread or Open chat, the Threads row no Details or Rename.
+ * Open thread or Open chat, the Threads row no Details.
  */
 internal class ThreadMenuActions(
     val enabled: Boolean,

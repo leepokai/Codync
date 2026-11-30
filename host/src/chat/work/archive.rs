@@ -264,6 +264,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             if let Some(on) = model.flatten() {
                 tasks::put_model(&mut row, on);
             }
+            tasks::put_fallback_login(&mut row, &hub.store, thread.as_ref());
             if let Some(context) = context {
                 row["context"] = context;
             }

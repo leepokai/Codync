@@ -90,6 +90,17 @@ export class OlderThreads {
     }
   }
 
+  /** A task renamed (`renameWork`): an older thread left its bot's `work`, so no sync brings its new name. */
+  retitle(botId: string, taskId: string, title: string) {
+    const named = (t: OlderThread) => (t.botId === botId && t.id === taskId ? { ...t, title } : t)
+    const was = this.kept.get(key({ botId, id: taskId }))
+    if (was) this.kept.set(key({ botId, id: taskId }), named(was))
+    const rows = this.rows.map(named)
+    if (!was && rows.every((t, i) => t === this.rows[i])) return
+    this.rows = rows
+    this.changed()
+  }
+
   /** The next page, asked with `before` the oldest row's `endedAt` (none for the first). */
   async loadNext(ask: (before: number | undefined) => Promise<unknown>) {
     if (this.loading || !this.more) return

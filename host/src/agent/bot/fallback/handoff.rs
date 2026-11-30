@@ -120,6 +120,9 @@ pub(crate) fn owe_switch(hub: &Hub, from: &BotConfig, to: &BotConfig, session: O
     }
     if !resume {
         hub.store.set_session(&to.id, None)?;
+        // Its new conversation starts empty: the header's ring goes until its agent reports again (as
+        // `Actor::set_session` does for a running thread).
+        crate::chat::work::context_use::forget(hub, &to.id);
     }
     Ok(())
 }

@@ -652,6 +652,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 if let Some(on) = model {
                     put_model(&mut row, on);
                 }
+                put_fallback_login(&mut row, &hub.store, thread);
                 if !background.is_empty() {
                     row["background"] = json!(background);
                 }
@@ -671,6 +672,20 @@ pub(super) fn put_model(row: &mut Value, on: &BotConfig) {
     row["model"] = json!({"id": on.model, "options": on.model_options});
     if let Some(profile) = &on.login_profile {
         row["loginProfile"] = profile.clone().into();
+    }
+}
+
+/// Puts on a work `row` the login profile of the fallback `thread` runs on (`runsOnLogin`), whose plan its usage
+/// reads: a row on a fallback carries no model, so no `loginProfile` either. Left out on the thread's own agent and on a
+/// fallback on its agent's default login.
+pub(super) fn put_fallback_login(row: &mut Value, store: &Store, thread: Option<&BotConfig>) {
+    let Some(thread) = thread else { return };
+    let step = crate::agent::bot::kept_step(store, thread);
+    if step == 0 {
+        return;
+    }
+    if let Some(profile) = crate::agent::fallback::effective(thread, step).login_profile {
+        row["runsOnLogin"] = profile.into();
     }
 }
 

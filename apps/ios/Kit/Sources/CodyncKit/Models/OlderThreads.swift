@@ -81,6 +81,12 @@ public struct OlderThreadList: Equatable, Sendable {
         kept.removeAll { $0.botId == botId && $0.task.id == taskId }
     }
 
+    /// `taskId` of `botId` renamed `title` (`renameWork`): an older thread left its bot's `work`, so no sync brings it.
+    public mutating func retitle(_ taskId: String, of botId: String, to title: String) {
+        for i in rows.indices where rows[i].botId == botId && rows[i].task.id == taskId { rows[i].task.title = title }
+        for i in kept.indices where kept[i].botId == botId && kept[i].task.id == taskId { kept[i].task.title = title }
+    }
+
     /// `botId`'s older threads by bot, for `WorkTask.merging`: a kept one first, over its paged row.
     public var byBot: [String: [WorkTask]] { Dictionary(grouping: kept + rows, by: \.botId).mapValues { $0.map(\.task) } }
 }

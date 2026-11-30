@@ -129,6 +129,9 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
+    /** The login profile of the fallback its thread runs on; null on its own agent (whose login is [loginProfile]), on a
+     *  fallback on the default login, and from an older host. */
+    val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
@@ -149,6 +152,9 @@ data class WorkTask(
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
+
+    /** The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own. */
+    val runningLogin: String? get() = runsOnLogin?.takeIf { it.isNotEmpty() } ?: loginProfile
 
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
@@ -208,6 +214,12 @@ data class OlderThreads(
         kept = kept.filterNot { it.botId == botId && it.task.id == taskId },
         dropped = dropped + (botId to taskId),
     )
+
+    /** [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it. */
+    fun retitle(botId: String, taskId: String, title: String): OlderThreads {
+        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = title)) else it }
+        return copy(threads = threads.named(), kept = kept.named())
+    }
 
     companion object {
         /** A page as the computer answers it; each row is read on its own, so one this app can't read is left out alone. */

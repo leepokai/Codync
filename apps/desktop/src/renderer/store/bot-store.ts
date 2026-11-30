@@ -704,9 +704,11 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
   }
 
-  /** Names a task anew; sync brings its row with it. */
+  /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
   renameWork(botId: string, taskId: string, title: string) {
-    this.perform((c) => c.call('renameWork', { botId, taskId, title }))
+    void this.perform((c) => c.call('renameWork', { botId, taskId, title })).then((saved) => {
+      if (saved) this.olderThreads.retitle(botId, taskId, title)
+    })
   }
 
   /** Puts a stopped or failed task back in the box, last. */

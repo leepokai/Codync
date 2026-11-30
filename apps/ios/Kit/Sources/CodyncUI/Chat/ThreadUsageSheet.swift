@@ -32,7 +32,7 @@ struct ThreadUsageSheet: View {
                     }
                 }
                 if let bot, let agent = task.agent(of: bot),
-                   let reading = model.usage.login(agent: agent, profile: task.loginProfile), !reading.login.limits.isEmpty {
+                   let reading = model.usage.login(agent: agent, profile: task.runningLogin), !reading.login.limits.isEmpty {
                     CardSection(L10n.fill(L10n.tr("{agent} plan"), ["agent": reading.provider.name])) {
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(reading.login.limits) { window in PlanWindowRow(window: window) }

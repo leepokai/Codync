@@ -147,6 +147,8 @@ private data object ThreadsPage
     var folded by remember { mutableStateOf(ThreadsLayout.folded(context)) }
     var more by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
+    // A thread renamed from its row's menu.
+    var naming by remember { mutableStateOf<Naming?>(null) }
     // The search field is open, and what it finds threads by.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -162,7 +164,7 @@ private data object ThreadsPage
         layoutOption("Sort by last active", byActivity) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     )
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity)
-    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, openThread) }
+    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
@@ -208,6 +210,7 @@ private data object ThreadsPage
         }
     }
     WorkQuestionDialogs(question) { question = null }
+    NameDialog(naming, "Thread name", { naming = null })
 }
 
 /**
@@ -289,10 +292,11 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 }
 
 /**
- * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([threadMark]). Stop and Cut in [ask] first; its thread chat opens over
- * the list ([openThread]).
+ * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([threadMark]). Stop and Cut in [ask] first, Rename
+ * asks for the name ([name]); its thread chat opens over the list ([openThread]).
  */
-@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit, openThread: (ThreadRef) -> Unit) {
+@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
+    name: (Naming) -> Unit, openThread: (ThreadRef) -> Unit) {
     val (of, task) = row
     val store = accounts.store(of.state.computer.id) ?: return
     val bot = of.bot
@@ -311,6 +315,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
         threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
+            rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
             openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) }) { text ->
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
         })

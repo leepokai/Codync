@@ -903,9 +903,9 @@ only recalled, never listed.
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
   in the last 24 hours (newest first, at most 20), and past those a thread the user started whose dot they haven't
   cleared, kept until they look and for a day after ([read state](../design/notification-dots.md#read-state)). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
+  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, runsOnLogin?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
-  start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host; `runsOnLogin` the login profile of the fallback step it runs on, whose plan the phones' **Usage** sheet reads (`tasks::put_fallback_login`; absent on its own agent, on a fallback on the default login and on an older host). The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
@@ -1018,10 +1018,11 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   room and amber (`Palette.attention`) from 80% (`nearFull`); never red. It comes from the thread's agent: each ACP
   `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
   `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes;
-  a new session forgets it, and so does deleting the thread. An agent that never reports one (or a host before
+  a new session forgets it (`Actor::set_session`, and `owe_switch` for an idle thread moved to an agent that can't
+  reopen its session), and so does deleting the thread. An agent that never reports one (or a host before
   `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
   `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
-  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on, as the computer reads them
+  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on (on a fallback, its `runsOnLogin`), as the computer reads them
   for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
   "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
   setting, not this sheet's.
@@ -1030,7 +1031,9 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   again as its box allows; Copy title and Copy folder path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
   run and another bot's request keep the name their owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
-  `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`).
+  `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has
+  Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
+  from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
 The desktop shows the same ring after the pull request in the window's bar, its tokens on hover, and keeps its
 thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the

@@ -783,6 +783,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(work.count == 4, "the task itself still reads")
 }
 
+@Test func aThreadOnAFallbackReadsTheLoginItRunsOn() throws {
+    let work = try bot(#","work":[{"id":"a","title":"A","status":"working","runsOn":"claude","runsOnLogin":"work"},{"id":"b","title":"B","status":"working","runsOn":"claude","model":{"id":"opus","options":{}},"loginProfile":"home"},{"id":"c","title":"C","status":"working","runsOn":"claude"}]"#).work
+    #expect(work.map(\.runningLogin) == ["work", "home", nil])
+}
+
 @Test func aContextTurnsAmberNearItsEnd() {
     #expect(!WorkTask.Context(used: 159_000, size: 200_000).isNearFull)
     #expect(WorkTask.Context(used: 160_000, size: 200_000).isNearFull)

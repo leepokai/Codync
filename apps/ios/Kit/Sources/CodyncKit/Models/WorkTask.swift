@@ -190,6 +190,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
+    /// The login profile of the fallback its thread runs on; nil on its own agent (whose login is `loginProfile`), on a
+    /// fallback on the default login, and from an older host.
+    public var runsOnLogin: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
     public var startedBy: StartedBy?
     /// The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); nil
@@ -214,6 +217,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
     /// of threads without a bot).
     public func agent(of bot: Bot) -> String? { runsOn ?? agent ?? (bot.plain ? nil : bot.backend) }
+
+    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own.
+    public var runningLogin: String? { runsOnLogin ?? loginProfile }
 
     /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
     public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
@@ -278,6 +284,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
+        runsOnLogin = (try? c.decodeIfPresent(String.self, forKey: .runsOnLogin)).flatMap { $0.isEmpty ? nil : $0 }
         startedBy = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy)).flatMap { $0?.label.isEmpty == false ? $0 : nil }
         model = try? c.decodeIfPresent(ThreadSetup.Model.self, forKey: .model)
         loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { folderName, type Bot } from '@shared/models'
 import type { ThreadPlace, ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -70,6 +70,14 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const bot = of.bot?.plain ? null : of.bot
   const [setup, setSetup] = useState<ThreadSetup>({})
   const change = (part: ThreadSetup) => setSetup((s) => ({ ...s, ...part }))
+  // Without a bot it starts on what the last one did on this computer (while that can still run), under what the user
+  // picked already.
+  useEffect(() => {
+    if (bot) return
+    let shown = true
+    void store.lastPlainThread().then((last) => { if (shown && last) setSetup((s) => ({ ...last, ...s })) })
+    return () => { shown = false }
+  }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
   const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false)

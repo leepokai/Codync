@@ -86,6 +86,12 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     var login by remember(plain?.computer?.id) { mutableStateOf(initial) }
     var model by remember(plain?.computer?.id) { mutableStateOf<String?>(null) }
     var options by remember(plain?.computer?.id) { mutableStateOf(emptyMap<String, String>()) }
+    // Without a bot it starts on what the last one did on that computer (while that can still run), unless the user
+    // picked already (iOS `NewThreadView`, desktop `ThreadStart`).
+    LaunchedEffect(plain?.computer?.id) {
+        val last = plain?.let { accounts.store(it.computer.id) }?.lastPlainThread() ?: return@LaunchedEffect
+        if (model == null && login == initial) { login = last.login; model = last.model.id; options = last.model.options }
+    }
     var choosingModel by remember { mutableStateOf(false) }
     // The folder it works in, a full path; null for the default (the bot's default project, or a folder of its own).
     // Another bot (or none), or another computer, starts from its own.

@@ -308,6 +308,13 @@ export class BotStore extends BotSync {
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
    *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
    *  and the task's. */
+  /** What the last thread without a bot started on here (agent, login, model, approvals), for the next one to start
+   *  on; null when there was none or it can't run now. A host before it doesn't know the call: the app's own default. */
+  async lastPlainThread(): Promise<ThreadSetup | null> {
+    const c = await this.ready()
+    return c.call<{ setup: ThreadSetup | null }>('lastPlainThread', {}).then((r) => r.setup, () => null)
+  }
+
   async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = []): Promise<{ botId: string; taskId: string }> {
     // Its files go to the bot first (without one, to the computer's box of threads without a bot).
     const started = await this.withLink(async (c) => {

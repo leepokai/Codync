@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -90,6 +91,16 @@ data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
     fun picked(login: Login) = ThreadPick(login, if (login.backend == this.login.backend) model else ThreadSetup.Model())
 
     companion object {
+        /** The last thread without a bot's setup (`lastPlainThread`) as a pick; null for none, or one without an agent. */
+        fun lastOf(setup: JsonElement?): ThreadPick? {
+            val last = setup as? JsonObject ?: return null
+            val text = { json: JsonObject?, key: String -> (json?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } }
+            val backend = text(last, "backend") ?: return null
+            val model = last["model"] as? JsonObject
+            val options = (model?.get("options") as? JsonObject)?.mapValues { (_, value) -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() }
+            return ThreadPick(Login(backend, text(last, "loginProfile")), ThreadSetup.Model.of(text(model, "id"), options.orEmpty()))
+        }
+
         /**
          * The pick a thread's model chip sends next (iOS `ThreadModelChip.autosave`), or null: none while the
          * computer is away or the last save is still out ([saving]: saves reach the host in the order picked), nor

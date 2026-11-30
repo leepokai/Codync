@@ -68,6 +68,12 @@ extension BotStore {
         try await withLink { try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup) }
     }
 
+    /// What the last thread without a bot started on here, for the next one to start on; nil when there was none or it
+    /// can't run now. A host before it doesn't know the call: the app's own default then.
+    public func lastPlainThread() async -> ThreadPick? {
+        (try? await withLink { try await $0.lastPlainThread() }) ?? nil
+    }
+
     /// Whether a thread's model can be switched here (`setThreadModel`); false before hello or on older hosts.
     public var switchesThreadModels: Bool { hello?.threadModel == true }
 

@@ -88,6 +88,15 @@ public struct NewThreadView: View {
                 options = [:]
                 folder = nil
             }
+            // Without a bot it starts on what the last one did on that computer (while that can still run), unless the
+            // user picked already.
+            .task(id: plain?.computer.id) {
+                let initial = Self.defaultLogin(on: plain)
+                guard let last = await plain?.lastPlainThread(), model == nil, login == initial else { return }
+                login = last.login
+                model = last.model.id
+                options = last.model.options
+            }
             // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
                 folder = nil

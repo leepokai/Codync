@@ -2398,7 +2398,11 @@ async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
     let folder = host.home.join("project");
     std::fs::create_dir_all(&folder).unwrap();
     let setup = json!({"backend": "custom", "cwd": folder});
+    assert!(host.call("lastPlainThread", json!({})).await["setup"].is_null(), "none started yet");
     let started = host.call("startThread", json!({"text": "Look around", "setup": setup})).await;
+    // The next one starts on what this one did, in a folder of its own.
+    let last = host.call("lastPlainThread", json!({})).await;
+    assert_eq!(last["setup"], json!({"backend": "custom"}));
     let done = task(&host, &owner, "Look around", "done").await;
     assert_eq!((&done["id"], &done["folder"]), (&started["taskId"], &json!(folder)));
     assert_eq!((&started["botId"], &done["agent"]), (&json!(owner), &json!("custom")), "where it went, on what");

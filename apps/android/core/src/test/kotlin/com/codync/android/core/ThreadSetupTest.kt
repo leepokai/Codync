@@ -103,4 +103,13 @@ class ThreadSetupTest {
         assertEquals("a login on its own is a pick to send", saved.picked(Login("claude", "work")),
             ThreadPick.toSend(saved.picked(Login("claude", "work")), saved, null, null, saving = false, online = true))
     }
+
+    @Test fun aThreadWithoutABotStartsOnWhatTheLastOneDid() {
+        val setup = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"ask","mode":"auto"}}""",
+        )
+        assertEquals(ThreadPick(Login("codex"), ThreadSetup.Model("gpt-5", mapOf("effort" to "high"))), ThreadPick.lastOf(setup))
+        assertEquals(null, ThreadPick.lastOf(kotlinx.serialization.json.JsonNull))
+        assertEquals(null, ThreadPick.lastOf(kotlinx.serialization.json.Json.parseToJsonElement("""{"model":{"id":"x"}}""")))
+    }
 }

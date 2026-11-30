@@ -135,7 +135,7 @@ impl Actor {
             let title = format!("{} needs you", self.cfg.name);
             push::notify(
                 &self.hub,
-                &chat.config,
+                &self.alert_target(chat.config),
                 None,
                 &title,
                 &held.needs().unwrap_or_default(),

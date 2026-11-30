@@ -350,7 +350,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
                 == ["bot:mac/a=\(a.name):431", "\(ThreadGrouping.noBotGroup)=No bot:zyx"])
         // An empty folder names no place: the worktree's, if any.
         #expect(WorkTask(id: "x", title: "x", status: .done, folder: "").wherePath == nil)
-        #expect(ThreadSections.working(in: roster, bot: \.bot) == 1)
         #expect(AnalyticsEvent.Screen.allWork.rawValue == "all_work")
     }
 
@@ -810,4 +809,14 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(usage.login(agent: "claude", profile: nil)?.login.limits.first?.percent == 92)
     #expect(usage.login(agent: "claude", profile: "work")?.login.limits.first?.percent == 10)
     #expect(usage.login(agent: "codex", profile: nil) == nil)
+}
+
+@Test func aThreadWithoutABotStartsOnWhatTheLastOneDid() throws {
+    let json = #"{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"permission":"allow","mode":null}}"#
+    let setup = try JSONDecoder().decode(ThreadSetup.self, from: Data(json.utf8))
+    #expect(ThreadPick(last: setup) == ThreadPick(login: AgentLogin(backend: "codex"), model: ThreadSetup.Model(id: "gpt-5", options: ["effort": "high"])))
+    #expect(setup.approval == ThreadSetup.Approval(permission: "allow", mode: nil))
+    let started = ThreadSetup.plain(AgentLogin(backend: "codex"), home: nil, model: "gpt-5", options: [:], approval: setup.approval)
+    #expect(started.approval == setup.approval, "its approvals go with it")
+    #expect(ThreadPick(last: try JSONDecoder().decode(ThreadSetup.self, from: Data(#"{"model":{"id":"x"}}"#.utf8))) == nil)
 }

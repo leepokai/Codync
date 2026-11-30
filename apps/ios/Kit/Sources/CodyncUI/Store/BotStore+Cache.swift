@@ -13,8 +13,8 @@ extension BotStore {
     }
 
     /// Raise when the app starts to need a field the rows it cached may lack (3: `maxThreads: null`, Unlimited,
-    /// which older apps left out of their copy).
-    nonisolated static let mirrorFormat = 3
+    /// which older apps left out of their copy; 4: a thread's `origin` and `dot`).
+    nonisolated static let mirrorFormat = 4
 
     /// The mirror format and the host's store schema (its version on a host that sends none): updates of the app
     /// or the host that keep both keep the copy and its cursor.

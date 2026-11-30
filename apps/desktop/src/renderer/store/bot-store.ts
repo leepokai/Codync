@@ -310,6 +310,12 @@ export class BotStore extends BotSync {
     return this.hello?.routineFolder === true
   }
 
+  /** What the last thread without a bot started on here (agent, login, model, approvals), for the next one to start
+   *  on; null when there was none or it can't run now. A host before it doesn't know the call: the app's own default. */
+  lastPlainThread(): Promise<ThreadSetup | null> {
+    return this.ready().then((c) => c.call<{ setup: ThreadSetup | null }>('lastPlainThread', {})).then((r) => r.setup, () => null)
+  }
+
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
    *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
    *  and the task's. */
@@ -550,7 +556,7 @@ export class BotStore extends BotSync {
   markAllRead(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot || unseen(bot) <= 0) return
-    this.bots.set(botId, { ...bot, unread: bot.waiting })
+    this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
     this.perform((c) => c.call('markRead', { botId }), true)
   }

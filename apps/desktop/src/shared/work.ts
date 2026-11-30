@@ -3,6 +3,7 @@
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
 import { compactCount } from './compact-count.ts'
+import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import type { Entry } from './models'
@@ -91,6 +92,11 @@ export interface WorkTask {
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
    * does), and from an older host. */
   context?: WorkContext
+  /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
+   * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
+  origin: 'user' | 'bot'
+  /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
+  dot: Dot | null
 }
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
@@ -170,6 +176,13 @@ export interface ThreadSetup {
   workflow?: string
 }
 
+/** A new thread without a bot once its last choice (`lastPlainThread`) is in: that choice, unless the user picked an
+ *  agent, login, model or approvals already (a pick of one never mixes with another agent's others). */
+export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSetup {
+  const untouched = picked.backend === undefined && picked.loginProfile === undefined && picked.model === undefined && picked.approval === undefined
+  return untouched ? { ...last, ...picked } : picked
+}
+
 type Translate = (text: string) => string
 type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
@@ -208,6 +221,8 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
           ...contextOf(t.context),
+          origin: t.origin === 'user' ? 'user' : 'bot',
+          dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]
       : [],
   )
@@ -304,13 +319,12 @@ export interface ThreadGroup<T> {
  * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
- * the order the computers come), then the rest. `keyOf` tells the bots apart. `working` is how many tasks are worked on in all (the count on the rail's Threads).
+ * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
-  working: number
 } {
   // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
@@ -339,7 +353,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
-  return { needsYou, groups: byBot, recent, working: rows.filter((r) => r.task.status === 'working').length }
+  return { needsYou, groups: byBot, recent }
 }
 
 /** Where a bot stands in a list sorted by status: it needs the user, it works, it has work in the background, the rest. */

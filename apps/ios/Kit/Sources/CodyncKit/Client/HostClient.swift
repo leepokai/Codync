@@ -355,6 +355,14 @@ public extension HostClient {
         let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
     }
 
+    /// What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; nil when
+    /// there was none or it can't run now.
+    func lastPlainThread() async throws -> ThreadSetup? {
+        struct Res: Decodable { var setup: ThreadSetup? }
+        let res: Res = try await call("lastPlainThread", [String: String]())
+        return res.setup
+    }
+
     /// The chat read; a no-op when nothing there is unread.
     func markRead(_ id: String) async throws {
         let _: Empty = try await call("markRead", ["botId": id])

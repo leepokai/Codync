@@ -209,9 +209,13 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     expect((await audit()).model).toEqual(before)
     await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
     await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
-    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model')
-    await expect(chip).toContainText('e2e-thread-model')
-    expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model')
+    // A quick second pick is saved after the first, and the chip shows it all along.
+    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model-2')
+    await panel.getByRole('option', { name: /e2e-thread-model-2/ }).click()
+    await expect(chip).toContainText('e2e-thread-model-2')
+    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model-2')
+    await expect(chip).toContainText('e2e-thread-model-2')
+    expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
     const told = thread.locator('.work-thread-told')
     await expect(told).not.toContainText(HOLD)
@@ -670,13 +674,13 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   const name = `Work all e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    const count = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('.nav-rail-count')
-    const others = await count.count()
+    const dot = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('[data-dot]')
+    const others = await dot.count()
     botId = await openBot(page, name, 1)
     await addWork(page, botId, 'Long job', HOLD)
     await addWork(page, botId, 'Next job', HOLD)
-    // The rail counts what is worked on, on every bot.
-    if (!others) await expect(count).toHaveText('1')
+    // The rail counts nothing, and work a bot added never notifies (docs/design/notification-dots.md).
+    if (!others) await expect(dot).toHaveCount(0)
 
     await openPage(page, 'Threads')
     const list = page.locator('aside.sidebar')
@@ -774,6 +778,28 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
     await group.locator('.thread-section-toggle').hover()
     await group.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(bots).toContainText('No bot')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a new thread without a bot starts on the agent the last one did', async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  try {
+    // A thread without a bot on another agent than the default (the stand-in Devin, which answers at once).
+    await api(page, 'startThread', { text: `Last choice e2e ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    // The next one without a bot opens on that agent.
+    await expect(start).toContainText('New thread with Devin')
   } finally {
     await openPage(page, 'Bots').catch(() => {})
     await browser.close()

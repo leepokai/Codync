@@ -456,7 +456,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
-  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have.
+  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
+  when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
   `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work
@@ -670,6 +671,16 @@ keep it out of every list of bots and list its threads on the Threads page, unde
 an app from before it lists it among the hidden bots. The reply names it (`{botId, taskId}`) and the task's wire row
 carries `agent`, the agent it runs on.
 
+**The last choice.** A new thread without a bot starts on what the user's last one on that computer started on: its
+agent, login profile, model and its settings, and approvals (the folder is each thread's own). The host keeps it in kv
+`plain.lastThread` (`plain::remember`), saved as the user adds such a thread (not an outside app over MCP), and
+answers it with `lastPlainThread` (`{setup}`, null when there was none or its agent isn't installed now, its login is
+signed out or gone, or the profile is no longer that agent's: `plain::last`, as `setThreadModel` checks an agent).
+Each app's New thread page asks for it when No bot is picked on a computer and fills it in unless the user picked
+already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, asking in Auto
+mode). A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
+setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
+
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot-profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `[Codync: …]` notes on
 the user's messages; the user's words reach the agent as written. Its approval and choice cards and sign-in go to
@@ -840,6 +851,19 @@ The same status is on the wire as `bot.outside = {status, startedAt}`, beside th
 client keeps up to date itself (the activity while the app runs, the tray, the island).
 A task's end sends no alert of its own: its report is a turn of the bot's, whose reply alerts as any reply does.
 
+## Notifications
+
+Only a thread the user started notifies ([notification dots](../design/notification-dots.md)): a thread without a bot,
+or one the user started with a bot (`Source::User`), and one an outside app started over MCP, which is the user's
+(`external.rs`). Its `work[]` row carries `origin: "user"` and a `dot`
+(`needsYou`, `failed` or `unread`, absent once seen), which its trailing status mark shows, and the Threads tab or rail
+entry counts it; it alerts as a chat does (`push::notify`, the alert names the thread as `threadId`). A thread a bot
+started (`add_task`, a routine's run, another bot's request) has `origin: "bot"`, no `dot` and no seen state, and
+never alerts: its report reaches the user as the bot's message, and its cards are in the bot's chat, which alerts for
+them. `markRead` with a thread bot's id marks a thread seen on every device (`work::mark_seen`): its messages up to the
+thread bot's `read_rev`, how it ended through `Task::read_at`. A thread the user stops is seen as it stops. Code:
+`chat/work/seen.rs`.
+
 ## Older threads
 
 A box is read and written whole on every change, so a task leaves it a week after it ended (`KEEP_MS`, at host
@@ -877,8 +901,9 @@ only recalled, never listed.
 ## Wire
 
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
-  in the last 24 hours (newest first, at most 20). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `model`
+  in the last 24 hours (newest first, at most 20), and past those a thread the user started whose dot they haven't
+  cleared, kept until they look and for a day after ([read state](../design/notification-dots.md#read-state)). Task: `{id, title, status, activity, thread, wait, cutIn,
+  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
   start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280

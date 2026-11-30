@@ -138,6 +138,8 @@ struct ThreadChatView: View {
                     try? await Task.sleep(for: pullRefreshEvery)
                 }
             }
+            // Seen while on screen, as a chat is read: its white or red dot goes on every device.
+            .readingConversation(task.thread)
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
             .task(id: task.status == .needsYou) { if task.status == .needsYou { _ = await model.card(for: task, in: botId) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }

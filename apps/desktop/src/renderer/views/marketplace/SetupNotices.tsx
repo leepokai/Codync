@@ -1,5 +1,6 @@
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { NotificationDot } from '../../components/NotificationDot'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
@@ -11,7 +12,8 @@ import { AgentTile } from './AgentSheet'
 
 /**
  * Above the agents: an install that ended or asks something while its sheet was closed, until the user opens it or
- * puts it away. Failing and asking bring the user back; a finished one just says so.
+ * puts it away. Failing and asking bring the user back; a finished one just says so. A failed one carries the coral
+ * notification dot (and so does the Extensions rail entry while it is up).
  */
 export function SetupNotices({ agents, onOpen }: { agents: Backend[]; onOpen: (backend: Backend | null) => void }) {
   const store = useStore()
@@ -33,6 +35,7 @@ export function SetupNotices({ agents, onOpen }: { agents: Backend[]; onOpen: (b
               <Text size="subheadline" weight="semibold" tone="text" truncate>{fill(tr(noticeTitle(notice)), { name })}</Text>
               <Text size="caption" tone="secondary" truncate>{fill(tr(noticeDetail(notice)), { computer: store.hostName })}</Text>
             </VStack>
+            {notice.state === 'failed' ? <NotificationDot dot="failed" /> : null}
             {notice.state === 'done' ? null : <Button kind={notice.state === 'failed' ? 'secondary' : 'primary'} onClick={open}>{notice.state === 'failed' ? 'Details' : 'Answer'}</Button>}
             <IconButton title="Dismiss" icon="xmark" size={24} onClick={() => store.dismissSetupNotice(notice.term)} />
           </div>

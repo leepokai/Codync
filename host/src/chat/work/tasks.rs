@@ -63,6 +63,14 @@ pub enum Source {
     },
 }
 
+/// Who started a task (`work[].origin`): only a thread the user started notifies.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    User,
+    Bot,
+}
+
 impl Source {
     pub fn is_bot(&self) -> bool {
         *self == Self::Bot
@@ -82,6 +90,12 @@ impl Source {
     /// and write to it, where a routine's run or another bot's request has an owner elsewhere.
     pub fn own(&self) -> bool {
         matches!(self, Self::Bot | Self::User)
+    }
+
+    /// Who started it (`work[].origin`): the user, for a thread they started (with a bot or without), else the
+    /// bot, for its own `add_task`, a routine's run and another bot's request. Only the user's notify.
+    pub fn origin(&self) -> Origin {
+        if self.is_user() { Origin::User } else { Origin::Bot }
     }
 
     /// `work_added` and `work_finished`'s `source`.
@@ -311,6 +325,10 @@ pub(super) struct Task {
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
+    /// When the user last looked at its thread (`markRead`), for a thread they started: how it ended is news only
+    /// until then ([`super::seen`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<i64>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -396,6 +414,7 @@ impl Task {
             files: Vec::new(),
             started_by: None,
             pull: None,
+            read_at: None,
         }
     }
 
@@ -412,7 +431,7 @@ impl Task {
 
 pub(super) const PREFIX: &str = "work.";
 
-fn key(bot: &str) -> String {
+pub(super) fn key(bot: &str) -> String {
     format!("{PREFIX}{bot}")
 }
 
@@ -524,6 +543,8 @@ pub(super) struct Shown {
     pub wait: Option<Wait>,
     /// What its thread's agent runs in the background, which the task waits on.
     pub background: Vec<crate::hub::BackgroundTask>,
+    /// Its notification dot, when the user started it ([`super::seen::dot`]).
+    pub dot: Option<crate::hub::Dot>,
 }
 
 /// `cfg`'s tasks worth showing: the working ones (oldest first), the waiting in dispatch order, then the ones ended
@@ -554,9 +575,18 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     live.sort_by_key(|i| {
         (i.status == Status::Waiting, if i.status == Status::Waiting { i.order } else { 0 }, i.started_at)
     });
-    ended.retain(|i| i.ended_at.is_some_and(|at| now - at < RECENT_MS));
     ended.sort_by_key(|i| std::cmp::Reverse(i.ended_at));
-    ended.truncate(RECENT_MOST);
+    let since = super::seen::since(&hub.store);
+    let mut recent = 0;
+    // The recent ones, and past them a thread of the user's whose end they haven't seen, so its dot stays until they
+    // look; once they have, for a day more, so every client gets the row without its dot before it moves to the older
+    // threads (which keep a row as they last had it).
+    ended.retain(|i| {
+        let shown = recent < RECENT_MOST && i.ended_at.is_some_and(|at| now - at < RECENT_MS);
+        recent += usize::from(shown);
+        let just_seen = i.source.is_user() && i.read_at.is_some_and(|at| now - at < RECENT_MS);
+        shown || just_seen || super::seen::dot(&hub.store, since, i, i.status).is_some()
+    });
     live.into_iter()
         .chain(ended)
         .map(|task| {
@@ -565,7 +595,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let status = if asks_user(hub, &task) { Status::NeedsYou } else { task.status };
             let wait = waits.remove(&task.id);
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
-            Shown { task, status, activity, wait, background }
+            let dot = super::seen::dot(&hub.store, since, &task, status);
+            Shown { task, status, activity, wait, background, dot }
         })
         .collect()
 }
@@ -601,7 +632,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     Value::Array(
         shown
             .into_iter()
-            .map(|Shown { task, status, activity, wait, background }| {
+            .map(|Shown { task, status, activity, wait, background, dot }| {
                 // It takes one of the bot's seats, waiting on the user too.
                 let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
@@ -615,6 +646,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                     (planned.backend.clone(), Some(&planned))
                 };
                 let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
+                if let Some(dot) = dot {
+                    row["dot"] = json!(dot);
+                }
                 if let Some(on) = model {
                     put_model(&mut row, on);
                 }
@@ -671,6 +705,7 @@ pub(super) fn row(
         "talk": writable,
         "talkFiles": writable,
         "seat": seat,
+        "origin": task.source.origin(),
     });
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();

@@ -254,11 +254,18 @@ impl Actor {
         self.hub.store.bot(&entry.bot_id).ok().flatten().map_or_else(|| self.cfg.clone(), |row| row.config)
     }
 
+    /// Where an alert about a card this bot posted in `chat` takes the user: this thread, when they started it, else
+    /// `chat` ([`crate::chat::work::card_alert_target`]).
+    pub(super) fn alert_target(&self, chat: BotConfig) -> BotConfig {
+        crate::chat::work::card_alert_target(&self.hub.store, &self.cfg, chat)
+    }
+
     /// Posts an approval card where the user is and tells them it needs them.
     fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
-        let target = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let target = self.alert_target(chat);
         if let Some(e) = card {
             self.perms.insert(e.id, answer);
         }

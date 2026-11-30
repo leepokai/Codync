@@ -231,9 +231,9 @@ class WorkWordsTest {
         assertEquals(DetailsTab.Details, DetailsRequest().tab)
     }
 
-    @Test fun `a thread's entry never makes a chat unread`() {
+    @Test fun `a thread's entry is read in the thread on screen, never in a chat`() {
         val entry = Entry("e", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "hi") })
-        assertEquals(emptyList<String>(), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
+        assertEquals(listOf("thread-1"), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
     }
 
     @Test fun `the timer counts minutes, then hours`() {

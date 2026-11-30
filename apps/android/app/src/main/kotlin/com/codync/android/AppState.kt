@@ -8,7 +8,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /** Where a link lands once everything open is closed: the roster, or a sheet over it. */
-enum class LinkPage { Bots, Usage, Computers, Extensions, Workflows }
+enum class LinkPage { Bots, Usage, Computers, Extensions, Workflows, Threads }
+
+/** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
+ *  the computer's hidden box), [threadId] its thread bot. */
+data class ThreadLink(val computerId: String, val botId: String, val threadId: String)
 
 /** The workflow stack item between the roster and a chat. A null id is the list; [stepId] is a step run on its own,
  *  outside any run (its push opens it alone). */
@@ -69,6 +73,8 @@ data class AccountContext(
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,
     val navigationPage: LinkPage = LinkPage.Bots,
+    /** The thread a notification asked for, until the Threads tab has opened it. */
+    val threadLink: ThreadLink? = null,
     val busy: Set<String> = emptySet(),
     val error: String? = null,
     /** The [AccountStore.action] key [error] came from, when it came from one. */

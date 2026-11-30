@@ -1,6 +1,7 @@
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
+import { chatDot, type Dot } from './dot.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -122,8 +123,11 @@ export interface Bot {
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
-  /** How many of `unread` are cards waiting on the user: the badge turns amber. 0 from an older host. */
+  /** How many of `unread` are cards waiting on the user. 0 from an older host. */
   waiting: number
+  /** The chat's one notification dot (`dot.ts`): amber while a card waits, else the ink while something is unread;
+   * from a host before dots, read from `unread` and `waiting`. */
+  dot: Dot | null
   lastMessage?: string | null
   lastAt: number
 }
@@ -204,6 +208,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,
+    dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
     lastAt: raw.lastAt ?? createdAt,
   }

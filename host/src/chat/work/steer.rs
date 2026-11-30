@@ -276,6 +276,10 @@ pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
                 let thread = task.thread.clone().filter(|_| task.status == Status::Working);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
+                // The user stopped a thread of their own: they know, so it isn't news.
+                if task.source.is_user() {
+                    task.read_at = Some(now);
+                }
                 // Under the box's lock, so it comes before any message the user writes to its thread from here,
                 // which reopens it: its Stop drops only what waited in the thread until now.
                 if let Some(thread) = thread {

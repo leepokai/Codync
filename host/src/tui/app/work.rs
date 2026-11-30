@@ -6,9 +6,11 @@ use serde_json::Value;
 
 use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
+pub use crate::chat::work::Origin;
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
+use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -74,6 +76,10 @@ pub struct WorkTask {
     /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
     /// until it says (and for an agent that never does), and from an older host.
     pub context: Option<(u64, u64)>,
+    /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
+    pub dot: Option<Dot>,
+    /// Who started it (`origin`): only a thread the user started is seen or unseen.
+    pub origin: Origin,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -130,6 +136,9 @@ impl WorkTask {
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
+            dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
+            // An older host doesn't say, which reads as the bot.
+            origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
         })
     }
 

@@ -10,7 +10,8 @@ import SwiftUI
 /// then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
 /// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (in Advisor
 /// mode its threads' agent); the bot's own setup stays. Without
-/// a bot it runs on the agent and model the panel picks, asking before anything it does, in the agent's Auto mode.
+/// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer with its
+/// approvals, else asking before anything it does, in the agent's Auto mode.
 /// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
 /// has its thread, so Back goes to the list; with none within 10 seconds, the list, then the bot's details
 /// (`openDetails`; a thread without a bot: nothing).
@@ -27,6 +28,8 @@ public struct NewThreadView: View {
     @State private var login: AgentLogin
     @State private var model: String?
     @State private var options: [String: String] = [:]
+    /// Without a bot, the approvals the last one started on, while on its agent; nil: ask, in the agent's Auto mode.
+    @State private var approval: ThreadSetup.Approval?
     @State private var choosingModel = false
     /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
     @State private var folder: String?
@@ -86,7 +89,19 @@ public struct NewThreadView: View {
                 login = Self.defaultLogin(on: plain)
                 model = nil
                 options = [:]
+                approval = nil
                 folder = nil
+            }
+            // Without a bot it starts on what the last one did on that computer (while that can still run), unless the
+            // user picked already.
+            .task(id: plain?.computer.id) {
+                let initial = Self.defaultLogin(on: plain)
+                guard let setup = await plain?.lastPlainThread(), let last = ThreadPick(last: setup), model == nil, options.isEmpty, login == initial
+                else { return }
+                login = last.login
+                model = last.model.id
+                options = last.model.options
+                approval = setup.approval
             }
             // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
@@ -268,6 +283,7 @@ public struct NewThreadView: View {
         .codyncSheet(isPresented: $choosingModel) {
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: $model, options: $options,
                        seats: plain.readySeats(on: login), pickSeat: { seat in
+                           if seat.backend != login.backend { approval = nil }
                            login = seat
                            model = nil
                            options = [:]
@@ -280,7 +296,7 @@ public struct NewThreadView: View {
     private func send(_ text: String) async -> Bool {
         let start: (store: BotStore, botId: String?, setup: ThreadSetup?)
         if with == nil, let plain {
-            start = (plain, nil, .plain(login, home: folder ?? defaultFolder(plain), model: model, options: options))
+            start = (plain, nil, .plain(login, home: folder ?? defaultFolder(plain), model: model, options: options, approval: approval))
         } else if let bot, let botStore = store(bot.ref.computerId) {
             start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel))
         } else {

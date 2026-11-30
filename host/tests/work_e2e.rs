@@ -346,6 +346,17 @@ async fn a_turn_the_agent_begins_as_its_threads_turn_ends_joins_it() {
     assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
 }
 
+/// A turn the agent joins to its thread's turn and that fails fails the task, though that turn itself ended well.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_joined_turn_that_fails_fails_its_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review JOIN TURNFAILS").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "its agent failed: its agent's turn failed", "{failed}");
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]
@@ -2398,7 +2409,15 @@ async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
     let folder = host.home.join("project");
     std::fs::create_dir_all(&folder).unwrap();
     let setup = json!({"backend": "custom", "cwd": folder});
+    assert!(host.call("lastPlainThread", json!({})).await["setup"].is_null(), "none started yet");
     let started = host.call("startThread", json!({"text": "Look around", "setup": setup})).await;
+    // The next one starts on what this one did, in a folder of its own.
+    let last = host.call("lastPlainThread", json!({})).await;
+    assert_eq!(last["setup"], json!({"backend": "custom"}));
+    // A thread with a bot leaves it as it was.
+    let with_bot = json!({"botId": made["bot"]["id"], "text": "Elsewhere", "setup": {"model": {"id": "other"}}});
+    host.call("startThread", with_bot).await;
+    assert_eq!(host.call("lastPlainThread", json!({})).await, last);
     let done = task(&host, &owner, "Look around", "done").await;
     assert_eq!((&done["id"], &done["folder"]), (&started["taskId"], &json!(folder)));
     assert_eq!((&started["botId"], &done["agent"]), (&json!(owner), &json!("custom")), "where it went, on what");

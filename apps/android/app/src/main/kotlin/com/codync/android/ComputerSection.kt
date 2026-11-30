@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.NotificationDot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
@@ -42,11 +43,14 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     MenuItem(title, selected = on, divider = divider, keepsOpen = true) { toggle(!on) }
 
 /**
- * A computer's heading above its bots: badge, name and connection. Tap folds its bots away; touch and hold,
- * then drag, moves the computer (on this device); [extensions] opens its own Extensions while it's reachable.
+ * A computer's heading above its bots: badge, name and connection, and while [folded] the highest [dot] of its bots'
+ * chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device); [extensions] opens
+ * its own Extensions while it's reachable.
  */
 @Composable internal fun ComputerSection(state: AppState, empty: Boolean, folded: Boolean, stale: Boolean, toggle: () -> Unit,
-    move: (Int) -> Unit, extensions: (() -> Unit)?, modifier: Modifier = Modifier, drag: ContextDrag? = null) {
+    move: (Int) -> Unit, extensions: (() -> Unit)?, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null) {
+    // Shown only while its bots, which show their own, are folded away, as a folded section's.
+    val shownDot = dot.takeIf { folded }
     val translate = translator()
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val link = state.connection
@@ -56,7 +60,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
         Row(Modifier.fillMaxWidth().contextActions(onClick = toggle, reorder = drag) { emptyList() }
             .clearAndSetSemantics {
                 heading()
-                contentDescription = "${state.hostName}, ${translate(status)}"
+                contentDescription = listOfNotNull(state.hostName, translate(status), shownDot?.let { translate(it.label) }).joinToString(", ")
                 stateDescription = translate(if (folded) "Collapsed" else "Expanded")
                 customActions = listOf(CustomAccessibilityAction(translate(if (folded) "Expand" else "Collapse")) { toggle(); true }) +
                     moveActions(translate, move) +
@@ -71,6 +75,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                     overflow = TextOverflow.Ellipsis)
             }
             if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
+            shownDot?.let { NotificationDotView(it, Modifier.padding(start = 4.dp)) }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Symbol("chevron.down", Modifier.rotate(turn), size = 14.dp, tint = Palette.tertiary)
             }

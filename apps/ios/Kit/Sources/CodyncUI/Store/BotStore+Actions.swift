@@ -193,8 +193,18 @@ extension BotStore {
         markRead(botId)
     }
 
-    /// The chat on screen is read; the host ignores it when nothing there is unread.
+    /// A thread on screen whose row turned white or red (it said something, it ended) is seen at once, as a chat on
+    /// screen is; amber waits for the answer.
+    func acknowledgeVisibleThreads(of bot: Bot) {
+        for task in bot.work where task.dot?.clearsOnOpen == true {
+            if let thread = task.thread { acknowledgeVisibleConversations(thread) }
+        }
+    }
+
+    /// The chat on screen is read, or the thread on screen (its thread bot's id) seen: a thread's white or red dot
+    /// goes here at once, as the host clears it on every device. The host ignores it when nothing there is new.
     public func markRead(_ botId: String) {
+        clearThreadDot(botId)
         // Entry events may arrive before the roster's unread count. The host is
         // authoritative and treats a redundant scoped acknowledgement as a no-op.
         Task {
@@ -218,7 +228,16 @@ extension BotStore {
     public func markAllRead(_ botId: String) {
         guard let bot = bots[botId], bot.unseen > 0 else { return }
         bots[botId]?.unread = bot.waiting
+        bots[botId]?.dot = .ofChat(unread: bot.waiting, waiting: bot.waiting)
         perform(replay: true) { try await $0.markRead(botId) }
+    }
+
+    /// The row of thread `thread` loses its white or red dot; an amber one stays until its card is answered.
+    private func clearThreadDot(_ thread: String) {
+        for (id, bot) in bots {
+            guard let i = bot.work.firstIndex(where: { $0.thread == thread }), bot.work[i].dot?.clearsOnOpen == true else { continue }
+            bots[id]?.work[i].dot = nil
+        }
     }
 
     public func setPinned(_ bot: Bot, _ pinned: Bool) {

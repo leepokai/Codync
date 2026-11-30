@@ -77,10 +77,27 @@ struct ThreadsTab: View {
             }
             .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search"))
         }
+        // A notification's thread, once the roster has it (a cold launch syncs first).
+        .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
+            guard let target = pendingThreadTarget else { return }
+            app.pendingThread = nil
+            newThread = false
+            thread = target
+        }
         // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
         .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
             shownStores.forEach { $0.loadFirstOlderThreads() }
         }
+    }
+
+    /// The thread a notification asked for (`AppStore.pendingThread`), once its computer has it: from the list (its older
+    /// threads too), else straight from that computer, which the tab's filter may hide.
+    private var pendingThreadTarget: ThreadTarget? {
+        guard let link = app.pendingThread,
+              let item = roster.first(where: { $0.ref.computerId == link.computerId && $0.bot.id == link.botId })
+                ?? accounts.item(link.computerId, botId: link.botId),
+              let task = item.bot.work.first(where: { $0.thread == link.threadId }) else { return nil }
+        return ThreadTarget(of: item, task: task)
     }
 
     /// The bots a thread can start with, in the roster's order: not a group or the box without a bot, on an online

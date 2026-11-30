@@ -175,8 +175,8 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args:
 
 /// `agentCall`: a coding agent's session on this computer that isn't a Codync bot, through
 /// `codync-host mcp network`, at the level its `session:` rows give it (Auto unless the user set less). Loopback only.
-/// `token`: an outside app's (`control::clients`), for the worker tools; without one they run at the computer's
-/// level for its own sessions.
+/// `token`: an outside app's (`control::clients`): every tool then runs as that app, at its level and on its bots;
+/// without one they run at the computer's level for its own sessions.
 pub async fn local_call(
     hub: &Arc<Hub>,
     caller: &Caller,
@@ -193,17 +193,31 @@ pub async fn local_call(
 }
 
 async fn session_call(hub: &Arc<Hub>, caller: &Caller, token: Option<&str>, tool: &str, args: &Value) -> Result<Value> {
-    let asker = Asker::session(hub, caller).await?;
-    if token.is_none() && rules::widest(&asker.rows, &asker.sender) == Level::Deny {
+    let mut asker = Asker::session(hub, caller).await?;
+    // With a token the call is that app's, for every tool: a revoked or expired one is refused, and its messages are
+    // held to the app's rows and bots, not the session's.
+    let mut principal = super::control::clients::local(&hub.store, token, &asker.handle)
+        .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
+    let app = token.is_some_and(|t| !t.is_empty());
+    if app {
+        // Its worker calls are refused (and kept) by `control::call`; its messages here, before any of their paths.
+        if !super::control::has(tool) && principal.approved == Level::Deny {
+            bail!("This app may not use Codync's tools here: the user can change its access in Codync.");
+        }
+        if tool == "message_bot" && !principal.approved.sends() {
+            bail!("This app may only read here: messages need Ask or more.");
+        }
+        asker.sender = principal.sender.clone();
+        asker.rows.clone_from(&principal.rows);
+        asker.bots.clone_from(&principal.bots);
+    } else if rules::widest(&asker.rows, &asker.sender) == Level::Deny {
         bail!(
             "This computer's access rules don't let its sessions use Codync's tools: the user can change them in Codync."
         );
     }
     let key = asker.mailbox.key.clone();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::local(&hub.store, token, &asker.handle)
-            .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
-        if token.is_none() {
+        if !app {
             // A thread it starts says which session: its Network address; and its request ids are its own.
             principal.label.clone_from(&asker.handle);
             principal.session = Some(key.clone());
@@ -232,6 +246,8 @@ struct Asker {
     /// Who it is to the access rules, and the rows that apply to it now.
     sender: Sender,
     rows: Vec<Row>,
+    /// The bots of this computer it may reach, for an outside app given some; `None` every one.
+    bots: Option<Vec<String>>,
 }
 
 impl Asker {
@@ -251,6 +267,7 @@ impl Asker {
             handle: HANDLE.into(),
             session: None,
             mailbox,
+            bots: None,
         })
     }
 
@@ -290,12 +307,40 @@ impl Asker {
             handle: s.address.clone(),
             mailbox: s.clone(),
             session: Some(s),
+            bots: None,
         })
     }
 
     /// What its rows let it do with `bot`.
     fn level_on(&self, hub: &Hub, bot: &BotConfig) -> Level {
+        if !super::control::clients::listed(self.bots.as_deref(), Some(&bot.id)) {
+            return Level::Deny;
+        }
         rules::on_bot_in(&self.rows, &self.sender, bot, hub.network.handle_of(&bot.id).as_deref())
+    }
+
+    /// What its rows let it do with the agents `names` name that aren't this computer's bots (another computer's, a
+    /// session's): nothing for an app held to some bots.
+    fn level_to(&self, names: &[&str]) -> Level {
+        if !self.everywhere() {
+            return Level::Deny;
+        }
+        rules::level(&self.rows, &self.sender, names)
+    }
+
+    /// Whether it may reach agents other than this computer's bots: not an app held to some bots.
+    fn everywhere(&self) -> bool {
+        super::control::clients::listed(self.bots.as_deref(), None)
+    }
+
+    /// An app writes to a cloud assistant, or answers another computer, only as its rows for `names` say; a session
+    /// here always may.
+    fn app_sends(&self, names: &[&str], to: &str) -> Result<()> {
+        if !matches!(self.sender, Sender::App(_)) {
+            return Ok(());
+        }
+        let level = self.level_to(names);
+        if level.sends() { Ok(()) } else { Err(closed(to, level)) }
     }
 
     /// Whether it may see `bot` (and message it at Ask or more).
@@ -309,11 +354,16 @@ async fn run(hub: &Arc<Hub>, asker: &Asker, tool: &str, args: &Value) -> Result<
         // Also the bots on the user's other computers in this one's network (what they offer), and
         // for a session the other sessions here.
         "list_bots" => {
-            let sessions = match &asker.session {
-                Some(me) => sessions_here(hub, Some(&me.key), args).await?,
-                None => Vec::new(),
+            // An app held to some bots lists only them.
+            let (sessions, remote) = if asker.everywhere() {
+                let sessions = match &asker.session {
+                    Some(me) => sessions_here(hub, Some(&me.key), args).await?,
+                    None => Vec::new(),
+                };
+                (sessions, hub.network.directory().await)
+            } else {
+                Default::default()
             };
-            let remote = hub.network.directory().await;
             directory::list(hub, &asker.id, args, &remote, &sessions, |bot| asker.reaches(hub, bot))
         }
         "message_bot" => message(hub, asker, args).await,
@@ -374,11 +424,12 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     if let Some(mailbox) = super::cloud_mail::mailbox_named(hub, to)? {
         match (&asker.session, mailbox.kind) {
             (Some(me), AgentKind::Cloud) => {
+                asker.app_sends(&[mailbox.address.as_str()], &mailbox.address)?;
                 return super::cloud_mail::from_session(hub, me, &mailbox, message, reply_to);
             }
             (Some(me), _) => {
                 // A session writes to another as its rows for that address say: read sends nothing.
-                let level = rules::level(&asker.rows, &asker.sender, &[mailbox.address.as_str()]);
+                let level = asker.level_to(&[mailbox.address.as_str()]);
                 if !level.sends() {
                     return Err(closed(&mailbox.address, level));
                 }
@@ -400,6 +451,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
         Recipient::There(address) => {
             // A session answering a letter from another computer.
             if let (Some(me), Some(reply_to)) = (&asker.session, args["replyTo"].as_str()) {
+                asker.app_sends(&[], &hub.network.address_text(&address))?;
                 // A slow connection keeps trying in the background; the call says so rather than time out.
                 let sending = remote::session_answer(hub, &me.address, &address, reply_to, message);
                 // Its own task: a slow connection keeps trying past this call, into the outbox.
@@ -461,7 +513,7 @@ fn mail_here(hub: &Hub, me: &Session, to: &Session, message: &str, reply_to: Opt
 /// whose answer comes back here. That computer's own rules and switches decide whether it takes it.
 fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target, message: &str) -> Result<Value> {
     // What it may do with the agents no row here names: the other computer holds it to its own rows too.
-    let level = rules::level(&asker.rows, &asker.sender, &[]);
+    let level = asker.level_to(&[]);
     if !level.sends() {
         return Err(closed(&hub.network.address_text(to), level));
     }

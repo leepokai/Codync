@@ -94,6 +94,35 @@
   display: flex;
   flex-direction: column;
 }
+.composer-mentions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.composer-mentions::-webkit-scrollbar { display: none; }
+.composer-mention-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 160px;
+  padding: 4px 9px 4px 5px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--secondary);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.composer-mention-chip:hover { background: var(--field); color: var(--text); }
+.composer-mention-chip[data-active='true'] { background: var(--accent-fill); color: var(--on-accent); }
+.composer-mention-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.composer-mention-chip span { overflow: hidden; text-overflow: ellipsis; }
 /* The field over a row of controls, one box. */
 .composer-box {
   display: flex;

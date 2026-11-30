@@ -3,6 +3,7 @@ import { groupFastMode } from '@shared/fast-mode'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
+import { BotAvatar } from '../../components/Avatar'
 import { IconButton } from '../../components/Controls'
 import { RecordingPill } from '../../components/RecordingPill'
 import { Sheet, usePresence } from '../../components/Overlay'
@@ -21,7 +22,7 @@ import { useComposerFiles } from './use-composer-files'
 import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
-import { mentionSuggestions, returnMentions, withMention } from './mentions'
+import { mentionSuggestions, returnMentions, selectedMention, withMention, withMentionChip } from './mentions'
 import { builtInCommand, returnRuns, slashCommands, slashQuery, type SlashCommand } from './slash-commands'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
@@ -126,6 +127,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     field.current?.focus()
   }
   const mentionMenu = useComposerMenu(draft, suggestions, mention, returnMentions)
+  const selected = selectedMention(draft, members)
+  const pickChip = (member: Bot) => {
+    setDraft(withMentionChip(draft, members, member))
+    field.current?.focus()
+  }
 
   const slash = slashQuery(draft)
   // Fast mode is the bot's own, set from its chat.
@@ -204,6 +210,30 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
             ) : null}
           </ComposerReveal>
           <ComposerFiles files={files} remove={attach.remove} />
+          {bot && isGroup(bot) && !thread && members.length > 0 ? (
+            <div className="composer-mentions" role="group" aria-label={tr('Members')}>
+              {members.map((member) => {
+                const askLabel = tr('Ask {name}').replace('{name}', () => member.name)
+                const active = selected?.id === member.id
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    className="composer-mention-chip"
+                    data-active={active}
+                    aria-pressed={active}
+                    title={askLabel}
+                    aria-label={askLabel}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pickChip(member)}
+                  >
+                    <BotAvatar bot={member} size={16} animated={false} />
+                    <span>{member.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
           <div className="composer-box">
             {/* The field on top; under it a row of what it sends with: files, what the bot runs on, the mic and send /
                 stop / call. */}

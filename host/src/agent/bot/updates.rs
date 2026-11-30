@@ -453,7 +453,7 @@ impl Actor {
             Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
             _ => None,
         };
-        // A thread's message that answers its bot's question (`ask_task`) goes to the bot, not into its report.
+        // A thread's message that answers its bot's question (`ask_thread`) goes to the bot, not into its report.
         if let Some((entry_id, text)) = text
             && crate::chat::work::ask::answered(&self.hub, &self.cfg, &text)
             && mid_turn

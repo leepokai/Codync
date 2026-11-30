@@ -19,6 +19,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
@@ -292,6 +293,11 @@ export class BotStore extends BotSync {
   /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
   get switchesThreadModels() {
     return this.hello?.threadModel === true
+  }
+
+  /** An existing thread's agent and login can be switched here too (`setThreadModel` with `backend`). */
+  get switchesThreadAgents() {
+    return this.hello?.threadAgent === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -655,11 +661,21 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
-  /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
-   *  after the current turn, keeping the conversation. */
-  setThreadModel(botId: string, taskId: string, model: ThreadModel) {
-    this.perform((c) => c.call('setThreadModel', { botId, taskId, model }))
+  /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
+   *  running thread restarts its agent on it after the current turn, keeping the conversation (another agent hears a
+   *  recap of it; another login of the same one reopens its session where it can). */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
+    const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
+    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    const key = `${botId}/${taskId}`
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    this.threadSaves.set(key, saved)
+    return saved
   }
+
+  /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
+  private threadSaves = new Map<string, Promise<boolean>>()
 
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {

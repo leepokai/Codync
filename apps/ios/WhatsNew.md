@@ -10,6 +10,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。
 - 在 thread 裡點輸入框旁的模型，就能替這個 thread 換模型和 effort，跟在 bot 的聊天裡一樣；下一輪起就用新模型。
+- Thread 也能中途換 agent（例如 Claude Code 換成 Codex）或換同一個 agent 的另一個登入設定檔（例如某個帳號用量到上限時）。換 agent 會開新的會話並帶上這個 thread 的摘要；換登入設定檔時能接續原本的會話就接續，thread 裡會顯示「同一個會話」。
 - 在 thread 裡，Claude Code 在背景執行的指令、workflow 和監看會顯示在輸入框上方的膠囊：「背景 ·」加上正在跑的項目（例如 workflow 的名稱和目前步驟）與時間。背景工作跑完前，這個工作會一直保持進行中，跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
 - 選擇模型的畫面上方改成 iOS 原生的標題列：左邊是關閉，中間是目前的 agent 和帳號（點一下可切換 agent 或登入設定檔），右邊是搜尋。
 - 選擇模型畫面底下的「推理強度」改用 iOS 原生的分段滑桿，每一段都有刻度和觸感回饋；右邊直接顯示目前的程度。「快速模式」改成開關。
@@ -33,10 +34,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
 - 新通知統一成一個小圓點、不再顯示數字：白點是有新回覆或你開的 thread 已完成，按進去看過就消失；琥珀色是有東西等你批准或回答，回覆後才消失；柔和的珊瑚紅是你開的 thread 失敗或停止，看過後會變淡。只有你自己開的 thread 會有通知；bot 自己派出去的工作（任務、例行工作、其他 bot 的請求）只顯示狀態，不會亮點也不會推播。在一台裝置上看過，其他裝置也會一起消掉。
 - App 圖示上的數字現在只計算等你處理的項目。
+- 雲端助理有了自己的信箱：bot 的回覆會以信件等在你的電腦上，重新啟動也不會遺失；你的 bot 和電腦上的 coding agent 也能寫信給 chatgpt@cloud，助理在你下次和它對話時讀取。「雲端助理」卡片會顯示每個助理有幾封信在等。
+- 「網路」頁多了一份存取規則：雲端助理、這台電腦上的 session、App 和每個網路的電腦各一組，看得到誰能對哪個 bot 做什麼（拒絕、唯讀、每個請求都問、自動或允許）。規則在電腦上修改；每個 bot 的「雲端助理可聯絡」開關仍可在手機上切換。
 
 ### en-US
 - New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
 - In a thread, tap the model beside the message box to switch that thread's model and effort, as in a bot's chat; it uses the new model from its next turn.
+- A thread can also switch to another agent (say Claude Code to Codex) or to another login profile of its agent (say when one account hits its usage limit). Another agent starts a new session that gets a summary of the thread; another login carries on in the same session where it can, and the thread says Same session.
 - In a thread, what Claude Code runs in the background (a command, a workflow, a monitor) shows in a capsule above the message box: Background · what runs, such as the workflow's name and its current step, with the time. The task stays in progress until that work finishes; then Claude Code picks it up by itself, and its last reply is the task's report.
 - The model picker's top bar is now iOS's own: Close on the left, the agent and its account in the middle (tap to switch agent or login profile), and Search on the right.
 - Effort in the model picker is now iOS's own stepped slider, with a tick and a tap at each level; the level it runs at shows beside its name. Fast mode is a switch.
@@ -60,3 +64,5 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.
 - New things now show as one small dot, never a number: white for a new reply or a thread you started that finished, gone once you open it; amber when something waits for your approval or answer, gone once you answer; a soft coral red when a thread you started failed or was stopped, dimmed once you've seen it. Only threads you start notify you; work a bot sends off on its own (its tasks, routine runs, other bots' requests) shows just its status, with no dot and no notification. Seen on one device is seen on all.
 - The number on the app icon now counts only what waits for you.
+- Cloud assistants have an inbox: bots' replies wait for them on your computer as letters, also across a restart, and your bots and the coding agents on your computer can write to chatgpt@cloud too; the assistant reads them the next time you talk to it. The Cloud assistants card shows how many letters wait for each.
+- The Network page shows the access rules: cloud assistants, sessions on this computer, apps and each network's computers, with what each may do on which bot (Deny, Read only, Ask for every request, Auto or Allow). Change them on the computer; each bot's Reachable by cloud assistants switch still works from the phone.

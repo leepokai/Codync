@@ -381,6 +381,7 @@ struct StateRequest {
 /// `GET /v1/host/state` and apply it: renew or remove account devices, answer access requests.
 pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
     let _one = hub.cloud.pulling.lock().await;
+    let pulled_at = now_ms();
     let state: State = serde_json::from_value(call(hub, base, Method::GET, "/v1/host/state", None).await?)
         .context("reading the cloud state")?;
     apply_grants(hub, &state.grants)?;
@@ -402,7 +403,7 @@ pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
         super::owner::out_of_account(hub)?;
     }
     if let Some(list) = state.assistants {
-        super::assistants::remember(hub, &list)?;
+        super::assistants::remember(hub, &list, pulled_at)?;
     }
     sync_requests(hub, base, state.requests).await;
     if let Some(name) = &state.name {
@@ -916,7 +917,10 @@ mod tests {
         set_approval(&hub, Approval::Auto).unwrap();
         *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
         pull(&hub, &base).await.unwrap();
-        assert!(!assistant::enabled(&hub.store) && !hub.cloud.status().assistants, "the next account is asked again");
+        assert!(
+            !crate::access::assistants_on(&hub.store) && !hub.cloud.status().assistants,
+            "the next account is asked again"
+        );
         assert_eq!(hub.cloud.status().approval, Approval::Code, "the next account's devices show a code");
         assert_eq!(approval(&hub.store), Approval::Code);
     }

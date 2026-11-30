@@ -6,9 +6,9 @@
 // device channel, the cloud sees these calls.
 
 import type { Answer } from "../host-calls";
-import { accountDeleted, assistantView, register, type AssistantRow } from "../assistant-clients";
+import { accountDeleted, assistantView, register, rename, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
-import { ALL_TOOLS, type Assistant, FAN_OUT } from "./assistant-tools";
+import { ALL_TOOLS, type Assistant, FAN_OUT, INBOX_WAIT_MAX_SECS } from "./assistant-tools";
 import { ApiError, type Ctx } from "./common";
 
 /** Newest first; the first takes no `initialize` (every request names its version). */
@@ -26,9 +26,10 @@ const WHOAMI_NOTE =
 
 const INSTRUCTIONS =
   "Codync connects you to the user's own coding bots, running on their computers. Use list_bots to find one, " +
-  "message_bot to give it a self-contained task, and read_replies to collect its answer. Bots work in their own " +
-  "folders with their own tools and can take minutes: after messaging one, tell the user what you asked for and " +
-  "check read_replies when they come back or ask, instead of waiting in a loop. To run a coding agent yourself, " +
+  "message_bot to give it a self-contained task, and check_inbox to collect its answer, with the letters the user's " +
+  "bots and coding agents write to your address (whoami). Bots work in their own folders with their own tools and " +
+  "can take minutes: after messaging one, tell the user what you asked for and call check_inbox when they come back " +
+  "or ask, instead of waiting in a loop. Every result says how many letters wait for you (unread). To run a coding agent yourself, " +
   "call worker_capabilities (what the user lets you do on that computer: Auto unless they changed it there), " +
   "then thread_launch, thread_wait and thread_read. Approvals are always the user's, in Codync. These calls pass " +
   "through the Codync cloud, which can read them: they are not end-to-end encrypted.";
@@ -171,8 +172,11 @@ interface Computer {
 
 async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args: Record<string, unknown>): Promise<unknown> {
   const user = who.user;
-  if (name === "whoami") {
-    return { ...assistantView(me), shown: `${me.address}@cloud`, note: WHOAMI_NOTE };
+  if (name === "whoami") return whoami(me);
+  if (name === "set_name") {
+    const done = await rename(c.env, user, who.client, typeof args.name === "string" ? args.name.slice(0, 200) : "");
+    if (!done.ok) throw new ToolError(done.error);
+    return whoami(done.assistant);
   }
   const { results: all } = await c.env.DB.prepare(
     "SELECT id, name, online, last_seen_at FROM computers WHERE owner_user_id = ? AND status = 'active' ORDER BY claimed_at",
@@ -186,20 +190,56 @@ async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args
   // Every other tool (`mcp` takes only listed ones) is the computer's to answer.
   const { computer: wanted, ...rest } = args;
   const online = all.filter((x) => x.online);
+  if (name === "check_inbox") return checkInbox(c, who, me, wanted === undefined ? online : [pick(all, online, wanted)], rest);
   // Every online computer answers a listing that names none; anything that changes things needs one computer.
   if (wanted === undefined && FAN_OUT.has(name) && online.length > 1) {
-    return {
-      computers: await Promise.all(
-        online.map((x) =>
-          ask(c, x, who, me, name, rest).then(
-            (result) => ({ computer: x.name, ...(result as object) }),
-            (e: Error) => ({ computer: x.name, error: e.message }),
-          ),
-        ),
-      ),
-    };
+    const computers = await askEach(c, online, who, me, name, rest);
+    return { computers, ...unread(me, computers) };
   }
   return ask(c, pick(all, online, wanted), who, me, name, rest);
+}
+
+const whoami = (me: AssistantRow) => ({ ...assistantView(me), shown: `${me.address}@cloud`, note: WHOAMI_NOTE });
+
+type Slot = { computer: string; error?: string; failed?: Failure; unread?: number; [key: string]: unknown };
+
+/** Asks every computer in `computers` at once: each one's answer, or why it has none, in its slot. */
+const askEach = (c: Ctx, computers: Computer[], who: Assistant, me: AssistantRow, name: string, args: Record<string, unknown>) =>
+  Promise.all(
+    computers.map((x): Promise<Slot> =>
+      ask(c, x, who, me, name, args).then(
+        (result) => ({ computer: x.name, ...(result as object) }),
+        (e: Error) => ({ computer: x.name, error: e.message, ...(e instanceof HostError ? { failed: e.failure } : {}) }),
+      ),
+    ),
+  );
+
+/** How many letters wait over the computers that answered: a call to one can't see the others'. */
+function unread(me: AssistantRow, slots: Slot[]): { unread?: number; inbox?: string } {
+  const n = slots.reduce((sum, s) => sum + (typeof s.unread === "number" ? s.unread : 0), 0);
+  return n ? { unread: n, inbox: `${n} letter(s) waiting for ${me.address}@cloud on these computers: call check_inbox` } : {};
+}
+
+/** `check_inbox`: every one of `computers` reads its own mailbox for this assistant at once, waiting at most
+ * `INBOX_WAIT_MAX_SECS` (the relay's call allows 10). One cursor confirms them all: each host keeps only its own. */
+async function checkInbox(c: Ctx, who: Assistant, me: AssistantRow, computers: Computer[], args: Record<string, unknown>) {
+  if (!computers.length) throw new ToolError("None of the user's computers is online: letters wait there until one is.");
+  const waitSecs = Math.min(Math.max(Number(args.waitSecs) || 0, 0), INBOX_WAIT_MAX_SECS);
+  const cursor = typeof args.cursor === "string" ? args.cursor.slice(0, 2048) : undefined;
+  const slots = await askEach(c, computers, who, me, "check_inbox", { waitSecs, ...(cursor ? { cursor } : {}) });
+  for (const s of slots) {
+    if (s.failed) console.log(JSON.stringify({ msg: "check_inbox failed on a computer", failure: s.failed }));
+    // Said once for the whole answer.
+    delete s.you;
+    delete s.note;
+  }
+  const cursors = slots.map((s) => s.cursor).filter((x): x is string => typeof x === "string");
+  return {
+    computers: slots,
+    ...(cursors.length ? { cursor: cursors.join(","), note: "Pass cursor to your next check_inbox to confirm these letters." } : {}),
+    you: `${me.address}@cloud`,
+    ...unread(me, slots),
+  };
 }
 
 function pick(all: Computer[], online: Computer[], wanted: unknown): Computer {
@@ -233,15 +273,30 @@ async function ask(
   );
   const a = (await res.json()) as Answer;
   if (a.ok) return a.result;
-  if (a.code === "offline") throw new ToolError(`${computer.name} is offline: Codync isn't running there, or it can't reach the internet.`);
+  if (a.code === "offline") {
+    throw new HostError("offline", `${computer.name} is offline: Codync isn't running there, or it can't reach the internet.`);
+  }
   if (a.code === "timeout") {
-    throw new ToolError(
+    throw new HostError(
+      "timeout",
       `${computer.name} didn't answer. Its Codync may be too old for cloud assistants: update it, then turn them on there (Cloud assistants in its Codync settings, or codync-host cloud --assistants on).`,
     );
   }
-  // A Codync from before the worker tools doesn't know them.
+  // A Codync from before the worker tools (or the mailboxes) doesn't know them.
   if (a.error?.startsWith(`unknown tool: ${tool}`)) {
-    throw new ToolError(`${computer.name}'s Codync is too old for ${tool}: update Codync on ${computer.name}, then try again.`);
+    throw new HostError("old_host", `${computer.name}'s Codync is too old for ${tool}: update Codync on ${computer.name}, then try again.`);
   }
   throw new ToolError(a.error ?? "Refused");
+}
+
+/** Why a computer gave no answer, as the logs count it. */
+type Failure = "offline" | "timeout" | "old_host";
+
+class HostError extends ToolError {
+  constructor(
+    readonly failure: Failure,
+    message: string,
+  ) {
+    super(message);
+  }
 }

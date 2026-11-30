@@ -19,39 +19,43 @@ Every call has a principal (`clients::Principal`):
 | Principal | How | Default level | Reaches |
 |---|---|---|---|
 | An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: Auto) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
-| A session on this computer | `codync-host mcp network` without a token | `mcpLocalAccess`, Auto | every bot; threads, routines, workflows |
-| A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<sha256 of the client>`, so one never sees another's threads; the audit files them all under `cloud` | `mcpCloudAccess`, Auto | only bots with Reachable by cloud assistants on |
+| A session on this computer | `codync-host mcp network` without a token | its `session:` row, Auto | the bots its rows open; threads, routines, workflows |
+| A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<sha256 of the client>`, so one never sees another's threads; the audit files them all under `cloud` | its `cloud:` row, Deny until cloud assistants are on, then Auto | the bots its rows open |
 
-Every principal is also held to the computer's maximum (`mcpMaxAccess`, Auto). Every default is Auto, never Full:
-Full is only ever given by hand. A token lasts 30 days by default and
+Each level is a row of the computer's [access rules](codync-network.md#access-rules) (an app's is `app:<id> → *`),
+looked up per bot: the clients give an app one level on every bot, and a cloud assistant or a session a level per
+bot. A call is let in at the most any of its rows allows, then held to the bot's own row (a thread without a bot,
+or a workflow, to the rows naming any agent: `Caller::ceiling_in`), so Allow on one bot never runs another's
+routine or a workflow. There is no computer-wide maximum.
+Every default is Auto or below, never Allow: Allow is only ever given by hand. A token lasts 30 days by default and
 at most 90, and can be renewed or revoked. Revoked or expired tokens are refused with their own code. At most 50 apps.
 Any program the user runs can act as a session on this computer, which is why its level is a setting of its own.
 
-Managing apps (`mcpClientCreate`, `mcpClientUpdate`, `setMcpAccess`) is local only: the desktop app's Computers page
+Managing apps (`mcpClientCreate`, `mcpClientUpdate`, `setAccessRules`) is local only: the desktop app's Computers page
 (**MCP access**) and the terminal UI (`MCP access` in the actions). Each app's row there also has a switch for its
 `routines` and `workflows` scopes (`mcpClientUpdate` `runs`, keeping its other scopes; `s` in the terminal UI), so an app
-at Full can be let run them. Phones may only call `mcpClients` and `mcpClientRevoke`: the iPhone and Android apps show
+at Allow can be let run them. Phones may only call `mcpClients` and `mcpClientRevoke`: the iPhone and Android apps show
 the list (each app's level and expiry) under **MCP access** in the computer's card in Computer management, with Revoke,
 when the host's `hello` says `mcpAccess`.
 
 ## Levels
 
-`readOnly < ask < auto < full`. A call acts at the lowest of the app's level, the computer's maximum, its own
-principal default, and the call's `accessLimit` (which can narrow it but never widen it).
+`deny < read < ask < auto < allow`. A call acts at the lower of the principal's row for the bot it touches and the
+call's `accessLimit` (which can narrow it but never widen it).
 
 | Level | May | A thread it starts runs |
 |---|---|---|
 | Read only | list, read, wait | — |
 | Ask | start threads, write to them, steer and stop them, answer choices | with every request an approval card (network ceiling Ask) |
 | Auto | the same | in the agent's own auto mode; anything it asks for is a card (ceiling Auto) |
-| Full | the same, plus pick the agent's mode and model options, run routines and workflows | with requests approved by themselves |
+| Allow | the same, plus pick the agent's mode and model options, run routines and workflows | with requests approved by themselves |
 
-Levels govern the worker tools only. The older messaging tools (`list_bots`, `message_bot`, `read_replies`, the
-mailbox) keep their own switches: Cloud assistants and each bot's Reachable by cloud assistants (`Class::Messages`).
+The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
+`message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling.
 
 A thread keeps the level it was started at (`Task::started_by`): `work::access_of` turns it into the thread's
 per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. A thread the
-user started that approves its own requests counts as Full. **Approval cards are never answered through MCP**:
+user started that approves its own requests counts as Allow. **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools
@@ -61,7 +65,7 @@ user started that approves its own requests counts as Full. **Approval cards are
 in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools.ts`.
 
 - **Access classes** (`access::class`, one table with a completeness test): reads, starts threads, writes threads,
-  writes the owner's work (routines and workflows run with the bot's own setup, so they need Full).
+  writes the owner's work (routines and workflows run with the bot's own setup, so they need Allow).
 - **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
@@ -87,8 +91,8 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - Threads say **Started by <app> (MCP)** under their title (desktop, iPhone, Android) and in the terminal UI's
   thread details. The wire field is `startedBy: {label, client, level}`, absent on the
   user's own threads.
-- The MCP access section lists the computer's three levels and the apps, each with its level, days left, renew and
-  revoke. A host before MCP access answers `unknown method`, and the section hides itself.
+- The MCP access section lists the apps, each with its level, days left, renew and revoke; sessions on this
+  computer and cloud assistants are on the Network page's access rules. A host before MCP access answers `unknown method`, and the section hides itself.
 - An audit log of the last 500 calls (`mcp.audit`: client, tool, outcome, code, time; never arguments) comes with
   `mcpClients`. A call whose token no app has, or whose app was revoked or expired, is kept too, with no client and
   never the token. Analytics: `mcp_client_created`, `mcp_client_revoked`, `mcp_call`, `mcp_thread_launched`, and
@@ -99,7 +103,7 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - `control/access.rs`, `control/clients/tests.rs`, `control/threads/tests.rs`: every tool has a class, levels
   narrow, tokens, expiry and revocation, folders, replays, rate limits, visibility, what each level may act on.
 - `host/tests/mcp_access_e2e.rs`: through `agentCall` with a token on a real host and scripted agents, an Ask app
-  starts, replays, waits for, reads and writes to a thread that runs in a mode that asks; a Full app waits on and
+  starts, replays, waits for, reads and writes to a thread that runs in a mode that asks; an Allow app waits on and
   stops one; a revoked token is refused.
 - `apps/desktop/e2e/mcp-access.spec.ts` (Playwright): Computers → MCP access creates an app, changes levels and the
   routines switch, and revokes it.

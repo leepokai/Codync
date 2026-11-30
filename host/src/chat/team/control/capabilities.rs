@@ -1,7 +1,7 @@
 //! `worker_capabilities`: what an outside app may do here, on which bots and agents, before it starts anything.
 
 use super::threads::{MAX_LIVE, MAX_MESSAGE, wait_secs};
-use super::{Caller, calls, clients, reachable};
+use super::{Caller, calls, reachable};
 use crate::hub::Hub;
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -28,12 +28,14 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
     }
     let bots: Vec<Value> = reachable(hub, p)
         .iter()
-        .map(|c| json!({"botId": c.id, "name": c.name, "agent": c.backend, "folder": c.cwd, "projects": c.projects}))
+        .map(|c| {
+            json!({"botId": c.id, "name": c.name, "agent": c.backend, "folder": c.cwd, "projects": c.projects,
+                "level": me.ceiling_in(Some(c))})
+        })
         .collect();
     let mut out = json!({
         "you": {
-            "name": p.label, "level": me.ceiling(), "approved": p.approved,
-            "computerMaximum": clients::max_access(&hub.store), "scopes": p.scopes,
+            "name": p.label, "level": me.ceiling(), "approved": p.approved, "scopes": p.scopes,
             "threadsWithoutABot": p.plain_threads, "folders": p.folders,
         },
         "bots": bots,
@@ -41,7 +43,7 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
         "approvals": {
             "ask": "every request is an approval card on the user's devices (needs level ask)",
             "auto": "the agent's own auto mode; what it asks for is a card (needs level auto)",
-            "full": "requests approved by themselves, in the agent mode you pick (needs level full)",
+            "allow": "requests approved by themselves, in the agent mode you pick (needs level allow)",
         },
         "approvalsAnsweredHere": false,
         "limits": {
@@ -50,7 +52,7 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
         },
     });
     if let Some(agent) = args["agent"].as_str().filter(|a| !a.is_empty()) {
-        if p.cloud {
+        if p.is_cloud() {
             out["models"] = Value::Null;
             out["note"] = "Model lists aren't fetched over the cloud: leave model out for the agent's default.".into();
         } else {

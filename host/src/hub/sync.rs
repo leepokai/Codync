@@ -11,6 +11,8 @@ impl Hub {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
         v["managedWorkspace"] = crate::agent::workspace::is_managed(cfg).into();
+        // The bot editor's switch: a view of the bot's `cloud:* → <bot> deny` row.
+        v["reachableByAssistants"] = crate::access::open_to_cloud(&crate::access::load(&self.store), cfg).into();
         // `worktreeMode` as the bool older apps read and send back.
         v["threadWorktrees"] = cfg.worktree_mode.as_bool().into();
         // Null where there is no switch to show.

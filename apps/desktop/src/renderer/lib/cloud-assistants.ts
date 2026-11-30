@@ -1,6 +1,6 @@
 import type { CloudAssistant } from '@shared/network'
 
-/** `chatgpt@cloud`: how bots and sessions will write to it. */
+/** `chatgpt@cloud`: how bots and sessions write to it. */
 export const assistantAddress = (a: CloudAssistant) => `${a.address}@cloud`
 
 /** Under its name: its address and the domain it comes from (its label is its own claim, the domain isn't). */

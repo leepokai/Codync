@@ -187,12 +187,26 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
     await expect(thread.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    // The model chip switches this thread's model only: its agent is the rail's one seat, and the bot keeps its own.
+    // The model chip switches this thread's model only, and the bot keeps its own. Its rail starts with the agent it
+    // runs on (a custom command here), then the installed agents' logins it can move to.
     const chip = thread.locator('.composer-toolbar .thread-option[title="Model"]')
     await chip.click()
     const panel = page.locator('.model-picker')
-    await expect(panel.locator('.model-picker-agent:not(.model-picker-add)')).toHaveCount(1)
+    const seats = panel.locator('.model-picker-agent:not(.model-picker-add)')
+    await expect(seats.first()).toHaveAttribute('aria-label', 'Custom command')
+    await expect(seats.first()).toHaveAttribute('aria-pressed', 'true')
     await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    // An agent the computer doesn't have is refused, and the thread stays where it is.
+    const audit = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')!
+    const { id: auditId, model: before } = await audit()
+    const body = { botId, taskId: auditId, model: { id: null, options: {} }, backend: 'no-such-agent' }
+    const refused = await page.evaluate(async (body) => {
+      const host = (window as unknown as { codync: { host: { snapshot(): Promise<{ local?: { baseURL: string; token: string } }>; call(...a: unknown[]): Promise<unknown> } } }).codync.host
+      const local = (await host.snapshot()).local!
+      return host.call(local.baseURL, local.token, 'setThreadModel', body, 30_000).then(() => '', (e: unknown) => JSON.stringify(e) + String((e as Error)?.message))
+    }, body)
+    expect(refused).toContain('unknown backend')
+    expect((await audit()).model).toEqual(before)
     await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
     await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
     await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model')
@@ -934,7 +948,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's tell_task: the task takes the words once its current turn ends, before it reports.
+    // The chat's tell_thread: the task takes the words once its current turn ends, before it reports.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
     await expect(page.locator('.transcript')).toContainText('Told:')
     await expect(page.locator('.transcript')).toContainText('before it reports')

@@ -20,10 +20,13 @@ data class NetworkView(
     val sessions: List<NetworkSession> = emptyList(),
     /** The account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer; hosts before them send none. */
     val cloudAssistants: List<CloudAssistant> = emptyList(),
+    /** Who may reach this computer, by kind of sender, in the host's order; hosts before the table send none. */
+    @Serializable(with = AccessGroupsSerializer::class) val accessRules: List<AccessGroup> = emptyList(),
 ) {
-    /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, or the
-     * account's cloud assistant apps. */
-    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty() || cloudAssistants.isNotEmpty()
+    /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, the
+     * account's cloud assistant apps, or a rule of the user's in the access rules. */
+    val shown: Boolean get() = joined || (assistantsAvailable && assistants) || sessions.isNotEmpty() || cloudAssistants.isNotEmpty() ||
+        accessRules.hasRules()
 
     companion object {
         fun decode(value: JsonElement): NetworkView = WireJson.decodeFromJsonElement(value)
@@ -42,6 +45,8 @@ data class CloudAssistant(
     val domain: String? = null,
     /** Its last call (Unix ms). */
     val lastSeenAt: Long? = null,
+    /** Letters waiting for it on this computer (a count, never their text); hosts before mailboxes send none. */
+    val unread: Int = 0,
 ) {
     /** Under its name: its address and the domain it comes from. */
     val detail: String get() = listOfNotNull("$address@cloud", domain).joinToString(" · ")

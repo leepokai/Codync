@@ -156,6 +156,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "agentCall" => {
             let caller: crate::network::sessions::Caller =
                 serde_json::from_value(b["agent"].clone()).context("agent is {kind, session, process, cwd}")?;
+            // A cloud assistant's mailbox shares the sessions' keys: no session here is one.
+            if caller.kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
             // An outside app's token, when the session brought one (`codync-host mcp network --token`).
             let token = b["mcpToken"].as_str();
             crate::chat::team::assistant::local_call(hub, &caller, token, str_arg(&b, "name")?, &b["arguments"]).await?
@@ -164,6 +168,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "networkHook" => {
             use crate::network::sessions;
             let kind: codync_network::AgentKind = serde_json::from_value(b["kind"].clone()).context("kind")?;
+            if kind == codync_network::AgentKind::Cloud {
+                bail!("a session on this computer can't be a cloud assistant");
+            }
             let ask = crate::chat::team::mailbox::HookAsk {
                 told: b["told"].as_str(),
                 failed: b["failed"].as_str(),
@@ -203,13 +210,19 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
-        // The user switches the model one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat.
+        // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
+        // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
         "setThreadModel" => {
             let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
             let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
+                backend: backend.to_owned(),
+                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+            });
             let hub = hub.clone();
-            tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model)).await??;
-            json!({})
+            let switched =
+                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login})
         }
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.

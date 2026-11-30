@@ -91,6 +91,9 @@ fn rows(
 /// A coding agent's session here: its address, and its own title when it says one. A temporary
 /// one (no session id) shows no title, so nobody takes its address for a lasting one.
 fn session_row(s: &Session) -> Row {
+    if s.kind == AgentKind::Cloud {
+        return cloud_row(s);
+    }
     let status = match s.busy {
         Some(true) => "busy",
         Some(false) => "idle",
@@ -108,6 +111,22 @@ fn session_row(s: &Session) -> Row {
         computer: None,
         online: true,
         kind: s.kind,
+    }
+}
+
+/// A cloud assistant of the account (`chatgpt@cloud`): a letter to it waits here until it reads its mail.
+fn cloud_row(s: &Session) -> Row {
+    let label = s.title.as_deref().unwrap_or(&s.address);
+    let value = json!({
+        "id": super::cloud_mail::shown(s), "name": label, "kind": AgentKind::Cloud,
+        "status": "reads its mail when the user next talks to it",
+    });
+    Row {
+        words: format!("{} {label}", s.address).to_lowercase(),
+        value,
+        computer: None,
+        online: true,
+        kind: AgentKind::Cloud,
     }
 }
 
@@ -158,7 +177,7 @@ pub(super) fn kind_property() -> Value {
     json!({
         "type": "string",
         "enum": AgentKind::ALL.map(AgentKind::as_str),
-        "description": "Only this kind of agent: codync (Codync bots), a coding agent's sessions (claude-code, codex, gemini, cursor, copilot, opencode, pi, amp, grok, antigravity), terminal (a person at a terminal on another computer) or other (any other agent, or one on a computer whose Codync doesn't say its kind).",
+        "description": "Only this kind of agent: codync (Codync bots), a coding agent's sessions (claude-code, codex, gemini, cursor, copilot, opencode, pi, amp, grok, antigravity), terminal (a person at a terminal on another computer), cloud (the user's cloud assistants, such as chatgpt@cloud) or other (any other agent, or one on a computer whose Codync doesn't say its kind).",
     })
 }
 

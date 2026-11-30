@@ -1,7 +1,7 @@
 # Cloud assistants on the Network: addresses, mailboxes, one access model
 
 Status (2026-11-29): approved with the owner's answers below (Decisions); built in the rollout order A → B → C → D, one
-PR each into `dev`. **A (identity) is built.** The owner decided that cloud assistants (ChatGPT, Claude on the web,
+PR each into `dev`. **A (identity) and B (mailboxes) are built**; B's deviations are listed under its rollout item. The owner decided that cloud assistants (ChatGPT, Claude on the web,
 Grok, any hosted MCP client on `mcp.codync.dev`) get a Network address and a mailbox, like coding agents' sessions
 already do. This page is phase 1: the design and the order to build it in. Read first: [cloud
 assistants](../features/cloud-assistants.md), [codync-network](../features/codync-network.md) (sections "Coding agents'
@@ -202,8 +202,8 @@ What stays different for cloud assistants:
   `read_replies` marked deprecated; `GET`/`PATCH`/`DELETE /v1/assistants` for the apps; `assistants` in
   `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` after the release).
 - **Host API**: `networkView` gains `assistants` (address, label, domain, last call, unread) and the grouped
-  `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` and `setAssistants` stay as
-  aliases until cleanup.
+  `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` stays, replacing one
+  network's rows (the network rule editors use it); `setAssistants` stays as an alias until cleanup.
 - **Crate**: `AgentKind::Cloud` (one minor `codync-network` bump); `cloud` stays a name a computer may take. Letters:
   `meta.cloud` only (host level; under `MAX_META`).
 - **Mixed versions**: the Worker ships first. An older host ignores `client` and keeps answering for the shared
@@ -252,13 +252,31 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
 1. **A: identity.** Worker client and D1, `client` on calls and in the state pull, a reply list per client on the
    host (`Asker` per client instead of the shared `assistant`, "Message from ChatGPT" in bots' chats), `whoami`,
    the Cloud assistants card with rename and Forget on every client.
-2. **B: mailboxes.** `AgentKind::Cloud`, `x@cloud`, cloud mailboxes, `check_inbox` fan-out with the cursor (and
+2. **B: mailboxes. Built** (codync-network 0.5.0; [mailboxes](../features/cloud-assistants.md#mailboxes)).
+   `AgentKind::Cloud`, `x@cloud`, cloud mailboxes, `check_inbox` fan-out with the cursor (and
    the cursor for sessions), unread hints, replies as letters for assistants and sessions, `read_replies` as an alias.
-3. **C: one table.** `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
+   Where it differs from §2 and §7: a cloud read that passes no cursor is acknowledged by the assistant's next read
+   (the "any later call when none passed"), so a lost cursor-less read isn't recovered, while a read that passed a
+   cursor is acknowledged only by a later one naming its own cursor; a letter returned and unacknowledged counts as
+   unread again after a minute (so hooks and the card tell of it), and goes a day after its second return; a cursor is taken by `check_inbox` and `read_replies` only (`list_bots`,
+   `thread_list` and `thread_wait` already page with `cursor`); a session's reads are acknowledged only by its MCP
+   server (`ack_inbox`), so a session whose MCP server is from before B sees each letter twice, the second marked
+   `again`; the 30 days apply to cloud mailboxes only (session mail keeps its rules); the assistant answers into a session's inbox only a session that wrote to it (a link kept in memory, the
+   newest 256); a call from a Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
+   Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
+   `failed`, not PostHog (its PostHog path is for Codync Cloud machines only).
+3. **C: one table. Built** ([access rules](../features/codync-network.md#access-rules)). `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
    [package 4](network-request-trust.md) is done by it. Best landed before #649 reaches `main`, so its three levels
    never ship as settings of their own; otherwise C migrates them as above.
+   Where it differs from §3: turning cloud assistants on (and the `setAssistants` alias) gives `auto` (the Decisions,
+   over §3's `ask`); #649 never reached `main`, so `setMcpAccess` and the `readOnly`/`full` wire words are gone
+   outright (stored threads still read them); the migration gives no sender owner work (`allow`) and a session set
+   to Read only can no longer message bots (`read` sends nothing); the bot switch's row names the bot's id, so a
+   rename keeps it closed; `setAssistants` off sets the cloud rows aside (kv `access_rules_aside`) and on brings them
+   back; the phones and the desktop list the cloud, session and app rows in one card, "Who may do what here", beside
+   the account's Cloud assistants card.
 4. **D: cleanup.** `read_replies` removed once the numbers say so; later a `minApp` raise drops `assistants`,
-   `reachableByAssistants`, `setAssistants`, `setNetworkRules` and the old kv keys, held by the release gate until
+   `reachableByAssistants`, `setAssistants` and the old kv keys, held by the release gate until
    both stores have the apps.
 
 ## Decisions (owner, 2026-11-29)

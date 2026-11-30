@@ -1,12 +1,14 @@
 //! The outside apps the user lets drive this computer's work over MCP: each one's grant (kv `mcp.clients`), with its
-//! token kept only as a hash, the computer's own levels (the maximum, a session on it without a token, the cloud
-//! assistant). What each call leaves behind (the audit, replays, the rate) is [`super::calls`]'s.
+//! token kept only as a hash; its level is its row in the access rules (`app:<id>`, `crate::access`), as a session's
+//! here and a cloud assistant's are theirs. What each call leaves behind (the audit, replays, the rate) is
+//! [`super::calls`]'s.
 //! Every app is its own principal: its token works on the `codync` MCP tools alone, never on another host method
 //! (the API takes only the computer's own token).
 
 use super::access::{Code, Level, Refusal, Scope};
 use super::calls::{audit, recent};
 use crate::LockExt;
+use crate::access::{self as rules, Kind, Row, Sender};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Context, Result, ensure};
@@ -17,9 +19,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const KV: &str = "mcp.clients";
-const MAX_KV: &str = "mcp.maxAccess";
-const LOCAL_KV: &str = "mcp.localAccess";
-const CLOUD_KV: &str = "mcp.cloudAccess";
 /// What every app's token starts with, so a leaked one is recognized for what it is.
 pub const TOKEN_PREFIX: &str = "cdy_mcp_";
 pub(super) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -39,7 +38,6 @@ pub const CLOUD: &str = "cloud";
 pub struct Client {
     pub id: String,
     pub label: String,
-    pub access: Level,
     pub scopes: Vec<Scope>,
     /// The bots whose threads it may start and see; `*` every bot.
     pub bots: Vec<String>,
@@ -59,17 +57,18 @@ pub struct Client {
 }
 
 impl Client {
-    /// What every listing shows: never the token or its hash.
-    pub fn json(&self) -> Value {
+    /// What every listing shows: never the token or its hash; its level from its row in `rows`.
+    pub fn json(&self, rows: &[Row]) -> Value {
         let mut v = serde_json::to_value(self).unwrap_or_default();
         if let Some(o) = v.as_object_mut() {
             o.remove("tokenHash");
             o.insert("runs".into(), self.runs().into());
+            o.insert("access".into(), json!(rules::level(rows, &Sender::App(self.id.clone()), &[])));
         }
         v
     }
 
-    /// It may run routines and workflows (with Full access): the switch the settings show beside its level.
+    /// It may run routines and workflows (at Allow): the switch the settings show beside its level.
     pub fn runs(&self) -> bool {
         RUNS.iter().all(|s| self.scopes.contains(s))
     }
@@ -81,13 +80,16 @@ pub struct Principal {
     pub id: String,
     /// How a thread it starts shows ("Started by <label>").
     pub label: String,
-    /// What the user approved (before the computer's maximum and its own limit).
+    /// Who it is to the access rules.
+    pub sender: Sender,
+    /// The rules that apply to it now (none of a cloud assistant's while this computer isn't in the account).
+    pub rows: Vec<Row>,
+    /// The most the rules let it do with any bot here (before its own limit): what lets a call in at all. What it
+    /// does is held to each bot's row ([`Self::level_on`]), or without one to its catch-all ([`Self::level_anywhere`]).
     pub approved: Level,
     pub scopes: Vec<Scope>,
     /// The bots it may reach; `None` every one.
     pub bots: Option<Vec<String>>,
-    /// The cloud assistant reaches only the bots open to cloud assistants.
-    pub cloud: bool,
     pub folders: Vec<PathBuf>,
     pub plain_threads: bool,
     /// The cloud assistant app a call came through, as the cloud names it (its OAuth client), for the record.
@@ -97,8 +99,46 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// One of the user's apps, sessions or cloud assistants, at the level its rows in `rows` give it.
+    pub fn new(id: &str, label: &str, sender: Sender, rows: Vec<Row>) -> Self {
+        Self {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            approved: rules::widest(&rows, &sender),
+            sender,
+            rows,
+            scopes: vec![Scope::Threads, Scope::Routines, Scope::Workflows],
+            bots: None,
+            folders: Vec::new(),
+            plain_threads: true,
+            via: None,
+            session: None,
+        }
+    }
+
+    /// A cloud assistant, whose calls come through the Codync cloud.
+    pub fn is_cloud(&self) -> bool {
+        matches!(self.sender, Sender::Cloud(_))
+    }
+
+    /// What it may do with `bot`: its row for the bot, never above what lets it in.
+    pub fn level_on(&self, bot: &BotConfig) -> Level {
+        rules::on_bot_in(&self.rows, &self.sender, bot, None).min(self.approved)
+    }
+
+    /// What it may do where no bot's row applies (a thread without a bot, a workflow): the rows naming any agent.
+    pub fn level_anywhere(&self) -> Level {
+        rules::level(&self.rows, &self.sender, &[]).min(self.approved)
+    }
+
+    /// What it may do with `cfg`'s threads: its row for the bot, or for the box of threads without one, the rows
+    /// naming any agent.
+    pub fn level_in(&self, cfg: &BotConfig) -> Level {
+        if cfg.plain { self.level_anywhere() } else { self.level_on(cfg) }
+    }
+
     pub fn reaches(&self, bot: &BotConfig) -> bool {
-        (!self.cloud || bot.reachable_by_assistants)
+        self.level_on(bot) >= Level::Read
             && self.bots.as_ref().is_none_or(|ids| ids.iter().any(|id| id == "*" || *id == bot.id))
     }
 
@@ -131,56 +171,36 @@ fn change<T>(store: &Store, f: impl FnOnce(&mut Vec<Client>) -> Result<T>) -> Re
     Ok(out)
 }
 
-fn level(store: &Store, key: &str, default: Level) -> Level {
-    store.kv_get(key).as_deref().and_then(Level::parse).unwrap_or(default)
+/// The apps still let in, `(id, label)`, for the access rules' Apps.
+pub fn active(store: &Store) -> Vec<(String, String)> {
+    load(store).into_iter().filter(|c| c.revoked_at.is_none()).map(|c| (c.id, c.label)).collect()
 }
 
-/// The most any app may do here, whatever it was approved (default Auto).
-pub fn max_access(store: &Store) -> Level {
-    level(store, MAX_KV, Level::Auto)
-}
-
-/// What a session on this computer that brings no token may do (default Auto). Not a boundary: any program of the
-/// user's can read the computer's own token. It only keeps a session to the least it needs unless the user says more.
-pub fn local_access(store: &Store) -> Level {
-    level(store, LOCAL_KV, Level::Auto)
-}
-
-/// What the user's cloud assistant may do here (default Auto): its calls pass through the Codync cloud, which
-/// can read them.
-pub fn cloud_access(store: &Store) -> Level {
-    level(store, CLOUD_KV, Level::Auto)
-}
-
-/// `mcpAccess`: the computer's own levels.
-pub fn levels(store: &Store) -> Value {
-    json!({"max": max_access(store), "local": local_access(store), "cloud": cloud_access(store)})
-}
-
-/// `setMcpAccess`: changes the levels named in `b` (`max`, `local`, `cloud`). Local only.
-pub fn set_levels(store: &Store, b: &Value) -> Result<Value> {
-    for (field, key) in [("max", MAX_KV), ("local", LOCAL_KV), ("cloud", CLOUD_KV)] {
-        if let Some(word) = b[field].as_str() {
-            let level = Level::parse(word).with_context(|| format!("{field}: readOnly, ask, auto or full"))?;
-            store.kv_set(key, level.word())?;
-        }
-    }
-    tracing::info!(levels = %levels(store), "MCP access levels changed");
-    Ok(levels(store))
-}
-
-/// `mcpClients`: every app, without its token, with what it did lately.
+/// `mcpClients`: every app, without its token, with its level and what it did lately.
 pub fn list(store: &Store) -> Value {
     let audit = audit(store);
+    let rows = rules::load(store);
     let clients: Vec<Value> = load(store)
         .iter()
         .map(|c| {
-            let mut v = c.json();
+            let mut v = c.json(&rows);
             v["recent"] = recent(&audit, &c.id);
             v
         })
         .collect();
-    json!({"clients": clients, "levels": levels(store), "recent": {LOCAL: recent(&audit, LOCAL), CLOUD: recent(&audit, CLOUD)}})
+    json!({"clients": clients, "recent": {LOCAL: recent(&audit, LOCAL), CLOUD: recent(&audit, CLOUD)}})
+}
+
+/// Gives app `id` `level`: its one row in the access rules (`app:<id> → *`).
+fn set_level(hub: &Hub, id: &str, level: Level) -> Result<()> {
+    rules::change(&hub.store, |rows| {
+        let from = format!("app:{id}");
+        rows.retain(|r| !(r.from == from && r.to == "*"));
+        rows.push(Row::new(from, "*", level));
+        Ok(())
+    })?;
+    rules::api::applied(hub);
+    Ok(())
 }
 
 /// What `mcpClientCreate` and `mcpClientUpdate` take.
@@ -210,9 +230,6 @@ impl Grant {
             let label = label.trim();
             ensure!(!label.is_empty() && label.chars().count() <= MAX_LABEL, "a name of 1 to {MAX_LABEL} characters");
             label.clone_into(&mut client.label);
-        }
-        if let Some(access) = self.access {
-            client.access = access;
         }
         if let Some(mut scopes) = self.scopes {
             scopes.dedup();
@@ -269,7 +286,6 @@ pub fn create(hub: &Hub, grant: Grant) -> Result<(Value, String)> {
     let mut client = Client {
         id: uuid::Uuid::new_v4().to_string(),
         label: String::new(),
-        access: Level::Auto,
         scopes: vec![Scope::Threads],
         bots: vec!["*".into()],
         folders: Vec::new(),
@@ -281,18 +297,25 @@ pub fn create(hub: &Hub, grant: Grant) -> Result<(Value, String)> {
         token_hash: String::new(),
     };
     ensure!(grant.label.is_some(), "an app needs a name");
+    let level = grant.access;
     grant.apply(&hub.store, &mut client, now)?;
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).map_err(|_| anyhow::anyhow!("couldn't make a token"))?;
     let token = format!("{TOKEN_PREFIX}{}", crate::chat::files::digest_hex(&secret));
     client.token_hash = hash(&token);
-    let shown = client.json();
+    let id = client.id.clone();
     change(&hub.store, |all| {
         all.retain(|c| c.revoked_at.is_none() || now - c.revoked_at.unwrap_or(now) < MAX_DAYS * DAY_MS);
         ensure!(all.iter().filter(|c| c.revoked_at.is_none()).count() < MAX_CLIENTS, "at most {MAX_CLIENTS} apps");
-        all.push(client);
+        all.push(client.clone());
         Ok(())
     })?;
+    match level {
+        Some(level) => set_level(hub, &id, level)?,
+        // The apps' view lists it at the default.
+        None => crate::network::emit(hub),
+    }
+    let shown = client.json(&rules::load(&hub.store));
     crate::analytics::capture(hub, crate::analytics::Event::McpClientCreated, props(&shown));
     Ok((shown, token))
 }
@@ -304,12 +327,18 @@ fn props(client: &Value) -> serde_json::Map<String, Value> {
 }
 
 /// `mcpClientUpdate`: changes what an app may do (wider or narrower), its name or how long it lasts.
-pub fn update(store: &Store, id: &str, grant: Grant) -> Result<Value> {
-    change(store, |all| {
+pub fn update(hub: &Hub, id: &str, grant: Grant) -> Result<Value> {
+    let store = &hub.store;
+    let level = grant.access;
+    let client = change(store, |all| {
         let client = all.iter_mut().find(|c| c.id == id && c.revoked_at.is_none()).context("unknown app")?;
         grant.apply(store, client, now_ms())?;
-        Ok(client.json())
-    })
+        Ok(client.clone())
+    })?;
+    if let Some(level) = level {
+        set_level(hub, id, level)?;
+    }
+    Ok(client.json(&rules::load(store)))
 }
 
 /// `mcpClientRevoke`: the app's token stops working at once. Never capped: any device that may list apps may.
@@ -319,6 +348,12 @@ pub fn revoke(hub: &Hub, id: &str) -> Result<()> {
         client.revoked_at.get_or_insert(now_ms());
         Ok(())
     })?;
+    if rules::forget(&hub.store, Kind::App, id)? {
+        rules::api::applied(hub);
+    } else {
+        // Its row in the apps' view goes all the same.
+        crate::network::emit(hub);
+    }
     crate::analytics::capture(hub, crate::analytics::Event::McpClientRevoked, serde_json::Map::new());
     Ok(())
 }
@@ -343,64 +378,37 @@ fn by_token(store: &Store, token: &str) -> Result<Client> {
     })
 }
 
-/// Who a call over `codync-host mcp network` is: the app its token names, else a session on this computer.
-pub fn local(store: &Store, token: Option<&str>) -> Result<Principal> {
+/// Who a call over `codync-host mcp network` is: the app its token names, else the session at `address` on this
+/// computer (`session:<address>` to the rules).
+pub fn local(store: &Store, token: Option<&str>, address: &str) -> Result<Principal> {
+    let rows = rules::load(store);
     let Some(token) = token.filter(|t| !t.is_empty()) else {
-        return Ok(Principal {
-            id: LOCAL.into(),
-            label: "a session on this computer".into(),
-            approved: local_access(store),
-            scopes: vec![Scope::Threads, Scope::Routines, Scope::Workflows],
-            bots: None,
-            cloud: false,
-            folders: Vec::new(),
-            plain_threads: true,
-            via: None,
-            session: None,
-        });
+        return Ok(Principal::new(LOCAL, "a session on this computer", Sender::Session(address.to_owned()), rows));
     };
     let c = by_token(store, token)?;
     Ok(Principal {
-        id: c.id,
-        label: c.label,
-        approved: c.access,
         scopes: c.scopes,
         bots: Some(c.bots),
-        cloud: false,
         folders: c.folders.into_iter().map(PathBuf::from).collect(),
         plain_threads: c.plain_threads,
-        via: None,
-        session: None,
+        ..Principal::new(&c.id, &c.label, Sender::App(c.id.clone()), rows)
     })
 }
 
-/// One cloud assistant app (`client`: its OAuth client, as the cloud says): its own id, so one connected
-/// assistant never sees or steers another's threads. The computer's cloud level applies to each.
-pub fn cloud_app(store: &Store, client: Option<&str>) -> Principal {
-    let mut p = cloud(store);
-    if let Some(client) = client {
-        // A digest of the whole client id: two ids alike in their first 200 characters stay apart, and no app's
-        // uuid can ever equal it.
-        p.id = format!("{CLOUD}:{}", hash(client));
-        p.via = Some(codync_agent::acp::truncate(client, 200));
-    }
-    p
+/// One cloud assistant app (`client`: its OAuth client, as the cloud says), at the level its rows give it, under its
+/// own id, so one connected assistant never sees or steers another's threads.
+pub fn cloud_app(hub: &Hub, client: &str) -> Principal {
+    cloud_with(client, rules::rows_for(hub, &Sender::Cloud(client.to_owned())))
 }
 
-/// The user's cloud assistants, under the one id the audit files them under.
-pub fn cloud(store: &Store) -> Principal {
-    Principal {
-        id: CLOUD.into(),
-        label: "Cloud assistant".into(),
-        approved: cloud_access(store),
-        scopes: vec![Scope::Threads, Scope::Routines, Scope::Workflows],
-        bots: None,
-        cloud: true,
-        folders: Vec::new(),
-        plain_threads: true,
-        via: None,
-        session: None,
-    }
+/// Cloud assistant app `client` held to `rows`.
+pub fn cloud_with(client: &str, rows: Vec<Row>) -> Principal {
+    let mut p = Principal::new(CLOUD, "Cloud assistant", Sender::Cloud(client.to_owned()), rows);
+    // A digest of the whole client id: two ids alike in their first 200 characters stay apart, and no app's uuid can
+    // ever equal it.
+    p.id = format!("{CLOUD}:{}", hash(client));
+    p.via = Some(codync_agent::acp::truncate(client, 200));
+    p
 }
 
 #[cfg(test)]

@@ -99,9 +99,9 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     assert_eq!(after.to_string().matches("and the docs").count(), written, "sent once");
 
     // A call narrowed to reading can't write; nor can it ask for more than Ask.
-    let narrowed = json!({"message": "x", "botId": bot, "accessLimit": "readOnly"});
+    let narrowed = json!({"message": "x", "botId": bot, "accessLimit": "read"});
     assert!(refused("thread_launch", narrowed).await.contains("capability_denied"));
-    let freer = json!({"message": "x", "botId": bot, "approval": "full"});
+    let freer = json!({"message": "x", "botId": bot, "approval": "allow"});
     assert!(refused("thread_launch", freer).await.contains("mode_escalation_denied"));
 }
 
@@ -110,13 +110,12 @@ async fn an_app_with_full_access_stops_its_thread_and_a_revoked_token_stops_at_o
     let host = Host::start().await;
     let bot = host.fixture_bot("Rin", "work_agent.py", "").await;
     // Full only once the computer's maximum allows it.
-    host.call("setMcpAccess", json!({"max": "full"})).await;
-    let (token, client) = app(&host, "Runner", "full").await;
+    let (token, client) = app(&host, "Runner", "allow").await;
     let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
     let refused = async |name: &str, arguments: Value| host.refused("agentCall", call(&token, name, arguments)).await;
 
     let launched =
-        tool("thread_launch", json!({"message": "Long one HOLD:two", "botId": bot, "approval": "full"})).await;
+        tool("thread_launch", json!({"message": "Long one HOLD:two", "botId": bot, "approval": "allow"})).await;
     let thread = launched["thread"].clone();
     let id = thread["taskId"].as_str().unwrap().to_owned();
     task(&host, &bot, &id, |t| t["status"] == "working").await;
@@ -138,12 +137,11 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     let host = Host::start().await;
     let bot = host.fixture_bot("Ada", "team_agent.py", "").await;
     // An agent with no modes runs only a thread that approves by itself.
-    host.call("setMcpAccess", json!({"max": "full"})).await;
-    let (token, _) = app(&host, "Picker", "full").await;
+    let (token, _) = app(&host, "Picker", "allow").await;
     let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
 
     let launched =
-        tool("thread_launch", json!({"message": "ASK Which?|Left|Right", "botId": bot, "approval": "full"})).await;
+        tool("thread_launch", json!({"message": "ASK Which?|Left|Right", "botId": bot, "approval": "allow"})).await;
     let thread = launched["thread"].clone();
     let id = thread["taskId"].as_str().unwrap().to_owned();
     // It waits until the thread needs someone: the bot's question.
@@ -163,4 +161,24 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     let said = entries.iter().find(|e| e["data"]["from"] == "decision").unwrap_or_else(|| panic!("{history}"));
     assert_eq!((&said["data"]["text"], &said["data"]["mcp"]["label"]), (&json!("Right"), &json!("Picker")), "{said}");
     assert_eq!(said["data"]["pasted"], json!(["Right"]), "memory never takes it as the user's own words");
+}
+
+#[tokio::test]
+async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_back_never_widens_it() {
+    let host = Host::start().await;
+    let (_, client) = app(&host, "Editor", "auto").await;
+    let id = client["id"].as_str().unwrap().to_owned();
+    // Its own row gone, a row for every app denies it.
+    host.call("setAccessRules", json!({"rows": [{"from": "app:*", "to": "*", "access": "deny"}]})).await;
+    let view = host.call("networkStatus", json!({})).await;
+    let apps = view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "app").unwrap().clone();
+    let shown = apps["rows"].as_array().unwrap().iter().find(|r| r["from"] == format!("app:{id}")).unwrap().clone();
+    assert_eq!(shown["access"], "deny", "{apps}");
+    // An app saving the whole table as shown keeps it denied.
+    let rows: Vec<Value> =
+        view["accessRules"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).collect();
+    host.call("setAccessRules", json!({"rows": rows})).await;
+    let listed = host.call("mcpClients", json!({})).await;
+    let app = listed["clients"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    assert_eq!(app["access"], "deny", "{app}");
 }

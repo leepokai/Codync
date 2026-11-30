@@ -195,6 +195,8 @@ data class AppState(
     internal val threadFolders: Boolean get() = hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull == true
     /** A thread's work row names its model, which `setThreadModel` switches (`hello.threadModel`); false before hello or on older hosts. */
     internal val switchesThreadModels: Boolean get() = hello?.get("threadModel")?.jsonPrimitive?.booleanOrNull == true
+    /** `setThreadModel` also switches a thread's agent and login (`hello.threadAgent`); false before hello or on older hosts. */
+    internal val switchesThreadAgents: Boolean get() = hello?.get("threadAgent")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */

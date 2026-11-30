@@ -30,14 +30,12 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     if bot.plain {
         return asked;
     }
-    // What a bot's chat passed on to its task's thread (`tell_task`) says so to the thread, and so does its question
-    // (`ask_task`), which the thread's next message answers.
-    let asked = if data["ask"] == true {
-        crate::chat::work::asked(&asked)
-    } else if data["relay"] == true {
-        crate::chat::work::relayed(&asked)
-    } else {
-        asked
+    // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
+    // (`ask_thread`), which the thread's next message answers.
+    let asked = match crate::chat::work::Passed::of(data) {
+        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked),
+        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked),
+        None => asked,
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
     let note = replies::note(hub, &bot.id, &data["replyTo"]);

@@ -760,3 +760,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(AnalyticsEvent.Screen.thread.rawValue == "thread")
     }
 }
+
+@Test func aThreadPickKeepsItsModelOnAnotherLoginAndStartsAnotherAgentOnItsDefault() {
+    let saved = ThreadPick(login: AgentLogin(backend: "claude"), model: ThreadSetup.Model(id: "opus", options: ["effort": "high"]))
+    var work = saved
+    work.pick(AgentLogin(backend: "claude", loginProfile: "work"))
+    #expect(work == ThreadPick(login: AgentLogin(backend: "claude", loginProfile: "work"), model: saved.model))
+    var codex = saved
+    codex.pick(AgentLogin(backend: "codex"))
+    #expect(codex == ThreadPick(login: AgentLogin(backend: "codex"), model: ThreadSetup.Model(id: nil)))
+}

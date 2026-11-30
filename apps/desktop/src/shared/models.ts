@@ -418,6 +418,8 @@ export interface AgentSwitch {
   manual?: boolean
   /** Where a switch the user made is: its next message hasn't gone yet, it carried the conversation, or nothing. */
   state?: 'pending' | 'handedOff' | 'switched'
+  /** Switched to another login of the same agent, which reopened the session it was in: nothing was carried. */
+  resumed?: boolean
   /** What the chat calls each side: the agent, with its login profile ("Claude Code (Work)"). */
   fromName?: string
   toName?: string
@@ -769,6 +771,8 @@ export interface Hello {
   unlimitedThreads?: boolean
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
+  /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
+  threadAgent?: boolean
 }
 
 export interface PairingInfo {

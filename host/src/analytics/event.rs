@@ -137,9 +137,9 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A bot's `tell_task` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
-    /// A bot's `ask_task` finished (`outcome`): the thread answered in time, later, or the question was refused.
+    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
     TaskAsked,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,
@@ -152,6 +152,10 @@ pub enum Event {
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
+    /// The access rules were made from the settings before them, once (`access::migrate`): rows by kind and level.
+    AccessMigrated,
+    /// The access rules changed (`setAccessRules`, `setNetworkRules`, `setAssistants`): rows by kind and level.
+    AccessRulesChanged,
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
@@ -272,6 +276,8 @@ pub enum Event {
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
     AssistantClient,
+    /// A cloud assistant or a session here called one of the Codync tools (`assistant_tool`: the tool and how it went).
+    AssistantTool,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
     /// Error tracking (`errors`): a panic or an uncaught error.
@@ -373,6 +379,8 @@ impl Event {
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
+            Self::AccessMigrated => "access_migrated",
+            Self::AccessRulesChanged => "access_rules_changed",
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",
@@ -444,6 +452,7 @@ impl Event {
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
+            Self::AssistantTool => "assistant_tool",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",
         }

@@ -253,7 +253,7 @@ pub(super) struct Task {
     /// What the user said about it since, word for word.
     #[serde(default)]
     pub notes: Vec<String>,
-    /// What the bot's chat passed on to it since (`tell_task`), word for word: never the user's own.
+    /// What the bot's chat passed on to it since (`tell_thread`), word for word: never the user's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relayed: Vec<String>,
     pub status: Status,

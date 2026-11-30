@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import com.codync.android.core.Login
 import com.codync.android.core.ThreadSetup
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -70,14 +71,17 @@ internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObjec
 internal fun startThreadKey(botId: String?) = "startThread:${botId ?: ""}"
 
 /**
- * Switches the model [botId]'s task [taskId] runs on (`setThreadModel`): its thread runs on it from its next turn, its
- * bot's setup stays, and sync brings its row with it. [done] gets null, or why it didn't take. Not replayed: the next
- * pick sends its own.
+ * Switches the model [botId]'s task [taskId] runs on, and with [login] its agent and login (`setThreadModel`): its thread
+ * runs on it from its next turn, its bot's setup stays, and sync brings its row with it. [done] gets null, or why it
+ * didn't take. Not replayed: the next pick sends its own.
  */
-internal fun AppStore.setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, done: (String?) -> Unit) =
+internal fun AppStore.setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: Login?, done: (String?) -> Unit) =
     action(threadModelKey(botId, taskId)) {
         try {
-            callHost("setThreadModel", buildJsonObject { put("botId", botId); put("taskId", taskId); put("model", model.body()) })
+            callHost("setThreadModel", buildJsonObject {
+                put("botId", botId); put("taskId", taskId); put("model", model.body())
+                login?.let { put("backend", it.backend); put("loginProfile", it.loginProfile.orEmpty()) }
+            })
             done(null)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }

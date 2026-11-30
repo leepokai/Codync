@@ -111,7 +111,7 @@ docs/
 ├── plans/                     # Work planned or in progress, not released yet
 ├── investigations/            # Dated root-cause records of production errors
 ├── archive/                   # Dated plans/audits; never current instructions
-└── screenshots/               # Images the repository README shows
+└── screenshots/               # Images the repository README already shows (frozen: new README and doc figures, and review evidence, go in images/)
 ```
 
 Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules remain in [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md).

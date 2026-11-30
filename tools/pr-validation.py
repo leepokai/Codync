@@ -34,7 +34,7 @@ def required():
     return [text for _, text in items]
 
 
-def problems(body):
+def checklist_problems(body):
     items = checklist(body)
     if items is None:
         return ["The `## Validation` section of the PR template is missing."]
@@ -70,6 +70,8 @@ ALLOW = "secret-scan: allow"
 
 def fake(token):
     """A placeholder rather than a key: few distinct characters (xxxx, 0000), no digits or letters, or AWS's example."""
+    if token.startswith("-----BEGIN"):
+        return False
     body = token.split("_", 2)[-1] if token.startswith("cdy_mcp_") else token
     return len(set(body)) < 8 or not re.search(r"\d", body) or not re.search(r"[A-Za-z]", body) or "EXAMPLE" in token
 
@@ -79,7 +81,7 @@ def secrets(line):
     if ALLOW in line:
         return []
     return [kind for kind, pattern in SECRETS.items()
-            if any(kind == "private key" or not fake(m[0]) for m in re.finditer(pattern, line))]
+            if any(not fake(m[0]) for m in re.finditer(pattern, line))]
 
 
 def added_lines(patch):
@@ -108,7 +110,13 @@ def file_problems(files):
     return found
 
 
-def body_problems(body):
+def unscanned(files):
+    """Text files GitHub serves without a diff (too large: lockfiles, built bundles): a warning, so they get read by hand."""
+    return [f["filename"] for f in files
+            if f["status"] != "removed" and f.get("changes") and "patch" not in f and not MEDIA.search(f["filename"])]
+
+
+def body_secrets(body):
     return [f"Secret ({kind}) in the PR description, line {n}: mask it (at most a prefix like cdy_mcp_••••) and revoke it"
             for n, line in enumerate(body.splitlines(), 1) for kind in secrets(line)]
 
@@ -121,11 +129,13 @@ def changed_files(repo, number):
 
 def main():
     body = os.environ.get("PR_BODY", "")
-    found = problems(body) + body_problems(body)
-    if number := os.environ.get("PR_NUMBER"):
-        found += file_problems(changed_files(os.environ["GITHUB_REPOSITORY"], number))
-    for line in found:
-        print(f"::error::{line}")
+    found = checklist_problems(body) + body_secrets(body)
+    files = changed_files(os.environ["GITHUB_REPOSITORY"], number) if (number := os.environ.get("PR_NUMBER")) else []
+    found += file_problems(files)
+    notes = [f"Diff too large to scan for secrets: {name}. Check it by hand." for name in unscanned(files)]
+    for level, line in [("warning", n) for n in notes] + [("error", line) for line in found]:
+        # Escaped so a file name with a newline can't start a workflow command of its own.
+        print(f"::{level}::" + line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
     sys.exit(1 if found else 0)
 
 

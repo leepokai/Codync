@@ -64,7 +64,7 @@ pub async fn run(hub: Arc<Hub>) {
         cloud::update_status(&hub, |s| {
             cloud::show(s, address.as_ref());
             s.approval = cloud::approval(&hub.store);
-            s.assistants = crate::chat::team::assistant::enabled(&hub.store);
+            s.assistants = crate::access::assistants_on(&hub.store);
             s.registered = false;
             s.connected = false;
             if address.is_none() {

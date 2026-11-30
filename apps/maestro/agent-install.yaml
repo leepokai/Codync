@@ -1,0 +1,62 @@
+# An agent's install runs on the computer on its own (docs/features/marketplace.md#background-installs): its sheet shows
+# the agent, where it installs and how it stands, the installer's log folded under Details, and Try again once it
+# failed; going back leaves the step row saying how it went. Needs a paired, signed-in phone and a worktree sandbox whose
+# npm can't reach a registry, so the install fails at once and nothing is installed:
+#   npm_config_registry=http://127.0.0.1:9/ npm_config_fetch_retries=0 npm run dev -- --cdp
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags agent-install apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - agent-install
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- openLink: codync-dev://plugins
+# iOS asks whether the link may open the app.
+- extendedWaitUntil:
+    visible: "Open"
+    timeout: 4000
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Extensions"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Kilo"
+    centerElement: true
+- tapOn: "Kilo"
+# The step's button, after its title (which reads "Install" too).
+- tapOn:
+    text: "Install|Details|Show"
+    index: 1
+- extendedWaitUntil:
+    visible: "Couldn't install"
+    timeout: 60000
+- assertVisible: "On .*"
+- assertVisible: "npm install -g @kilocode/cli"
+- assertVisible: "Try again"
+- takeScreenshot: agent-install-failed
+- tapOn:
+    text: "Details"
+    index: 0
+- assertVisible: "Copy log"
+- takeScreenshot: agent-install-failed-log
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "Try again"
+    timeout: 60000
+- tapOn: "Back"
+- assertVisible: "Couldn't install"

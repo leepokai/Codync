@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Toggle, cycle,
-    merge_toggles,
+    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads, Toggle,
+    cycle, merge_toggles,
 };
 use crate::tui::manage::Page;
 
@@ -246,8 +246,10 @@ impl App {
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::MaxThreads if !space => {
-                        let step = |n: u8| if d < 0 { n.saturating_sub(1) } else { n + 1 };
-                        f.max_threads = f.max_threads.map(|n| step(n).clamp(1, MAX_THREADS));
+                        // Unlimited is the step past six, on a host that has it.
+                        let top = MAX_THREADS + u8::from(self.unlimited_threads);
+                        let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
+                        f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
                     Field::Approvals => self.cycle_approval(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
@@ -267,16 +269,21 @@ impl App {
                             if f.model_options.0 != model {
                                 f.model_options = (model, BTreeMap::new());
                             }
-                            // Default, then each value.
-                            let ids: Vec<&str> =
-                                std::iter::once("").chain(o.values.iter().map(|(id, _)| id.as_str())).collect();
-                            let now = f.model_options.1.get(&o.id).map_or("", String::as_str);
-                            let next = ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())];
-                            if next.is_empty() {
-                                f.model_options.1.remove(&o.id);
+                            let now = f.model_options.1.get(&o.id).map(String::as_str);
+                            let next = if o.reasoning && !o.values.is_empty() {
+                                // The effort's next level; the agent's own one removes the override.
+                                o.selection(cycle(o.shown_level(now), 1, o.values.len()))
                             } else {
-                                f.model_options.1.insert(o.id.clone(), next.to_owned());
-                            }
+                                // Default, then each value.
+                                let ids: Vec<Option<&str>> = std::iter::once(None)
+                                    .chain(o.values.iter().map(|(id, _)| Some(id.as_str())))
+                                    .collect();
+                                ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())]
+                            };
+                            match next.map(str::to_owned) {
+                                Some(next) => f.model_options.1.insert(o.id.clone(), next),
+                                None => f.model_options.1.remove(&o.id),
+                            };
                         }
                     }
                     Field::Connectors | Field::Skills => {
@@ -349,7 +356,7 @@ impl Form {
             "backend": self.backend,
             "loginProfile": self.login_profile,
             "cwd": self.cwd,
-            "maxThreads": self.max_threads,
+            "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
             "permission": if self.auto { "auto" } else { "ask" },
             "mode": self.mode,
@@ -486,6 +493,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn effort_cycles_its_levels_and_the_agents_own_removes_the_override() {
+        let mut app = test_app();
+        let opus = json!({"id": "opus", "name": "Opus", "options": [{"id": "effort", "name": "Effort", "kind": "reasoning",
+            "default": "medium", "values": [{"id": "low", "name": "Low"}, {"id": "medium", "name": "Medium"}, {"id": "high", "name": "High"}]}]});
+        app.models.insert(("claude".into(), None), Some(AgentModel::parse(&opus).into_iter().collect()));
+        let bot = json!({"id": "b", "backend": "claude", "model": "opus", "modelOptions": {"effort": "high"}});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::ModelOptions).expect("an options field");
+        let space = KeyEvent::from(KeyCode::Char(' '));
+        let effort = |f: &Form| f.model_options().and_then(|o| o.get("effort")).cloned();
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("low"), "from High round to Low, no Default stop");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f), None, "the agent's own level removes the override");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("high"));
+    }
+
+    #[tokio::test]
     async fn a_save_sends_only_what_the_form_changed() {
         let mut app = test_app();
         let bot = json!({"id": "b", "name": "Lead", "backend": "claude", "model": "sonnet"});
@@ -574,6 +603,20 @@ mod tests {
         assert_eq!(f.changes(), json!({"maxThreads": 6}), "six at most");
         let f = press(&mut app, f, [KeyCode::Left; 9]);
         assert_eq!(f.changes(), json!({"maxThreads": 1}), "one at least");
+
+        // A host that has Unlimited: the step past six, sent as null, and back down to six.
+        app.unlimited_threads = true;
+        let f = press(&mut app, f, [KeyCode::Right; 9]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}), "unlimited at most");
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 60)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
+        let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(drawn.contains("‹ Unlimited ›"), "{drawn}");
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor is open") };
+        let f = press(&mut app, f, [KeyCode::Left]);
+        assert_eq!(f.changes(), json!({"maxThreads": 6}));
+        app.unlimited_threads = false;
 
         // A host from before the box: no field to step to, and nothing sent.
         let old = json!({"id": "o", "name": "Old", "backend": "claude"});

@@ -99,15 +99,19 @@ public extension Backend {
     }
 }
 
-/// One row of an agent picker: an agent on one of its logins, and the name it shows ("Claude Code · Work").
+/// One row of an agent picker: an agent on one of its logins, named by the agent ("Claude Code") and, where it has
+/// several, the login ("Work"); `name` joins them ("Claude Code · Work").
 public struct LoginSeat: Hashable, Sendable, Identifiable {
     public let login: AgentLogin
-    public let name: String
+    public let agent: String
+    public let account: String?
     public var id: AgentLogin { login }
+    public var name: String { account.map { "\(agent) · \($0)" } ?? agent }
 
-    public init(login: AgentLogin, name: String) {
+    public init(login: AgentLogin, agent: String, account: String? = nil) {
         self.login = login
-        self.name = name
+        self.agent = agent
+        self.account = account
     }
 }
 
@@ -119,8 +123,7 @@ public extension Backend {
         let current = on.backend == id ? on.loginProfile : nil
         let ids: [String?] = logins ?? [nil] + loginProfileChoices(picked: current).map(\.id)
         return ids.map { profile in
-            let name = loginName(profile)
-            return LoginSeat(login: AgentLogin(backend: id, loginProfile: profile), name: name.map { "\(label) · \($0)" } ?? label)
+            LoginSeat(login: AgentLogin(backend: id, loginProfile: profile), agent: label, account: loginName(profile))
         }
     }
 

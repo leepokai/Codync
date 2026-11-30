@@ -43,6 +43,10 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// A `/side` question ran off to the side (`chat::side`).
+    SideAsked,
+    /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
+    SideAnswered,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -103,6 +107,9 @@ pub enum Event {
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
     WorkSteered,
+    /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
+    /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
+    WorkOverCeiling,
     /// At host start, worktrees no task knew any more went, their work merged (`removed`).
     WorktreesTidied,
     /// Projects were added to a bot (`count`), by any client or tool (`hub::projects`).
@@ -113,10 +120,23 @@ pub enum Event {
     BotProjectsMigrated,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
+    /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
+    WorkHeld,
+    /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
+    /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
+    ThreadPrChecked,
+    /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
+    /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
+    ThreadBackground,
+    /// A thread's agent began a turn by itself, once background work ended (`agent`).
+    ThreadAgentTurn,
     /// A bot's `tell_task` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_task` finished (`outcome`): the thread answered in time, later, or the question was refused.
     TaskAsked,
+    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    ChatAsked,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
@@ -125,8 +145,18 @@ pub enum Event {
     ThreadsDeleted,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
+    McpClientCreated,
+    /// The access rules were made from the settings before them, once (`access::migrate`): rows by kind and level.
+    AccessMigrated,
+    /// The access rules changed (`setAccessRules`, `setNetworkRules`, `setAssistants`): rows by kind and level.
+    AccessRulesChanged,
+    McpClientRevoked,
+    McpCall,
+    McpThreadLaunched,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
+    /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
+    ThreadModelSwitched,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -144,6 +174,8 @@ pub enum Event {
     VoiceCallQuality,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
+    /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
+    SshStepAfterDisconnect,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -159,6 +191,8 @@ pub enum Event {
     SkillWritten,
     /// A manager bot's `create_bot` or `update_bot`.
     TeamManaged,
+    /// A computer call found another session's turn holding the computer (the computer lock).
+    ComputerLockWaited,
     /// A bot's `publish_artifact`.
     ArtifactPublished,
     /// A bot's `send_file` with text: a message that carries a voice note.
@@ -171,6 +205,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
+    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
     AgentSignedIn,
@@ -228,8 +264,14 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
+    /// A bot's Approvals didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
+    ApprovalsSyncFailed,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
+    /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
+    AssistantClient,
+    /// A cloud assistant or a session here called one of the Codync tools (`assistant_tool`: the tool and how it went).
+    AssistantTool,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
     /// Error tracking (`errors`): a panic or an uncaught error.
@@ -272,6 +314,8 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::SideAsked => "side_asked",
+            Self::SideAnswered => "side_answered",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -309,18 +353,31 @@ impl Event {
             Self::WorkFinished => "work_finished",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
+            Self::WorkOverCeiling => "work_over_ceiling",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::WorkHeld => "work_held",
+            Self::ThreadPrChecked => "thread_pr_checked",
+            Self::ThreadBackground => "thread_background",
+            Self::ThreadAgentTurn => "thread_agent_turn",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
+            Self::ChatAsked => "chat_asked",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
+            Self::McpClientCreated => "mcp_client_created",
+            Self::AccessMigrated => "access_migrated",
+            Self::AccessRulesChanged => "access_rules_changed",
+            Self::McpClientRevoked => "mcp_client_revoked",
+            Self::McpCall => "mcp_call",
+            Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
+            Self::ThreadModelSwitched => "thread_model_switched",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -330,6 +387,7 @@ impl Event {
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
             Self::WindowRecovery => "window_recovery",
+            Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",
@@ -343,6 +401,7 @@ impl Event {
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",
             Self::TeamManaged => "team_managed",
+            Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",
             Self::VoiceNoteSent => "voice_note_sent",
             Self::VoiceNotePlayed => "voice_note_played",
@@ -350,6 +409,7 @@ impl Event {
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",
+            Self::AgentSetupFinished => "agent_setup_finished",
             Self::BotTerminalOpened => "bot_terminal_opened",
             Self::AgentSignedIn => "agent_signed_in",
             Self::LoginProfileChanged => "login_profile_changed",
@@ -381,7 +441,10 @@ impl Event {
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
+            Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::NetworkSession => "network_session",
+            Self::AssistantClient => "assistant_client",
+            Self::AssistantTool => "assistant_tool",
             Self::NetworkSetup => "network_setup",
             Self::Exception => "$exception",
         }

@@ -66,7 +66,7 @@ export function LiveWork({ bot, openCard, openThread, plain = false }: { bot: Bo
         <VStack className="outlined-card">{threadRows}{boxRows}</VStack>
       ) : (
         <>
-          <WorkSection title="Threads" count={`${inUse} / ${atOnce}`} shown={threads.length + box.length > 0}>
+          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + box.length > 0}>
             {threadRows}
             {Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}
           </WorkSection>

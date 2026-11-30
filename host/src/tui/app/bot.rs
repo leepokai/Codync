@@ -104,7 +104,7 @@ pub struct Bot {
     /// last day. Its own `status` stays the chat's.
     pub work: Vec<WorkTask>,
     /// The most threads it runs at once; `None` from a host before the box.
-    pub max_threads: Option<u8>,
+    pub max_threads: Option<work::Threads>,
     /// How it stands outside its chat (`bot.outside.status`); `None` from a host before it.
     pub outside: Option<Status>,
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
@@ -164,6 +164,27 @@ pub struct ModelOption {
     pub name: String,
     pub values: Vec<(String, String)>,
     pub default: Option<String>,
+    /// The effort (`kind: "reasoning"` or a conventional effort id): it always names a level, as on the phones and the
+    /// desktop.
+    pub reasoning: bool,
+}
+
+impl ModelOption {
+    fn level(&self, id: Option<&str>) -> Option<usize> {
+        id.and_then(|id| self.values.iter().position(|(v, _)| v == id))
+    }
+
+    /// The level the effort shows: the chosen one, else the agent's own, else the middle one.
+    pub fn shown_level(&self, picked: Option<&str>) -> usize {
+        self.level(picked)
+            .or_else(|| self.level(self.default.as_deref()))
+            .unwrap_or(self.values.len().saturating_sub(1) / 2)
+    }
+
+    /// What picking the listed level at `index` saves: no override on the agent's own level, else that level.
+    pub fn selection(&self, index: usize) -> Option<&str> {
+        (self.level(self.default.as_deref()) != Some(index)).then(|| self.values[index].0.as_str())
+    }
 }
 
 impl AgentModel {
@@ -176,7 +197,11 @@ impl AgentModel {
         let options = v["options"].as_array().into_iter().flatten().filter_map(|o| {
             let (name, id) = pair(o)?;
             let values = o["values"].as_array()?.iter().filter_map(|v| pair(v).map(|(n, i)| (i, n))).collect();
-            Some(ModelOption { id, name, values, default: o["default"].as_str().map(str::to_owned) })
+            let default = o["default"].as_str().map(str::to_owned);
+            // As the phones' `isReasoning`: Cursor's effort options carry no `kind`, only a conventional id.
+            let reasoning = o["kind"] == "reasoning"
+                || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
+            Some(ModelOption { id, name, values, default, reasoning })
         });
         Some(Self {
             id,
@@ -306,7 +331,7 @@ impl Bot {
             members: strs(&v["members"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
-            max_threads: work::max_threads(&v["maxThreads"]),
+            max_threads: work::Threads::parse(v.get("maxThreads")),
             thread_worktrees: v["threadWorktrees"].as_bool(),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,

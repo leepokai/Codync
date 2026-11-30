@@ -10,7 +10,7 @@ The bot's own folder is the chat's agent process and ACP session's starting dire
 
 Routines and group contributions start in the bot's own folder; a routine may name a folder, where its runs work in a thread. Task-specific paths should be explicit in routine instructions. The host does not infer a task directory from the last chat message. Harness-specific restrictions can still require user approval for other paths.
 
-Changing the bot's own folder (its `cwd`, before projects; now only the move home at host start) starts the bot's agent again there, in a new session (`restart_agent`). Its next message carries a recap of the chat, as after a switch to another agent (`moved_folder` in `agent/bot/fallback/handoff.rs`): the same handoff, kept across a host restart, opening with "the user moved you to the folder you're in now" instead of naming another agent, and with no line in the chat. This is separate from executing a task in another directory.
+Changing the bot's own folder (its `cwd`, before projects; now only the move home at host start) starts the bot's agent again there, in a new session (`restart_agent`). Its next message carries a recap of the chat, as after a switch to another agent (`changed_in_place` in `agent/bot/fallback/handoff.rs`): the same handoff, kept across a host restart, opening with "the user moved you to the folder you're in now" instead of naming another agent, and with no line in the chat. This is separate from executing a task in another directory.
 
 ## Lifecycle
 
@@ -42,5 +42,7 @@ The desktop, iPhone and Android picker starts with recent selections for the bot
 `listDirs` includes optional `recent` and `ancestors` arrays. Clients use absence of `recent` to detect older hosts and validate selection through `listDirs`. The browser supports home expansion (`~`, `~/`, `~\\`), parent navigation, breadcrumbs, filtering within the current folder, empty states and inline errors. An empty Windows drive-list path cannot be selected. Paths belong to the current bot's host; the computer label is informational, not a host-switch action.
 
 The terminal picker uses Ctrl+R for recent workspaces, Ctrl+B to browse and Ctrl+L to enter a path. Right enters a highlighted folder, Left goes to its parent, Enter confirms the highlighted folder, and `.` uses the current folder. Selection errors keep the picker open.
+
+On the iPhone the picker is native: a sheet (medium and large) with its own navigation stack, titled Choose workspace over "Your bot will work in this folder.", Cancel and Use this folder in the navigation bar, the computer and the recent workspaces as `List` sections searched with the system search field, and Browse other folders pushing one page per folder (a subfolder pushes the next; the title's menu holds Enter folder path, Parent folder and the ancestors). Android and the desktop keep the same order in one scrolling sheet, Cancel and Use this folder in the footer.
 
 With no recent selections, Browse other folders is the first action below the computer context. The empty Recent section and search stay hidden until there is history; filtering existing history to zero matches keeps search visible. The terminal promotes the Ctrl+B browse shortcut when history is empty.

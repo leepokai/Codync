@@ -50,7 +50,7 @@ public struct NetworkSheet: View {
                 if let sessions = store.network?.sessions, !sessions.isEmpty {
                     // In the host's order: running first, then the most recent.
                     let older = sessions.filter { $0.older == true }
-                    CardSection("Coding agents", footer: "Bots and other coding agents message these sessions at their address; each reads its mail itself.") {
+                    CardSection("Agents", footer: "Bots and other agents message these sessions at their address; each reads its mail itself.") {
                         ForEach(sessions.filter { $0.older != true }) { NetworkSessionRow(session: $0) }
                         if !older.isEmpty {
                             Disclosure(isExpanded: $showOlder) {
@@ -63,9 +63,20 @@ public struct NetworkSheet: View {
                         }
                     }
                 }
+                if let assistants = store.network?.cloudAssistants, !assistants.isEmpty {
+                    CloudAssistantsCard(assistants: assistants)
+                }
                 if store.network?.assistantsAvailable == true {
                     CardSection(footer: "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                         ValueRow("Cloud assistants", value: store.network?.assistants == true ? "On" : "Off")
+                    }
+                }
+                // The access table's cloud, session and app rows; each network's computers are in its rules card above.
+                if let rows = store.network?.accessRules?.ownRows, !rows.isEmpty {
+                    CardSection("Who may do what here", footer: "Change these on the computer.") {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            ValueRow(row.text, value: row.levelTitle)
+                        }
                     }
                 }
             }

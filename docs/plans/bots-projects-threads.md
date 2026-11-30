@@ -1,6 +1,6 @@
 # Bots, projects and threads
 
-Status (2026-11-25): every part below is built on `dev`; only [Open](#open) is left for the owner. One plan for where a bot lives, where its work happens and what a thread is given. It replaces
+Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's reply thread, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
 the separate "bot home and projects" and "thread profile" plans. Answers part of stage A in
 [personal agent: daily and project work](personal-agent-experience.md). What is built, decided or only proposed:
 
@@ -139,7 +139,7 @@ What a project as `cwd` gives today, and keeps giving to threads after the chang
 
 ### Proposal
 
-| | Today | Proposed |
+| | Before | Built |
 | --- | --- | --- |
 | Bot's `cwd` | Own folder or a project | **Always its own folder** (its home) |
 | Projects | One, as the bot's `cwd` | A list on the bot, `projects` (0..n), the first its default |
@@ -155,7 +155,7 @@ What a project as `cwd` gives today, and keeps giving to threads after the chang
     artifacts/, files/  what it published / file snapshots
   shared-memory/        "yours", shared by every bot that uses it
   worktrees/<bot id>/<task id>/   worktrees Codync makes in a project
-  threads/<task id>/    a thread without a bot (§5, proposed)
+  threads/<task id>/    a thread without a bot (§5)
 
 <a project the user owns>/   never written by Codync itself; threads work here or in a worktree of it
 ```
@@ -214,8 +214,10 @@ folder…" keeps doing what the user meant; it shows **Own folder** afterwards a
 - Bot settings, **Workspace** → **Projects**: the list (add with the folder picker and its recent workspaces, remove,
   make default) and the [worktree mode](#worktree-mode) under it when a project is a git repository. **Own folder** is
   no longer a choice; the home path shows read-only with a copy action.
-- New thread (desktop Threads page; phones and TUI once they start threads): the folder chip lists the bot's projects
-  first, then recent, then browse.
+- New thread (desktop Threads page, and built on the phones: `NewThreadView`, `NewThread.kt`; the TUI once it starts
+  threads): the folder chip lists the bot's projects first, then recent, then browse. The phones list the bot's
+  projects and its own folder (without a bot, a folder of its own), then **Browse other folders**, the folder picker
+  with the computer's recent folders.
 - Desktop, iPhone, Android, terminal UI; user manual (`web/content/docs/bots.mdx` "Workspace", `working-folders`,
   `conversations.mdx`), and the site's mockups of bot settings.
 
@@ -314,7 +316,7 @@ user's, not the bot's dispatch. It keeps its **task record** (stop, steer, try a
 `recall_task` for the user's apps, the watchdog, the hourly look and the worktree rules are built on it) and leaves
 the **queue** and the bot's **view**.
 
-| | Today | Decided |
+| | Before | Built |
 | --- | --- | --- |
 | Where the task lives | The bot's box | Same box, same `Task`, `source: user` |
 | Counts toward `maxThreads` | Yes | **No** |
@@ -389,9 +391,9 @@ thread only; the bot's own settings don't change. The bot itself still doesn't s
 | `memory`, connectors, Composio, `workflows` | ✔ | ✔ | ✔ | ✔ |
 | `routines` + its paragraph | ✗ | ✗ | ✔ (progress note, follow-ups) | ✔ (an asked bot runs its own routine) |
 | `team` (`list_bots`, `message_bot`) | ✗ | ✗ | ✔ | ✔ (`message_bot` refused with why, as in the chat) |
-| `computer`, `manage` | ✗ | ✗ | ✗ | ✗ |
+| `computer`, `manage` | when the bot has them | when the bot has them | when the bot has them | when the bot has them |
 
-The routine and request columns are today's rules (`work.md`, "Other sources") written as a profile.
+The routine and request columns are the rules of `work.md`, "Other sources", written as a profile. The `computer` and `manage` row was ✗ for every source until threads got both, under the computer lock and the team lock ([how a thread's session begins](../features/work.md#how-a-threads-session-begins)); a bot with either still keeps its routine runs and requests in its chat (`work::boxed`).
 
 ### The tools, by name
 
@@ -400,11 +402,11 @@ Besides the agent's own tools (files, shell, web) and what the agent loads from 
 
 | Server | A thread lists | A thread doesn't list |
 | --- | --- | --- |
-| `chat` | `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_task`, `work_status`, `recall_task`, the profile and fallback tools |
+| `chat` | `ask_chat` (a thread on the bot's own task), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_task`, `work_status`, `recall_task`, the profile and fallback tools |
 | `memory` | `search_memory`, `read_memory`, `search_history`, `edit_memory` (writes the bot's memory as the thread's own turn, as today) | |
 | connectors, Composio, `workflows` | as the bot has them | |
 | `routines`, `team` | only on a routine's run or a request (table above) | otherwise |
-| `computer`, `manage` | never | |
+| `computer`, `manage` | when the bot has computer use / Manage the team | otherwise |
 
 ### The prompt, a draft
 
@@ -447,7 +449,7 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
    folder or worktree (§4) and fills a new worktree, then opens a new session with `render_thread` and the brief as
    the first message.
 3. **Working.** The thread uses the agent's tools in its folder. A choice or approval shows as a card in the bot's
-   chat (a user's thread: in the thread), and the thread waits on it, its seat lent to the next task.
+   chat (a user's thread: in the thread), and the thread waits on it, keeping its seat (until 2.55.0 it lent it to the next task).
 4. **Watched.** The bot reads it with `work_status` and `recall_task`, corrects it with `tell_task`, asks with
    `ask_task`, restarts it with `steer_task replace` or ends it with `steer_task stop`. The user can
    open the thread and write to it.
@@ -462,7 +464,7 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
   the actor's fork path in `agent/bot/session.rs` go with their tests and the `work.md` text about forks. A task
   that follows another (`after`) still goes on in that thread's session.
 - `capacity.chat_free` stays for the bot's own tasks: stopping the turn that added a task drops the task, and a
-  routine's run or a room's turn shares the actor, so a task still starts once that turn ends. A user's thread
+  routine's run in the chat shares the actor, so a task still starts once that turn ends (a room's turn no longer does: it runs in the member's group reply thread). A user's thread
   doesn't wait for it ([§6](#6-a-users-thread-leaves-the-bots-queue)).
 - The brief carries the weight: `add_task`'s `brief` description and `work::BRIEF` say the thread knows nothing of
   the chat, so the brief has the goal, what is known, the user's words that matter and what done looks like. The

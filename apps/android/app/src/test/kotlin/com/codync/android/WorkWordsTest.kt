@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.BackgroundTask
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
@@ -7,6 +8,7 @@ import com.codync.android.core.MirrorEvent
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.SourceKind
+import com.codync.android.core.StartedBy
 import com.codync.android.core.WaitKind
 import com.codync.android.core.WorkTask
 import com.codync.android.core.WorkSource
@@ -127,6 +129,8 @@ class WorkWordsTest {
         assertEquals("Read only: a routine's run", readOnlyLine(own.copy(source = WorkSource(SourceKind.Routine, "r1"))))
         assertEquals("Read only: another bot's request", readOnlyLine(own.copy(source = WorkSource(SourceKind.Request))))
         assertNull(readOnlyLine(own))
+        assertEquals("Started by Cursor (MCP)", startedByLine(own.copy(startedBy = StartedBy("Cursor")), english))
+        assertNull("the user's own thread says nothing", startedByLine(own, english))
     }
 
     @Test fun `a message to a thread shows until its transcript has it, and a refused one keeps its place and why`() {
@@ -287,5 +291,13 @@ class WorkWordsTest {
         // A working chat comes before a quiet chat whose background task works (desktop `rosterRank`, iOS `rosterLine`).
         val background = bot(work = listOf(working)).copy(id = "background")
         assertEquals(listOf("busy", "background"), sortedByStatus(listOf(background, busy)).map { it.id })
+    }
+
+    @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {
+        val one = BackgroundTask("a", "probe", "Count: two", 7)
+        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)))
+        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))))
+        val two = listOf(one, BackgroundTask("b", "Sleep", startedAt = 9))
+        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)))
     }
 }

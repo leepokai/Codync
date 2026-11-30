@@ -8,18 +8,16 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useHostTerminal } from '../../components/use-host-terminal'
 import { useStore } from '../../store/context'
 import type { Backend } from '@shared/models'
-import { market, type AuthMethod, type SetupStep } from './market-models'
+import { market, type AuthMethod } from './market-models'
 import { ScreenHeader } from './pieces'
 import { useTr } from '../../lib/use-language'
 
 /**
- * Installing or signing in to an agent, or adding Node.js, live: the command runs in a
- * terminal on the computer and this screen is that terminal (links open here).
+ * Signing in to an agent, live: the command runs in a terminal on the computer and this screen is that terminal
+ * (links open here). Installs have their own sheet (InstallSheet.tsx), since they run on without it.
  */
-export function SetupTerminalView({ backend, step, method, loginProfile, back }: {
-  /** Null only for the `node` step, which belongs to the computer. */
-  backend: Backend | null
-  step: SetupStep
+export function SetupTerminalView({ backend, method, loginProfile, back }: {
+  backend: Backend
   /** A terminal sign-in method the agent offered; null runs Codync's own command. */
   method?: AuthMethod | null
   /** The login profile a sign-in is for; none signs in the computer's own login. */
@@ -30,15 +28,14 @@ export function SetupTerminalView({ backend, step, method, loginProfile, back }:
   const tr = useTr()
   const store = useStore()
   const surface = useRef<HTMLDivElement>(null)
-  const { exitCode, error } = useHostTerminal(surface, [backend?.id, step, method?.id].join('/'), {
-    open: (client, cols, rows) => market.agentSetup(client, backend?.id ?? '', step, method?.id ?? null, cols, rows, loginProfile),
+  const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id, loginProfile].join('/'), {
+    open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
     onExit: () => void store.refreshBackends(),
   })
 
-  const name = backend?.name ?? tr('the agent')
-  const title = step === 'node' ? 'Add Node.js' : step === 'install' ? `Install ${name}` : (method?.name ?? `Sign in to ${name}`)
+  const title = method?.name ?? `Sign in to ${backend.name}`
   return (
     <SheetPage>
       <ScreenHeader title={title} onBack={back} />

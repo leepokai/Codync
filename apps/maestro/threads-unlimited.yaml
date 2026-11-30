@@ -1,0 +1,108 @@
+# Threads at once past six, on the phones: one step past 6 is Unlimited, which the host keeps (reopened Settings still
+# say Unlimited), and then the Threads heading counts against no ceiling (`n / ∞`), with no Free rows: every task added
+# starts at once, so nothing waits in the Event box. One step back is 6 again. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
+# `welcome`, whose clearState undoes that; the flow makes its own bot there with tasks.js:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: tasks.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tasks.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · .*"
+    timeout: 20000
+- tapOn: "Work · .*"
+- assertVisible: "1 / 3"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Threads at once"
+    centerElement: true
+    timeout: 60000
+# From 3, four steps up: 4, 5, 6, then Unlimited (the system stepper on iPhone names its buttons by identifier).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - repeat:
+          times: 4
+          commands:
+            - tapOn:
+                id: "Increment"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - repeat:
+          times: 4
+          commands:
+            - tapOn: "Increase"
+- assertVisible: "Unlimited"
+- scrollUntilVisible:
+    element: "Details"
+    direction: UP
+    timeout: 60000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "1 / ∞"
+    timeout: 10000
+- assertNotVisible: "Free"
+# Every task added starts: none waits in the Event box, and nothing offers to cut in.
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Write the docs|HOLD:docs"
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Fix the build|HOLD:build"
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Tidy the repo|HOLD:tidy"
+- extendedWaitUntil:
+    visible: "4 / ∞"
+    timeout: 20000
+- assertNotVisible: "Free"
+- assertNotVisible: "Event box"
+- assertNotVisible: "Cut in"
+- takeScreenshot: threads-unlimited
+# Reopened, the details' Settings still say Unlimited; one step down is 6, which Threads counts against.
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Threads at once"
+    centerElement: true
+    timeout: 60000
+- assertVisible: "Unlimited"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "Decrement"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Decrease"
+- assertNotVisible: "Unlimited"
+- scrollUntilVisible:
+    element: "Details"
+    direction: UP
+    timeout: 60000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "4 / 6"
+    timeout: 10000

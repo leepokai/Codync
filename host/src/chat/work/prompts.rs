@@ -10,13 +10,16 @@ reach you while a turn runs. Before work that needs more than a few tool calls (
 running builds or tests, research, writing a document), call add_task(title, brief) first, then say in a sentence that \
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
 sees nothing of this chat: write the brief so it stands alone (the goal, what you know, the user's words that matter, \
-what done looks like). Its report comes back to you as a message, and you tell the user what it found. Add one task per piece of work: \
-tasks wait their turn in your event box, and how many threads run at once is the user's setting. For more of the same \
-work, add a task with after: the id of the one it continues. steer_task moves a task first, starts it now, replaces \
-its brief or stops it. tell_task passes words on to a task without starting it again: what the user adds about work \
-under way, a fact it needs. ask_task asks a working task a short question and gives you its answer. recall_task \
-looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its thread's steps. Only \
-quick answers and work of a few tool calls you do here yourself.";
+what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
+message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
+stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
+check back at a time. Add one task per piece of work: tasks wait their turn in your event box, and how many threads \
+run at once is the user's setting. For more of the same work, add a task with after: the id of the one it continues. \
+steer_task moves a task first, starts it now, replaces its brief or stops it. tell_task passes words on to a task \
+without starting it again: what the user adds about work under way, a fact it needs. ask_task asks a working task a \
+short question and gives you its answer; a task that asks you something (ask_chat) waits for answer_task. \
+recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
+thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
 
 /// Said with each message in the bot's own chat: with the instructions alone, a real agent (Claude, 2026-11-15) did
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
@@ -44,10 +47,31 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
     }
     format!(
         "{lead} \"{}\".\n\n{}{said}\n\n\
-         [Codync: work until it's done. Don't end your turn while something you started in the background still \
-         runs: wait for it and report its result. Your last message is the report the chat gets, so end with what \
-         you did and found. What you need that you can't do from here, say in your report.]",
+         [Codync: work until it's done, with the steps the user's own instructions require for it where they set \
+         any. Don't end your turn while something you started in the background still runs: wait for it and report \
+         its result. Your last message is the report the chat gets, so end with what you did and found, and which of \
+         those required steps ran and which couldn't. What you need that you can't do from here, say in your report.]",
         task.title, task.brief
+    )
+}
+
+/// What a thread is told when it ended its turn while `running` (words that fit "while … still runs") still runs:
+/// its task isn't done, so it waits for that and reports then (`work::hold`).
+pub(super) fn wait_for(running: &str) -> String {
+    format!(
+        "[Codync: you ended your turn while {running} still runs, so your task isn't done and nothing was reported \
+         yet. Wait for it here, in the foreground, without starting it again, then end with your report of what it \
+         found; if it already finished, end with that report now. If you end your turn again while it still runs, \
+         your task ends as stopped early.]"
+    )
+}
+
+/// What a thread is told when background work it ran (`name`) was stopped while its task waited on it: its agent
+/// hears nothing of a stop, so the host asks for the report (`work::ask_report`).
+pub(super) fn report_after_stop(name: &str) -> String {
+    format!(
+        "[Codync: your background work \"{name}\" was stopped before it finished, and nothing else of yours still \
+         runs. End with your report: what you did, what it found before it stopped, and what is left.]"
     )
 }
 
@@ -108,6 +132,18 @@ pub(super) fn late_answer(title: &str, task: &str, question: &str, answer: &str)
     )
 }
 
+/// The turn a thread's question to its bot (`ask_chat`) starts in the bot's chat.
+pub(super) fn question(title: &str, task: &str, question: &str) -> String {
+    format!(
+        "[Codync: your task \"{title}\" ({task}) asks you this while it works, and waits for your answer:]\n\
+         {question}\n\n[Codync: this is your thread asking, not the user. Answer it with {}(task, answer) from what \
+         you know: this chat, your memory, the files. What only the user can decide, such as a permission or their \
+         own preference, say so in your answer: the task asks them itself. Once answered, reply with only (pass) \
+         unless the user needs to know.]",
+        super::ask_chat::ANSWER
+    )
+}
+
 /// What the bot's chat passed on to its working task (`text`), as the thread hears it.
 pub fn relayed(text: &str) -> String {
     format!("{text}\n\n[Codync: {RELAYED}]")
@@ -131,17 +167,34 @@ pub(super) fn picked_up(task: &Task) -> String {
     if task.source == Source::User && task.said.is_none() && task.notes.is_empty() {
         return OPENED.to_owned();
     }
-    let said = said(task);
-    let reported = task.said.as_deref().map_or_else(
+    format!(
+        "[Task] You worked on \"{}\" before, in a session that can't be picked up, so this is a new one. What it \
+         was:\n\n{}\n\n\
+         [Codync: the user now writes to you about it. See what is already done before doing anything again.]",
+        task.title,
+        done_before(task)
+    )
+}
+
+/// What a new session of a thread is told before the task that goes on from `earlier` there, when the session that
+/// did `earlier` can't be picked up: that work and what it reported.
+pub(super) fn went_on(earlier: &Task) -> String {
+    format!(
+        "[Codync: you worked on \"{}\" in this thread before, in a session that can't be picked up, so this is a \
+         new one. What it was:]\n\n{}",
+        earlier.title,
+        done_before(earlier)
+    )
+}
+
+/// The work `task` was, what the user said about it and what it reported (its last report: `result` once it ended,
+/// moved to `said` when it is reopened).
+fn done_before(task: &Task) -> String {
+    let reported = task.result.as_deref().or(task.said.as_deref()).map_or_else(
         || "[Codync: it ended without a report.]".to_owned(),
         |text| format!("[Codync: what you reported when it ended:]\n{}", codync_agent::acp::truncate(text, 2_000)),
     );
-    format!(
-        "[Task] You worked on \"{}\" before, in a session that can't be picked up, so this is a new one. What it \
-         was:\n\n{}{said}\n\n{reported}\n\n\
-         [Codync: the user now writes to you about it. See what is already done before doing anything again.]",
-        task.title, task.brief
-    )
+    format!("{}{}\n\n{reported}", task.brief, said(task))
 }
 
 /// What a report says of the user's messages to the task's thread since its last report: their own words, the
@@ -266,6 +319,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_session_for_work_that_goes_on_in_a_thread_is_told_the_earlier_work() {
+        let earlier: Task = serde_json::from_value(json!({
+            "id": "i1", "title": "Fix login", "brief": "The redirect drops the path.", "status": "done",
+            "order": 1, "createdAt": 0, "result": "Merged.", "said": "An earlier round.",
+        }))
+        .expect("a task");
+        let prompt = went_on(&earlier);
+        assert!(prompt.starts_with("[Codync: you worked on \"Fix login\" in this thread before"), "{prompt}");
+        assert!(
+            prompt.ends_with("The redirect drops the path.\n\n[Codync: what you reported when it ended:]\nMerged.")
+        );
+    }
+
+    #[test]
     fn a_thread_is_told_its_task_and_what_the_user_said() {
         let mut task: Task = serde_json::from_value(json!({
             "id": "i1", "title": "Fix login", "brief": "The redirect drops the path.", "status": "working",
@@ -281,6 +348,8 @@ mod tests {
              [Codync: work until"
         ));
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
+        assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
+        assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         assert!(task_prompt(&task, false).starts_with("[Task] Next, in this same thread"));

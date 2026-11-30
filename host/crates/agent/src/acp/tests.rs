@@ -118,6 +118,22 @@ async fn a_stopped_agent_that_exits_cleanly_does_not_hold_the_host_for_the_grace
     assert!(matches!(rx.recv().await, Some(Incoming::Closed { .. })));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    let (acp, _rx) = Acp::spawn("cat", env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
+    acp.until_session(Some(lock.clone().lock_owned().await));
+    let init = acp.send("initialize", json!({})).await.unwrap();
+    drop(init);
+    assert!(lock.try_lock().is_err(), "initialize gave the turn away");
+    let session = acp.send("session/new", json!({})).await.unwrap();
+    assert!(lock.try_lock().is_err(), "the turn went before the session was answered");
+    drop(session);
+    assert!(lock.try_lock().is_ok(), "the turn stayed after the session request");
+    acp.kill().await;
+}
+
 #[test]
 fn content_text_flattens_blocks() {
     let v = json!([
@@ -134,8 +150,10 @@ async fn an_error_keeps_the_adapters_category_only_when_it_is_an_identifier() {
     let kind = |data: Value| async move {
         let (tx, rx) = oneshot::channel();
         let _ = tx.send(Err(json!({"code": -32603, "message": "Internal error", "data": data})));
-        let e =
-            Answer { id: 0, pending: Pending::default(), rx: Some(rx) }.response().await.expect_err("an error answer");
+        let e = Answer { id: 0, pending: Pending::default(), rx: Some(rx), _turn: None }
+            .response()
+            .await
+            .expect_err("an error answer");
         e.downcast::<RpcError>().expect("an RpcError").kind
     };
     assert_eq!(kind(json!({"errorKind": "rate_limit"})).await.as_deref(), Some("rate_limit"));
@@ -316,4 +334,34 @@ fn a_stop_reason_defaults_to_end_turn_and_keeps_unknown_ones() {
     assert_eq!(StopReason::of(&json!({"stopReason": "cancelled"})), StopReason::Cancelled);
     let other = StopReason::of(&json!({"stopReason": "paused"}));
     assert_eq!((&other, other.as_str()), (&StopReason::Other("paused".into()), "paused"));
+}
+
+/// A SOCKS proxy in the environment (`socks_proxy`, as urllib names Clash's or the system's SOCKS proxy), no
+/// `no_proxy`: the variables an agent with a loopback helper fails on.
+fn socks_proxy_env() -> Vec<(String, String)> {
+    [("socks_proxy", "socks5://127.0.0.1:9"), ("ALL_PROXY", "socks5://127.0.0.1:9"), ("no_proxy", ""), ("NO_PROXY", "")]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .to_vec()
+}
+
+#[tokio::test]
+async fn an_agent_behind_a_socks_proxy_reaches_its_loopback_helper_direct() {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/loopback_agent.py");
+    let command = crate::shell::python(&script);
+    let session_new = r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}"#;
+
+    // Started as it is, the fixture fails like Antigravity did.
+    let mut plain = crate::shell::exec(&command).tokio();
+    crate::shell::apply_env(plain.as_std_mut(), &socks_proxy_env());
+    let mut child = plain.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(format!("{session_new}\n").as_bytes()).await.unwrap();
+    drop(stdin);
+    let out = String::from_utf8(child.wait_with_output().await.unwrap().stdout).unwrap();
+    assert!(out.contains("requires python-socks"), "{out}");
+
+    let (acp, _inbox) = Acp::spawn(&command, env!("CARGO_MANIFEST_DIR"), &socks_proxy_env()).unwrap();
+    let session = acp.request("session/new", json!({})).await;
+    acp.kill().await;
+    assert_eq!(session.unwrap()["sessionId"], "s1");
 }

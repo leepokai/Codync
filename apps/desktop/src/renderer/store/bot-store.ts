@@ -15,9 +15,10 @@ import {
   type SharedFile,
   type Usage,
 } from '@shared/models'
+import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
@@ -67,9 +68,19 @@ export class BotStore extends BotSync {
   override retire() { this.fileDownloads.retire(); super.retire() }
 
   private outgoingFiles = new Map<string, OutgoingFile[]>()
+  /** Each task's last model save, which its next one waits for. */
+  private readonly threadModelSaves = new Map<string, Promise<boolean>>()
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
+
+  /** A new MCP app's command, with the token shown only once: kept here, so leaving Computers while it's made never loses it. */
+  mcpCommand: string | null = null
+
+  setMcpCommand(command: string | null) {
+    this.mcpCommand = command
+    this.changed()
+  }
 
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
     const trimmed = text.trim()
@@ -265,6 +276,11 @@ export class BotStore extends BotSync {
     return this.hello?.threadPlace === true
   }
 
+  /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
+  get unlimitedThreads() {
+    return this.hello?.unlimitedThreads === true
+  }
+
   /** Bots have shared folders here, linked into each new worktree of a project. */
   get fillsWorktrees() {
     return this.hello?.worktreeFill === true
@@ -273,6 +289,11 @@ export class BotStore extends BotSync {
   /** A thread without a bot sent no folder gets one of its own here (an older host: the home folder). */
   get givesThreadsOwnFolders() {
     return this.hello?.threadFolders === true
+  }
+
+  /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
+  get switchesThreadModels() {
+    return this.hello?.threadModel === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -636,6 +657,21 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
+  /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
+   *  after the current turn, keeping the conversation. One task's saves reach the host one at a time, in order. */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel): Promise<boolean> {
+    const save = (this.threadModelSaves.get(taskId) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model })))
+    this.threadModelSaves.set(taskId, save)
+    void save.then(() => { if (this.threadModelSaves.get(taskId) === save) this.threadModelSaves.delete(taskId) })
+    return save
+  }
+
+  /** Whether a model save of the task is still on its way. */
+  savingThreadModel(taskId: string) {
+    return this.threadModelSaves.has(taskId)
+  }
+
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
@@ -686,6 +722,10 @@ export class BotStore extends BotSync {
     if (!this.hello) return
     this.hello = { ...this.hello, backends }
     this.changed()
+  }
+
+  protected override setupFinished() {
+    void this.refreshBackends()
   }
 
   async refreshBackends() {
@@ -769,6 +809,15 @@ export class BotStore extends BotSync {
       for (const e of older) this.upsert(e)
       this.changed()
     } catch {}
+  }
+
+  /** Asks the host to look a shown thread's pull request up again: it comes in the bot's `work[].pr` and in the
+   * answer, which an older thread (past `work`) shows. Undefined when there is no answer: offline, or a host from
+   * before pull requests, which doesn't know the call. */
+  async refreshThreadPr(botId: string, threadId: string): Promise<PullRequest | null | undefined> {
+    if (this.retired || this.isOffline) return undefined
+    const answer = await this.withLink((c) => c.call<{ pr?: unknown }>('refreshThreadPr', { botId, threadId })).catch(() => undefined)
+    return answer && normalizePullRequest(answer.pr)
   }
 
   /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded

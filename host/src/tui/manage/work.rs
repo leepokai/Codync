@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Confirm, ConfirmAct, Focus, Overlay, Sections, WorkStatus, WorkTask, can_cut_in,
+    After, App, Background, Confirm, ConfirmAct, Focus, Overlay, Sections, Threads, WorkStatus, WorkTask, can_cut_in,
     threads_at_once,
 };
 use super::super::l10n::tr;
@@ -55,17 +55,19 @@ pub struct DetailSection<'a> {
 impl DetailsPage {
     /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Event
     /// box, Later, Routines (always: it says when there are none), Recent.
-    pub fn sections<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<u8>) -> Vec<DetailSection<'a>> {
+    pub fn sections<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Vec<DetailSection<'a>> {
         let Sections { threads, waiting, recent } = Sections::of(work);
         let (running, waits, most) = (threads.len(), waiting.len(), threads_at_once(max_threads));
-        // A thread waiting on the user takes no seat.
+        // As the host says: a thread the user started takes no seat.
         let taken = work.iter().filter(|i| i.takes_seat()).count();
         let section = |title, count, rows| DetailSection { title, count, rows, free: 0 };
         let mut out = vec![];
         if running + waits > 0 {
             let rows = threads.into_iter().map(DetailRow::Thread).collect();
-            let free = most.saturating_sub(taken);
-            out.push(DetailSection { title: "Threads", count: format!("{taken} / {most}"), rows, free });
+            // No ceiling: no Free rows, and `2 / ∞`.
+            let free = most.map_or(0, |most| most.saturating_sub(taken));
+            let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
+            out.push(DetailSection { title: "Threads", count: format!("{taken} / {of}"), rows, free });
         }
         if waits > 0 {
             let rows = waiting.into_iter().enumerate().map(|(i, task)| DetailRow::Waiting(i + 1, task)).collect();
@@ -85,18 +87,23 @@ impl DetailsPage {
     }
 
     /// Every row the cursor moves over, top to bottom.
-    pub fn rows<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<u8>) -> Vec<DetailRow<'a>> {
+    pub fn rows<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Vec<DetailRow<'a>> {
         self.sections(work, max_threads).into_iter().flat_map(|s| s.rows).collect()
     }
 
     /// The row the cursor is on.
-    pub fn picked<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<u8>) -> Option<DetailRow<'a>> {
+    pub fn picked<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Option<DetailRow<'a>> {
         self.rows(work, max_threads).into_iter().nth(self.cursor)
     }
 
     /// Rows come and go with no key pressed: the cursor stays on the row `picked` (an id) while it is there, else
     /// where it was, on a row that exists.
-    pub(in crate::tui) fn keep_cursor(&mut self, picked: Option<&str>, work: &[WorkTask], max_threads: Option<u8>) {
+    pub(in crate::tui) fn keep_cursor(
+        &mut self,
+        picked: Option<&str>,
+        work: &[WorkTask],
+        max_threads: Option<Threads>,
+    ) {
         let rows = self.rows(work, max_threads);
         let kept = picked.and_then(|id| rows.iter().position(|row| row.id() == id));
         self.cursor = kept.unwrap_or(self.cursor).min(rows.len().saturating_sub(1));
@@ -187,12 +194,12 @@ fn cut_in_body(bot: &str, task: &str, instead_of: Option<&str>) -> Value {
 
 impl App {
     /// `bot`'s box and the most agents it runs at once.
-    pub(in crate::tui) fn box_of(&self, bot: &str) -> (&[WorkTask], Option<u8>) {
+    pub(in crate::tui) fn box_of(&self, bot: &str) -> (&[WorkTask], Option<Threads>) {
         self.bots.get(bot).map_or((&[], None), |b| (&b.work, b.max_threads))
     }
 
     /// A bot's box changed: the cursor of its open Details page stays on its row.
-    pub(in crate::tui) fn keep_details_cursor(&mut self, bot: &str, before: (&[WorkTask], Option<u8>)) {
+    pub(in crate::tui) fn keep_details_cursor(&mut self, bot: &str, before: (&[WorkTask], Option<Threads>)) {
         let Some(b) = self.bots.get(bot) else { return };
         for o in &mut self.overlays {
             if let Overlay::Details(l) = o
@@ -393,8 +400,17 @@ pub(in crate::tui) mod tests {
             ],
             "what needs you first; no maxThreads from the host counts 3"
         );
-        assert_eq!(listed(Some(5))[0], "Threads [3 / 5] n w1 w2 +2", "a free row per thread not in use");
-        assert_eq!(listed(Some(1))[0], "Threads [3 / 1] n w1 w2 +0", "right after the ceiling was lowered");
+        assert_eq!(
+            listed(Some(Threads::AtMost(5)))[0],
+            "Threads [3 / 5] n w1 w2 +2",
+            "a free row per thread not in use"
+        );
+        assert_eq!(
+            listed(Some(Threads::AtMost(1)))[0],
+            "Threads [3 / 1] n w1 w2 +0",
+            "right after the ceiling was lowered"
+        );
+        assert_eq!(listed(Some(Threads::Unlimited))[0], "Threads [3 / ∞] n w1 w2 +0", "no ceiling: no free rows");
 
         // An idle bot has no row of free threads, and nothing of the box.
         bot_with(&mut app, &[("ok", "done")]);
@@ -410,19 +426,23 @@ pub(in crate::tui) mod tests {
     }
 
     #[test]
-    fn a_thread_waiting_on_the_user_gives_its_seat_up() {
+    fn the_seats_in_use_are_what_the_host_says() {
         let page = DetailsPage::default();
         let task = |id: &str, status: &str, seat: Option<bool>| json!({"id": id, "title": "Fix login", "status": status, "thread": format!("thread-{id}"), "seat": seat});
-        let work = WorkTask::list(&json!([
-            task("w", "working", Some(true)),
-            task("n", "needsYou", Some(false)),
-            task("q", "waiting", None)
-        ]));
-        let threads = |work: &[WorkTask]| {
-            let sections = page.sections(work, Some(2));
-            (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(2)))
+        let box_of = |asking: bool| {
+            WorkTask::list(&json!([
+                task("w", "working", Some(true)),
+                task("n", "needsYou", Some(asking)),
+                task("q", "waiting", None)
+            ]))
         };
-        assert_eq!(threads(&work), ("1 / 2".into(), 1, false), "a free seat: nothing has to give way");
+        let threads = |work: &[WorkTask]| {
+            let sections = page.sections(work, Some(Threads::AtMost(2)));
+            (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(Threads::AtMost(2))))
+        };
+        assert_eq!(threads(&box_of(true)), ("2 / 2".into(), 0, true), "the asking thread keeps its seat");
+        let work = box_of(false);
+        assert_eq!(threads(&work), ("1 / 2".into(), 1, false), "an older host lent it: a free seat, nothing gives way");
         let older: Vec<WorkTask> = work.into_iter().map(|i| WorkTask { seat: None, ..i }).collect();
         assert_eq!(threads(&older), ("2 / 2".into(), 0, true), "an older host's: every live task takes one");
     }

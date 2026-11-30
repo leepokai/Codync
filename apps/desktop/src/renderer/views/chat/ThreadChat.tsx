@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, isLive, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, startedByLine, isLive, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
@@ -24,17 +24,21 @@ import { CONVERSATION_MIN } from './side-panel-width'
 import { SideChat } from './ChatView'
 import { DetailsPanel } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
+import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
 import { PanelBarButtons } from './PanelBarButtons'
 import { closeTerminal } from './TerminalTab'
 import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { RequestRun } from './PermissionCard'
+import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
 import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
+import { PullChip } from './PullChip'
+import { useThreadPr } from './use-thread-pr'
 import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
 import './chat.css'
 import './composer.css'
@@ -50,7 +54,7 @@ const NEW_PANE: Pane = { tabs: [], shown: null }
 /**
  * A thread as the window shows it, in the chat's own form: its messages as the chat's bubbles, what its task put in
  * the bot's chat (a card to answer, a file, an artifact) as the chat's own rows, the working line with the turn's
- * steps, and the chat's message box, which writes to the thread, with the agent it runs on and where it works in the box's
+ * steps, what its agent runs in the background in a capsule over the box, and the chat's message box, which writes to the thread, with the agent it runs on and where it works in the box's
  * row. Its title, status and the panel's toggle are in the window's bar (as a tab of a bot's panel, with no bar, the
  * status sits on top and the tab names it); the panel beside it is its bot's own (Details, Computer, Library, Memory, Settings, Browser, Terminal in the thread's
  * folder, Side chat with the bot, its other threads), a thread without a bot's a Browser and a Terminal; what the panel shows in the chat opens the bot's chat; where it works sits over the box. A routine's run or another bot's request says it is read only.
@@ -62,6 +66,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
+  const pr = useThreadPr(bot, task)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
@@ -130,6 +135,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <WorkDot mark={WORK_MARK[task.status]} />
       <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
+      {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
+      {pr ? <PullChip pr={pr} /> : null}
     </HStack>
   )
   return (
@@ -172,6 +179,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           <div className="composer-fade" />
           {artifactId ? null : (
             <>
+              <BackgroundCapsule task={task} />
               {task.talk ? (
                 <Composer
                   botId={bot.id}
@@ -183,12 +191,9 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                     files: task.talkFiles,
                     send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
                     stop: () => setStopping(true),
-                    // The agent it runs on, then where it works; the bot's own folder goes without saying, as in the list.
+                    // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
                     controls: <>
-                      <span className="thread-option static" title={tr('Agent')}>
-                        <AgentIcon registry={store.agentRegistry(agent)} size={14} />
-                        <Text size="caption" truncate>{store.backendName(agent)}</Text>
-                      </span>
+                      <ThreadRunOptions botId={bot.id} task={task} agent={agent} />
                       {ownFolder ? null : <WhereCopy task={task} />}
                     </>,
                   }}

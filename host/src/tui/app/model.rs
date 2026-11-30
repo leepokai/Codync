@@ -37,6 +37,12 @@ pub enum After {
     Hello,
     /// `track`: fire and forget; analytics never surfaces an error.
     Tracked,
+    /// `refreshThreadPr` answered for thread `thread`, asked while its task's `pr` was `asked`. An error says
+    /// nothing.
+    ThreadPr {
+        thread: String,
+        asked: Option<crate::chat::work::pull::Pull>,
+    },
     Analytics,
     AutoOrder,
     ThreadKeep,
@@ -60,6 +66,8 @@ pub enum After {
     Sheet(Reply),
     /// The network sheet's calls.
     Network(super::super::manage::NetReply),
+    /// The MCP access sheet's calls.
+    Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
 }

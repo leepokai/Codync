@@ -1,6 +1,11 @@
 package com.codync.android
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.net.Uri
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
@@ -70,10 +75,11 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
     }
 }
 
+/** [focusOnReady]: it takes the keys once loaded (a sign-in); an install's log, folded at first, doesn't. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable internal fun TerminalSurface(modifier: Modifier, ready: (TerminalRenderer) -> Unit,
     input: (ByteArray) -> Unit, resized: (Int, Int) -> Unit, failure: () -> Unit,
-    openLink: (Uri) -> Unit = {}, copy: (String) -> Unit = {}, created: (TerminalRenderer) -> Unit = {}) {
+    openLink: (Uri) -> Unit = {}, copy: (String) -> Unit = {}, created: (TerminalRenderer) -> Unit = {}, focusOnReady: Boolean = true) {
     val context = LocalContext.current
     val accessibility = context.getSystemService(AccessibilityManager::class.java)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -106,7 +112,7 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
         fun main(block: () -> Unit) { view.post { if (!closed.get()) block() } }
         val bridge = object {
             @JavascriptInterface fun screenReaderEnabled(): Boolean = screenReader.get()
-            @JavascriptInterface fun ready() = main { renderer.focus(); onReady(renderer) }
+            @JavascriptInterface fun ready() = main { if (focusOnReady) renderer.focus(); onReady(renderer) }
             @JavascriptInterface fun failed() = main { onFailure() }
             @JavascriptInterface fun resized(cols: Int, rows: Int) = main { if (cols in 20..500 && rows in 4..500) onResize(cols, rows) }
             @JavascriptInterface fun written(id: Int) = main { renderer.written(id) }
@@ -175,4 +181,11 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
         }
     }
     AndroidView(factory = { view }, modifier = modifier)
+}
+
+/** Copies terminal output [text], which can hold a sign-in code or a key, with the clipboard's preview of it hidden. */
+internal fun ClipboardManager.setSensitiveText(label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text)
+    if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    setPrimaryClip(clip)
 }

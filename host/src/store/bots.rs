@@ -104,6 +104,13 @@ impl Store {
         Ok(rev)
     }
 
+    /// Removes the row of bot `id`, deleted already, for good: a bot that comes back under the same id (a group reply
+    /// thread, `chat::group::thread`) is saved anew.
+    pub fn purge_bot(&self, id: &str) -> Result<()> {
+        self.db.locked().execute("DELETE FROM bots WHERE id = ?1 AND deleted = 1", [id])?;
+        Ok(())
+    }
+
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
         let c = self.db.locked();
         let rev = next_rev(&c)?;
@@ -264,7 +271,7 @@ mod tests {
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
-            max_threads: 3,
+            max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             created_at: 0,
         };

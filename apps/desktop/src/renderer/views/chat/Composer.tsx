@@ -129,7 +129,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
 
   const slash = slashQuery(draft)
   // Fast mode is the bot's own, set from its chat.
-  const commands = slash === null ? [] : slashCommands(bot, slash, plugins.installedSkills, members).filter((c) => !thread || c.action.kind !== 'fast')
+  const commands = slash === null ? [] : slashCommands(bot, slash, plugins.installedSkills, members, store.hostVersion?.version).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -144,6 +144,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         }
         setDraft('')
         break
+      case 'side':
+        setDraft('/side ')
+        break
       case 'skill':
         setDraft(`/${command.action.id} `)
         break
@@ -156,7 +159,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const commandMenu = useComposerMenu(draft, commands, run, returnRuns)
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, members)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, members, store.hostVersion?.version)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)

@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
         "bot" -> painterResource(R.drawable.bot)
         "workflow" -> painterResource(R.drawable.workflow)
         "github.logo" -> painterResource(R.drawable.github_logo)
+        "pull.open" -> painterResource(R.drawable.pull_open)
+        "pull.draft" -> painterResource(R.drawable.pull_draft)
+        "pull.merged" -> painterResource(R.drawable.pull_merged)
+        "pull.closed" -> painterResource(R.drawable.pull_closed)
         else -> painterResource(symbolRes(name) ?: R.drawable.sf_circle_dotted)
     }
     val described = if (contentDescription == null) modifier.clearAndSetSemantics {}

@@ -91,11 +91,16 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
         let task: Task = serde_json::from_str(&data)?;
-        if let Some(thread) = &task.thread {
+        let thread = task.thread.clone();
+        if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
         }
         hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
+        // As its bot is now: no change of the bot's reached it while it was parked.
+        if let Some(thread) = &thread {
+            super::follow_now(hub, bot, tasks, thread);
+        }
         Ok(())
     })
 }
@@ -111,6 +116,11 @@ fn read(data: &str) -> Option<Task> {
 pub(super) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
     let row = store.bot(id).ok().flatten().filter(|r| !r.deleted).map(|r| r.config);
     row.or_else(|| store.parked_thread(id).ok().flatten()).filter(|c| c.thread_of.as_deref() == Some(bot))
+}
+
+/// `bot`'s archived task `id`.
+pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    read(&store.archived_task(bot, id).ok().flatten()?)
 }
 
 /// The archived task `thread` worked last, of `bot`'s.
@@ -194,8 +204,14 @@ fn delete_old(hub: &Hub) -> bool {
 /// the first page), newest first, [`PAGE`] at a time but never splitting the ones that ended at once; the wire carries
 /// only the last day's. Each is its bot's `work` row with `botId`.
 pub fn older(hub: &Hub, only: Option<&str>, before: Option<i64>) -> Result<Value> {
-    let first = before.is_none();
-    let before = before.unwrap_or(i64::MAX);
+    let (threads, more) = older_page(hub, only, before.unwrap_or(i64::MAX))?;
+    let properties = json!({"count": threads.len(), "more": more, "first": before.is_none()});
+    analytics::capture(hub, Event::OlderThreadsListed, properties.as_object().cloned().unwrap_or_default());
+    Ok(json!({"threads": threads, "more": more}))
+}
+
+/// [`older`]'s page, newest first, and whether more come after it.
+pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Value>, bool)> {
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);
     let mut found: Vec<(String, Task)> = tasks::bots(&hub.store)
         .into_iter()
@@ -229,21 +245,21 @@ pub fn older(hub: &Hub, only: Option<&str>, before: Option<i64>) -> Result<Value
     } else {
         found.truncate(PAGE);
     }
-    let count = found.len();
     let threads: Vec<Value> = found
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let runs_on = thread.as_ref().map(|c| tasks::agent_of(&hub.store, c));
+            let (runs_on, model) = thread.as_ref().map(|c| tasks::runs(&hub.store, c)).unzip();
             let status = task.status;
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            if let Some(on) = model.flatten() {
+                tasks::put_model(&mut row, on);
+            }
             row["botId"] = bot.into();
             row
         })
         .collect();
-    let properties = json!({"count": count, "more": more, "first": first});
-    analytics::capture(hub, Event::OlderThreadsListed, properties.as_object().cloned().unwrap_or_default());
-    Ok(json!({"threads": threads, "more": more}))
+    Ok((threads, more))
 }
 
 /// Every box's tasks that ended over a week ago go to the archive, then what the user keeps no longer goes; once a
@@ -286,7 +302,7 @@ pub(super) fn move_old_past(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::{EntryKind, Lane};
+    use crate::store::{EntryKind, Lane, Permission};
 
     const THREAD: &str = "thread-old";
 
@@ -343,6 +359,26 @@ mod tests {
             older(&hub, None, None).expect("a page")["threads"].as_array().is_some_and(|t| t.len() == 1),
             "listed once"
         );
+    }
+
+    #[test]
+    fn a_thread_back_from_the_archive_is_approved_as_its_bot_is_now() {
+        let approvals = |setup: Value| {
+            let hub = ended_thread(10);
+            let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+            box_[0]["setup"] = setup;
+            hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+            super::super::age(&hub, "b1");
+            let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+            hub.store.save_bot(&bypass).expect("saved");
+            super::super::bot_changed(&hub, &bypass);
+            bring_back(&hub, "b1", "t1").expect("back");
+            let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
+            (row.permission, row.mode)
+        };
+        assert_eq!(approvals(json!({})), (Permission::Ask, Some("bypassPermissions".into())), "a change while parked");
+        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
+        assert_eq!(approvals(own), (Permission::Auto, Some("plan".into())), "the user's own approvals stay");
     }
 
     #[tokio::test]

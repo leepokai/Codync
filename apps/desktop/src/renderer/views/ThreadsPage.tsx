@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
-import { agentOf, taskLine, threadSections, type WorkTask } from '@shared/work'
+import { agentOf, NO_BOT_GROUP, OWN_FOLDER_GROUP, taskLine, threadSections, type WorkTask } from '@shared/work'
 import { AgentIcon } from '../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../components/Avatar'
 import { IconButton } from '../components/Controls'
@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon'
 import { Text } from '../components/Text'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
-import { useScreenViewed } from '../store/analytics'
+import { openLink, useScreenViewed } from '../store/analytics'
 import { refKey, sameRef, type BotRef, type RosterItem } from '../store/app-model'
 import { StoreContext, useStore } from '../store/context'
 import { relativeTime } from './chat/chat-items'
@@ -17,6 +17,7 @@ import { CutInDialog, StopWorkDialog, WORK_MARK, WorkDot } from './chat/WorkDial
 import { threadMenuItems } from './thread-menu'
 import { ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
+import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
 import './computer-roster.css'
 import './threads-page.css'
@@ -75,6 +76,7 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
           retry: () => of.store.retryWork(of.bot.id, task.id),
           drop: () => of.store.dropWork(of.bot.id, task.id),
           copy: (text) => window.codync.app.copy(text),
+          openLink: (url) => openLink(url, 'pull_request'),
         })}
       />
     </StoreContext.Provider>
@@ -98,18 +100,22 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
               const isFolded = folded.includes(group.key)
               const of = group.rows[0]!.of
               // The box of threads without a bot is no bot: its group says so.
-              const title = of.bot.plain && group.kind === 'bot' ? tr('No bot') : group.title
+              const plain = group.key === NO_BOT_GROUP
+              const title = plain || group.key === OWN_FOLDER_GROUP ? tr(group.title) : group.title
+              // Its `+` starts a thread with its bot; the No bot group's, which spans computers, with no bot on the first that can.
+              const plainOn = plain ? plainStores(roster)[0] : undefined
+              const starter = group.kind !== 'bot' ? undefined : plain ? plainOn && { computerId: plainOn.ref.computerId, botId: '' } : threadBots([of])[0]?.ref
               // Folded, its heading still says that something in it went wrong or works.
               const loud = isFolded ? (group.rows.find((r) => r.task.status === 'failed') ?? group.rows.find((r) => r.task.status === 'working')) : undefined
               return (
                 <div key={group.key} className="thread-group" role="group" aria-label={title}>
                   <ListSectionHeading
-                    leading={group.kind === 'bot' ? (of.bot.plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
+                    leading={group.kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
                     title={title}
                     mark={loud ? <StatusMark status={loud.task.status} /> : null}
                     folded={isFolded}
                     onFold={() => setFolded(toggled(folded, group.key))}
-                    add={group.kind === 'bot' && (threadBots([of]).length || plainStores([of]).length) ? { title: 'New thread', action: () => start(of.ref) } : null}
+                    add={starter ? { title: 'New thread', action: () => start(starter) } : null}
                   />
                   <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
                     {/* A routine's runs are told apart by when they started. */}
@@ -159,8 +165,8 @@ function StatusMark({ status }: { status: WorkTask['status'] }) {
   return status === 'done' ? null : <WorkDot mark={WORK_MARK[status]} />
 }
 
-/** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started) and its mark, whose place a `…` takes while the
- * row is hovered; the `…` and a right-click open its menu. */
+/** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started), its pull request
+ * (a click opens it) and its mark, whose place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
 function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: string; task: WorkTask; agent: string | null; label: string; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
   const tr = useTr()
   const store = useStore()
@@ -173,6 +179,7 @@ function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: 
       <Open className={`thread-row ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         <Text tone="text" truncate grow>{label}</Text>
+        {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><StatusMark status={task.status} /></span>
       </Open>
       <IconButton

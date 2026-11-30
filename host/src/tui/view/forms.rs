@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, tilde};
+use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
 use super::super::l10n::tr;
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
@@ -272,13 +272,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut x = vx;
                 for (j, o) in offered.iter().enumerate() {
                     let picked = f.model_options().and_then(|p| p.get(&o.id));
-                    let chosen = picked.or(o.default.as_ref());
-                    let name = chosen
-                        .map(|v| o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str()));
-                    let value = match (picked, name) {
-                        (None, Some(name)) => format!("default · {name}"),
-                        (_, Some(name)) => name.to_owned(),
-                        _ => "default".to_owned(),
+                    let value = if o.reasoning && !o.values.is_empty() {
+                        // The effort names the level in use, never "default".
+                        o.values[o.shown_level(picked.map(String::as_str))].1.clone()
+                    } else {
+                        let chosen = picked.or(o.default.as_ref());
+                        let name = chosen.map(|v| {
+                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
+                        });
+                        match (picked, name) {
+                            (None, Some(name)) => format!("default · {name}"),
+                            (_, Some(name)) => name.to_owned(),
+                            _ => "default".to_owned(),
+                        }
                     };
                     let item = format!("{} ‹{value}›", o.name);
                     let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
@@ -444,7 +450,11 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 }
             }
             Field::MaxThreads => {
-                let n = f.max_threads.unwrap_or_default();
+                let n = match f.max_threads {
+                    Some(Threads::AtMost(n)) => n.to_string(),
+                    Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
+                    None => String::new(),
+                };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
             }
             Field::ThreadWorktrees => {

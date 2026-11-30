@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { agentOf, threadSections, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus } from './work.ts'
+import { threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
-  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, ...change,
+  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, ...change,
 })
 const ids = (tasks: WorkTask[]) => tasks.map((t) => t.id)
 
@@ -26,11 +27,28 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
   ]
   const work = normalizeBot({ id: 'b', work: raw as WorkTask[] }).work
   assert.deepEqual(work, [
-    { id: 'i1', title: 'Audit', status: 'needsYou', activity: 'Reading', thread: 'thread-1', wait: null, cutIn: true, createdAt: 3, startedAt: 5, endedAt: null, result: '', source: null, worktree: null, folder: null, talk: false, agent: null, talkFiles: false, seat: null, runsOn: 'codex' },
-    { id: 'i2', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 2 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null },
-    { id: 'i3', title: '', status: 'waiting', activity: '', thread: null, wait: null, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null },
-    { id: 'i4', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 1 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null },
+    { id: 'i1', title: 'Audit', status: 'needsYou', activity: 'Reading', thread: 'thread-1', wait: null, cutIn: true, createdAt: 3, startedAt: 5, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: 'codex', background: [], pr: null },
+    { id: 'i2', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 2 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
+    { id: 'i3', title: '', status: 'waiting', activity: '', thread: null, wait: null, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
+    { id: 'i4', title: '', status: 'waiting', activity: '', thread: null, wait: { kind: 'behind', ahead: 1 }, cutIn: false, createdAt: 0, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null },
   ], 'a status this app does not know, or none, leaves the task out; a reason it does not know reads as none')
+})
+
+test("a thread's background work reads as the host sends it, and its capsule says what runs", () => {
+  const [read] = normalizeWork([{ id: 't', status: 'working', background: [
+    { id: 'w1', kind: 'workflow', name: 'after-change', activity: 'Review: diff', startedAt: 7 },
+    { id: 'b1', kind: 'future', name: 'npm test', startedAt: 9 },
+    { name: 'no id' },
+  ] }])
+  assert.deepEqual(read!.background, [
+    { id: 'w1', name: 'after-change', activity: 'Review: diff', startedAt: 7 },
+    { id: 'b1', name: 'npm test', activity: null, startedAt: 9 },
+  ], 'what it can do nothing with is left out')
+  assert.deepEqual(normalizeWork([{ id: 'o', status: 'working' }])[0]!.background, [], 'an older host says nothing')
+  assert.equal(backgroundLabel(task('a')), null)
+  const one = task('a', 'working', { background: [read!.background[0]!] })
+  assert.deepEqual(backgroundLabel(one), { text: 'after-change · Review: diff', since: 7 })
+  assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'after-change, npm test', since: 7 })
 })
 
 test('the most threads at once is a whole number from 1 to 6', () => {
@@ -39,6 +57,22 @@ test('the most threads at once is a whole number from 1 to 6', () => {
   assert.equal(normalizeBot({ id: 'b', maxThreads: 9 }).maxThreads, 6)
   assert.equal(normalizeBot({ id: 'b', maxThreads: '3' as unknown as number }).maxThreads, null)
   assert.equal(draftOf(normalizeBot({ id: 'b', maxThreads: 4 })).maxThreads, 4, 'the settings form edits it')
+})
+
+test('a bot with no ceiling reads null as unlimited, never as a host without the box, and saves it as null', () => {
+  const unlimited = normalizeBot({ id: 'b', maxThreads: null })
+  assert.equal(unlimited.maxThreads, 'unlimited')
+  assert.equal(JSON.parse(JSON.stringify(draftOf(unlimited))).maxThreads, null, 'sent back as null, not dropped')
+  assert.deepEqual([threadsStep(null), threadsStep(6), threadsOfStep(UNLIMITED_STEP), threadsOfStep(6)], [UNLIMITED_STEP, 6, null, 6], 'Unlimited is the step past six')
+  const busy = [task('a'), task('b'), task('c'), task('d'), task('q', 'waiting')]
+  assert.deepEqual([workSections(busy, 'unlimited').atOnce, workSections(busy, 'unlimited').free], [null, 0], '4 / ∞, no Free rows')
+  assert.equal(canCutIn(busy, 'unlimited'), false, 'never full')
+  // The cache keeps bots in the host's shape: each reads back as it was saved.
+  for (const raw of [{ id: 'b', maxThreads: null }, { id: 'b', maxThreads: 4 }, { id: 'b' }]) {
+    const bot = normalizeBot(raw)
+    const cached = JSON.parse(JSON.stringify({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads) }))
+    assert.equal(normalizeBot(cached).maxThreads, bot.maxThreads, 'a cache round trip')
+  }
 })
 
 test('the capsule shows only while a task is live or waiting', () => {
@@ -155,7 +189,13 @@ test('the timeline groups tasks into Threads, the Event box and Recent, each in 
   assert.deepEqual(workSections([], null), { threads: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
 })
 
-test('a thread waiting on the user gives its seat up, as the host says', () => {
+test('the seats in use are what the host says', () => {
+  // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+  const now = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: true }), task('q1', 'waiting', { seat: false })]
+  const full = workSections(now, 2)
+  assert.deepEqual([full.threads.length, full.inUse, full.free], [2, 2, 0], '2 / 2, no Free row')
+  assert.equal(canCutIn(now, 2), true)
+  // An older host that lent the asking thread's seat says so, and is believed.
   const work = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: false }), task('q1', 'waiting', { seat: false })]
   const sections = workSections(work, 2)
   assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [2, 1, 1], '1 / 2: the one asking the user holds no seat')
@@ -210,6 +250,20 @@ test('the Threads page puts what needs the user on top, groups the rest as chose
   const computers = threadSections(roster, 'computer', (of) => of.ref, (of) => (of.ref === 'ops' ? 'Mini' : 'Mac'))
   assert.deepEqual(computers.groups.map((g) => `${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['Mac=bca', 'Mini=gfe'])
   assert.equal(threadSections(roster.slice(0, 1), 'folder', (of) => of.ref).working, 0, 'the rail shows no count')
+  // Threads without a bot each in the folder Codync made for it: one "Own folder" group, not one per folder.
+  const alone = [{ ref: 'box', bot: { name: 'Agents', cwd: '/home', work: [
+    at('x', 'done', 1, { folder: '/home/.codync/threads/1', ownFolder: true }),
+    at('y', 'done', 2, { folder: '/home/.codync/threads/2', ownFolder: true }),
+    at('z', 'done', 3, { folder: '/w/site' }),
+  ] } }]
+  assert.deepEqual(threadSections(alone, 'folder', (of) => of.ref).groups.map((g) => `${g.key}=${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['folder:/w/site=site=z', 'folder:own=Own folder=yx'])
+  // By bot: every computer's threads without a bot in one "No bot" group, newest first, where the first box comes.
+  const boxes = [
+    roster[1]!,
+    { ref: 'mac/box', bot: { name: 'Agents', cwd: '/home', plain: true, work: [at('m1', 'done', 1), at('m2', 'working', 8)] } },
+    { ref: 'mini/box', bot: { name: 'Agents', cwd: '/home', plain: true, work: [at('n1', 'done', 3)] } },
+  ]
+  assert.deepEqual(threadSections(boxes, 'bot', (of) => of.ref).groups.map((g) => `${g.key}=${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['bot:code=Code=bca', `${NO_BOT_GROUP}=No bot=m2n1m1`])
   // Sorted beside the grouping: working rows first inside each group, the rest newest first.
   const sorted = threadSections(roster, 'bot', (of) => of.ref, undefined, { status: true })
   assert.deepEqual(sorted.groups.map((g) => ids(g.rows.map((r) => r.task)).join('')), ['bca', 'gfe'])
@@ -351,6 +405,18 @@ test('a task says where its thread works: its branch in a worktree, else its fol
   assert.deepEqual(whereLine(task('a', 'working', { folder: '/srv/app' }), ''), { kind: 'folder', text: '/srv/app' }, 'a computer that names no home')
   assert.deepEqual(whereLine(task('a', 'working', { folder: 'C:\\Users\\u\\code\\app' }), 'C:\\Users\\u'), { kind: 'folder', text: '~\\code\\app' })
   assert.deepEqual(whereLine(task('a', 'working', { folder: `${worktree.path}/web`, worktree }), '/Users/u'), { kind: 'branch', text: 'codync/fix-login' })
+  const own = normalizeWork([{ id: 'a', status: 'working', folder: '/Users/u/.codync/threads/1', ownFolder: true }])[0]!
+  assert.deepEqual(whereLine(own, '/Users/u'), { kind: 'own', text: 'Own folder' }, 'the folder Codync made, not its path')
+  assert.equal(wherePath(own), '/Users/u/.codync/threads/1', 'its path is still what the line copies')
+  assert.equal(normalizeWork([{ id: 'a', status: 'working', folder: '/x' }])[0]!.ownFolder, false, 'an older host')
+  const [chosen, plain, older] = normalizeWork([
+    { id: 'm', status: 'working', model: { id: 'gpt-5', options: { effort: 'high', bad: 3 } }, loginProfile: 'work' },
+    { id: 'd', status: 'waiting', model: { id: null, options: {} }, loginProfile: '' },
+    { id: 'o', status: 'working' },
+  ])
+  assert.deepEqual([chosen!.model, chosen!.loginProfile], [{ id: 'gpt-5', options: { effort: 'high' } }, 'work'], 'a setting that is not text is left out')
+  assert.deepEqual([plain!.model, plain!.loginProfile], [{ id: null, options: {} }, undefined], "the agent's default model, on its default login")
+  assert.ok(!('model' in older!) && !('loginProfile' in older!), 'a host before threadModel names neither')
   // What the line copies is the thread's own folder, which is inside the worktree.
   assert.equal(wherePath(task('a', 'working', { folder: `${worktree.path}/web`, worktree })), `${worktree.path}/web`)
   assert.equal(wherePath(task('a', 'working', { worktree })), worktree.path, 'a host that names no folder')
@@ -397,4 +463,14 @@ test('a thread shows the agent it runs on, else the one it started on, else its 
   const bot = { backend: 'claude' }
   assert.deepEqual([on, waiting, started].map((t) => agentOf(t, bot)), ['codex', 'claude', 'gemini'])
   assert.equal(agentOf(waiting, { ...bot, plain: true }), null, 'the box of threads without a bot has no agent of its own')
+})
+
+test('a thread an outside app started names it, and an older host says nothing', () => {
+  const [mine, other] = normalizeWork([
+    { id: 'a', status: 'working', startedBy: { label: 'Laptop agent', client: 'c1', level: 'ask' } },
+    { id: 'b', status: 'done' },
+  ])
+  assert.equal(mine?.startedBy, 'Laptop agent')
+  assert.equal(startedByLine(mine!, (t) => t), 'Started by Laptop agent (MCP)')
+  assert.equal(startedByLine(other!, (t) => t), null)
 })

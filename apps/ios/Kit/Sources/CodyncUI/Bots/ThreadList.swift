@@ -24,6 +24,7 @@ public struct ThreadList: View {
     /// The thread pushed over the list (one just started there too).
     @Binding var thread: ThreadTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
 
     private static let shownRecent = 8
 
@@ -115,7 +116,7 @@ public struct ThreadList: View {
     @ViewBuilder private func group(_ group: ThreadSections<RosterItem>.Group) -> some View {
         let isFolded = folded.contains(group.key)
         let of = group.rows[0].of
-        let plain = group.kind == .bot && of.bot.plain
+        let plain = group.key == ThreadGrouping.noBotGroup
         // Folded, its heading still says that something in it went wrong or works.
         let loud = isFolded ? (group.rows.first { $0.task.status == .failed } ?? group.rows.first { $0.task.status == .working }) : nil
         Button { toggle(group.key) } label: {
@@ -127,7 +128,7 @@ public struct ThreadList: View {
                 case .routine: Image(systemName: "clock").foregroundStyle(Palette.secondary)
                 case .computer: Image(systemName: "desktopcomputer").foregroundStyle(Palette.secondary)
                 }
-                Text(plain ? L10n.tr("No bot") : group.title)
+                Text(group.title)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
@@ -160,26 +161,29 @@ public struct ThreadList: View {
         }
     }
 
+    /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat) -> some View {
-        Button { open(item) } label: {
-            HStack(spacing: 8) {
-                // The coding agent it runs on; its place kept without one, so titles line up.
-                Group {
-                    if let agent = item.task.agent(of: item.of.bot) {
-                        AgentIcon(registry: store(item.of)?.agentRegistry(agent) ?? agent, size: 16)
-                    } else {
-                        Color.clear
-                    }
+        HStack(spacing: 8) {
+            // The coding agent it runs on; its place kept without one, so titles line up.
+            Group {
+                if let agent = item.task.agent(of: item.of.bot) {
+                    AgentIcon(registry: store(item.of)?.agentRegistry(agent) ?? agent, size: 16)
+                } else {
+                    Color.clear
                 }
-                .frame(width: 16, height: 16)
-                Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
-                Spacer(minLength: 8)
-                if item.task.status != .done { WorkMark(status: item.task.status) }
             }
-            .padding(.leading, indent)
-            .rowFrame()
+            .frame(width: 16, height: 16)
+            Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
+            Spacer(minLength: 8)
+            if let pr = item.task.pr { PullRowMark(pr: pr) }
+            if item.task.status != .done { WorkMark(status: item.task.status) }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, indent)
+        .rowFrame()
+        .onTapGesture { open(item) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(item) }
         .contextActions { menu(item) }
     }
 
@@ -195,7 +199,7 @@ public struct ThreadList: View {
         }
     }
 
-    /// Where it goes (its thread, its bot's chat), what its bot's box does with it (as its bot's details offer), what
+    /// Where it goes (its thread, its pull request in the browser, its bot's chat), what its bot's box does with it (as its bot's details offer), what
     /// can be copied, and Drop last.
     private func menu(_ item: ThreadSections<RosterItem>.Item) -> [MenuItem] {
         let (task, bot) = (item.task, item.of.bot)
@@ -205,6 +209,11 @@ public struct ThreadList: View {
         let act = { (action: WorkAction) in store.run(action, on: task, of: bot) { question = $0 } }
         var go: [MenuItem] = []
         if task.thread != nil { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch") { thread = ThreadTarget(of: item.of, task: task) }) }
+        if let pr = task.pr {
+            go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") {
+                openURL.open(pr.url, as: .pullRequest)
+            })
+        }
         // The box of threads without a bot has no chat of its own.
         if !bot.plain {
             go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left") { openChat(item.of, task) })

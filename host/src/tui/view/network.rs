@@ -11,6 +11,7 @@ use super::super::l10n::{fill, tr};
 use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step};
 use super::super::md;
 use super::buffer::{centered, frame_box, hline, put, put_line, restyle, rput};
+use super::network_assistants;
 use super::network_rules::{rule_form, rules};
 use super::overlay::input_line;
 use super::style::theme;
@@ -37,6 +38,9 @@ pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
         Step::Leave => leave(buf, body, n),
         Step::Rules(at) => rules(buf, body, n, *at),
         Step::NewRule(form) => rule_form(buf, body, n, form),
+        Step::Assistants(at) => network_assistants::assistants(buf, body, n, *at),
+        Step::RenameAssistant { name, .. } => network_assistants::rename(buf, body, name),
+        Step::ForgetAssistant { client, .. } => network_assistants::forget(buf, body, n, client),
     };
     if let Some(e) = &n.error {
         put(buf, inner.x, inner.bottom() - 3, inner.width, e, t.red.patch(t.panel));
@@ -162,7 +166,13 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
     }
     // The cloud switch keeps a gap, its line and one of its note's.
     let switch = n.says("assistantsAvailable");
-    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 }, n);
+    let apps = u16::from(!n.cloud_assistants().is_empty()) * 2;
+    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps, n);
+    if apps > 0 {
+        y += 1;
+        network_assistants::summary(buf, body, y + 1, n);
+        y += 1;
+    }
     if switch {
         assistants(buf, body, y + 1, n.says("assistants"));
     }
@@ -203,7 +213,7 @@ fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, below: u16, n: &NetworkShe
     if body.bottom().saturating_sub(y + below) < 2 {
         return y.saturating_sub(1);
     }
-    line(buf, body, &mut y, &tr("Coding agents"), t.bold);
+    line(buf, body, &mut y, &tr("Agents"), t.bold);
     let room = usize::from(body.bottom().saturating_sub(y + below));
     // The last row says how many more when they don't all fit.
     let fit = if all.len() > room { room.saturating_sub(1) } else { all.len() };
@@ -399,7 +409,7 @@ mod tests {
             buf.content.iter().map(ratatui::buffer::Cell::symbol).collect::<String>()
         };
         let tall = text(30);
-        assert!(tall.contains("Coding agents") && tall.contains("Working · Checks its mail"), "{tall}");
+        assert!(tall.contains("Agents") && tall.contains("Working · Checks its mail"), "{tall}");
         let at = |s: &str| tall.find(s).unwrap_or(usize::MAX);
         assert!(at("Fix refunds") < at("web-codex") && at("web-codex") < at("infra-codex"), "{tall}");
         assert!(tall.contains("● Fix refunds  billing-claude · Working"), "spaced apart: {tall}");

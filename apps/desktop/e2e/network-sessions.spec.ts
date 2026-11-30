@@ -22,7 +22,7 @@ test("the Network page lists this computer's coding agents, and a rule can only 
 
     await openPage(page, 'Network')
     const dialog = appPage(page)
-    await expect(dialog.getByText('Coding agents', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Agents', { exact: true })).toBeVisible()
     const row = dialog.locator('.settings-row', { hasText: codex.address })
     await expect(row).toContainText('Checks its mail')
     if (process.env.SHOT) await dialog.screenshot({ path: process.env.SHOT })
@@ -31,7 +31,7 @@ test("the Network page lists this computer's coding agents, and a rule can only 
     const name = `e2e-${Date.now()}`
     await api(page, 'networkCreate', { network: name, connector: 'private' })
     made = (await api<View>(page, 'networkView', {})).networks.find((n) => n.name === name)?.id
-    await dialog.getByRole('button', { name: 'Add rule' }).click()
+    await dialog.locator('section', { hasText: 'Who may message bots here' }).getByRole('button', { name: 'Add rule' }).click()
     const sheet = page.locator('.network-sheet')
     await expect(sheet.locator('.choice-row')).toHaveCount(4)
     await sheet.getByText('Any bot here', { exact: true }).click()

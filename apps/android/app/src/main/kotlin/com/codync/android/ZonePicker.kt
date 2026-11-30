@@ -19,26 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.TimeZones
 import com.codync.android.design.*
-import com.kyant.shapes.RoundedRectangle
-
-/** The routine's time zone as a field: the zone and its offset; tapping opens `ZonePicker`. */
-@Composable internal fun ZoneButton(zone: String, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleUser).plainButton(action = open)
-        .semantics(mergeDescendants = true) { contentDescription = "Time zone: $zone" }.padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(zone.ifEmpty { "Choose" }, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1)
-        Text(TimeZones.offset(zone), style = Type.body, color = Palette.secondary)
-        Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
-    }
-}
 
 /** Every IANA zone with its offset, searched as you type; the chosen one is checked. */
 @Composable internal fun ZonePicker(selection: String, pick: (String) -> Unit) {

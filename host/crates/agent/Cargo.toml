@@ -1,6 +1,6 @@
 [package]
 name = "codync-agent"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Coding agents on one computer: find, install and start each, drive it over ACP, give it more than one login, and read its plan usage"
@@ -42,6 +42,11 @@ usage = ["dep:chrono", "dep:portable-pty", "dep:rusqlite"]
 
 [dev-dependencies]
 rusqlite = { version = "0.41.0", features = ["bundled"] }
+
+# The system proxy agents get on macOS (`proxy`); both already come with iroh's DNS resolver.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+system-configuration = "0.8.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

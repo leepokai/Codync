@@ -1,5 +1,5 @@
-//! A task's thread: its thread's transcript, with a dim line for each thing the thread put in the bot's chat (a card, a
-//! file), and the composer that writes to it, or why it takes no message.
+//! A task's thread: its thread's transcript, with what the thread put in the bot's chat (a card, a file, an artifact)
+//! drawn as the chat draws it, and the composer that writes to it, or why it takes no message.
 
 use std::borrow::Cow;
 
@@ -7,8 +7,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Entry, Kind, Source, WorkStatus, WorkTask, nested, shared_line, tilde};
-use super::super::l10n::tr;
+use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
+use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
@@ -16,17 +16,41 @@ use super::chat::{composer_lines, file_names};
 use super::queue::{QueueKeys, queued_rows};
 use super::set_cursor;
 use super::style::theme;
+use super::time::elapsed;
 use super::trace::push_nested;
-use super::work::{mark, standing};
+use super::transcript::shared_entry_lines;
+use super::work::{mark, pull_style, standing};
+use crate::chat::work::pull::{Checks, Pull, State};
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
 
 /// Where a task's thread works, for its transcript's heading in `room` cells: the branch of its worktree while it has
-/// one, else its folder, cut in the middle so its last name stays.
+/// one, else its folder, cut in the middle so its last name stays ("Own folder" for the one Codync made for it).
 fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
     let branch = task.branch.as_ref().map(|branch| truncate(&format!("⎇ {branch}"), room));
-    branch.or_else(|| task.folder.as_ref().map(|folder| md::truncate_path(&tilde(folder, &app.home), room)))
+    branch.or_else(|| {
+        Some(match task.folder.as_ref()? {
+            Folder::Own => truncate(&tr("Own folder"), room),
+            Folder::Path(folder) => md::truncate_path(&tilde(folder, &app.home), room),
+        })
+    })
+}
+
+/// The pull request a task's thread is tied to, for its heading: its number, then its state and its checks' mark.
+fn pull_words(pr: &Pull) -> (String, String) {
+    let state = match pr.state {
+        State::Open => tr("In review"),
+        State::Draft => tr("Draft"),
+        State::Merged => tr("Merged"),
+        State::Closed => tr("Closed"),
+    };
+    let checks = pr.checks.map_or("", |checks| match checks {
+        Checks::Passing => " ✓",
+        Checks::Failing => " ✗",
+        Checks::Pending => " …",
+    });
+    (format!("#{}", pr.number), format!("{state}{checks}"))
 }
 
 /// Why a task's thread takes no message, where a client says so: its result has an owner already.
@@ -42,22 +66,28 @@ fn read_only(task: &WorkTask) -> Option<Cow<'static, str>> {
 enum Keys {
     /// The composer's: the message waits behind a turn that runs.
     Typing,
-    /// A line of what the thread put in the chat is picked.
-    Picked,
-    /// The page's, with `tab` when it has such lines.
+    /// What the thread put in the chat is picked: `opens` an artifact, `saves` its file or artifact.
+    Picked { opens: bool, saves: bool },
+    /// The page's, with `tab` when it has such entries.
     Reading { lines: bool },
 }
 
-/// The transcript's keys, on its last line.
-fn thread_keys(live: bool, keys: Keys) -> String {
+/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens.
+fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
-        Keys::Picked => return " ↵ shows it in the chat · tab ⇧tab another · esc".into(),
+        Keys::Picked { opens, saves } => {
+            let open = if opens { "o opens · " } else { "" };
+            let save = if saves { "f saves · " } else { "" };
+            return format!(" {open}{save}↵ shows it in the chat · tab ⇧tab another · esc");
+        }
         Keys::Reading { lines } => lines,
     };
     let stop = live.then(|| tr("X stops"));
-    let tab = lines.then_some(Cow::Borrowed("tab picks a line"));
-    let keys: Vec<_> = stop.into_iter().chain(tab).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
+    let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
+    let pr = pr.then(|| tr("p opens the PR"));
+    let keys: Vec<_> =
+        stop.into_iter().chain(tab).chain(pr).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
     format!(" {}", keys.join(" · "))
 }
 
@@ -128,12 +158,29 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         let (glyph, style) = mark(task.status == WorkStatus::NeedsYou);
         let style = if live { style } else { t.dim };
         let x = put(buf, inner.x, inner.y + 1, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
-        let mut line = standing(task);
-        let room = inner.right().saturating_sub(x);
-        if let Some(place) = place(app, task, usize::from(room).saturating_sub(md::width(&line) + 3)) {
-            line = format!("{line} · {place}");
+        let secondary = t.secondary.patch(t.panel);
+        let mut line = vec![Span::styled(standing(task), secondary)];
+        if let Some(app) = &task.started_by {
+            line.push(Span::styled(
+                format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
+                secondary,
+            ));
         }
-        put(buf, x, inner.y + 1, room, &line, t.secondary.patch(t.panel));
+        // Its pull request's number in its state's color, then the state and checks.
+        if let Some(pr) = s.pr(Some(task)) {
+            let (number, state) = pull_words(pr);
+            line.extend([
+                Span::styled(" · ", secondary),
+                Span::styled(number, pull_style(pr).patch(t.panel)),
+                Span::styled(format!(" {state}"), secondary),
+            ]);
+        }
+        let room = inner.right().saturating_sub(x);
+        let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
+        if let Some(place) = place(app, task, usize::from(room).saturating_sub(used + 3)) {
+            line.push(Span::styled(format!(" · {place}"), secondary));
+        }
+        put_line(buf, x, inner.y + 1, room, &Line::from(line));
     } else {
         put(buf, inner.x, inner.y, inner.width, &tr("Work"), t.bold.patch(t.panel));
     }
@@ -141,12 +188,13 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     let foot = inner.bottom() - 1;
     let keys = if talks && s.typing {
         Keys::Typing
-    } else if s.pick.is_some() {
-        Keys::Picked
+    } else if let Some(e) = app.shared(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
+        let opens = e.artifact().is_some();
+        Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
     } else {
         Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
     };
-    put(buf, inner.x, foot, inner.width, &thread_keys(live, keys), t.dim.patch(t.panel));
+    put(buf, inner.x, foot, inner.width, &thread_keys(live, s.pr(task).is_some(), keys), t.dim.patch(t.panel));
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
     let mut bottom = foot;
     if talks {
@@ -154,6 +202,16 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else if let Some(why) = task.and_then(read_only) {
         bottom = foot - 1;
         put(buf, inner.x, bottom, inner.width, &format!(" {why}"), t.dim.patch(t.panel));
+    }
+    // Over them: what the thread's agent runs in the background, as a chat's capsule shows its tasks.
+    if let Some((what, since)) = task.and_then(|task| task.background.as_ref()) {
+        bottom = bottom.saturating_sub(1);
+        let (glyph, style) = mark(false);
+        put(buf, inner.x, bottom, 1, glyph, style.patch(t.panel));
+        let room =
+            rput(buf, inner.right(), bottom, &elapsed(Some(*since)), t.dim.patch(t.panel)).saturating_sub(inner.x + 3);
+        let line = format!("{} · {what}", tr("Background"));
+        put(buf, inner.x + 2, bottom, room, &truncate(&line, usize::from(room)), t.secondary.patch(t.panel));
     }
     if bottom < foot {
         bottom = bottom.saturating_sub(1);
@@ -180,8 +238,9 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     }
 }
 
-/// The transcript's lines, oldest first, with a dim line for what the thread put in the bot's chat (a card, answered or
-/// not, a file, a voice note, an artifact; `shared_line`) where it came; with none, that it loads or has nothing yet.
+/// The transcript's lines, oldest first, with what the thread put in the bot's chat (a card, answered or not, a file, a
+/// voice note, an artifact; `is_shared` says which) where it came, as the chat shows it; with none, that it loads or
+/// has nothing yet.
 /// A load that failed says so first, with the key that tries again. Also where the picked line is.
 fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
     let t = theme();
@@ -189,20 +248,26 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
     if let Fetched::Failed(error) = &s.fetched {
         out.push(Line::from(Span::styled(format!(" {error} · {}", tr("r retries")), t.red)));
     }
-    let own = app.thread_entries.of(&s.thread).map(|e| (e, false));
-    let shared = app.shared(&s.bot, &s.thread).into_iter().map(|e| (e, true));
-    let mut entries: Vec<(&Entry, bool)> = own.chain(shared).collect();
+    let own = app.thread_entries.of(&s.thread).map(|e| (e, None));
+    // Drawn with the bot whose chat they are in; a bot just removed leaves none.
+    let shared = app
+        .bots
+        .get(&s.bot)
+        .into_iter()
+        .flat_map(|b| app.shared(&s.bot, &s.thread).into_iter().map(move |e| (e, Some(b))));
+    let mut entries: Vec<(&Entry, Option<&Bot>)> = own.chain(shared).collect();
     // Stable: at the same moment the thread's own entry comes first.
     entries.sort_by_key(|(e, _)| e.created_at);
     let mut picked = None;
-    for ((e, shared), depth) in nested(&entries, |(e, _)| e) {
-        if shared {
+    for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
+        if let Some(b) = chat {
+            if !out.is_empty() {
+                out.push(Line::default());
+            }
             if s.pick.as_ref() == Some(&e.id) {
                 picked = Some(out.len());
             }
-            if let Some((mark, text)) = shared_line(e) {
-                out.push(Line::from(Span::styled(truncate(&format!(" {mark} {text}"), width), t.dim)));
-            }
+            out.extend(shared_entry_lines(app, b, e, width));
         } else if e.kind == Kind::User && e.data["from"] == "host" {
             told(&mut out, e, width, s.full);
         } else if e.queued() {
@@ -239,6 +304,18 @@ mod tests {
 
     fn text(lines: &[Line<'_>]) -> Vec<String> {
         lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_threads_pull_request_reads_its_number_state_and_checks_and_p_opens_it() {
+        let pull =
+            |state: State, checks: Option<Checks>| Pull { number: 7, url: "u".into(), state, checks, review: None };
+        let words = |state, checks| pull_words(&pull(state, checks));
+        assert_eq!(words(State::Merged, Some(Checks::Passing)), ("#7".into(), "Merged ✓".into()));
+        assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
+        assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
+        assert!(thread_keys(false, true, Keys::Reading { lines: false }).contains("p opens the PR"));
+        assert!(!thread_keys(false, false, Keys::Reading { lines: false }).contains("PR"));
     }
 
     /// Bot `a` with this `work`.
@@ -295,19 +372,33 @@ mod tests {
             "options": [{"optionId": "ok", "name": "Allow", "kind": "allow_once"}]});
         app.on_msg(Msg::Event(chat("file", 1, 5, "agent", file)));
         app.on_msg(Msg::Event(chat("card", 2, 20, "permission", card)));
+        let choice = json!({"decision": true, "status": "pending", "question": "Squash?", "choices": ["Squash", "Merge"],
+            "thread": thread, "task": "i"});
+        let artifact = json!({"text": "Report", "final": true, "artifact": {"id": "art-1", "title": "Report"},
+            "thread": thread, "task": "i"});
+        app.on_msg(Msg::Event(chat("choice", 4, 22, "notice", choice)));
+        app.on_msg(Msg::Event(chat("art", 5, 24, "agent", artifact)));
         app.on_msg(Msg::Event(chat("own", 3, 30, "agent", json!({"text": "The chat's own reply", "final": true}))));
         let mut sheet =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "thread-1".into()) };
         let (lines, picked) = detail_lines(&app, &sheet, 60);
         let lines = text(&lines);
-        let at = |text: &str| lines.iter().position(|line| line == text);
-        let (file, card) = (at(" ▤ Sent a file: log.txt"), at(" ◆ Waiting for your approval: Run tests"));
-        let step = lines.iter().position(|line| line.contains("Reading the logs"));
-        assert!(file.is_some() && file < step && step < card, "one dim line each, in time order: {lines:?}");
+        let at = |text: &str| lines.iter().position(|line| line.contains(text));
+        let step = at("Reading the logs");
+        assert!(at("▤ log.txt · 3 B") < step && step < at("◆ A wants to: Run tests"), "in time order: {lines:?}");
+        // Each as the chat draws it: the file and the artifact messages under their author, the cards whole, with their
+        // keys.
+        let (file, card, art) = (at(" A "), at("╭─ ◆ A wants to: Run tests"), at("▤ Artifact: Report"));
+        assert!(file == Some(0) && at("y Allow once") > card, "{lines:?}");
+        assert!(card < at("Squash?") && at("F2 Merge") < art, "{lines:?}");
+        let art = art.map(|at| at - 2);
         assert!(!lines.iter().any(|line| line.contains("The chat's own reply")), "only what this thread put there");
         assert_eq!(picked, None);
 
-        // `tab` picks the newest line first, then the one before.
+        // `tab` picks the newest first (at its first line, the author's), then the one before.
+        sheet.step_pick(&app, true);
+        assert_eq!((sheet.pick.as_deref(), detail_lines(&app, &sheet, 60).1), (Some("art"), art));
+        sheet.step_pick(&app, true);
         sheet.step_pick(&app, true);
         assert_eq!((sheet.pick.as_deref(), detail_lines(&app, &sheet, 60).1), (Some("card"), card));
         sheet.step_pick(&app, true);
@@ -320,15 +411,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_transcript_heading_names_the_branch_of_its_worktree() {
+    async fn the_transcript_heading_names_the_branch_of_its_worktree_and_the_app_that_started_it() {
         let mut app = test_app();
         bot(
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1",
                 "worktree": {"branch": "codync/fix-login", "path": "/w/a/i"}},
             {"id": "j", "title": "Docs", "status": "working", "thread": "thread-2"},
+            {"id": "m", "title": "Build", "status": "working", "thread": "thread-5",
+                "startedBy": {"label": "Editor", "client": "c", "level": "ask"}},
             {"id": "k", "title": "Far", "status": "working", "thread": "thread-3",
-                "folder": format!("/private/tmp/{}/gitrepo", "x".repeat(120))}]),
+                "folder": format!("/private/tmp/{}/gitrepo", "x".repeat(120))},
+            {"id": "o", "title": "Alone", "status": "working", "thread": "thread-4",
+                "folder": "/Users/me/.codync/threads/0b5c", "ownFolder": true}]),
         );
         let area = Rect::new(0, 0, 100, 20);
         let heading = |task: &str| {
@@ -339,11 +434,46 @@ mod tests {
         };
         assert_eq!(heading("i"), "◷ Working · ⎇ codync/fix-login");
         assert_eq!(heading("j"), "◷ Working", "a host that names no folder");
+        assert_eq!(heading("m"), "◷ Working · Started by Editor (MCP)", "the outside app that started it");
+        assert_eq!(heading("o"), "◷ Working · Own folder", "the folder Codync made, not its path");
         let far = heading("k");
         assert!(
             far.starts_with("◷ Working · /private/tmp/x") && far.ends_with("x…/gitrepo"),
             "its last name stays: {far}"
         );
+    }
+
+    #[tokio::test]
+    async fn the_heading_colors_its_pull_requests_number_by_state_and_keeps_the_place_after_it() {
+        let mut app = test_app();
+        let task = |id: &str, state: &str| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
+                "worktree": {"branch": "codync/fix-login", "path": "/w/a/i"},
+                "pr": {"number": 7, "url": "https://github.com/o/r/pull/7", "state": state, "checks": "passing"}})
+        };
+        bot(&mut app, &json!([task("o", "open"), task("d", "draft"), task("m", "merged"), task("c", "closed")]));
+        let heading = |id: &str, width: u16| {
+            let area = Rect::new(0, 0, width, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, &app, &sheet);
+            let y = (0..area.height)
+                .find(|&y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
+                .expect("how it stands");
+            let row: String = (0..width).map(|x| buf[(x, y)].symbol()).collect();
+            let at = (0..width).find(|&x| buf[(x, y)].symbol() == "#").expect("its number");
+            (row.trim().trim_matches('│').trim().to_owned(), buf[(at, y)].fg)
+        };
+        let t = theme();
+        for (id, state, color) in
+            [("o", "In review", t.green), ("d", "Draft", t.dim), ("m", "Merged", t.purple), ("c", "Closed", t.red)]
+        {
+            let (row, fg) = heading(id, 100);
+            assert_eq!(row, format!("◷ Working · #7 {state} ✓ · ⎇ codync/fix-login"));
+            assert_eq!(fg, color.patch(t.panel).fg.unwrap_or_default(), "{state}'s number in its color");
+        }
+        let (narrow, _) = heading("m", 34);
+        assert!(narrow.starts_with("◷ Working · #7 Merged ✓"), "the pull request before the place: {narrow}");
     }
 
     #[tokio::test]
@@ -397,5 +527,23 @@ mod tests {
         );
         let asked = draw(&app, &ThreadSheet::new("a".into(), "m".into(), "thread-3".into()));
         assert!(at(&asked, "Read only: another bot's request").is_some(), "{asked:?}");
+
+        // What its agent runs in the background: one line over the composer, as a chat's capsule.
+        bot(
+            &mut app,
+            &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
+                "background": [{"id": "w", "kind": "workflow", "name": "probe", "activity": "Count: two",
+                    "startedAt": 0}]}]),
+        );
+        let lines = draw(&app, &ThreadSheet::new("a".into(), "i".into(), "thread-1".into()));
+        let running = at(&lines, "Background · probe · Count: two").expect("the background line");
+        assert!(lines[running + 1].starts_with("› and the tests"), "over what waits and the composer: {lines:?}");
+        bot(
+            &mut app,
+            &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
+            "background": [{"id": "w", "name": "probe", "startedAt": 0}, {"id": "s", "name": "Sleep", "startedAt": 1}]}]),
+        );
+        let lines = draw(&app, &ThreadSheet::new("a".into(), "i".into(), "thread-1".into()));
+        assert!(at(&lines, "Background · probe, Sleep").is_some(), "several, by name: {lines:?}");
     }
 }

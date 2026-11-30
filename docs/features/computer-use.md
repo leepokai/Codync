@@ -2,7 +2,8 @@
 
 Bots with **Use the computer** on get the built-in `computer` MCP server (`codync-host mcp computer`, `host/src/mcp.rs`). Every agent sees the same server; the host lists its tools and runs every call (`computerTools`, `computerCall`, loopback only), so Codync's rules apply whatever the harness:
 
-- One bot at a time. While a phone has taken over Remote screen, bots may only use tools that look.
+- One session at a time: the **computer lock**, one per computer, on the host that owns the screen (`screen/lock.rs`), so a bot or thread working on a request from another computer over [codync-network](codync-network.md) obeys it too. A session (a bot's chat turn, or one of its [threads](work.md), which get the `computer` server when their bot has computer use) takes it at its first `computer` call and holds it until that turn ends or is stopped (`Hub::end_turn`), or until it starts waiting on the user (an approval card, a choice, a sign-in, which can last hours: `Hub::set_runtime` gives it back on the move to `needsInput`) or on another session's answer (`ask_task`, a thread's `ask_chat`). A thread uses it only while its bot has computer use on (`computerCall` checks both; host start aligns threads saved before). A `computer` call still running keeps it for its session through all of these until the call ends (`Holder::calls`, held by the `lock::Call` it runs with), and only then gives it back: a release asked for meanwhile is remembered (`Holder::released`) and frees it when the last running call ends. A waiter then takes it within two seconds of that; the holder, once answered, takes it again at its next `computer` call, waiting in turn (with the same activity) if another session took it meanwhile. Another session's call waits for it up to two minutes, its chat's activity reading "Waiting: Mika is using this computer" ("A thread of Mika" for a thread), then is refused with the same name; once it has the computer it checks its bot's **Use the computer** and Remote screen again, and one turned off meanwhile is refused and gives the computer back; a call whose own turn ends (Stop) while it waits is refused at once and never takes the computer, even if it comes free (the wait is bound to the turn it started in); clients show the holder's bot as using the computer (`agentBot`, a thread's bot for a thread). A holder whose turn is no longer running (its actor died, or a call came between turns) keeps it only 20 seconds past the end of its last call, so nothing deadlocks. The host is the holder: nothing is held across a host restart.
+- While a phone has taken over Remote screen, bots may only use tools that look.
 - `type_login` types a saved login only into its own site or app, and a password only into a password field. The agent never sees the value.
 - The harness's own approval rules still apply to each call.
 
@@ -40,6 +41,7 @@ Computer use needs Remote screen on where Codync Screen takes part (macOS, Linux
 
 ## Tools
 
+
 The host offers 16 driver tools (`packaging/cua-driver/tools.mjs` lists them): `list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`, `launch_app`, `click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press_key`, `hotkey`, `set_value`, `invoke_menu`, plus `type_login` (not on Windows yet). Left out: `bring_to_front` and `kill_app` (they take over or end the user's apps), `clipboard_read`, the `browser_*` tools (each browser asks for Automation separately), and the driver's configuration, recording and session tools.
 
 Descriptions come from the running driver, so they match the platform; when it can't start, the host lists the copy in `host/src/screen/cua_tools.json` and each call explains why it failed. Results pass through as MCP content. When the text is only a summary, the structured data follows as JSON; window snapshots add how to spell element tokens (`<snapshot_id>:<index>`).
@@ -58,7 +60,7 @@ Updating the driver: change `driver.json` (version, tag, assets and sums from th
 
 ## Verification
 
-- Host: `cargo test` covers the tool list, result shaping, the line protocol and takeover.
+- Host: `cargo test` covers the tool list, result shaping, the line protocol, takeover and the computer lock.
 - macOS: with a fresh build, ask a computer-use bot to read a background app's window and click a control in it. The front app must not change and macOS must not ask for any new permission. Take over from the phone mid-task: actions stop, looking still works.
 - Windows and Linux X11: the same task; Linux GNOME still gets the portal tools.
 - `type_login` into a test site's password field, and a refusal for the wrong site or a non-password field.

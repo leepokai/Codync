@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ import com.codync.android.core.MarketConnector
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
+import com.codync.android.core.PullRequest
+import com.codync.android.core.ShownPull
 import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
@@ -79,6 +82,9 @@ import kotlinx.coroutines.CancellationException
  * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
  * the computer's events (`AppStore.loadThread`).
  */
+/** How often a shown thread's pull request is looked up again. */
+private const val PR_REFRESH_MS = 2 * 60 * 1000L
+
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
     openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, back: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
@@ -103,6 +109,21 @@ import kotlinx.coroutines.CancellationException
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "Couldn't complete the action." }
     }
+    // Its pull request is looked up again as it shows, and every two minutes while it does: the bot's `work` carries
+    // it, and the answer too, which is how an older thread, past `work`, gets it.
+    // The answer shows while the task's own `pr` is still what it was when asked: a late answer never replaces a newer one.
+    var shown by remember(threadId) { mutableStateOf<Pair<ShownPull, PullRequest?>?>(null) }
+    val carried by rememberUpdatedState(task.pr)
+    LaunchedEffect(bot.id, threadId) {
+        if (threadId == null) return@LaunchedEffect
+        while (true) {
+            val asked = carried
+            store.refreshThreadPr(bot.id, threadId)?.let { shown = it to asked }
+            kotlinx.coroutines.delay(PR_REFRESH_MS)
+        }
+    }
+    val answered = shown
+    val pr = if (answered != null && answered.second == task.pr) answered.first.pr else task.pr
     DisposableEffect(threadId) {
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
@@ -135,7 +156,7 @@ import kotlinx.coroutines.CancellationException
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        ThreadHeader(bot, task, state, showsWhere = !talks, back, openDetails?.takeIf { !inDetails }, Modifier.padding(top = top))
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, openDetails?.takeIf { !inDetails }, Modifier.padding(top = top))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
@@ -178,17 +199,24 @@ import kotlinx.coroutines.CancellationException
 }
 
 /**
- * Under the thread: the chat's composer writing to it ([talks]), with the agent it runs on and where it works; else, for a
- * routine's run or another bot's request, why it is read only, and Stop while it runs. [stop] asks first.
+ * Under the thread: what its agent runs in the background, then the chat's composer writing to it ([talks]), with the
+ * agent it runs on and where it works; else, for a routine's run or another bot's request, why it is read only, and Stop
+ * while it runs. [stop] asks first.
  */
 @Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+    online: Boolean, stop: () -> Unit) = Column {
+    BackgroundCapsule(task)
+    ThreadBox(bot, task, state, store, talks, queued, online, stop)
+}
+
+@Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) {
     val live = task.status.live
     val readOnly = readOnlyLine(task)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -235,10 +263,10 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 
 /**
  * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
- * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), and Details
- * ([details]) when it opens from here.
+ * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
+ * (a tap opens it) and Details ([details]) when it opens from here.
  */
-@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, state: AppState, showsWhere: Boolean, back: () -> Unit, details: ((DetailsRequest) -> Unit)?,
+@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit, details: ((DetailsRequest) -> Unit)?,
     modifier: Modifier) {
     // The Bots tab's header: glass Back and Details, the title between them.
     Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
@@ -256,22 +284,26 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                     Text(tr(task.status.title), style = Type.footnote, color = Palette.secondary, maxLines = 1)
                     WorkElapsed(task)
                 }
+                startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
         }
+        pr?.let { PullChip(it) }
         // Kept as wide when there are none, so the title stays centered.
         if (details != null) HeaderButton("sidebar.right", "Details") { details(DetailsRequest()) } else Spacer(Modifier.size(44.dp))
     }
 }
 
 /**
- * What the thread runs on, in its composer's row: the agent, then where it works unless that is its bot's own folder,
- * which goes without saying (the desktop's).
+ * What the thread runs on, in its composer's row: the agent, or where the computer can switch it its model
+ * ([ThreadModelChip]), then where it works unless that is its bot's own folder, which goes without saying (the desktop's).
  */
-@Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState) {
+@Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
+        if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store)
+        else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -284,7 +316,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 @Composable private fun WherePath(where: WhereLine, modifier: Modifier) {
     val path = where.path ?: return WhereLabel(where, modifier)
     val (copied, copy) = rememberCopyPath()
-    WhereLabel(where, modifier.testTag("thread-where").clickable(role = Role.Button, onClickLabel = tr("Copy path")) { copy(path) }.semantics { liveRegion = LiveRegionMode.Polite }, text = if (copied) tr("Path copied") else where.text)
+    WhereLabel(where, modifier.testTag("thread-where").clickable(role = Role.Button, onClickLabel = tr("Copy path")) { copy(path) }.semantics { liveRegion = LiveRegionMode.Polite }, text = if (copied) tr("Path copied") else whereText(where))
 }
 
 /** What the host told the thread first (the task's prompt), folded on top of its thread. */

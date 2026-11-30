@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.AccessGroup
+import com.codync.android.core.ownRows
 import com.codync.android.core.NetworkComputer
 import com.codync.android.core.NetworkInfo
 import com.codync.android.core.NetworkRule
@@ -37,12 +39,14 @@ import com.kyant.shapes.Capsule
 
 /**
  * The paired computer's networks, read-only (iOS `NetworkSheet`): in each, the computers with the bots each offers
- * and who may message the bots here; and whether cloud assistants may reach its bots. Changes are made on a computer.
+ * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access);
+ * whether cloud assistants may reach its bots; and who else may reach it (cloud assistants, sessions, apps). Other changes
+ * are made on a computer.
  */
-@Composable internal fun NetworkSheet(view: NetworkView, refresh: () -> Unit) {
+@Composable internal fun NetworkSheet(view: NetworkView, store: AppStore) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Network))
     // Presence as of now: the host asks the others when stale, and its event updates this.
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { store.refreshNetwork() }
     var showOlder by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader({
@@ -68,7 +72,7 @@ import com.kyant.shapes.Capsule
             if (view.sessions.isNotEmpty()) {
                 // In the host's order: running first, then the most recent.
                 val (older, recent) = view.sessions.partition { it.older }
-                CardSection("Coding agents", "Bots and other coding agents message these sessions at their address; each reads its mail itself.") {
+                CardSection("Agents", "Bots and other agents message these sessions at their address; each reads its mail itself.") {
                     for (session in recent) row { NetworkSessionRow(session) }
                     if (older.isNotEmpty()) row {
                         Disclosure(showOlder, { showOlder = !showOlder }, Modifier.semantics { testTagsAsResourceId = true }.testTag("network.olderSessions"), {
@@ -77,9 +81,11 @@ import com.kyant.shapes.Capsule
                     }
                 }
             }
+            if (view.cloudAssistants.isNotEmpty()) CloudAssistantsCard(view.cloudAssistants, store)
             if (view.assistantsAvailable) CardSection(footer = "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                 row { ValueRow("Cloud assistants", if (view.assistants) "On" else "Off") }
             }
+            AccessRulesCards(view.accessRules)
         }
     }
 }
@@ -98,6 +104,24 @@ import com.kyant.shapes.Capsule
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(session.title ?: session.address, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * The access rules for cloud assistants, sessions and apps in one card, read-only (the table is changed on the
+ * computer); other computers' rows show in each network's own card above.
+ */
+@Composable private fun AccessRulesCards(groups: List<AccessGroup>) {
+    val rows = groups.ownRows()
+    if (rows.isEmpty()) return
+    val translate = translator()
+    CardSection("Who may do what here", "Change these on the computer.") {
+        for (rule in rows) row {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
+                Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
+            }
         }
     }
 }

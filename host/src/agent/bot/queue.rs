@@ -4,6 +4,7 @@ use super::sign_in::Held;
 use super::{
     Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
 };
+use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
@@ -45,6 +46,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
+            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // (the work a card it raised goes on with too) and marks what waited as cancelled.
+            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
@@ -63,14 +67,14 @@ impl Actor {
                 let _ = reply.send(self.send_to_user(text, quote));
             }
             Cmd::Ask { data, started_at, deadline, reply } => self.ask(data, started_at, deadline, reply),
-            Cmd::Decision { entry_id, choice, reply } => {
+            Cmd::Decision { entry_id, choice, by, reply } => {
                 if !reply.is_closed() {
                     // A call that just ran out leaves its card open: a press on it is the user's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_deref() == Some(&entry_id) {
-                        self.answer_open_card(&entry_id, &choice)
+                        self.answer_open_card(&entry_id, &choice, by.as_ref())
                     } else {
-                        self.decided(&entry_id, &choice, None)
+                        self.decided(&entry_id, &choice, None, by.as_ref())
                     };
                     let _ = reply.send(answer);
                 }
@@ -99,6 +103,12 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::Dream(turn) => {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
+            Cmd::DreamRecount => {
+                let _ = self.dreamer.send(memory::DreamEvent::Recount);
+            }
             Cmd::CallEnded { call } => {
                 if self.turn_call.as_ref() == Some(&call) {
                     self.turn_call = None;
@@ -106,8 +116,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Reconfigure(mut base) => {
-                // A thread's folder is its own (`enter_worktree`): its bot's changes (`work::fallbacks_changed`) keep it.
-                if self.cfg.is_thread() {
+                // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
+                // keep it. A group reply thread answers in its bot's.
+                if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
                 let old = std::mem::replace(&mut self.base, *base);
@@ -125,26 +136,32 @@ impl Actor {
                 // restarts into it, one that can't starts afresh.
                 let memory_changed = own_memory::kept(&cfg) != own_memory::kept(&self.cfg);
                 let resumes = self.conn.as_ref().is_none_or(|c| c.sessions.reopen().is_some());
+                // Each starts a new session, so each owes a recap below.
+                let new_folder = cfg.cwd != self.cfg.cwd;
+                let new_model = cfg.model != self.cfg.model || cfg.model_options != self.cfg.model_options;
                 let restart = cfg.backend != self.cfg.backend
                     || cfg.command != self.cfg.command
                     || cfg.login_profile != self.cfg.login_profile
-                    || cfg.cwd != self.cfg.cwd
-                    || cfg.model != self.cfg.model
-                    || cfg.model_options != self.cfg.model_options
+                    || new_folder
+                    || new_model
                     || (memory_changed && !resumes);
                 self.restart_before_turn |= cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
                     || memory_changed;
-                // Live sessions switch before their next turn (see `fast_mode`).
+                // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
                 // Name, description and skill changes reach the agent as a profile update
                 // on the next message (see `context`).
                 self.switched_by_user(&cfg);
-                if cfg.cwd != self.cfg.cwd && !self.cfg.is_thread() {
-                    self.moved_folder();
+                if new_folder && !self.cfg.is_thread() {
+                    self.changed_in_place(Change::Folder);
+                }
+                // A switch of login owes its recap above (`switched_by_user`); one of model on it, here.
+                if new_model {
+                    self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
                 if threshold_changed {
@@ -154,7 +171,7 @@ impl Actor {
                     self.fast_mode_changed();
                 }
                 if mode_changed {
-                    self.mode_changed();
+                    self.mode_changed().await;
                 }
                 if memory_changed {
                     // Claude Code's notes come or go on the memory screen.
@@ -182,7 +199,7 @@ impl Actor {
     }
 
     pub(super) async fn stop(&mut self) {
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
         }
@@ -192,14 +209,12 @@ impl Actor {
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything". A room's late turn stays: the room was
-        // told this member answers there once free, and only the group's Stop drops it.
+        // Queued messages are dropped too: Stop means "stop everything".
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                Queued::Group(turn) if turn.late => self.queue.push_back(Queued::Group(turn)),
                 // A task's report is news the user still wants.
                 Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
@@ -221,6 +236,12 @@ impl Actor {
                 r.status = BotStatus::Idle;
                 r.activity.clear();
             });
+            self.turn_over(Outcome::Stopped);
+        }
+        // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
+        if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+            self.hub.set_runtime(&self.id(), |r| r.background.clear());
+            self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
         }
     }
@@ -255,9 +276,7 @@ impl Actor {
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.
     pub(super) async fn restart_agent(&mut self) {
         self.files.cancel();
-        if let Some(c) = self.conn.take() {
-            c.acp.kill().await;
-        }
+        self.kill_agent().await;
         for slot in self.run_slots() {
             self.set_session(Some(&slot), None);
         }
@@ -444,12 +463,11 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this; a late turn
-                    // answers anyway (see `GroupTurn::late`).
-                    if turn.reply.is_closed() || !(turn.late || self.hub.groups.current(&turn.lane, turn.epoch)) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, &self.cfg.id) {
+                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -527,7 +545,7 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
     }
 
     /// The host-started turn is over; what it was, for the turn's end to act on. `answered`: the agent ended it
@@ -556,12 +574,19 @@ impl Actor {
     }
 
     /// The turn is over, however it ended (or never began): a thread's task says how and its bot gets the report;
-    /// the tasks a bot added in the turn may start.
-    pub(super) fn turn_over(&mut self, outcome: Outcome) {
+    /// the tasks a bot added in the turn may start. Whether the thread's task goes on with what the turn left running
+    /// instead, which then stays as it is ([`work::finished`]).
+    pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         if self.cfg.is_thread() {
-            work::finished(&self.hub, &self.cfg, outcome);
+            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+            if !goes_on {
+                // Its task's next round begins from what runs then.
+                self.detached_before = None;
+            }
+            goes_on
         } else {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
+            false
         }
     }
 

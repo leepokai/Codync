@@ -68,9 +68,13 @@ cargo add codync-agent --features usage
   a session's controls (`Session`: prompt, cancel, steer) and why a turn ended (`StopReason`), and it tells failures
   apart (signed out, exited, timed out, a model or mode it lacks), with the sign-in methods it advertises (`acp::auth`),
   the models it offers and their settings (`acp::models`) and claude-agent-acp's session `_meta` (`acp::claude`);
+  start oh-my-pi through `acp::first_session` (`turn(backend)` before `Acp::spawn`, then `Acp::until_session`), or two
+  of its first starts on a computer at once can crash one;
   **`events`** types what the agent says (below);
   **`process`** owns the process tree each agent starts,
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).
+  Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS the
+  system proxy (which `urllib` would otherwise send even `localhost` to) is passed on as variables, as it is then.
 - **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to.
 - **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the
@@ -115,8 +119,12 @@ What an agent sends arrives on the channel `Acp::spawn` returns, as `Incoming`:
 - **`Incoming::Update`**: a `session/update` as a typed `events::Event` with the session it is about: reply text,
   reasoning, tool calls and their changes (`ToolCall`, only what was sent is `Some`; with Claude's adapter also the
   subagent call that launched it, `parent`, and on a subagent's launch what it reported, `subagent`), the plan, context usage,
-  compactions, modes, config options and `/` commands. A kind this crate doesn't know yet is `Event::Other` with the
-  update as sent, so a newer adapter never breaks reading.
+  compactions, modes, config options and `/` commands. Work Claude runs apart from its turn (a command or workflow
+  in the background, a monitor, a turn it begins by itself) is `Event::Task`, for an app whose `initialize` adds
+  `acp::claude::background_tasks_meta()` to `clientCapabilities._meta` (`Capabilities::tasks` says the adapter took
+  it); in that form the adapter leaves out of later messages what it said of a tool call before (`_meta.claudeCode`
+  keys, a permission's kind and diff), and the reader puts it back. A kind this crate doesn't know yet is
+  `Event::Other` with the update as sent, so a newer adapter never breaks reading.
 - **`Incoming::Request`**: a request to the app, such as a permission (`Request::permission`, with the options it offers
   and `Permission::allow`). It is answered once (`respond`, `refuse`, `choose`); dropped unanswered, it answers by
   itself (a permission `cancelled`, a question `cancel`, anything else not supported), so an agent never waits on a

@@ -45,11 +45,12 @@ class LiveRoutinesTest {
             compose.onNodeWithContentDescription("Set up a routine").performScrollTo().performClick()
             field(Input.Name).performTextReplacement("Schedule acceptance")
             field(Input.Instruction).performTextReplacement("Report a fake-agent acceptance result")
+            compose.onNodeWithText("Custom").performScrollTo().performClick()
             field(Input.Cron).performTextReplacement("invalid cron")
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Check schedule again").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Create routine").assertIsNotEnabled()
             field(Input.Cron).performTextReplacement("0 0 1 1 *")
-            field(Input.Zone).performTextReplacement("America/New_York")
+            pickZone("America/New_York")
             waitEnabled("Create routine")
             compose.onNodeWithText("Create routine").performClick()
             compose.waitUntil(15_000) { store.state.value.routines[bot.id]?.routines?.size == 1 && "routines:${bot.id}" !in store.state.value.busy }
@@ -93,8 +94,7 @@ class LiveRoutinesTest {
             compose.onNodeWithContentDescription("Set up a routine").performScrollTo().performClick()
             field(Input.Name).performTextReplacement("Webhook acceptance")
             field(Input.Instruction).performTextReplacement("Report a fake webhook acceptance result")
-            compose.onNodeWithContentDescription("When to run: Schedule").performScrollTo().performClick()
-            compose.onNodeWithText("Webhook").performClick()
+            compose.onNodeWithText("Webhook").performScrollTo().performClick()
             waitEnabled("Create routine")
             compose.onNodeWithText("Create routine").performClick()
             compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Replace key").fetchSemanticsNodes().isNotEmpty() }
@@ -122,13 +122,24 @@ class LiveRoutinesTest {
         }
     }
 
-    private enum class Input { Name, Instruction, Cron, Zone }
+    private enum class Input { Name, Instruction, Cron }
 
-    /** The open editor's text fields, top to bottom: name, instruction, then a schedule's cron and time zone. */
+    /** The open editor's text fields, top to bottom: name, instruction, then a custom schedule's cron. */
     private fun field(field: Input): SemanticsNodeInteraction {
         val inEditor = hasSetTextAction() and hasAnyAncestor(hasScrollAction() and hasAnyDescendant(hasText("When to run")))
         compose.waitUntil(10_000) { compose.onAllNodes(inEditor and isEnabled()).fetchSemanticsNodes().size > field.ordinal }
         return compose.onAllNodes(inEditor)[field.ordinal].performScrollTo()
+    }
+    /** Opens the Time zone row's picker, searches it for `zone` and picks it. */
+    private fun pickZone(zone: String) {
+        compose.onNodeWithText("Time zone").performScrollTo().performClick()
+        val search = hasSetTextAction() and !hasAnyAncestor(hasScrollAction() and hasAnyDescendant(hasText("When to run")))
+        compose.waitUntil(10_000) { compose.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(search).performTextReplacement(zone.substringAfter('/'))
+        val row = hasText(zone) and isSelectable()
+        compose.waitUntil(10_000) { compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(row).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(search).fetchSemanticsNodes().isEmpty() }
     }
     private fun toggle(routine: String) = compose.onNode(hasContentDescription(routine) and isToggleable()).performScrollTo()
     private fun waitEnabled(label: String) {

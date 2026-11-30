@@ -17,14 +17,16 @@ use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
 
 pub mod auth;
+mod calls;
 mod capabilities;
 pub mod claude;
 pub mod codebuddy;
 mod exit;
+pub mod first_session;
 pub mod models;
 mod request;
 mod session;
-pub use capabilities::{Adapter, Capabilities, Reopen};
+pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
@@ -34,8 +36,8 @@ pub(crate) fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// stderr lines kept to explain a crash.
-const STDERR_TAIL_LINES: usize = 12;
+/// stderr lines kept to explain a crash: enough to reach the error line above a Bun stack trace (oh-my-pi's).
+const STDERR_TAIL_LINES: usize = 24;
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
 const EXIT_GRACE: Duration = Duration::from_secs(10);
 
@@ -173,6 +175,8 @@ pub enum FailureKind {
     NoModel,
     /// The agent doesn't have the mode the bot works in.
     ModeMissing,
+    /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
+    StartRace,
 }
 
 #[derive(Debug)]
@@ -182,8 +186,12 @@ pub struct Failure {
 }
 
 impl Failure {
+    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
     pub fn error(kind: FailureKind, message: impl Into<String>) -> anyhow::Error {
-        Self { kind, message: message.into() }.into()
+        Self::new(kind, message).into()
     }
 }
 
@@ -200,6 +208,8 @@ pub struct Answer {
     id: i64,
     pending: Pending,
     rx: Option<oneshot::Receiver<std::result::Result<Value, Value>>>,
+    /// A start's turn ([`first_session`]): the next agent waiting for it starts once this is answered or dropped.
+    _turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl Answer {
@@ -263,6 +273,8 @@ pub struct Acp {
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
     held: std::sync::Mutex<Option<Box<dyn Send>>>,
+    /// Its start's turn ([`first_session`]), given up once its session request is answered.
+    opening: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
 }
 
 impl Acp {
@@ -275,6 +287,8 @@ impl Acp {
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
         let mut process = crate::shell::exec(command).tokio();
         crate::shell::apply_env(process.as_std_mut(), env);
+        // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
+        crate::proxy::apply(process.as_std_mut());
         process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         // So `kill` can stop everything it started.
         super::process::own_tree(&mut process);
@@ -318,18 +332,23 @@ impl Acp {
             tokio::spawn(async move {
                 let read = async {
                     let mut lines = BufReader::new(stdout).lines();
+                    let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                        let Ok(mut msg) = serde_json::from_str::<Value>(&line) else {
                             tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
                             continue;
                         };
                         let method = msg["method"].as_str().map(str::to_owned);
                         match (method, msg.get("id").cloned()) {
                             (Some(method), Some(id)) if !id.is_null() => {
+                                if method == PERMISSION {
+                                    calls.permission(&mut msg["params"]);
+                                }
                                 let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
                                 let _ = tx.send(Incoming::Request(request));
                             }
                             (Some(method), _) if method == "session/update" => {
+                                calls.update(&mut msg["params"]);
                                 let _ = tx.send(Incoming::Update(Update::parse(&msg["params"])));
                             }
                             (Some(method), _) => {
@@ -381,6 +400,7 @@ impl Acp {
             #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
+            opening: std::sync::Mutex::default(),
         });
         started.note(&acp);
         Ok((acp, rx))
@@ -394,6 +414,11 @@ impl Acp {
     /// Keeps `guard` (the grants in this process's environment) for as long as it runs: `kill` or drop drops it.
     pub fn hold(&self, guard: impl Send + 'static) {
         *self.held.locked() = Some(Box::new(guard));
+    }
+
+    /// Keeps `turn` ([`first_session::turn`]) until its first session request is answered or given up, or it stops.
+    pub fn until_session(&self, turn: Option<tokio::sync::OwnedMutexGuard<()>>) {
+        *self.opening.locked() = turn;
     }
 
     /// Whether it holds something from [`hold`](Self::hold).
@@ -422,7 +447,8 @@ impl Acp {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
-        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx) };
+        let turn = if opens_session(method) { self.opening.locked().take() } else { None };
+        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
         Ok(answer)
     }
@@ -444,6 +470,8 @@ impl Acp {
         }
         let held = self.held.locked().take();
         drop(held);
+        let turn = self.opening.locked().take();
+        drop(turn);
         self.writer.close().await;
         let owned = self.child.clone();
         let mut stopping = STOPPING.locked();

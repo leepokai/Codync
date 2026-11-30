@@ -119,8 +119,8 @@ struct BotDetailsView: View {
                 .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .help(title)
+        .accessibilityLabel(L10n.tr(title))
+        .help(L10n.tr(title))
     }
 
     /// The bot's avatar and name, and what runs it.

@@ -17,7 +17,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
-import { localEntryId } from '@shared/threads'
+import { localEntryId, unsentEntries } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
 import type { Login } from '@shared/fallbacks'
 import { HostError, type HostClient } from '../client/host-client'
@@ -968,6 +968,13 @@ export class BotStore extends BotSync {
     this.checkMirror(epoch)
     if (this.currentEventStream !== stream) throw new Error(trNow('Try again'))
     const entries = res.entries.map((e) => ({ ...e, data: e.data ?? {} }))
+    if (stream) {
+      for (const local of unsentEntries(this.threadEntriesOf(threadId))) {
+        const saved = entries.find((entry) => entry.id !== local.id && entry.botId === threadId &&
+          entry.kind === 'user' && entry.data.clientNonce === local.data.clientNonce && !entry.data.removed)
+        if (saved) this.keepUnstreamedSend(saved, local, stream, botId)
+      }
+    }
     this.mergeThread(threadId, entries)
     this.changed()
     return entries

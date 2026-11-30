@@ -597,47 +597,58 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   assert.equal(store.lastError, null)
 })
 
-test('a restored task recovers an acknowledged thread send even after its panel closes', { timeout: 5000 }, async (t) => {
-  const uploads: Record<string, unknown>[] = []
-  const sends: DeferredCall<{ entry: Entry }>[] = []
-  const { store, connect, requests, send, update } = storeWithStream(t, async (method, params) => {
-    const body = params as Record<string, unknown>
-    if (method === 'upload') uploads.push(body)
-    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
-    return hostHello
-  })
-  const thread = { botId: 'a', taskId: 'task' }
-  const threadId = 'thread'
-  await connect(130, 1)
-  update('a', 128, 'idle')
-  const closePanel = store.watchThread(threadId)
-  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
-  await nextTurn()
-  const [local] = store.threadEntriesOf(threadId)
-  assert.ok(local)
-  const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 130, data: { ...local.data, status: 'sent' } }
-  sends[0]!.reply({ entry })
-  await nextTurn()
-  assert.deepEqual(store.threadEntriesOf(threadId), [entry])
-  closePanel()
+for (const acknowledgedBy of ['send reply', 'history first']) {
+  test(`a restored task recovers an acknowledged thread send after closing the panel (${acknowledgedBy})`, { timeout: 5000 }, async (t) => {
+    const uploads: Record<string, unknown>[] = []
+    const sends: DeferredCall<{ entry: Entry }>[] = []
+    const reads: DeferredCall<{ entries: Entry[] }>[] = []
+    const { store, connect, requests, send, update } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (method === 'upload') uploads.push(body)
+      if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+      if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+      return hostHello
+    })
+    const thread = { botId: 'a', taskId: 'task' }
+    const threadId = 'thread'
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    const closePanel = store.watchThread(threadId)
+    store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+    await nextTurn()
+    const [local] = store.threadEntriesOf(threadId)
+    assert.ok(local)
+    const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 130, data: { ...local.data, status: 'sent' } }
+    if (acknowledgedBy === 'history first') {
+      const history = store.loadThread(thread.botId, threadId)
+      await nextTurn()
+      reads[0]!.reply({ entries: [entry] })
+      await history
+      assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+    }
+    sends[0]!.reply({ entry })
+    await nextTurn()
+    assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+    closePanel()
 
-  await connect(129, 0)
-  await nextTurn()
-  assert.deepEqual(requests, [0, 128, 0])
-  send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
-  update('a', 128, 'idle')
-  t.after(store.watchThread(threadId))
-  const [failed] = store.threadEntriesOf(threadId)
-  assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
-  assert.equal(sends.length, 1)
-  store.resendToThread(thread, failed!)
-  await nextTurn()
-  assert.equal(uploads.length, 2)
-  assert.equal(sends.length, 2)
-  const uploadId = uploads[1]?.uploadId
-  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
-  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
-})
+    await connect(129, 0)
+    await nextTurn()
+    assert.deepEqual(requests, [0, 128, 0])
+    send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+    update('a', 128, 'idle')
+    t.after(store.watchThread(threadId))
+    const [failed] = store.threadEntriesOf(threadId)
+    assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+    assert.equal(sends.length, 1)
+    store.resendToThread(thread, failed!)
+    await nextTurn()
+    assert.equal(uploads.length, 2)
+    assert.equal(sends.length, 2)
+    const uploadId = uploads[1]?.uploadId
+    assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+    assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+  })
+}
 
 test('a late thread receipt is confirmed when a normal reconnect can read the saved row', { timeout: 5000 }, async (t) => {
   const reads: DeferredCall<{ entries: Entry[] }>[] = []

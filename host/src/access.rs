@@ -11,7 +11,7 @@ mod switches;
 #[cfg(test)]
 mod tests;
 
-pub use switches::{assistants_on, open_to_cloud, reset_cloud, set_assistants, set_open_to_cloud};
+pub use switches::{assistants_on, open_to_cloud, reset_cloud, set_assistants, set_open_to_cloud, switched};
 
 use crate::LockExt;
 use crate::store::{BotConfig, Store};

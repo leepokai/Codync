@@ -46,7 +46,8 @@ fn bot_of(hub: &Hub, bot: &str) -> Option<BotConfig> {
 /// still reach where it is; another's only on a bot (never a thread without one) with the all-threads scope.
 fn sees(p: &Principal, cfg: &BotConfig, client: Option<&str>) -> bool {
     if cfg.plain {
-        return client == Some(p.id.as_str()) && p.plain_threads;
+        // Its own threads without a bot, while its rows naming any agent still let it read.
+        return client == Some(p.id.as_str()) && p.plain_threads && p.level_anywhere() >= Level::Read;
     }
     // A bot it may no longer use (hidden since, or left out of its bots) takes its threads along.
     p.uses(cfg) && (client == Some(p.id.as_str()) || p.may(Scope::AllThreads))

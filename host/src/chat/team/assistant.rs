@@ -376,7 +376,14 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
             (Some(me), AgentKind::Cloud) => {
                 return super::cloud_mail::from_session(hub, me, &mailbox, message, reply_to);
             }
-            (Some(me), _) => return mail_here(hub, me, &mailbox, message, reply_to),
+            (Some(me), _) => {
+                // A session writes to another as its rows for that address say: read sends nothing.
+                let level = rules::level(&asker.rows, &asker.sender, &[mailbox.address.as_str()]);
+                if !level.sends() {
+                    return Err(closed(&mailbox.address, level));
+                }
+                return mail_here(hub, me, &mailbox, message, reply_to);
+            }
             (None, AgentKind::Cloud) => bail!("cloud assistants don't write to each other"),
             (None, _) => {}
         }

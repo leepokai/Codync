@@ -68,6 +68,11 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     let other = app("b", Level::Allow, &[Scope::Threads]);
     assert_eq!(titles(&call(&hub, &other, "thread_list", &json!({})).await.unwrap()), Vec::<String>::new());
     let read = json!({"botId": "box", "taskId": "plain-mine"});
+    // Denied everywhere but Read on one bot: in, yet its threads without a bot stay out of reach.
+    let rows = vec![Row::new("app:a", "b1", Level::Read), Row::new("app:a", "*", Level::Deny)];
+    let denied = Principal::new("a", "App a", Sender::App("a".into()), rows);
+    assert_eq!(titles(&call(&hub, &denied, "thread_list", &json!({})).await.unwrap()), ["mine"]);
+    assert_eq!(refused(&hub, &denied, "thread_read", read.clone()).await, Code::NotFound);
     assert_eq!(refused(&hub, &other, "thread_read", read.clone()).await, Code::NotFound, "another app's");
     assert!(call(&hub, &a, "thread_read", &read).await.is_ok());
     // The cloud assistant reaches only the bots open to cloud assistants.

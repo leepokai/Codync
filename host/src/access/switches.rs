@@ -26,9 +26,33 @@ pub fn set_open_to_cloud(store: &Store, bot: &str, open: bool) -> Result<()> {
         rows.retain(|r| !bot_row(r, bot));
         if !open {
             rows.push(Row::new("cloud:*", bot, Level::Deny));
+        } else if let Some(mut aside) = aside(store) {
+            // Opened while cloud assistants are off: the rows put aside don't close it again when they come back.
+            aside.retain(|r| !bot_row(r, bot));
+            store.kv_set(ASIDE_KV, &serde_json::to_string(&aside)?)?;
         }
         Ok(())
     })
+}
+
+/// The cloud rows put aside, while cloud assistants are off.
+fn aside(store: &Store) -> Option<Vec<Row>> {
+    store.kv_get(ASIDE_KV).and_then(|t| serde_json::from_str(&t).ok())
+}
+
+/// The bots whose Reachable by cloud assistants switch reads otherwise in `after` than in `before`.
+pub fn switched(before: &[Row], after: &[Row]) -> Vec<String> {
+    let closed = |rows: &[Row]| -> Vec<String> {
+        rows.iter()
+            .filter(|r| r.from == "cloud:*" && r.to != ANY && r.access == Level::Deny)
+            .map(|r| r.to.clone())
+            .collect()
+    };
+    let (was, now) = (closed(before), closed(after));
+    let mut ids: Vec<String> =
+        was.iter().filter(|b| !now.contains(b)).chain(now.iter().filter(|b| !was.contains(b))).cloned().collect();
+    ids.dedup();
+    ids
 }
 
 /// What older apps read as the Cloud assistants switch: a cloud row above deny.
@@ -46,8 +70,7 @@ pub fn set_assistants(store: &Store, on: bool) -> Result<()> {
         let (cloud, rest): (Vec<Row>, Vec<Row>) = rows.drain(..).partition(|r| r.kind() == Kind::Cloud);
         *rows = rest;
         if on {
-            let aside: Vec<Row> =
-                store.kv_get(ASIDE_KV).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            let aside = aside(store).unwrap_or_default();
             let mut back: Vec<Row> = cloud.into_iter().filter(|r| !r.is_catch_all()).collect();
             let restored: Vec<Row> =
                 aside.into_iter().filter(|a| !back.iter().any(|b| b.from == a.from && b.to == a.to)).collect();

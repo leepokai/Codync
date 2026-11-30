@@ -479,13 +479,26 @@ async fn an_agent_that_cant_be_held_to_a_ceiling_doesnt_work_on_the_request() {
 }
 
 #[tokio::test]
-async fn an_agent_that_cant_be_held_to_auto_works_on_the_request_as_ask() {
-    let (_desk, laptop, _reviewer, lead) = two_computers().await;
-    // No rule: the laptop gets the network's default, Auto, which the reviewer's agent can't be held to. It works on
-    // it as Ask (every request it makes a card), never a refused turn.
-    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
+async fn an_agent_that_cant_be_held_to_auto_works_under_its_asking_mode_or_not_at_all() {
+    if common::python_missing() {
+        return;
+    }
+    let (desk, laptop, _reviewer, lead) = two_computers().await;
+    // An agent with no Auto mode, in one that approves every tool call by itself: held to Auto, it works in its
+    // asking mode instead (every request a card), never in the mode it was in.
+    let careful = json!({"name": "Careful", "backend": "custom", "notify": false,
+        "command": common::fixture_command("mode_agent.py", "--noauto")});
+    desk.call("createBot", careful).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "auto"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE careful@desk review this"})).await;
     let done = laptop.wait_for(&lead, exchange("completed")).await;
-    assert_eq!(done["data"]["botMessage"]["reply"], "reply: review this", "{done}");
+    let reply = done["data"]["botMessage"]["reply"].as_str().unwrap();
+    assert!(reply.starts_with("mode read-only"), "{done}");
+    // One that lists no modes, so how freely it works can't be told, doesn't take it.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
+    let failed = laptop.wait_for(&lead, exchange("failed")).await;
+    assert!(failed["data"]["botMessage"]["detail"].as_str().unwrap().contains("no mode careful enough"), "{failed}");
 }
 
 #[tokio::test]

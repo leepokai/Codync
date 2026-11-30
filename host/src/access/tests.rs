@@ -171,6 +171,25 @@ fn a_table_saved_as_shown_keeps_the_older_switch_working() {
 }
 
 #[test]
+fn a_bot_opened_while_cloud_assistants_are_off_stays_open_when_they_come_back() {
+    let s = store();
+    set_assistants(&s, true).unwrap();
+    set_open_to_cloud(&s, "b1", false).unwrap();
+    set_assistants(&s, false).unwrap();
+    set_open_to_cloud(&s, "b1", true).unwrap();
+    set_assistants(&s, true).unwrap();
+    assert!(open_to_cloud(&load(&s), &bot("b1")), "the rows put aside don't close it again");
+}
+
+#[test]
+fn the_bots_whose_switch_a_table_change_flips_are_named() {
+    let closed = |bot: &str| Row::new("cloud:*", bot, Level::Deny);
+    let before = vec![closed("b1"), closed("b2")];
+    let after = vec![closed("b2"), closed("b3"), Row::new("cloud:*", "b4", Level::Read)];
+    assert_eq!(switched(&before, &after), ["b1", "b3"]);
+}
+
+#[test]
 fn a_bots_switch_is_one_row_and_the_box_of_threads_is_never_open() {
     let s = store();
     assert!(open_to_cloud(&load(&s), &bot("b1")));

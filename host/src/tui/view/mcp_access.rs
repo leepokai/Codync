@@ -89,37 +89,24 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
                 return keys_line(buf, inner, &tr("esc closes"));
             }
-            let rules = s.rule_rows();
-            for (kind, label, detail) in MCP_GROUPS {
-                put(buf, body.x, y, body.width, &tr(label), t.bold.patch(t.panel));
-                put(buf, body.x + 2, y + 1, body.width - 2, &tr(detail), t.dim.patch(t.panel));
-                y += 2;
-                for (i, (_, rule)) in rules.iter().enumerate().filter(|(_, (k, _))| *k == kind) {
-                    let level = level_name(rule["access"].as_str().unwrap_or_default());
-                    row(buf, body, y, &rule_text(kind, rule), &level, s.cursor == i);
-                    y += 1;
-                }
-                y += 1;
-            }
-            let apps = s.apps();
-            if apps.is_empty() {
-                put(buf, body.x, y, body.width, &tr("No apps yet. Press n to give one access."), t.dim.patch(t.panel));
-            }
-            // The rows left for apps: the selected one stays in view as the cursor moves past the last.
+            let lines = list_lines(s);
+            // The rules and apps scroll as one list, the selected row in view, within the sheet.
             let room = usize::from(body.bottom().saturating_sub(y + u16::from(s.error.is_some())));
-            let first = first_shown(s.cursor.checked_sub(rules.len()), room);
-            for (i, app) in apps.iter().enumerate().skip(first).take(room) {
-                let sel = s.cursor == i + rules.len();
-                let left = mcp_days_left(app["expiresAt"].as_i64().unwrap_or_default(), crate::store::now_ms());
-                let until = left.map_or_else(
-                    || tr("Expired").into_owned(),
-                    |days| fill(&tr("Expires in {count} days"), &[("count", &days.to_string())]),
-                );
-                let mut name = format!("{} · {until}", app["label"].as_str().unwrap_or_default());
-                if app["runs"] == true {
-                    name = format!("{name} · {}", tr("routines and workflows"));
+            let at = lines.iter().position(|l| l.row == Some(s.cursor));
+            for line in lines.iter().skip(first_shown(at, room)).take(room) {
+                match &line.level {
+                    Some(level) => row(buf, body, y, &line.text, level, line.row == Some(s.cursor)),
+                    None => {
+                        put(
+                            buf,
+                            body.x + line.indent,
+                            y,
+                            body.width - line.indent,
+                            &line.text,
+                            line.style.patch(t.panel),
+                        );
+                    }
                 }
-                row(buf, body, y, &name, &level_name(app["access"].as_str().unwrap_or_default()), sel);
                 y += 1;
             }
             if let Some(error) = &s.error {
@@ -177,7 +164,57 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
     );
 }
 
-/// The first of `rows` apps shown so that the `selected` one (none: a row above the apps) is in view.
+/// One line of the sheet's list: a heading, a note, or a row the cursor selects (`row`, with its level).
+struct Line {
+    text: String,
+    level: Option<String>,
+    row: Option<usize>,
+    indent: u16,
+    style: ratatui::style::Style,
+}
+
+/// The cloud and session rules under their headings, then the apps, as the list shows them.
+fn list_lines(s: &McpSheet) -> Vec<Line> {
+    let t = theme();
+    let note = |text: String, indent, style| Line { text, level: None, row: None, indent, style };
+    let mut lines = Vec::new();
+    let rules = s.rule_rows();
+    for (kind, label, detail) in MCP_GROUPS {
+        lines.push(note(tr(label).into_owned(), 0, t.bold));
+        lines.push(note(tr(detail).into_owned(), 2, t.dim));
+        for (i, (_, rule)) in rules.iter().enumerate().filter(|(_, (k, _))| *k == kind) {
+            let level = level_name(rule["access"].as_str().unwrap_or_default());
+            lines.push(Line {
+                text: rule_text(kind, rule),
+                level: Some(level),
+                row: Some(i),
+                indent: 0,
+                style: t.text,
+            });
+        }
+        lines.push(note(String::new(), 0, t.dim));
+    }
+    let apps = s.apps();
+    if apps.is_empty() {
+        lines.push(note(tr("No apps yet. Press n to give one access.").into_owned(), 0, t.dim));
+    }
+    for (i, app) in apps.iter().enumerate() {
+        let left = mcp_days_left(app["expiresAt"].as_i64().unwrap_or_default(), crate::store::now_ms());
+        let until = left.map_or_else(
+            || tr("Expired").into_owned(),
+            |days| fill(&tr("Expires in {count} days"), &[("count", &days.to_string())]),
+        );
+        let mut name = format!("{} · {until}", app["label"].as_str().unwrap_or_default());
+        if app["runs"] == true {
+            name = format!("{name} · {}", tr("routines and workflows"));
+        }
+        let level = level_name(app["access"].as_str().unwrap_or_default());
+        lines.push(Line { text: name, level: Some(level), row: Some(i + rules.len()), indent: 0, style: t.text });
+    }
+    lines
+}
+
+/// The first of `rows` lines shown so that the `selected` one (none: a row above the apps) is in view.
 fn first_shown(selected: Option<usize>, rows: usize) -> usize {
     selected.map_or(0, |i| (i + 1).saturating_sub(rows.max(1)))
 }
@@ -210,6 +247,28 @@ mod tests {
         assert_eq!(rule_text(Kind::Cloud, &one), "chatgpt@cloud → Reviewer");
         assert_eq!(rule_text(Kind::Session, &serde_json::json!({"from": "session:api", "to": "*"})), "api → any bot");
         assert_eq!(level_name("full"), "Deny", "an unknown level reads as the least");
+    }
+
+    #[test]
+    fn the_rules_and_apps_scroll_as_one_list() {
+        let rows: Vec<Value> = (0..16)
+            .map(|i| serde_json::json!({"from": format!("session:s{i}"), "to": "*", "access": "auto"}))
+            .collect();
+        let mut s = McpSheet::default();
+        s.data = Some(serde_json::json!({"clients": [{"id": "a", "label": "Laptop agent", "revokedAt": null}]}));
+        s.rules = serde_json::json!([{"kind": "session", "rows": rows}]);
+        s.cursor = 16;
+        let lines = list_lines(&s);
+        let at = lines.iter().position(|l| l.row == Some(16)).unwrap();
+        assert!(lines[at].text.starts_with("Laptop agent"), "the app after every rule");
+        let first = first_shown(Some(at), 10);
+        assert!(first <= at && at < first + 10, "the selected app is in view past sixteen rules");
+        let area = Rect::new(0, 0, 100, 30);
+        let mut buf = Buffer::empty(area);
+        mcp_access(&mut buf, area, &s);
+        let shown: String =
+            (0..30).flat_map(|y| (0..100).map(move |x| (x, y))).map(|(x, y)| buf[(x, y)].symbol().to_owned()).collect();
+        assert!(shown.contains("Laptop agent"), "drawn within the sheet");
     }
 
     #[test]

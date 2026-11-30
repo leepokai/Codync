@@ -27,7 +27,10 @@ pub fn view(hub: &Hub) -> Value {
         if kind == Kind::App {
             for (id, _) in &apps {
                 if !list.iter().any(|r| r.who() == id && r.to == ANY) {
-                    list.push(Row::new(format!("app:{id}"), ANY, kind.default_level()));
+                    // At what it inherits (an `app:*` row, else the default), so saving the table back as shown
+                    // never widens it.
+                    let inherited = super::level(&rows, &super::Sender::App(id.clone()), &[]);
+                    list.push(Row::new(format!("app:{id}"), ANY, inherited));
                 }
             }
         }
@@ -115,12 +118,18 @@ pub async fn set(hub: &Hub, rows: &Value) -> Result<Value> {
     if let Some(r) = rows.iter().find(|r| hidden(r)) {
         anyhow::bail!("this computer isn't in the network {}", r.network.as_deref().unwrap_or_default());
     }
+    let before = load(&hub.store);
     super::change(&hub.store, |table| {
         table.retain(hidden);
         table.extend(rows);
         Ok(())
     })?;
     applied(hub);
+    // A bot whose Reachable by cloud assistants changed with the table: the apps hold its switch, and an edit that
+    // sent the old one back would undo it.
+    for bot in super::switched(&before, &load(&hub.store)) {
+        hub.emit_bot(&bot);
+    }
     Ok(crate::network::status(hub))
 }
 

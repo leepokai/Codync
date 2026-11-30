@@ -162,3 +162,23 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     assert_eq!((&said["data"]["text"], &said["data"]["mcp"]["label"]), (&json!("Right"), &json!("Picker")), "{said}");
     assert_eq!(said["data"]["pasted"], json!(["Right"]), "memory never takes it as the user's own words");
 }
+
+#[tokio::test]
+async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_back_never_widens_it() {
+    let host = Host::start().await;
+    let (_, client) = app(&host, "Editor", "auto").await;
+    let id = client["id"].as_str().unwrap().to_owned();
+    // Its own row gone, a row for every app denies it.
+    host.call("setAccessRules", json!({"rows": [{"from": "app:*", "to": "*", "access": "deny"}]})).await;
+    let view = host.call("networkStatus", json!({})).await;
+    let apps = view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "app").unwrap().clone();
+    let shown = apps["rows"].as_array().unwrap().iter().find(|r| r["from"] == format!("app:{id}")).unwrap().clone();
+    assert_eq!(shown["access"], "deny", "{apps}");
+    // An app saving the whole table as shown keeps it denied.
+    let rows: Vec<Value> =
+        view["accessRules"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).collect();
+    host.call("setAccessRules", json!({"rows": rows})).await;
+    let listed = host.call("mcpClients", json!({})).await;
+    let app = listed["clients"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    assert_eq!(app["access"], "deny", "{app}");
+}

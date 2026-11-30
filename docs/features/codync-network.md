@@ -321,7 +321,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
   `message_bot` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
   set); the worker tools act at it; routines and workflows need `allow` and the app's scopes. A bot whose agent
-  can't be held to `auto` works on such a request as `ask` (every request it makes a card), never a refused turn.
+  has no mode for `auto` works on such a request in its asking mode (every request it makes a card), or, with none,
+  doesn't take it.
   No default and no migration is `allow` for anything that can be held to a ceiling.
 - **A cloud letter through another computer** keeps `cloud-assistant@<computer>` as its sender, so older computers
   apply their switch, and adds `meta.cloud: {client, address}`; this computer holds it to the stricter of its
@@ -388,9 +389,9 @@ queue, past the turn's end.
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without
   an Auto mode keeps the mode its session is in, and a fallback step without the bot's mode stays within its
   stand-in. The bot's own mode comes back before its next turn.
-- An agent that lists no modes, or none that can be ranked that low (Goose), held to `auto` works on it as `ask`
-  (in its own mode, every permission request a card, with a notice); held to `ask` it doesn't take the turn: how
-  freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
+- An agent with no mode that can be ranked under `auto` works on it in the mode it has for `ask`, with a notice,
+  never in the one it's in (Goose's `auto` approves every tool call by itself); one that lists no modes, or none that
+  low, doesn't take the turn: how freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
   holds for an answer too, also one that got past a `deny` rule: a bot on such an agent that asks a computer under
   a ceiling or a `deny` gets a failed turn in place of the answer, which its exchange notice still shows.
 - Such a turn calls only the host tools that read or speak to the user in this turn (`chat::team::ceilings`

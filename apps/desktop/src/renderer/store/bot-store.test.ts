@@ -104,6 +104,27 @@ test('a refused below-window edit puts the held copy back', async () => {
   store.retire()
 })
 
+test('cancelling a schedule below the loaded window takes it back without touching the transcript', async () => {
+  const held = heldEntry()
+  const newer: Entry = { ...held, id: 'newer', seq: 100, rev: 5, data: { text: 'newest in the loaded window', status: 'sent' } }
+  // The host refuses: the message fired under the tray row.
+  const transport: HostTransport = {
+    call: () => Promise.reject(new Error("that message isn't scheduled any more")),
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [newer])
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.55.0', scheduleSend: true, held: [held] }
+
+  store.cancelScheduled(held)
+  assert.deepEqual(store.hello?.held, [], 'the tray takes it back at once')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  assert.deepEqual(store.entries.get('b'), [newer], 'neither the cancel nor its undo opens a gap')
+  assert.match(store.lastError ?? '', /isn't scheduled any more/)
+  store.retire()
+})
+
 test('editing a schedule in the loaded window still shows on its row', () => {
   const store = storeOffline()
   const waiting: Entry = { ...heldEntry('waiting', 100), data: { text: 'first draft', status: 'queued' } }

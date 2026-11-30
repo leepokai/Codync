@@ -509,21 +509,25 @@ export class BotStore extends BotSync {
       },
       true,
       // Only when nothing newer arrived: a refusal because the message moved (it fired, it was taken
-      // back) leaves the newer state standing, not this snapshot. A row below the window has no transcript
-      // copy, so its held copy is what goes back too (the host refused, so nothing newer came).
+      // back) leaves the newer state standing, not this snapshot. The row the edit was shown on is in the
+      // transcript or in `hello.held` at `entry.rev` until an answer or an event replaces it.
       () => {
         const current =
           this.entries.get(entry.botId)?.find((x) => x.id === entry.id) ??
           this.hello?.held?.find((x) => x.id === entry.id)
-        if (!current || current.rev === entry.rev) show(entry)
+        if (current?.rev === entry.rev) show(entry)
       },
     )
   }
 
   /** Takes a scheduled message back (`cancelScheduled`): never delivered. */
   cancelScheduled(entry: Entry) {
+    // A row below the loaded history is not in the transcript, and its tombstone there would leave
+    // `loadOlder` paging from its seq and skipping what sits between it and the window: what shows such a row
+    // is the tray's `hello.held` copy, which `forgetHeld` takes back. A row the transcript holds gets the
+    // tombstone, which hides it and keeps a stale held snapshot from putting it back.
     const show = (e: Entry) => {
-      this.upsert(e)
+      if (this.entries.get(e.botId)?.some((x) => x.id === e.id)) this.upsert(e)
       this.changed()
     }
     // The removed row is hidden from the chat; its old copy in hello.held must leave at the same time.

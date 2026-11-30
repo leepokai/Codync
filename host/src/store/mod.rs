@@ -12,6 +12,7 @@ mod entries;
 mod memory;
 mod model;
 mod schema;
+pub(crate) mod snapshots;
 mod workspaces;
 
 pub use archive::Archived;
@@ -24,6 +25,7 @@ pub use model::{
     run_session_key,
 };
 pub use schema::SCHEMA;
+pub use snapshots::{SnapshotDomain, SnapshotMeta};
 
 use crate::LockExt;
 use anyhow::Result;
@@ -120,10 +122,10 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    pub(super) fn temp_store() -> Store {
+    pub(crate) fn temp_store() -> Store {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Store::open(&dir.join("t.db")).unwrap()

@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 14;
+pub const SCHEMA: i64 = 15;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -25,6 +25,7 @@ pub const SCHEMA: i64 = 14;
 /// 12: a workflow a bot creates records that bot. User-created workflows have no owner.
 /// 13: a saved version records whether it was a graph or a script.
 /// 14: a bot's `threadWorktrees` (a bool) becomes `worktreeMode` (see [`worktree_modes`]).
+/// 15: paired devices' Apple snapshots get their own keyed table (no row changes).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -65,6 +66,11 @@ fn migrate(c: &Connection) -> Result<()> {
     if version < 14 {
         worktree_modes(c)?;
     }
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS device_snapshots(
+        device_key TEXT NOT NULL, domain TEXT NOT NULL, payload TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY (device_key, domain));",
+    )?;
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
 }
@@ -326,7 +332,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::LockExt;
-    use crate::store::WorktreeMode;
+    use crate::store::{SnapshotDomain, WorktreeMode};
 
     fn temp_db() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
@@ -348,10 +354,22 @@ mod tests {
         }
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty());
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
+    }
+
+    #[test]
+    fn device_snapshots_survive_reopening_a_store() {
+        let db = temp_db();
+        {
+            let store = Store::open(&db).unwrap();
+            store.put_snapshot("phone", SnapshotDomain::Health, "\"steps\"", 42).unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        assert_eq!(store.get_snapshot(SnapshotDomain::Health).unwrap().unwrap().updated_at, 42);
+        assert_eq!(store.kv_get("schema").as_deref(), Some("15"));
     }
 
     #[test]
@@ -371,7 +389,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
     }
 
     #[test]
@@ -422,7 +440,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
     }
 
     #[test]

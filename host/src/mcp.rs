@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 
 mod push;
 mod remote;
+pub mod snapshots;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -40,6 +41,8 @@ pub enum Server {
     Team,
     Manage,
     Memory,
+    /// Apple data a paired device pushed. Read-only tools only.
+    Snapshots,
     Composio,
     /// For coding agents' sessions on this computer that aren't Codync bots (`bot` is empty).
     Network,
@@ -104,6 +107,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
         Server::Memory => ("codync-memory", crate::chat::memory::INSTRUCTIONS.to_owned(), crate::chat::memory::tools()),
+        Server::Snapshots => ("codync-snapshots", snapshots::INSTRUCTIONS.to_owned(), snapshots::tools()),
         Server::Composio => {
             ("codync-composio", crate::market::composio::INSTRUCTIONS.to_owned(), crate::market::composio::tools())
         }
@@ -326,6 +330,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Team => ("teamCall", Duration::from_secs(30)),
         Server::Manage => ("manageCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
+        Server::Snapshots => ("snapshotCall", Duration::from_secs(30)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
         // A session may wait for its mail, or on a thread.
         Server::Network if params["name"] == "check_inbox" || params["name"] == "thread_wait" => {
@@ -349,6 +354,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
                         | Server::Team
                         | Server::Manage
                         | Server::Memory
+                        | Server::Snapshots
                         | Server::Routines
                         | Server::Workflows
                         | Server::Network

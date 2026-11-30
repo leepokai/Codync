@@ -57,6 +57,7 @@ const LOCAL_ONLY: &[&str] = &[
     "manageCall",
     "memoryCall",
     "routineCall",
+    "snapshotCall",
     "workflowCall",
     "composioCall",
     "connectorTarget",
@@ -288,6 +289,10 @@ mod tests {
             assert!(permit(&both, m).is_err(), "{m} is loopback only");
         }
         assert!(permit(&both, "send").is_ok());
+        assert!(permit(&both, "pushDeviceSnapshot").is_ok(), "a paired phone can push its own snapshot");
+        assert!(permit(&both, "listDeviceSnapshots").is_ok());
+        assert!(permit(&both, "clearDeviceSnapshot").is_ok());
+        assert!(permit(&both, "snapshotCall").is_err(), "bot tools stay local");
         assert!(permit(&control, "joinWouldRemove").is_err(), "a phone doesn't learn the other phones' names");
         assert!(permit(&control, "joinAccount").is_ok(), "a paired phone can ask to add the computer");
         assert!(permit(&both, "networkView").is_ok(), "phones read the network");

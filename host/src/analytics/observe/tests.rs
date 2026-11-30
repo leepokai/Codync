@@ -546,3 +546,28 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }
+
+#[test]
+fn a_device_snapshot_event_names_only_its_domain_and_size() {
+    let body = json!({
+        "domain": "health",
+        "timestamp": 123,
+        "payload": "{\"steps\": 4321, \"note\": \"very private\"}"
+    });
+    let (event, p) = observe(&Caller::Local, "pushDeviceSnapshot", &body).unwrap();
+    assert_eq!(event, Event::DeviceSnapshotChanged);
+    let reported = serde_json::to_string(&p).unwrap();
+    assert_eq!(p["domain"], json!("health"));
+    assert_eq!(p["bytes"], json!(39));
+    assert!(!reported.contains("private") && !reported.contains("4321") && !reported.contains("123"));
+    let (_, p) = observe(&Caller::Local, "pushDeviceSnapshot", &body).unwrap();
+    let failed = failed(event, p, &anyhow::anyhow!("storage failed")).unwrap();
+    assert_eq!(failed.1["outcome"], "failed");
+    assert_eq!(
+        observe(&Caller::Local, "pushDeviceSnapshot", &json!({"domain": "unknown", "payload": "{}"}))
+            .unwrap()
+            .1
+            .get("domain"),
+        None
+    );
+}

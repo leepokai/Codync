@@ -292,6 +292,20 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         // Approving is `device_paired`, from `cloud::decide`.
         "decideAccessRequest" if b["approve"] == false => Event::AccessRequestDenied,
         "revokeDevice" => Event::DeviceRevoked,
+        // Only the domain and, for a push, the payload's size. Never the payload, a device
+        // identifier, a timestamp or anything a snapshot says about the user.
+        "pushDeviceSnapshot" | "clearDeviceSnapshot" | "listDeviceSnapshots" => {
+            if let Some(name) = b["domain"].as_str()
+                && let Some(domain) = crate::store::SnapshotDomain::parse(name)
+            {
+                p.insert("domain".into(), domain.as_str().into());
+            }
+            if method == "pushDeviceSnapshot" {
+                let bytes = b["payload"].as_str().map_or(0, str::len);
+                p.insert("bytes".into(), bytes.into());
+            }
+            Event::DeviceSnapshotChanged
+        }
         _ => return None,
     })
 }
@@ -462,6 +476,10 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
             p.insert("error".into(), category.into());
             Some((Event::ConnectorInstallFailed, p))
+        }
+        Event::DeviceSnapshotChanged => {
+            p.insert("outcome".into(), "failed".into());
+            Some((event, p))
         }
         Event::ConnectorUpdated => {
             let category =

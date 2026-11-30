@@ -143,6 +143,7 @@ impl Actor {
             bots_own.then_some("team"),
             self.cfg.manage_team.then_some("manage"),
             Some("memory"),
+            Some("snapshots"),
             bots_own.then_some("routines"),
             Some("workflows"),
             self.cfg.computer.then_some("computer"),

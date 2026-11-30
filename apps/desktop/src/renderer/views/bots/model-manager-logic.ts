@@ -42,8 +42,18 @@ export const needsCheck = (plan: ApplyPlan): boolean =>
 /** What `checkModelOptions` answers: the pick is fine on that login, or the host's own kind for refusing it. */
 export type CheckAnswer = { ok: true } | { ok: false; refusal: 'modelMissing' | 'settingsRejected' }
 
-/** What a computer's answer was, as a row reads it: fine, refused, a read that failed, or no answer yet. */
-export type RowCheck = { kind: 'ok' } | { kind: 'refused'; refusal: 'modelMissing' | 'settingsRejected' } | { kind: 'error' } | { kind: 'none' }
+/**
+ * What a computer's answer was, as a row reads it: fine, refused, a read that failed (`error` also
+ * carries the failure, so the row can show its own words — the count stays the read's kind either
+ * way), a key every checked bot was hidden from while it was asked (`hidden`: never asked, so a row
+ * the filter shows again by the save loop is not reached, not a failed read), or no answer yet.
+ */
+export type RowCheck =
+  | { kind: 'ok' }
+  | { kind: 'refused'; refusal: 'modelMissing' | 'settingsRejected' }
+  | { kind: 'error'; error: unknown }
+  | { kind: 'hidden' }
+  | { kind: 'none' }
 
 /**
  * The check an Apply asks each computer and login for: the model and settings the whole plan applies, so the host's

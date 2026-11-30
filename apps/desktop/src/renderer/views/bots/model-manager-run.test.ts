@@ -253,6 +253,8 @@ test('every refused row counts in its own kind, and nothing is written for it', 
   assert.deepEqual(writing.calls.map((c) => c.method), ['checkModelOptions', 'updateBot'], 'the failed save is the one write')
   assert.match(reported['c1/b1']?.text ?? '', /Not available on c1/)
   assert.match(reported['c4/b4']?.text ?? '', /Update Codync on c4/)
+  // A failed catalog read shows its own error, the way a failed save does — not the generic ask-to-check text.
+  assert.equal(reported['c2/b2']?.text, 'Your computer is offline.')
 })
 
 test('an older host is refused with the ask to update only once the computer has answered', async () => {
@@ -401,4 +403,44 @@ test('the apply event names the five kinds in the catalog snake_case, and they s
     'settings_rejected',
   ])
   assert.equal(body.model_missing + body.catalog_unreadable + body.settings_rejected + body.host_guard + body.save_error, body.failed)
+})
+
+test('a bot hidden while its computer was asked, shown again by the save loop, is left for a retry', async () => {
+  // Two computers, so each row has a check key of its own. Alpha is hidden for the whole check pass
+  // and back for the save loop: nothing was ever asked for it, so it is neither written nor counted
+  // as a failed read — it stays checked, the way a row the run never reached does.
+  let shown = new Set(['c2/b2'])
+  const alpha = row('b1', () => ({ ok: true }), { computer: 'c1' })
+  const beta = row('b2', () => {
+    shown = new Set(['c1/b1', 'c2/b2'])
+    return { ok: true }
+  }, { computer: 'c2' })
+  const items = [alpha.item, beta.item]
+  const { run } = started()
+  const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
+  const reported: Record<string, BatchOutcome> = {}
+  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, (key, outcome) => {
+    reported[key] = outcome
+  })
+
+  assert.deepEqual(tally, { requested: 2, applied: 1, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(appliedKeys, ['c2/b2'], 'only the bot that was asked is applied')
+  assert.deepEqual(alpha.calls, [], 'the bot hidden at check time is never asked or written')
+  assert.deepEqual(reported, { 'c2/b2': { ok: true, text: 'Applied' } }, 'the re-shown bot is not drawn as a failed read')
+})
+
+test('a changed pick is not waited out: the in-flight catalog read races the run and loses', async () => {
+  const { runs, run } = started()
+  const { item, calls } = row('b1', () => new Promise(() => {}))
+  const plan: ApplyPlan = { items: [item], backend: 'claude', model: 'opus', options: {} }
+  const batch = applyBatch(plan, run, allShown([item]), words, () => {})
+  // The read is in flight and never answers; a pick change ends the wait without it, so the batch
+  // (and the sheet's applying state) is not held for the read's whole patience.
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  runs.cancel()
+  const { tally, appliedKeys } = await batch
+
+  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(appliedKeys, [])
+  assert.equal(calls.filter((c) => c.method === 'updateBot').length, 0, 'a stale run writes nothing')
 })

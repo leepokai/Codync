@@ -28,13 +28,16 @@ import {
 export type BatchOutcome = { ok: boolean; text: string }
 
 /**
- * One batch as it runs: `live` gates every write and every row it draws, and `open` says whether the sheet is still
- * there at all. A pick change makes a run stale (`live` false) but leaves the sheet open, so an applied bot still
+ * One batch as it runs: `live` gates every write and every row it draws, `open` says whether the sheet is still
+ * there at all, and `dead` resolves the moment the run goes stale — the channel has no cancel, so an in-flight
+ * catalog read races it rather than holding the batch (and the sheet's `applying`) for its whole patience.
+ * A pick change makes a run stale (`live` false) but leaves the sheet open, so an applied bot still
  * leaves the selection; a closed sheet makes the run stale and closed.
  */
 export type BatchRun = {
   live: () => boolean
   open: () => boolean
+  dead: Promise<void>
   done: () => void
 }
 
@@ -56,19 +59,27 @@ export const createBatchRuns = (): BatchRuns => {
   let busy = false
   let open = true
   let token = 0
+  let endDead: (() => void) | null = null
+  const stale = () => {
+    token += 1
+    endDead?.()
+    endDead = null
+  }
   return {
-    cancel: () => {
-      token += 1
-    },
+    cancel: stale,
     close: () => {
       open = false
+      stale()
     },
     begin: () => {
       if (busy || !open) return null
       busy = true
       const mine = token
+      const dead = new Promise<void>((resolve) => {
+        endDead = resolve
+      })
       const live = () => open && token === mine
-      return { live, open: () => open, done: () => { busy = false } }
+      return { live, open: () => open, dead, done: () => { busy = false; endDead = null } }
     },
   }
 }
@@ -162,15 +173,25 @@ export const applyBatch = async (
   // A computer is asked once per login: two of its bots on different profiles can be offered different models, so the
   // check must use the same profile the save will keep.
   const checkKey = (item: RosterItem) => `${item.ref.computerId}\u0000${loginProfileFor(item.bot, plan.backend) ?? ''}`
+  const checkOf = (item: RosterItem): RowCheck => checks[checkKey(item)] ?? { kind: 'none' }
+  // Keys every checked bot was hidden from while its computer was asked. Marked only after the whole pass, so a
+  // key a later visible bot shares keeps that bot's real answer.
+  const hiddenKeys = new Set<string>()
 
   if (needsCheck(plan)) {
     for (const item of plan.items) {
       if (!run.live()) return { tally, appliedKeys }
-      if (remainingTargets([item], shownNow()).length === 0) continue
       const key = checkKey(item)
       if (key in checks) continue
+      if (remainingTargets([item], shownNow()).length === 0) {
+        hiddenKeys.add(key)
+        continue
+      }
       const loginProfile = loginProfileFor(item.bot, plan.backend)
-      checks[key] = await item.store
+      // The read is raced against the run: the channel has no cancel, so a changed pick or a closed
+      // sheet ends the wait here instead of holding the batch — and the sheet's `applying` — for the
+      // read's whole patience. The read itself keeps running, but its late answer lands nowhere.
+      const asked = item.store
         .ready()
         .then(async (client): Promise<RowCheck> => {
           // The wait for a reconnect may outlast the run: re-check before anything is asked.
@@ -182,17 +203,28 @@ export const applyBatch = async (
           const answer = await client.call<CheckAnswer>('checkModelOptions', checkRequest(plan, loginProfile), 300_000)
           return answer.ok ? { kind: 'ok' } : { kind: 'refused', refusal: answer.refusal }
         })
-        .catch((): RowCheck => ({ kind: 'error' }))
+        .catch((e): RowCheck => ({ kind: 'error', error: e }))
+      checks[key] = await Promise.race([asked, run.dead.then((): RowCheck => ({ kind: 'hidden' }))])
     }
+    // A computer every checked bot was hidden from was never asked: its rows are never reached, not
+    // failed reads, if the filter shows them again by the save loop.
+    for (const key of hiddenKeys) if (!(key in checks)) checks[key] = { kind: 'hidden' }
   }
 
-  for (const row of planRows(plan, (item) => checks[checkKey(item)] ?? { kind: 'none' })) {
+  for (const row of planRows(plan, checkOf)) {
     if (!run.live()) return { tally, appliedKeys }
     const key = refKey(row.item.ref)
     if (remainingTargets([row.item], shownNow()).length === 0) continue
+    // Hidden while its computer was asked and back by now: nothing was ever asked for it, so it is
+    // neither written nor failed — it stays checked for a retry, like a row the run never reached.
+    // Gated on the markers, so a plan that asked nothing never reads a check key here.
+    if (hiddenKeys.size > 0 && checkOf(row.item).kind === 'hidden') continue
     if (!row.ok) {
       countFailure(tally, row.refusal)
-      report(key, { ok: false, text: row.reason })
+      // A catalog read that failed shows its own error, the way a failed save does. The count keeps
+      // the read's kind either way, and a row's text never reaches analytics.
+      const check = checkOf(row.item)
+      report(key, { ok: false, text: check.kind === 'error' ? words.error(check.error) : row.reason })
       continue
     }
     // The patch pins the login the check used. The host requires that login to still be current under the save lock,

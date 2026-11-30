@@ -248,8 +248,11 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
   // failures apart in the event.
   const setPausedAll = async (paused: boolean) => {
     const chosen = targets.chosen
+    // Refuse before a batch is begun, not after: the buttons gate on canApply, but a stale closure
+    // could still arrive with nothing chosen, and a begun batch would leave busy held forever.
+    if (!chosen.length) return
     const batch = runs.begin()
-    if (!chosen.length || !batch) return
+    if (!batch) return
     setApplying(true)
     setOutcomes({})
     let tally = pauseTally(chosen.length)
@@ -277,8 +280,9 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
     // Only the checked bots the filter still shows (pinned by applyTargets' tests): hidden
     // checked bots are left exactly as they are, so nothing the user cannot see is written.
     const chosen = targets.chosen
+    if (!chosen.length) return
     const batch = runs.begin()
-    if (!chosen.length || !batch) return
+    if (!batch) return
     const plan: ApplyPlan = { items: chosen, backend: pick.backend, model: pick.model?.trim() || null, options: { ...pick.modelOptions } }
     setApplying(true)
     setOutcomes({})

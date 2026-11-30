@@ -29,7 +29,7 @@ const assertSaved = (row: PlanRow | undefined, what = 'the row') => {
 /** The host's answers a row can carry: allowed, refused in its own kind, unreadable, or not asked yet. */
 const yes: RowCheck = { kind: 'ok' }
 const none: RowCheck = { kind: 'none' }
-const unreadableCheck: RowCheck = { kind: 'error' }
+const unreadableCheck: RowCheck = { kind: 'error', error: new Error('Your computer is offline.') }
 const refused = (refusal: 'modelMissing' | 'settingsRejected'): RowCheck => ({ kind: 'refused', refusal })
 
 test('allKeys names every bot by its computer and bot, not by bot alone', () => {

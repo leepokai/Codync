@@ -19,6 +19,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
 mod bots;
+mod dot;
 mod groups;
 mod lead;
 mod order;
@@ -28,6 +29,7 @@ mod reactions;
 mod sections;
 mod sync;
 mod validate;
+pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
@@ -347,10 +349,11 @@ impl Hub {
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted
-    /// until answered), so clients may call it whenever a chat is on screen. So is a thread bot: no client lists it, so it has no unread to show.
+    /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
+    /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
         if crate::store::is_thread_id(id) {
-            return Ok(());
+            return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
         if self.store.badge(id, row.read_rev).unseen() == 0 {

@@ -53,10 +53,31 @@ onFlowComplete:
       STEP: effort
       EFFORT: low
 - assertVisible: "Low"
+# A tap picks the level where it lands: the end of the track is the highest one.
+- tapOn:
+    id: effort-slider
+    point: "97%,50%"
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: effort
+      EFFORT: max
+- assertVisible: "Max"
 - tapOn: "Fast mode"
 - runScript:
     file: model-effort.js
     env:
       STEP: fast
 - takeScreenshot: model-effort
-- runFlow: subflows/model-panel-close.yaml
+# A vertical swipe that starts on the track picks nothing (nothing is picked on touch-down): the level stays the highest
+# one, also a while after, when a pick would have been saved. The swipe may pull the sheet down, so it comes last.
+- swipe:
+    from:
+      id: effort-slider
+    direction: DOWN
+- runScript:
+    file: model-effort.js
+    env:
+      STEP: effort
+      EFFORT: max
+      SETTLE: "true"

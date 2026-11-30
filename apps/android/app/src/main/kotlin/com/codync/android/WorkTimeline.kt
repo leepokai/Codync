@@ -16,12 +16,13 @@ import com.codync.android.design.*
  * run now, of the most allowed, a faint row per thread not in use), Event box (what waits for a thread, numbered in the
  * order it will be taken), Later (its follow-ups), Routines, Dev servers and Recent (tasks ended in the last day). A row
  * opens its task's thread (`openThread`); one that needs the user goes to its card in the chat (`openCard`; null: its
- * thread too). `routineId`: open on that routine's editor.
+ * thread too). `routineId`: open on that routine's editor. `openSettings`: the bot's Settings page, where slowing down
+ * near the usage limit is turned off.
  */
 @Composable internal fun WorkTimeline(bot: Bot, state: AppState, store: AppStore, routineId: String?, openCard: ((WorkTask) -> Unit)?,
-    openThread: (WorkTask) -> Unit) {
+    openSettings: () -> Unit, openThread: (WorkTask) -> Unit) {
     val work = workSections(bot.work, bot.maxThreads)
-    WorkRowsHost(bot, state, store, openCard, openThread) { rows ->
+    WorkRowsHost(bot, state, store, openCard, openThread, openSettings) { rows ->
         /** [tasks]' rows under [title] and what its heading carries ([count]); [numbered]: each row's turn; then a row per thread not in use ([free]). */
         @Composable fun Section(title: String, tasks: List<WorkTask>, count: String? = null, numbered: Boolean = false, free: Int = 0) {
             if (tasks.isEmpty() && free == 0) return

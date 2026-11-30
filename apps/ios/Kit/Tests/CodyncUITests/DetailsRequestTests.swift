@@ -24,9 +24,12 @@ import Testing
                          storage: SharedStore.Context(accountID: UUID().uuidString, suite: suite)) { _ in FakeRemote(.ready(.direct)) }
     defer { store.retire() }
     store.requestDetails(of: "b1")
-    #expect(!store.takeDetailsRequest(for: "b2"))
-    #expect(store.takeDetailsRequest(for: "b1"))
-    #expect(!store.takeDetailsRequest(for: "b1"))
+    #expect(store.takeDetailsRequest(for: "b2") == nil)
+    #expect(store.takeDetailsRequest(for: "b1") == .details)
+    #expect(store.takeDetailsRequest(for: "b1") == nil)
+    // A usage-waiting row's way to its setting: the Settings page.
+    store.requestDetails(of: "b1", on: .settings)
+    #expect(store.takeDetailsRequest(for: "b1") == .settings)
     // The same for the card a task waits on.
     store.requestCard(of: "b1", task: WorkTask(id: "i1", title: "Fix login", status: .needsYou))
     #expect(store.takeCardRequest(for: "b2") == nil)

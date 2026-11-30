@@ -1,15 +1,14 @@
 // The outside apps a computer lets drive its work over MCP, as the host lists them (`mcpClients`): docs/features/mcp-access.md.
 
-export type McpLevel = 'readOnly' | 'ask' | 'auto' | 'full'
+import type { AccessLevel } from '@shared/network'
+import { accessLevels } from './access-rules.ts'
 
-export const mcpLevels: { id: McpLevel; label: string }[] = [
-  { id: 'readOnly', label: 'Read only' },
-  { id: 'ask', label: 'Ask for every request' },
-  { id: 'auto', label: 'Auto' },
-  { id: 'full', label: 'Full access' },
-]
+/** An app's level is its row in the computer's access rules (`app:<id>`), on the one scale. */
+export type McpLevel = AccessLevel
 
-/** What an app may run besides threads: the host's `runs` switch (routines and workflows, which also take Full access). */
+export const mcpLevels: { id: McpLevel; label: string }[] = accessLevels
+
+/** What an app may run besides threads: the host's `runs` switch (routines and workflows, which also take Allow). */
 export const mcpRuns: { id: 'threads' | 'runs'; label: string }[] = [
   { id: 'threads', label: 'Threads only' },
   { id: 'runs', label: 'Threads, routines and workflows' },
@@ -19,40 +18,31 @@ export interface McpClient {
   id: string
   label: string
   access: McpLevel
-  /** It may run routines and workflows (with Full access); false from a host before the switch. */
+  /** It may run routines and workflows (with Allow); false from a host before the switch. */
   runs: boolean
   createdAt: number
   expiresAt: number
   revokedAt: number | null
 }
 
-export interface McpLevels {
-  max: McpLevel
-  local: McpLevel
-  cloud: McpLevel
-}
-
 export interface McpAccess {
   clients: McpClient[]
-  levels: McpLevels
 }
 
 /** The list as the host sends it; an app it can't read is left out, never the whole list. */
 export function readMcpAccess(raw: unknown): McpAccess {
-  const v = (raw ?? {}) as { clients?: unknown[]; levels?: Partial<McpLevels> }
+  const v = (raw ?? {}) as { clients?: unknown[] }
   const level = (l: unknown, fallback: McpLevel): McpLevel => (mcpLevels.some((x) => x.id === l) ? (l as McpLevel) : fallback)
   const clients = (v.clients ?? []).flatMap((c): McpClient[] => {
     const x = c as Partial<McpClient>
     if (typeof x.id !== 'string' || typeof x.label !== 'string') return []
     return [{
-      id: x.id, label: x.label, access: level(x.access, 'readOnly'), runs: x.runs === true,
+      // A level this app doesn't know reads as deny, never wider than it is.
+      id: x.id, label: x.label, access: level(x.access, 'deny'), runs: x.runs === true,
       createdAt: x.createdAt ?? 0, expiresAt: x.expiresAt ?? 0, revokedAt: x.revokedAt ?? null,
     }]
   })
-  return {
-    clients,
-    levels: { max: level(v.levels?.max, 'auto'), local: level(v.levels?.local, 'ask'), cloud: level(v.levels?.cloud, 'readOnly') },
-  }
+  return { clients }
 }
 
 /** The apps still let in, newest first. */

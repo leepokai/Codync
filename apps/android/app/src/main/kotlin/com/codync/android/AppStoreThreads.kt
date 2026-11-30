@@ -61,6 +61,15 @@ internal fun AppStore.closeThread(botId: String, threadId: String) {
     contextScope.launch { refresh() }
 }
 
+/** A thread chat of [threadId] came on screen: it is read while it stays, as a chat is, and its white or red dot goes
+ *  on every device. */
+internal fun AppStore.showThread(threadId: String) {
+    if (threadViews.show(threadId)) acknowledgeVisible(listOf(threadId))
+}
+
+/** A thread chat of [threadId] left the screen (its tab hid, or it closed): what comes now stays unread. */
+internal fun AppStore.hideThread(threadId: String) = threadViews.hide(threadId)
+
 internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.update { state ->
     val received = state.threadEntries.receivingThreads(events)
     if (received === state.threadEntries) state else state.copy(threadEntries = received)

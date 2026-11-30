@@ -314,7 +314,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
             ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
         }
-        // `ask_task` waits for the thread's answer.
+        // `ask_thread` waits for the thread's answer.
         Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
             ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
         }
@@ -426,7 +426,7 @@ mod tests {
             assert!(thread.iter().any(|n| n == kept), "{kept} missing from {thread:?}");
         }
         let told = crate::chat::outbox::instructions(true);
-        for gone in ["send_message", "react", "save_skill", "add_task", "answer_task", "set_name", "set_fallbacks"] {
+        for gone in ["send_message", "react", "save_skill", "add_task", "answer_thread", "set_name", "set_fallbacks"] {
             assert!(chat.iter().any(|n| n == gone), "the chat has {gone}");
             assert!(!thread.iter().any(|n| n == gone), "{gone} offered to a thread");
             assert!(!told.contains(gone), "a thread is told of {gone}: {told}");

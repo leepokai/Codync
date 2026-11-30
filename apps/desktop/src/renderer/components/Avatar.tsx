@@ -294,7 +294,7 @@ export function BotOrGroupAvatar({ bot, members = [], size = 44, animated = true
   return isGroup(bot) && !bot.customIcon ? <GroupAvatar members={members} size={size} animated={animated} /> : <BotAvatar bot={bot} size={size} animated={animated} />
 }
 
-/** Avatar with the roster status dot: filled = unread, amber = needs you. A group shows its members; `agent`
+/** Avatar with the needs-you badge (the row's notification dot says what is unread). A group shows its members; `agent`
  * (a registry id) puts the agent's logo in the bottom-left corner. */
 export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }: { bot: Bot; members?: Bot[]; size?: number; agent?: string | null }) {
   return (
@@ -310,8 +310,6 @@ export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }:
         <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
-      ) : bot.unread > 0 ? (
-        <div className="avatar-badge unread" style={{ width: size * 0.28, height: size * 0.28 }} />
       ) : null}
     </div>
   )

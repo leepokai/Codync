@@ -69,13 +69,16 @@ class ResidentBots(private val capacity: Int = 0) {
 }
 
 /**
- * How many views each `(bot, thread)` has. Its owner is held while the first view opens and only released when its last
- * thread's last view closes, so closing one of two open threads cannot make the other thread's card unreachable.
+ * How many views each `(bot, thread)` has, and which threads are on screen. Its owner is held while the first view
+ * opens and only released when its last thread's last view closes, so closing one of two open threads cannot make the
+ * other thread's card unreachable. A thread composed in a hidden tab (a notification opened another bot's chat over the
+ * Threads tab) still holds its transcript, but nothing it shows is read: only [onScreen] counts as read.
  */
 internal class ThreadViews(private val residents: ResidentBots) {
     private data class Key(val botId: String, val threadId: String)
 
     private val views = HashMap<Key, Int>()
+    private val shown = Counts()
 
     /** A view of [threadId] opened. True when this is the first view, which should publish the held owner. */
     @Synchronized fun watch(botId: String, threadId: String): Boolean {
@@ -100,5 +103,22 @@ internal class ThreadViews(private val residents: ResidentBots) {
         views -= key
         residents.release(botId, threadId)
         return true
+    }
+
+    /** A thread chat of [threadId] came on screen; true when it is the first, so what it shows is seen. */
+    fun show(threadId: String): Boolean = shown.add(threadId)
+
+    /** A thread chat of [threadId] left the screen (its tab hid, or it closed). */
+    fun hide(threadId: String) { shown.remove(threadId) }
+
+    /** The threads on screen now: what they show is read. */
+    val onScreen: Set<String> get() = shown.keys
+
+    /** How many views count each key; a key is in while one does. */
+    private class Counts {
+        private val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        fun add(key: String): Boolean = counts.merge(key, 1, Int::plus) == 1
+        fun remove(key: String): Boolean = counts.compute(key) { _, n -> ((n ?: 1) - 1).takeIf { it > 0 } } == null
+        val keys: Set<String> get() = counts.keys
     }
 }

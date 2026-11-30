@@ -454,7 +454,10 @@ async fn a_network_saved_before_the_auto_default_keeps_its_computers_at_allow_on
     let kept = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "allow"}]);
     assert_eq!(desk.rules().await, kept);
     assert_eq!(desk.saved_networks()[0]["auto_default"], true);
-    assert_eq!(desk.saved_networks()[0]["rules"], kept);
+    // Kept as the network's rows of the access rules.
+    let view = desk.call("networkStatus", json!({})).await;
+    let rows = &view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "computer").unwrap()["rows"];
+    assert_eq!((&rows[0]["from"], &rows[0]["access"]), (&json!("*@laptop"), &json!("allow")));
     // Once: what the user changes later stays.
     desk.call("setNetworkRules", json!({"rules": []})).await;
     desk.restart(|_| {}).await;
@@ -464,8 +467,8 @@ async fn a_network_saved_before_the_auto_default_keeps_its_computers_at_allow_on
 #[tokio::test]
 async fn an_agent_that_cant_be_held_to_a_ceiling_doesnt_work_on_the_request() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
-    // The reviewer's agent lists no modes, so how freely it works can't be told.
-    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "auto"}]);
+    // The reviewer's agent lists no modes, so how freely it works can't be told: held to Ask, it doesn't take it.
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
     desk.call("setNetworkRules", json!({"rules": rules})).await;
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
     let failed = laptop.wait_for(&lead, exchange("failed")).await;
@@ -473,6 +476,60 @@ async fn an_agent_that_cant_be_held_to_a_ceiling_doesnt_work_on_the_request() {
     assert!(detail.contains("no mode careful enough"), "{detail}");
     let history = desk.call("history", json!({"botId": reviewer})).await;
     assert!(!history["entries"].as_array().unwrap().iter().any(is_final), "the reviewer never answered");
+}
+
+#[tokio::test]
+async fn an_agent_that_cant_be_held_to_auto_works_under_its_asking_mode_or_not_at_all() {
+    if common::python_missing() {
+        return;
+    }
+    let (desk, laptop, _reviewer, lead) = two_computers().await;
+    // An agent with no Auto mode, in one that approves every tool call by itself: held to Auto, it works in its
+    // asking mode instead (every request a card), never in the mode it was in.
+    let careful = json!({"name": "Careful", "backend": "custom", "notify": false,
+        "command": common::fixture_command("mode_agent.py", "--noauto")});
+    desk.call("createBot", careful).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "auto"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE careful@desk review this"})).await;
+    let done = laptop.wait_for(&lead, exchange("completed")).await;
+    let reply = done["data"]["botMessage"]["reply"].as_str().unwrap();
+    assert!(reply.starts_with("mode read-only"), "{done}");
+    // One that lists no modes, so how freely it works can't be told, doesn't take it.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
+    let failed = laptop.wait_for(&lead, exchange("failed")).await;
+    assert!(failed["data"]["botMessage"]["detail"].as_str().unwrap().contains("no mode careful enough"), "{failed}");
+}
+
+#[tokio::test]
+async fn the_access_rules_hold_each_networks_rows_and_a_bots_cloud_switch() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let network = desk.call("networkStatus", json!({})).await["networks"][0]["id"].clone();
+    let rows = json!([{"from": "*@laptop", "to": "*", "access": "deny", "network": network}]);
+    let view = desk.call("setAccessRules", json!({"rows": rows})).await;
+    // Older apps still read the network's rules.
+    let rule = json!({"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "deny"});
+    assert_eq!(view["networks"][0]["rules"], json!([rule]));
+    laptop.call("send", json!({"botId": lead, "text": "TRY reviewer@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    assert!(refused["data"]["text"].as_str().unwrap().starts_with("Refused: "), "{refused}");
+    // A bot's Reachable by cloud assistants is its one cloud row; the table shows it, and the bot's switch too.
+    let updated = desk.call("updateBot", json!({"id": reviewer, "reachableByAssistants": false})).await;
+    assert_eq!(updated["bot"]["reachableByAssistants"], false);
+    let view = desk.call("networkStatus", json!({})).await;
+    let cloud = view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "cloud").unwrap().clone();
+    assert_eq!((&cloud["rows"][0]["to"], &cloud["rows"][0]["access"]), (&json!(reviewer), &json!("deny")));
+    assert_eq!(cloud["levels"], json!(["deny", "read", "ask", "auto", "allow"]));
+    // Cloud assistants above deny need the Codync account, which this computer isn't in.
+    let open = json!({"rows": [{"from": "cloud:*", "to": "*", "access": "auto"}]});
+    let refused = reqwest::Client::new()
+        .post(format!("{}/api/setAccessRules", desk.base))
+        .bearer_auth(&desk.token)
+        .json(&open)
+        .send()
+        .await
+        .unwrap();
+    assert!(refused.text().await.unwrap().contains("isn't in your Codync account"));
 }
 
 #[tokio::test]

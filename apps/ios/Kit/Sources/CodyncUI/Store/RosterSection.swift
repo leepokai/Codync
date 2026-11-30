@@ -2,13 +2,11 @@ import CodyncKit
 import Foundation
 
 /// A user-made section's heading in a computer's roster ("Work"): how many of its bots it lists,
-/// their unread messages (shown while it's folded), whether those count a card waiting on the user and whether
-/// it's folded on this device.
+/// the highest dot of their chats (shown while it's folded) and whether it's folded on this device.
 public struct RosterSection: Sendable {
     public let name: String
     public let count: Int
-    public let unread: Int
-    public let waiting: Bool
+    public let dot: NotificationDot?
     public let folded: Bool
 
     /// Section names as the roster lists them: the way the user's language sorts ("İş" in Turkish),
@@ -100,9 +98,7 @@ public struct RosterSection: Sendable {
             }
             let items = bySection[name] ?? []
             let isFolded = folded.contains(name)
-            let unread = items.reduce(0) { $0 + bot($1).unread }
-            let waiting = items.contains { bot($0).waiting > 0 }
-            let section = RosterSection(name: name, count: items.count, unread: unread, waiting: waiting, folded: isFolded)
+            let section = RosterSection(name: name, count: items.count, dot: items.highestDot { bot($0).dot }, folded: isFolded)
             lines.append(.header(section))
             if !isFolded { lines += items.map { RosterSectionLine.bot($0) } }
         }

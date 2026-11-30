@@ -2,14 +2,16 @@
 `mode` config option that starts on Read-only. It logs session calls to calls.jsonl in its folder and answers each
 prompt with its mode and the prompt text. With a `planless` file in its folder, a prompt moves the session to
 Full access by itself (the way Claude leaves Plan once the plan is approved); with a `stuck` file it refuses
-every mode switch; with a `limit` file every prompt fails the way Claude's adapter reports a usage limit."""
+every mode switch; with a `limit` file every prompt fails the way Claude's adapter reports a usage limit. With
+`--noauto` it has no Auto review and starts in Full access, as an agent whose own mode approves every tool call."""
 
 import json
 import os
 import re
 import sys
 
-mode = "read-only"
+noauto = "--noauto" in sys.argv
+mode = "agent-full-access" if noauto else "read-only"
 
 
 def send(value):
@@ -26,7 +28,8 @@ def options():
         "id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
         "options": [
             {"value": "read-only", "name": "Read-only"},
-            {"value": "agent", "name": "Auto review", "description": "Only ask for actions detected as potentially unsafe"},
+            *([] if noauto else [{"value": "agent", "name": "Auto review",
+                                  "description": "Only ask for actions detected as potentially unsafe"}]),
             {"value": "agent-full-access", "name": "Full access"},
         ],
     }]}

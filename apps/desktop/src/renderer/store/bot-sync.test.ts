@@ -92,3 +92,51 @@ test('a models event without its agent or list is passed over', () => {
   assert.equal(parseEvent(JSON.stringify({ type: 'models', loginProfile: null, models: { models: [] } })), null)
   assert.equal(parseEvent(JSON.stringify({ type: 'models', backend: 'codex', models: {} })), null)
 })
+
+/** A store online through `transport`, the `markRead`s it sends, and the bot event of bot `b` with `work`. */
+function onlineStore() {
+  const sent: unknown[] = []
+  const transport: HostTransport = {
+    call: (method, body) => (method === 'markRead' ? (sent.push(body), Promise.resolve({})) : new Promise(() => {})),
+    stream: () => () => {},
+  }
+  const { store, passed, receive } = storeWithAlerts()
+  const client = new HostClient(transport)
+  Object.defineProperty(store, 'live', { get: () => client })
+  store.connection = { kind: 'online' }
+  const botEvent = (work: unknown[]) => parseEvent(JSON.stringify({ type: 'bot', rev: 1, bot: { id: 'b', unread: 0, waiting: 0, dot: null, work } }))!
+  return { store, passed, receive, sent, botEvent }
+}
+
+const task = (dot: string | null, status = 'done') => ({ id: 't1', status, thread: 'thread-1', origin: 'user', dot })
+const settled = () => new Promise((resolve) => setTimeout(resolve))
+
+test('a thread on screen is read on its new reply, on a white or coral row, never on amber, and its dot goes at once', async () => {
+  const { store, receive, sent, botEvent } = onlineStore()
+  store.setReading('view', 'thread-1', true)
+  await settled()
+  assert.deepEqual(sent, [{ botId: 'thread-1' }], 'shown: read')
+  receive(botEvent([task('unread')]))
+  await settled()
+  assert.deepEqual(sent.length, 2, 'a white row is read again')
+  assert.equal(store.bots.get('b')?.work[0]?.dot, null, 'and its dot goes before the host says so')
+  receive(botEvent([task('needsYou', 'needsYou')]))
+  await settled()
+  assert.deepEqual(sent.length, 2, 'amber goes only once answered')
+  assert.equal(store.bots.get('b')?.work[0]?.dot, 'needsYou')
+  receive({ type: 'threadEntry', thread: 'thread-1', entry: { id: 'e1', botId: 'thread-1', kind: 'agent', data: { text: 'Done', final: true }, seq: 1, rev: 2, turn: 1, createdAt: 0, updatedAt: 0 } })
+  await settled()
+  assert.deepEqual(sent.length, 3, 'a new reply in it is read')
+  store.setReading('view', 'thread-1', false)
+  receive(botEvent([task('failed', 'failed')]))
+  await settled()
+  assert.deepEqual(sent.length, 3, 'off screen it stays unread')
+})
+
+test("a thread's alert passes on unless that thread is on screen", () => {
+  const { store, passed, receive } = storeWithAlerts()
+  store.setReading('view', 'thread-1', true)
+  receive({ type: 'alert', alert: { ...alert('b'), threadId: 'thread-1' } })
+  receive({ type: 'alert', alert: { ...alert('b'), threadId: 'thread-2' } })
+  assert.deepEqual(passed.map((a) => a.threadId), ['thread-2'])
+})

@@ -184,7 +184,9 @@ pub(crate) async fn start_agent(
     budget: Duration,
     background: Background,
 ) -> Result<Conn> {
+    let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = Acp::spawn(command, cwd, env)?;
+    acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
     if background == Background::Reported

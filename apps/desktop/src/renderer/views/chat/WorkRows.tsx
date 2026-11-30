@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
-import { canCutIn, taskLine, pendingAsks, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
+import { canCutIn, heldForUsage, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -8,7 +8,9 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { CutInDialog, StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
+import { threadMark } from '../../lib/notification-dot'
+import { CutInDialog, StopWorkDialog, WorkDot } from './WorkDialogs'
+import { ThreadStatusMark } from './ThreadStatusMark'
 import { Timer } from './WorkingIndicator'
 import { WorkWhere } from './WorkWhere'
 import './work.css'
@@ -16,12 +18,14 @@ import './work.css'
 /**
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
  * working ones; Stop) and its event box (the waiting ones, numbered in the order they will be taken; First, Cut in,
- * Drop). A row of a task a thread has opens its thread (`openThread`); one that needs the user calls `openCard`.
+ * Drop; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
+ * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`); one that needs the user
+ * calls `openCard`.
  *
  * On the bot's Details they are two titled cards, **Threads** (`2 / 3`, with a faint row per thread not in use) and
  * **Event box** (how many wait). `plain` is the view of all bots: one card of the same rows, no titles, no free rows.
  */
-export function LiveWork({ bot, openCard, openThread, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; plain?: boolean }) {
+export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
   const tr = useTr()
   const store = useStore()
   const { threads, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
@@ -54,6 +58,12 @@ export function LiveWork({ bot, openCard, openThread, plain = false }: { bot: Bo
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
+          {waitsForUsage(bot, task) ? (
+            <>
+              <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workStartAnyway(bot.id, task.id)} />
+              <IconButton title="Slow down near usage limit" icon="gearshape" size={24} onClick={openSettings} />
+            </>
+          ) : null}
           {at > 0 ? <IconButton title="First" icon="arrow.up.to.line" size={24} disabled={offline} onClick={() => store.workFirst(bot.id, task.id)} /> : null}
           <IconButton title="Drop" icon="xmark" size={24} disabled={offline} onClick={() => store.dropWork(bot.id, task.id)} />
         </>
@@ -106,19 +116,22 @@ function FreeRow() {
 }
 
 /**
- * One task: its mark (or `number`, its place in line), its title with `line` beside it over where its thread works, and `time`. `open` makes the row a button. `always` is an action that
+ * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`.
+ * A task held near the usage limit reads its `line` (why it waits) whole: on its own line under the title, wrapping
+ * instead of ending in an ellipsis. `open` makes the row a button. `always` is an action that
  * always shows (Cut in, Try again); `onHover` holds the icon actions, out of sight until the row is hovered or
  * holds the focus.
  */
 export function WorkRow({ task, number, line, time, open, always, onHover }: { task: WorkTask; number?: number; line: string; time?: ReactNode; open?: () => void; always?: ReactNode; onHover?: ReactNode }) {
   const store = useStore()
-  const mark = WORK_MARK[task.status]
+  const mark = threadMark(task)
   const where = whereLine(task, store.hello?.home ?? '')
   const Open = open ? 'button' : 'div'
+  const whole = heldForUsage(task)
   return (
     <HStack gap={4} className="work-row" data-work-status={task.status}>
       <Open className="work-row-open" onClick={open}>
-        {number ? <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text> : <WorkDot mark={mark} />}
+        {number ? <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text> : mark ? <ThreadStatusMark mark={mark} /> : <WorkDot mark="done" />}
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">
@@ -126,8 +139,9 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>
             </HStack>
-            <Text size="caption" tone={mark === 'danger' ? 'danger' : mark === 'attention' ? 'attention' : 'secondary'} truncate className="work-row-line">{line}</Text>
+            {whole ? null : <Text size="caption" tone={task.status === 'failed' || task.status === 'stopped' ? 'danger' : task.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">{line}</Text>}
           </HStack>
+          {whole ? <Text size="caption" tone="secondary" className="work-row-reason">{line}</Text> : null}
           {where ? <span className="work-row-where" title={wherePath(task) ?? undefined}><WorkWhere where={where} /></span> : null}
         </VStack>
         {time}

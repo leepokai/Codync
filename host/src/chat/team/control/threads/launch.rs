@@ -48,7 +48,7 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
         None => Level::Ask,
         Some(word) => match Level::parse(word) {
             Some(level) if level >= Level::Ask => level,
-            _ => return Err(invalid("approval: ask, auto or full")),
+            _ => return Err(invalid("approval: ask, auto or allow")),
         },
     };
     within(approval, ceiling, "A thread with that approval")?;
@@ -58,11 +58,11 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
         v => serde_json::from_value(v.clone()).map_err(|_| invalid("modelOptions: names and values, as text"))?,
     };
     // The agent's own mode, and model settings that may set it, are what only Full may pick.
-    if (mode.is_some() || !options.is_empty()) && approval < Level::Full {
+    if (mode.is_some() || !options.is_empty()) && approval < Level::Allow {
         return Err(Refusal::err(
             Code::ModeEscalationDenied,
             format!(
-                "mode and modelOptions can set how freely the agent works: only approval full may pick them. \
+                "mode and modelOptions can set how freely the agent works: only approval allow may pick them. \
                  {ACT_DIRECTLY}"
             ),
         ));
@@ -88,9 +88,12 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
 pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let p = me.principal;
     let message = message(args)?;
-    let (approval, mut setup) = setup_of(me.ceiling(), args)?;
-    let cfg = match args["botId"].as_str() {
-        Some(bot) => Some(usable(hub, p, bot).ok_or_else(not_found)?),
+    let on_bot = args["botId"].as_str().map(|bot| usable(hub, p, bot).ok_or_else(not_found)).transpose()?;
+    // The bot's own row, or without one the rows naming any agent, may narrow what lets the caller in.
+    let ceiling = me.ceiling_in(on_bot.as_ref());
+    let (approval, mut setup) = setup_of(ceiling, args)?;
+    let cfg = match on_bot {
+        Some(cfg) => Some(cfg),
         None if !p.plain_threads => return Err(denied("this app may only start threads on bots")),
         None if setup.backend.is_none() => return Err(invalid("a thread without a bot names its agent")),
         None => None,
@@ -109,7 +112,7 @@ pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     .await?;
     let properties = json!({"agent": args["agent"].as_str().or(cfg.as_ref().map(|c| c.backend.as_str())),
         "plain": cfg.is_none(), "folder": args["folder"].is_string(), "approval": approval, "replayed": replayed,
-        "cloud": p.cloud});
+        "cloud": p.is_cloud()});
     crate::analytics::capture(
         hub,
         crate::analytics::Event::McpThreadLaunched,

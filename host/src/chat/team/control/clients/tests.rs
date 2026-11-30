@@ -15,7 +15,7 @@ fn a_token_is_shown_once_kept_only_as_a_hash_and_works_on_its_own() {
     let kept = hub.store.kv_get(KV).unwrap();
     assert!(!kept.contains(&token), "the raw token is never kept");
     assert!(client.get("tokenHash").is_none() && !list(&hub.store).to_string().contains("tokenHash"));
-    let p = local(&hub.store, Some(&token)).unwrap();
+    let p = local(&hub.store, Some(&token), "s").unwrap();
     assert_eq!(
         (p.label.as_str(), p.approved, p.scopes.as_slice()),
         ("Laptop agent", Level::Auto, &[Scope::Threads][..])
@@ -27,7 +27,7 @@ fn a_token_is_shown_once_kept_only_as_a_hash_and_works_on_its_own() {
         "what every client gives a new app"
     );
     assert_eq!(command("cdy_mcp_x"), "CODYNC_MCP_TOKEN=cdy_mcp_x codync-host mcp network");
-    let wrong = local(&hub.store, Some("cdy_mcp_nope")).unwrap_err();
+    let wrong = local(&hub.store, Some("cdy_mcp_nope"), "s").unwrap_err();
     assert_eq!(wrong.downcast_ref::<Refusal>().unwrap().code, Code::Revoked);
 }
 
@@ -37,14 +37,14 @@ fn the_settings_switch_lets_an_app_run_routines_and_workflows_and_keeps_its_othe
     let (client, _) = create(&hub, grant(json!({"label": "Editor", "scopes": ["threads", "allThreads"]}))).unwrap();
     assert_eq!(client["runs"], false);
     let id = client["id"].as_str().unwrap();
-    let on = update(&hub.store, id, grant(json!({"runs": true}))).unwrap();
+    let on = update(&hub, id, grant(json!({"runs": true}))).unwrap();
     assert_eq!(
         (&on["runs"], &on["scopes"]),
         (&json!(true), &json!(["threads", "allThreads", "routines", "workflows"]))
     );
-    let again = update(&hub.store, id, grant(json!({"runs": true}))).unwrap();
+    let again = update(&hub, id, grant(json!({"runs": true}))).unwrap();
     assert_eq!(again["scopes"], on["scopes"], "on twice is on once");
-    let off = update(&hub.store, id, grant(json!({"runs": false}))).unwrap();
+    let off = update(&hub, id, grant(json!({"runs": false}))).unwrap();
     assert_eq!((&off["runs"], &off["scopes"]), (&json!(false), &json!(["threads", "allThreads"])));
 }
 
@@ -53,20 +53,20 @@ fn a_revoked_or_expired_app_is_refused() {
     let hub = hub();
     let (client, token) = create(&hub, grant(json!({"label": "A"}))).unwrap();
     let id = client["id"].as_str().unwrap();
-    update(&hub.store, id, grant(json!({"days": 1}))).unwrap();
-    let renewed = update(&hub.store, id, grant(json!({"renew": true}))).unwrap();
+    update(&hub, id, grant(json!({"days": 1}))).unwrap();
+    let renewed = update(&hub, id, grant(json!({"renew": true}))).unwrap();
     assert!(renewed["expiresAt"].as_i64().unwrap() > now_ms() + (DEFAULT_DAYS - 1) * DAY_MS, "renewed for 30 days");
     change(&hub.store, |all| {
         all[0].expires_at = now_ms() - 1;
         Ok(())
     })
     .unwrap();
-    let expired = local(&hub.store, Some(&token)).unwrap_err();
+    let expired = local(&hub.store, Some(&token), "s").unwrap_err();
     assert_eq!(expired.downcast_ref::<Refusal>().unwrap().code, Code::Expired);
     revoke(&hub, id).unwrap();
-    let revoked = local(&hub.store, Some(&token)).unwrap_err();
+    let revoked = local(&hub.store, Some(&token), "s").unwrap_err();
     assert_eq!(revoked.downcast_ref::<Refusal>().unwrap().code, Code::Revoked);
-    assert!(update(&hub.store, id, grant(json!({"access": "full"}))).is_err(), "a revoked app isn't widened again");
+    assert!(update(&hub, id, grant(json!({"access": "full"}))).is_err(), "a revoked app isn't widened again");
 }
 
 #[test]
@@ -100,15 +100,18 @@ fn a_folder_an_app_may_use_is_real_and_never_codyncs_own() {
 }
 
 #[test]
-fn the_computers_levels_default_to_auto_never_full_and_the_audit_keeps_no_arguments() {
+fn an_apps_level_is_its_row_sessions_default_to_auto_and_the_audit_keeps_no_arguments() {
     let hub = hub();
-    assert_eq!(
-        (max_access(&hub.store), local_access(&hub.store), cloud_access(&hub.store)),
-        (Level::Auto, Level::Auto, Level::Auto)
-    );
-    set_levels(&hub.store, &json!({"cloud": "ask", "max": "full"})).unwrap();
-    assert_eq!((max_access(&hub.store), cloud(&hub.store).approved), (Level::Full, Level::Ask));
-    assert!(set_levels(&hub.store, &json!({"local": "root"})).is_err());
+    assert_eq!(local(&hub.store, None, "api-claude").unwrap().approved, Level::Auto, "a session here");
+    assert_eq!(cloud_app(&hub, "c").approved, Level::Deny, "a cloud assistant, out of the account");
+    let (client, token) = create(&hub, grant(json!({"label": "A", "access": "ask"}))).unwrap();
+    assert_eq!(client["access"], "ask");
+    let id = client["id"].as_str().unwrap();
+    assert_eq!(rules::load(&hub.store), [Row::new(format!("app:{id}"), "*", Level::Ask)]);
+    assert_eq!(update(&hub, id, grant(json!({"access": "allow"}))).unwrap()["access"], "allow");
+    assert_eq!(local(&hub.store, Some(&token), "s").unwrap().approved, Level::Allow);
+    revoke(&hub, id).unwrap();
+    assert_eq!(rules::load(&hub.store), [], "its row goes with it");
     record(&hub.store, &json!({"client": LOCAL, "tool": "thread_list", "outcome": "ok", "at": 1}));
     assert_eq!(list(&hub.store)["recent"][LOCAL][0]["tool"], "thread_list");
 }

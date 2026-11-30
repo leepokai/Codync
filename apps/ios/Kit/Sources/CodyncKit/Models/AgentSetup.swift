@@ -53,12 +53,8 @@ public struct AgentSetup: Decodable, Hashable, Sendable {
     /// The `agentSetups` of a hello, or the `setups` of an `agentSetups` event; what this app can't read (a newer step
     /// or state) is left out. Nil from a hello of a host before background installs.
     public static func list(in data: Data, event: Bool, decoder: JSONDecoder) -> [AgentSetup]? {
-        struct Lossy: Decodable {
-            var value: AgentSetup?
-            init(from d: Decoder) throws { value = try? AgentSetup(from: d) }
-        }
-        struct Hello: Decodable { var agentSetups: [Lossy]? }
-        struct Event: Decodable { var setups: [Lossy]? }
+        struct Hello: Decodable { var agentSetups: [Lossy<AgentSetup>]? }
+        struct Event: Decodable { var setups: [Lossy<AgentSetup>]? }
         let lossy = event ? (try? decoder.decode(Event.self, from: data))?.setups ?? [] : (try? decoder.decode(Hello.self, from: data))?.agentSetups
         return lossy?.compactMap(\.value).filter { $0.step != .login }
     }

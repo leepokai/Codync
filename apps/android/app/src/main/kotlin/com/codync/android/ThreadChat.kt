@@ -128,6 +128,13 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         threadId?.let { store.watchThread(bot.id, it) }
         onDispose { threadId?.let { store.closeThread(bot.id, it) } }
     }
+    // Read only while its tab shows: a notification opens another bot's chat on the Bots tab, the Threads tab staying composed.
+    val onScreen = LocalTabShown.current
+    DisposableEffect(threadId, onScreen) {
+        if (threadId == null || !onScreen) return@DisposableEffect onDispose {}
+        store.showThread(threadId)
+        onDispose { store.hideThread(threadId) }
+    }
     // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
     val needsYou = task.status == WorkStatus.NeedsYou
     // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.

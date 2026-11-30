@@ -35,13 +35,13 @@ import kotlin.math.roundToInt
     val last = (option.values.size - 1).coerceAtLeast(1)
     val index = option.restingLevel(value)
     val name = option.values.getOrNull(index)?.let { tr(it.name) }.orEmpty()
-    // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own level
-    // clears a saved one the model no longer lists.
     val haptics = LocalHapticFeedback.current
     val pickCurrent by rememberUpdatedState { stop: Int ->
         if (stop in option.values.indices) {
             // A tick each time the knob reaches another level.
             if (stop != index) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own
+            // level clears a saved one the model no longer lists.
             option.selection(stop).let { if (it != value) choose(it) }
         }
     }

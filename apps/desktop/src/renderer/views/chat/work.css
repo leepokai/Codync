@@ -111,6 +111,11 @@
   min-width: 0;
   max-width: 60%;
 }
+/* A status read whole (why a task waits near the usage limit): its own line, wrapping. */
+.work-row-reason {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .work-row-source {
   display: flex;
   flex: none;

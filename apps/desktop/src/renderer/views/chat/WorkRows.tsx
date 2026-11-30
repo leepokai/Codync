@@ -54,7 +54,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       key={task.id}
       task={task}
       number={at + 1}
-      line={taskLine(task, tr)}
+      {...(task.wait?.kind === 'usage' ? { reason: taskLine(task, tr) } : { line: taskLine(task, tr) })}
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
@@ -116,11 +116,13 @@ function FreeRow() {
 }
 
 /**
- * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`. `open` makes the row a button. `always` is an action that
+ * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`.
+ * `reason` is a status that must be read whole (why a task waits near the usage limit): it gets its own line under the
+ * title and wraps instead of ending in an ellipsis. `open` makes the row a button. `always` is an action that
  * always shows (Cut in, Try again); `onHover` holds the icon actions, out of sight until the row is hovered or
  * holds the focus.
  */
-export function WorkRow({ task, number, line, time, open, always, onHover }: { task: WorkTask; number?: number; line: string; time?: ReactNode; open?: () => void; always?: ReactNode; onHover?: ReactNode }) {
+export function WorkRow({ task, number, line, reason, time, open, always, onHover }: { task: WorkTask; number?: number; line?: string; reason?: string; time?: ReactNode; open?: () => void; always?: ReactNode; onHover?: ReactNode }) {
   const store = useStore()
   const mark = threadMark(task)
   const where = whereLine(task, store.hello?.home ?? '')
@@ -136,8 +138,9 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>
             </HStack>
-            <Text size="caption" tone={task.status === 'failed' || task.status === 'stopped' ? 'danger' : task.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">{line}</Text>
+            {line ? <Text size="caption" tone={task.status === 'failed' || task.status === 'stopped' ? 'danger' : task.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">{line}</Text> : null}
           </HStack>
+          {reason ? <Text size="caption" tone="secondary" className="work-row-reason">{reason}</Text> : null}
           {where ? <span className="work-row-where" title={wherePath(task) ?? undefined}><WorkWhere where={where} /></span> : null}
         </VStack>
         {time}

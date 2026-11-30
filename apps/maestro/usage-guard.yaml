@@ -54,13 +54,14 @@ onFlowComplete:
     timeout: 10000
 - longPressOn: ".*Fix the build.*"
 - tapOn: "Slow down near usage limit"
+# iOS reads the switch row as one element, its title then its detail.
 - scrollUntilVisible:
-    element: "Slow down near usage limit"
+    element: "Slow down near usage limit.*"
     centerElement: true
     timeout: 60000
-- assertVisible: "Over 75% of the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+- assertVisible: ".*Over 75% of the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
 - takeScreenshot: usage-guard-setting
-- tapOn: "Slow down near usage limit"
+- tapOn: "Slow down near usage limit.*"
 - scrollUntilVisible:
     element: "Details"
     direction: UP

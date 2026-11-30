@@ -43,8 +43,9 @@ first, each with its own windows. An agent on one login looks as it always did.
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.
-- **What goes by them:** work (`near_limit`) and a fallback's rest (`rest::reset_time`) go by the windows
-  of the login the bot runs on (`Usage::windows`).
+- **What goes by them:** work (`near_limit`, [the usage guard](work.md#the-usage-guard): a stale reading or a window
+  that reset since doesn't count) and a fallback's rest (`rest::reset_time`) go by the windows of the login the bot
+  runs on (`Usage::windows`).
 - **One agent, one line:** the notch island, the widgets and the mascot's "nearly used up" show the login nearest a
   limit (`tightestLogin`), without its name. The Usage screens and the terminal UI's sheet show all.
 - **The menu bar, a level at a time** (`shared/tray-usage.ts`): an agent on one login lists its limits under its name,

@@ -457,14 +457,14 @@ extension BotStore {
         try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
     }
 
-    /// Has the bot's conversation open its details once it is on screen.
-    public func requestDetails(of botId: String) { detailsRequest = botId }
+    /// Has the bot's conversation open its details on `tab` once it is on screen.
+    public func requestDetails(of botId: String, on tab: DetailsTab = .details) { detailsRequest = (botId, tab) }
 
-    /// Consumed once, including when the conversation was already on screen.
-    func takeDetailsRequest(for botId: String) -> Bool {
-        guard detailsRequest == botId else { return false }
+    /// The page to open the details on. Consumed once, including when the conversation was already on screen.
+    func takeDetailsRequest(for botId: String) -> DetailsTab? {
+        guard let request = detailsRequest, request.botId == botId else { return nil }
         detailsRequest = nil
-        return true
+        return request.tab
     }
 
     /// Has the bot's conversation show the card `task` waits on once it is on screen.
@@ -509,8 +509,9 @@ extension BotStore {
         perform { try await $0.work("retryWork", botId: botId, taskId: task) }
     }
 
-    /// Starts a waiting task now in the place of the working task `insteadOf`.
-    public func workCutIn(_ botId: String, task: String, insteadOf: String) {
+    /// Starts a waiting task now in the place of the working task `insteadOf`; without one, a task that waits for
+    /// usage starts beside the others (Start anyway).
+    public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
     }
 

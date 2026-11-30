@@ -125,10 +125,16 @@ fn giver(tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -
 /// in a thread of its own, in the project that work was given, and that work never gives way to it. With every thread
 /// busy a working task gives way (`instead_of`, else the one that started last): its thread is closed, and it waits at
 /// the front to start again in a new session. With a thread free, or when the task couldn't start anyway (no work can
-/// give way, it waits for usage), this is [`first`], and it still follows what it followed.
-pub fn cut_in(hub: &Arc<Hub>, bot: &str, id: &str, instead_of: Option<&str>) -> Result<()> {
+/// give way, it waits for usage), this is [`first`], and it still follows what it followed. `past_limit`: the user
+/// starts it (Start anyway), so near the usage limit it doesn't wait for one thread at a time; the bot's own
+/// `steer_task now` does.
+pub fn cut_in(hub: &Arc<Hub>, bot: &str, id: &str, instead_of: Option<&str>, past_limit: bool) -> Result<()> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let released = tasks::change(hub, bot, |tasks| {
+        if past_limit && standing(hub, &cfg, tasks, id, None) == Some(Standing::Wait(Wait::Usage)) {
+            waiting(tasks, id)?.past_limit = true;
+            dispatch::usage_guard(hub, &cfg, dispatch::GuardAction::StartedAnyway);
+        }
         waiting(tasks, id)?;
         let follows = standing(hub, &cfg, tasks, id, None) == Some(Standing::Wait(Wait::After));
         let followed = find(tasks, id)?.after.clone().filter(|_| follows);
@@ -228,8 +234,10 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<&'static str
 
 const AFTER_TURN: &str = "It is first in line and starts as soon as this turn of yours ends: work never starts during \
                           your own turn.";
-const NEAR_LIMIT: &str = "It is first in line, but the agent is near its usage limit, so one thread runs at a time: it \
-                          starts when the one working ends.";
+const NEAR_LIMIT: &str = "It is first in line, but the agent is near its usage limit (over 75% of a plan window), so \
+                          the bot runs one thread at a time: it starts when the one working ends. Tell the user why it \
+                          waits: they can start it anyway from its row, or turn off Slow down near usage limit in your \
+                          Settings to run up to Threads at once.";
 const FOLLOWS: &str = "It still follows the unfinished work named in its after, since no seat is free beside it and \
                        that work doesn't give way to it: it goes on in that work's thread once it is done. To start it \
                        now, name another working task with insteadOf, or stop one with steer_task stop.";

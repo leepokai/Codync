@@ -28,7 +28,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
-interface BotState { status: string; maxThreads: number | null; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -899,7 +899,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, and Threads at once steps between 1 and 6, then Unlimited', async () => {
+test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns off', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
@@ -927,6 +927,14 @@ test('Settings holds Instructions and Agent first, and Threads at once steps bet
     await expect(again.locator('.stepper-value')).toHaveText('Unlimited')
     await again.getByRole('button', { name: 'Decrease' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
+
+    // Right under it, on by default: one thread at a time near the agent's usage limit.
+    const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
+    await expect(guard).toHaveAttribute('aria-checked', 'true')
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(true)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

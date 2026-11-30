@@ -38,9 +38,10 @@ enum class WorkStatus(val title: String) {
 @Serializable
 enum class WaitKind { @SerialName("next") Next, @SerialName("behind") Behind, @SerialName("after") After, @SerialName("usage") Usage }
 
-/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, or the agent's usage limit. */
+/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, or the usage limit of the
+ *  [agent] it names (null from an older host). */
 @Serializable
-data class WorkWait(val kind: WaitKind, val ahead: Int = 1)
+data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null)
 
 @Serializable
 enum class SourceKind { @SerialName("routine") Routine, @SerialName("request") Request }
@@ -403,9 +404,13 @@ fun canCutIn(work: List<WorkTask>, maxThreads: Int?): Boolean {
     return !held && work.any(::givesWay) && full
 }
 
-/** What the user can do to a task from its row (iOS `WorkAction`): a phrase to look up and its symbol. */
+/**
+ * What the user can do to a task from its row (iOS `WorkAction`): a phrase to look up and its symbol. [StartAnyway] starts a
+ * task that waits for usage now, past one at a time; [Settings] opens the bot's settings, where that slowing down is turned off.
+ */
 enum class WorkAction(val title: String, val symbol: String) {
-    Stop("Stop", "stop.fill"), First("First", "arrow.up.to.line"), CutIn("Cut in", "arrow.turn.right.up"), Drop("Drop", "xmark"),
+    Stop("Stop", "stop.fill"), First("First", "arrow.up.to.line"), CutIn("Cut in", "arrow.turn.right.up"),
+    StartAnyway("Start anyway", "play.fill"), Settings("Slow down near usage limit", "gearshape"), Drop("Drop", "xmark"),
     Retry("Try again", "arrow.clockwise");
 
     val destructive: Boolean get() = this == Stop || this == Drop
@@ -415,6 +420,7 @@ enum class WorkAction(val title: String, val symbol: String) {
 fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): List<WorkAction> = when (task.status) {
     WorkStatus.Working, WorkStatus.NeedsYou -> listOf(WorkAction.Stop)
     WorkStatus.Waiting -> when {
+        task.wait?.kind == WaitKind.Usage -> listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop)
         task.id != work.firstOrNull { it.status == WorkStatus.Waiting }?.id -> listOf(WorkAction.First, WorkAction.Drop)
         canCutIn(work, maxThreads) -> listOf(WorkAction.CutIn, WorkAction.Drop)
         else -> listOf(WorkAction.Drop)

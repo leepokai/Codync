@@ -269,6 +269,9 @@ pub(super) struct Task {
     /// It gave way to another task once, and starts again in a new session.
     #[serde(default)]
     pub cut_in: bool,
+    /// The user started it now (Start anyway): near the usage limit it doesn't wait for one thread at a time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub past_limit: bool,
     /// A host restart already sent it back to waiting once: the next one fails it.
     #[serde(default)]
     pub restarted: bool,
@@ -396,6 +399,7 @@ impl Task {
             after: after.map(str::to_owned),
             thread: None,
             cut_in: false,
+            past_limit: false,
             restarted: false,
             held: false,
             hops,
@@ -426,6 +430,7 @@ impl Task {
         self.started_at = None;
         self.began = false;
         self.held = false;
+        self.past_limit = false;
     }
 }
 
@@ -644,7 +649,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                     planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                     (planned.backend.clone(), Some(&planned))
                 };
-                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
+                let near_limit = wait == Some(Wait::Usage);
+                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on.clone()));
+                // The agent whose limit it waits on, for "Waiting: Claude Code usage near limit".
+                if near_limit {
+                    row["wait"]["agent"] = crate::agent::fallback::name(&runs_on).into();
+                }
                 if let Some(dot) = dot {
                     row["dot"] = json!(dot);
                 }
@@ -736,8 +746,23 @@ pub(super) fn row(
 /// nothing is live or waiting. `whose`: `Your` for the bot's own turns, `Its` for who asks about the bot (a call).
 pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
     let live: Vec<Shown> = seen_by_bot(hub, cfg).into_iter().filter(|s| !s.status.ended()).collect();
+    let near_limit = live.iter().filter(|s| s.wait == Some(Wait::Usage)).count();
     let live: Vec<_> = live.iter().map(|s| (s.status, s.task.title.as_str(), s.task.id.as_str())).collect();
-    summary(&live, cfg.max_threads, whose)
+    let mut text = summary(&live, cfg.max_threads, whose)?;
+    if near_limit > 0 {
+        let agent = crate::agent::fallback::name(&crate::agent::fallback::threads(cfg).backend);
+        let _ = write!(text, "\n{}", near_limit_line(near_limit, &agent));
+    }
+    Some(text)
+}
+
+/// Why `count` tasks wait near `agent`'s usage limit, for the bot to pass on: the user can't tell otherwise.
+fn near_limit_line(count: usize, agent: &str) -> String {
+    format!(
+        "{count} of them wait because {agent} is near its usage limit (over 75% of a plan window), so only one thread \
+         runs at a time. Tell the user that is why, if they wonder: they can start one anyway from its row, or turn \
+         off Slow down near usage limit in your Settings to run up to Threads at once."
+    )
 }
 
 /// The tasks still to come whose report comes to the bot's own chat (its `add_task`'s: not a routine's run, another

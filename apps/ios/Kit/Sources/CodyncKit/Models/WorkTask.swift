@@ -40,16 +40,20 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         public var kind: Kind
         public var ahead: Int
+        /// For `usage`: the agent near its limit, by name (`Claude Code`). Nil from an older host.
+        public var agent: String?
 
-        public init(_ kind: Kind, ahead: Int = 0) {
+        public init(_ kind: Kind, ahead: Int = 0, agent: String? = nil) {
             self.kind = kind
             self.ahead = ahead
+            self.agent = agent
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = try c.decode(Kind.self, forKey: .kind)
             ahead = (try? c.decodeIfPresent(Int.self, forKey: .ahead)) ?? 0
+            agent = (try? c.decodeIfPresent(String.self, forKey: .agent)).flatMap { $0.isEmpty ? nil : $0 }
         }
     }
 
@@ -313,7 +317,7 @@ public extension WorkTask {
         case .behind where (wait?.ahead ?? 0) > 0: return L10n.fill(tr("{count} ahead"), ["count": String(wait?.ahead ?? 0)])
         case .next, .behind: return tr("Next up")
         case .after: return tr("Follows what it works on")
-        case .usage: return tr("Near the usage limit: one at a time")
+        case .usage: return wait?.agent.map { L10n.fill(tr("Waiting: {agent} usage near limit"), ["agent": $0]) } ?? tr("Waiting: usage near limit")
         case nil: return tr("Waiting")
         }
     }
@@ -342,7 +346,9 @@ public extension WorkTask {
 
 /// What the user can do to a task from its row.
 public enum WorkAction: String, Sendable {
-    case stop, first, cutIn, drop, retry
+    /// `startAnyway` starts a task that waits for usage now, past one at a time; `settings` opens the bot's settings,
+    /// where that slowing down is turned off.
+    case stop, first, cutIn, startAnyway, settings, drop, retry
 
     /// A phrase to look up.
     public var title: String {
@@ -350,6 +356,8 @@ public enum WorkAction: String, Sendable {
         case .stop: "Stop"
         case .first: "First"
         case .cutIn: "Cut in"
+        case .startAnyway: "Start anyway"
+        case .settings: "Slow down near usage limit"
         case .drop: "Drop"
         case .retry: "Try again"
         }
@@ -360,6 +368,8 @@ public enum WorkAction: String, Sendable {
         case .stop: "stop.fill"
         case .first: "arrow.up.to.line"
         case .cutIn: "arrow.turn.right.up"
+        case .startAnyway: "play.fill"
+        case .settings: "gearshape"
         case .drop: "xmark"
         case .retry: "arrow.clockwise"
         }
@@ -427,6 +437,7 @@ public struct WorkSections: Equatable, Sendable {
     public func actions(for task: WorkTask, maxThreads: ThreadLimit?) -> [WorkAction] {
         switch task.status {
         case .working, .needsYou: [.stop]
+        case .waiting where task.wait?.kind == .usage: [.startAnyway, .settings, .drop]
         case .waiting where task.id == waiting.first?.id: canCutIn(maxThreads: maxThreads) ? [.cutIn, .drop] : [.drop]
         case .waiting: [.first, .drop]
         case .failed, .stopped: task.canRetry ? [.retry, .drop] : [.drop]

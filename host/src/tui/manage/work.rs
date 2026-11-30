@@ -12,6 +12,7 @@ use super::super::app::{
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
+use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
 pub enum DetailRow<'a> {
@@ -118,15 +119,21 @@ pub enum WorkAct {
     Stop,
     First,
     CutIn,
+    /// A task waiting near the usage limit starts now, beside the thread that works (`workCutIn` without `insteadOf`).
+    StartAnyway,
+    /// The bot's Settings, where Slow down near usage limit is, from a task that waits near the limit.
+    UsageSetting,
     Drop,
     Retry,
 }
 
 impl WorkAct {
     /// Each act's key and what the page's last line calls it (catalog phrases).
-    const KEYS: [(Self, KeyCode, &str, &str); 6] = [
+    const KEYS: [(Self, KeyCode, &str, &str); 8] = [
         (Self::Open, KeyCode::Enter, "↵ opens", ""),
         (Self::Stop, KeyCode::Char('X'), "X stops", ""),
+        (Self::StartAnyway, KeyCode::Char('S'), "S", "Start anyway"),
+        (Self::UsageSetting, KeyCode::Char('U'), "U", "Slow down near usage limit"),
         (Self::First, KeyCode::Char('F'), "F", "First"),
         (Self::CutIn, KeyCode::Char('C'), "C", "Cut in"),
         (Self::Drop, KeyCode::Char('D'), "D", "Drop"),
@@ -142,6 +149,7 @@ impl WorkAct {
             (Self::Stop, DetailRow::Thread(_)) | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
             (Self::CutIn, DetailRow::Waiting(1, _)) => cut_in,
+            (Self::StartAnyway | Self::UsageSetting, DetailRow::Waiting(_, task)) => task.near_limit(),
             (Self::Retry, DetailRow::Recent(task)) => task.can_retry(),
             _ => false,
         }
@@ -164,7 +172,8 @@ impl WorkAct {
             Self::First => Some("workFirst"),
             Self::Drop => Some("dropWork"),
             Self::Retry => Some("retryWork"),
-            Self::Open | Self::Stop | Self::CutIn => None,
+            Self::StartAnyway => Some("workCutIn"),
+            Self::Open | Self::Stop | Self::CutIn | Self::UsageSetting => None,
         }
     }
 }
@@ -242,6 +251,15 @@ impl App {
         match act {
             WorkAct::Open => self.open_thread(bot, task),
             WorkAct::Stop => self.confirm_stop(bot.to_owned(), task),
+            WorkAct::UsageSetting => {
+                self.edit_bot_of(bot);
+                // At the switch itself.
+                if let Some(Overlay::Form(f)) = self.overlays.last_mut()
+                    && let Some(at) = FIELDS.iter().position(|field| *field == Field::SlowNearLimit)
+                {
+                    f.field = at;
+                }
+            }
             _ => self.overlays.push(Overlay::CutIn(CutIn { bot: bot.to_owned(), task: task.id.clone(), cursor: 0 })),
         }
         None
@@ -502,6 +520,28 @@ pub(in crate::tui) mod tests {
         assert_eq!(methods, [Some("workFirst"), Some("dropWork"), Some("retryWork"), None, None, None]);
         assert_eq!(cut_in_body("a", "q1", Some("w2")), json!({"botId": "a", "taskId": "q1", "insteadOf": "w2"}));
         assert_eq!(cut_in_body("a", "q1", None), json!({"botId": "a", "taskId": "q1"}), "the host picks");
+    }
+
+    #[tokio::test]
+    async fn a_task_waiting_near_the_usage_limit_starts_anyway_or_opens_the_setting() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
+            {"id": "q", "title": "Docs", "status": "waiting", "wait": {"kind": "usage", "agent": "Claude Code"}},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "slowNearLimit": true});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        app.selected = Some("a".into());
+        let waiting = app.bots["a"].work[1].clone();
+        assert_eq!(waiting.line(), "Waiting: Claude Code usage near limit");
+        let row = DetailRow::Waiting(1, &waiting);
+        assert_eq!(WorkAct::keys(&row, false), ["S Start anyway", "U Slow down near usage limit", "D Drop"]);
+        assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workCutIn"));
+        details(&mut app);
+        pick(&mut app, "q");
+        key(&mut app, 'U');
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the bot's Settings are open") };
+        assert_eq!((f.current(), f.slow_near_limit), (Field::SlowNearLimit, Some(true)), "at the switch");
     }
 
     #[tokio::test]

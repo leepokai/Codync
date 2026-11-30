@@ -261,9 +261,11 @@ public extension HostClient {
         let _: Empty = try await call(method, ["botId": botId, "taskId": taskId])
     }
 
-    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later.
-    func workCutIn(botId: String, taskId: String, insteadOf: String) async throws {
-        let _: Empty = try await call("workCutIn", ["botId": botId, "taskId": taskId, "insteadOf": insteadOf])
+    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later. Without one, a task
+    /// that waits for usage starts beside the others (Start anyway).
+    func workCutIn(botId: String, taskId: String, insteadOf: String? = nil) async throws {
+        struct Body: Encodable { var botId: String; var taskId: String; var insteadOf: String? }
+        let _: Empty = try await call("workCutIn", Body(botId: botId, taskId: taskId, insteadOf: insteadOf))
     }
 
     /// Stops one working task of the bot's, or all of them.

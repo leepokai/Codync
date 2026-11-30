@@ -28,8 +28,11 @@ internal fun AppStore.stopWork(botId: String, taskId: String) = changeWork("stop
 /** A stopped or failed task goes back to waiting, last. */
 internal fun AppStore.retryWork(botId: String, taskId: String) = changeWork("retryWork", botId, taskId)
 
-/** Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later. */
-internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String) =
+/**
+ * Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later; without
+ * one, a task that waits for usage starts beside the others (Start anyway).
+ */
+internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String? = null) =
     command("workCutIn", body("botId" to botId, "taskId" to taskId, "insteadOf" to insteadOf), workKey(botId))
 
 private fun AppStore.changeWork(method: String, botId: String, taskId: String) =

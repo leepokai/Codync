@@ -126,6 +126,11 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
         #expect(await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "entryId": "q1"])
         try await client.stopWork(botId: "b1", taskId: "i1")
         #expect(await fake.bodies["stopWork"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
+        try await client.workCutIn(botId: "b1", taskId: "i1", insteadOf: "i2")
+        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "insteadOf": "i2"])
+        // Start anyway: no task gives way.
+        try await client.workCutIn(botId: "b1", taskId: "i1")
+        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
 
         let update = OldHostWire.request("updateBot", Data(#"{"id":"b1","maxThreads":2,"threadWorktrees":false}"#.utf8), speaksThreads: client.speaksThreads)
         let fields = try #require(JSONSerialization.jsonObject(with: update.body) as? [String: Any])

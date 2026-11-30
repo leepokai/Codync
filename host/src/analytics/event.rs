@@ -110,6 +110,9 @@ pub enum Event {
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
+    /// The usage guard held a task back near its agent's usage limit, or the user started one anyway (`action`,
+    /// `agent`).
+    UsageGuard,
     /// At host start, worktrees no task knew any more went, their work merged (`removed`).
     WorktreesTidied,
     /// Projects were added to a bot (`count`), by any client or tool (`hub::projects`).
@@ -360,6 +363,7 @@ impl Event {
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
             Self::WorkOverCeiling => "work_over_ceiling",
+            Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",

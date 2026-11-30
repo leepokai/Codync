@@ -280,6 +280,7 @@ mod tests {
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
+            slow_near_limit: true,
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

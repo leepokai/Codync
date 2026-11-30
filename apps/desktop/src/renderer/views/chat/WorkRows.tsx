@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
-import { canCutIn, taskLine, pendingAsks, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
+import { canCutIn, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -18,12 +18,14 @@ import './work.css'
 /**
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
  * working ones; Stop) and its event box (the waiting ones, numbered in the order they will be taken; First, Cut in,
- * Drop). A row of a task a thread has opens its thread (`openThread`); one that needs the user calls `openCard`.
+ * Drop; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
+ * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`); one that needs the user
+ * calls `openCard`.
  *
  * On the bot's Details they are two titled cards, **Threads** (`2 / 3`, with a faint row per thread not in use) and
  * **Event box** (how many wait). `plain` is the view of all bots: one card of the same rows, no titles, no free rows.
  */
-export function LiveWork({ bot, openCard, openThread, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; plain?: boolean }) {
+export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
   const tr = useTr()
   const store = useStore()
   const { threads, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
@@ -56,6 +58,8 @@ export function LiveWork({ bot, openCard, openThread, plain = false }: { bot: Bo
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
+          {waitsForUsage(task) ? <IconButton title="Start anyway" icon="play.fill" size={24} disabled={offline} onClick={() => store.workCutIn(bot.id, task.id)} /> : null}
+          {waitsForUsage(task) && bot.slowNearLimit !== null ? <IconButton title="Slow down near usage limit" icon="gearshape" size={24} onClick={openSettings} /> : null}
           {at > 0 ? <IconButton title="First" icon="arrow.up.to.line" size={24} disabled={offline} onClick={() => store.workFirst(bot.id, task.id)} /> : null}
           <IconButton title="Drop" icon="xmark" size={24} disabled={offline} onClick={() => store.dropWork(bot.id, task.id)} />
         </>

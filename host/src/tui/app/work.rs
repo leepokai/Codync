@@ -47,6 +47,8 @@ pub struct WorkTask {
     pub thread: Option<String>,
     /// Why it waits; none on a task that doesn't, or for a reason this terminal doesn't know.
     pub wait: Option<Wait>,
+    /// The agent whose usage limit it waits on (`wait.agent`), from a host that names it.
+    pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
     pub started_at: Option<i64>,
@@ -112,6 +114,7 @@ impl WorkTask {
             activity: text("activity"),
             thread: v["thread"].as_str().map(str::to_owned),
             wait: Wait::deserialize(&v["wait"]).ok(),
+            wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
@@ -157,7 +160,10 @@ impl WorkTask {
             Some(Wait::Next) => tr("Next up").into_owned(),
             Some(Wait::Behind { ahead }) => fill(&tr("{count} ahead"), &[("count", &ahead.to_string())]),
             Some(Wait::After) => tr("Follows what it works on").into_owned(),
-            Some(Wait::Usage) => tr("Near the usage limit: one at a time").into_owned(),
+            Some(Wait::Usage) => match &self.wait_agent {
+                Some(agent) => fill(&tr("Waiting: {agent} usage near limit"), &[("agent", agent)]),
+                None => tr("Waiting: usage near limit").into_owned(),
+            },
             None => tr("Waiting").into_owned(),
         }
     }
@@ -171,6 +177,11 @@ impl WorkTask {
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
             status => tr(word(status)).into_owned(),
         }
+    }
+
+    /// It waits because its bot's agent is near its usage limit.
+    pub fn near_limit(&self) -> bool {
+        self.status == WorkStatus::Waiting && self.wait == Some(Wait::Usage) && !self.cut_in
     }
 
     /// Still in the box's hands: a thread has it, or it waits for one.
@@ -468,7 +479,9 @@ mod tests {
         assert_eq!(waits(json!({"kind": "next"}), false), "Next up");
         assert_eq!(waits(json!({"kind": "behind", "ahead": 3}), false), "3 ahead");
         assert_eq!(waits(json!({"kind": "after"}), false), "Follows what it works on");
-        assert_eq!(waits(json!({"kind": "usage"}), false), "Near the usage limit: one at a time");
+        assert_eq!(waits(json!({"kind": "usage"}), false), "Waiting: usage near limit");
+        let named = json!({"kind": "usage", "agent": "Claude Code"});
+        assert_eq!(waits(named, false), "Waiting: Claude Code usage near limit");
         assert_eq!(waits(Value::Null, false), "Waiting", "no reason");
         assert_eq!(waits(json!({"kind": "tomorrow"}), false), "Waiting", "a reason of a newer host");
         assert_eq!(waits(json!({"kind": "next"}), true), "Was cut in on; starts again");

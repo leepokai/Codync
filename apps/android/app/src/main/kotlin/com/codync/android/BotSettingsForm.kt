@@ -183,6 +183,13 @@ private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft
             }
         }
     }
+    // From a host that has the setting (its bots say).
+    draft.slowNearLimit?.let { on ->
+        row {
+            SwitchRow("Slow down near usage limit", "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.", on,
+                { change(draft.copy(slowNearLimit = it)) })
+        }
+    }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
     // place) and the host has it.
     if (!state.botProjects) draft.threadWorktrees?.takeIf { state.bots.firstOrNull { it.id == draft.id }?.let { it.gitRepo && !it.managedWorkspace } == true }?.let { on ->

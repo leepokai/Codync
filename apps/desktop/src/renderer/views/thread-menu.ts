@@ -1,5 +1,5 @@
 import type { Bot } from '../../shared/models.ts'
-import { canCutIn, canRetry, isLive, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
+import { canCutIn, canRetry, isLive, waitsForUsage, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
 import type { MenuItem } from '../components/Menu'
 
 /** What a thread's menu does: the page and the bot's box do the work, the menu only offers it. */
@@ -14,6 +14,10 @@ export interface ThreadMenuActions {
   stop: () => void
   /** Asks which task gives way (`CutInDialog`). */
   cutIn: () => void
+  /** Starts one the usage guard holds, beside what runs (`workCutIn` without `insteadOf`). */
+  startAnyway: () => void
+  /** Opens the bot's settings, where the usage guard is turned off. */
+  openSettings: () => void
   first: () => void
   retry: () => void
   drop: () => void
@@ -25,7 +29,7 @@ export interface ThreadMenuActions {
 /**
  * A thread's menu on the Threads page, from its `…` button or a right-click: where it goes (the thread, its pull
  * request in the browser, its bot's chat, another thread with the bot), what its bot's box does with it (the actions its bot's Details offers on the row: Stop
- * while it runs; First, Cut in and Drop while it waits; Try again and Drop once it ended), then what can be copied.
+ * while it runs; First, Cut in and Drop while it waits, and first Start anyway and the usage guard's setting for one it holds; Try again and Drop once it ended), then what can be copied.
  * `canStart`: the bot can start another thread now. Only what applies is listed.
  */
 export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act: ThreadMenuActions): MenuItem[] {
@@ -40,6 +44,8 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
     ...(canStart ? [{ title: 'New thread', icon: 'square.and.pencil', action: act.startAnother }] : []),
   ]
   const inBox: MenuItem[] = [
+    ...(waitsForUsage(task) ? [{ title: 'Start anyway', icon: 'play.fill', action: act.startAnyway }] : []),
+    ...(waitsForUsage(task) && bot.slowNearLimit !== null ? [{ title: 'Slow down near usage limit', icon: 'gearshape', action: act.openSettings }] : []),
     ...(isLive(task) ? [{ title: 'Stop', icon: 'stop.circle', action: act.stop }] : []),
     ...(at > 0 ? [{ title: 'First', icon: 'arrow.up.to.line', action: act.first }] : []),
     ...(at === 0 && canCutIn(bot.work, bot.maxThreads) ? [{ title: 'Cut in', icon: 'arrow.turn.down.right', action: act.cutIn }] : []),

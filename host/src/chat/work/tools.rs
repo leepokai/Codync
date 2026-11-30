@@ -315,7 +315,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let how = Steer::deserialize(&args["how"]).map_err(|_| refused())?;
     match how {
         Steer::First => steer::first(hub, bot, id)?,
-        Steer::Now => steer::cut_in(hub, bot, id, text("insteadOf"))?,
+        Steer::Now => steer::cut_in(hub, bot, id, text("insteadOf"), false)?,
         Steer::Replace => {
             let brief = text("brief").ok_or_else(|| anyhow!("replace needs the new brief"))?;
             if brief.len() > MAX_BRIEF {

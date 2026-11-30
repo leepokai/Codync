@@ -136,8 +136,8 @@ public struct ChatView: View {
     var conversation: some View {
         chrome(chat)
             .readingConversation(botId)
-            .onChange(of: model.detailsRequest, initial: true) { _, _ in
-                if model.takeDetailsRequest(for: botId) { details = DetailsRequest() }
+            .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
+                if let tab = model.takeDetailsRequest(for: botId) { details = DetailsRequest(tab: tab) }
             }
             .onChange(of: model.cardRequest?.task.id, initial: true) { _, _ in
                 if let task = model.takeCardRequest(for: botId) { showCard(task) }

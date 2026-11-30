@@ -42,17 +42,18 @@ fun AppStore.requestCall(botId: String) {
     }
 }
 
-/** Opens [botId]'s chat with its details over it; the chat takes the request (`takeDetailsRequest`). */
-internal fun AppStore.openDetails(botId: String) {
+/** Opens [botId]'s chat with its details over it, on [tab]; the chat takes the request (`takeDetailsRequest`). */
+internal fun AppStore.openDetails(botId: String, tab: DetailsTab = DetailsTab.Details) {
     openBot(botId)
-    mutableState.update { it.copy(detailsRequest = botId) }
+    mutableState.update { it.copy(detailsRequest = botId to tab) }
 }
 
 /** Once: what [botId]'s details were asked to open on, or null when they weren't. */
 internal fun AppStore.takeDetailsRequest(botId: String): DetailsRequest? {
-    if (state.value.detailsRequest != botId) return null
+    val (asked, tab) = state.value.detailsRequest ?: return null
+    if (asked != botId) return null
     mutableState.update { it.copy(detailsRequest = null) }
-    return DetailsRequest()
+    return DetailsRequest(tab)
 }
 
 /** Opens [botId]'s chat at the card its [task] waits on (iOS `requestCard`); the chat takes the request (`takeCardRequest`). */

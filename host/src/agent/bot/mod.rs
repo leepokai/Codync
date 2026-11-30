@@ -304,6 +304,10 @@ enum Seg {
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.
+    ///
+    /// Its `paused` is inert here: the actor reads a pause from `Pause` (or, for a thread, its owner's), never from
+    /// this snapshot. `Cmd::Reconfigure` and `pause_changed` still keep the field in step so `base` stays the config
+    /// the actor was last given, but nothing in the actor reads it; a future reader must not either.
     base: BotConfig,
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
     cfg: BotConfig,

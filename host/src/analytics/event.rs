@@ -30,6 +30,8 @@ pub enum Event {
     DevicePaired,
     AccessRequestDenied,
     DeviceRevoked,
+    /// A paired device pushed a snapshot, or asked for its metadata to be listed or cleared.
+    DeviceSnapshotChanged,
     PhoneConnected,
     StarPromptAnswered,
     LinkOpened,
@@ -321,6 +323,7 @@ impl Event {
             Self::DevicePaired => "device_paired",
             Self::AccessRequestDenied => "access_request_denied",
             Self::DeviceRevoked => "device_revoked",
+            Self::DeviceSnapshotChanged => "device_snapshot_changed",
             Self::PhoneConnected => "phone_connected",
             Self::StarPromptAnswered => "star_prompt_answered",
             Self::LinkOpened => "link_opened",

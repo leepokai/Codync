@@ -2319,6 +2319,7 @@ async fn a_thread_the_user_starts_opens_with_their_message_and_takes_no_turn_in_
     assert!(!host.workspace(&bot).join("forks.jsonl").exists(), "it forks nothing of the chat");
     let servers = servers_of(&host, &bot, &prompts[0]);
     assert!(!servers.iter().any(|s| s == "routines" || s == "team"), "the chat's own servers: {servers:?}");
+    assert!(servers.contains(&"snapshots".to_owned()), "user threads keep snapshots: {servers:?}");
 
     // What it came to is read in the thread: the chat takes no turn for it.
     tokio::time::sleep(Duration::from_millis(400)).await;

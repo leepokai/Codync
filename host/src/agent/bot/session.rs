@@ -137,12 +137,16 @@ impl Actor {
         // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
         // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
         let bots_own = !self.cfg.is_thread() || !self.task_source.own();
+        // A background task thread added by a bot (`add_task`) gets only coding tools; the user's chat, routine runs,
+        // requests and threads the user starts themselves (`startThread`) all get device snapshots.
+        let has_snapshots = !self.cfg.is_thread() || !self.task_source.is_bot();
         let builtin = [
             Some("connectors"),
             Some("chat"),
             bots_own.then_some("team"),
             self.cfg.manage_team.then_some("manage"),
             Some("memory"),
+            has_snapshots.then_some("snapshots"),
             bots_own.then_some("routines"),
             Some("workflows"),
             self.cfg.computer.then_some("computer"),

@@ -244,6 +244,13 @@ enum DevicesAction {
 
 #[derive(Subcommand)]
 enum McpServer {
+    /// Read-only snapshot tools for Apple data a paired device pushed.
+    Snapshots {
+        #[arg(long)]
+        bot: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Launch a local connector without exposing its credentials in ACP config.
     Local {
         #[arg(long)]
@@ -528,6 +535,7 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Team { bot, port } } => mcp::serve(bot, port, mcp::Server::Team).await,
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
+        Sub::Mcp { server: McpServer::Snapshots { bot, port } } => mcp::serve(bot, port, mcp::Server::Snapshots).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,

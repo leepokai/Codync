@@ -64,11 +64,12 @@ pub struct PushTicket {
 const DEVICE_COLS: &str =
     "key, name, platform, source, grant_id, scopes, lease_until, created_at, last_seen_at, account, no_account";
 
-/// A device with its push and Live Activity tickets; the number of device rows removed.
+/// A device with its push, Live Activity tickets and snapshots; the number of device rows removed.
 fn delete_device(tx: &rusqlite::Transaction, key: &str) -> rusqlite::Result<usize> {
     let n = tx.execute("DELETE FROM devices WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM push_tickets WHERE device_key = ?1", [key])?;
     tx.execute("DELETE FROM activity_tickets WHERE device_key = ?1", [key])?;
+    super::snapshots::clear_device_snapshots(tx, key)?;
     Ok(n)
 }
 
@@ -322,6 +323,8 @@ mod tests {
         s.add_push_ticket("t2", "dk2", None, None, "Phone").unwrap();
         s.add_activity_ticket("a1", "b1", "dk1").unwrap();
         s.add_activity_ticket("a2", "b1", "dk2").unwrap();
+        s.put_snapshot("dk1", crate::store::SnapshotDomain::Health, "\"dk1\"", 1).unwrap();
+        s.put_snapshot("dk2", crate::store::SnapshotDomain::Health, "\"dk2\"", 2).unwrap();
         let got = s.device("dk1").unwrap();
         assert_eq!((got.source, got.scopes), (DeviceSource::Local, vec![Scope::Control, Scope::Screen]));
 
@@ -330,6 +333,7 @@ mod tests {
         assert!(s.device("dk1").is_none());
         assert_eq!(s.push_tickets().iter().map(|t| t.ticket.as_str()).collect::<Vec<_>>(), ["t2"]);
         assert_eq!(s.activity_tickets("b1"), ["a2"]);
+        assert!(s.list_snapshot_meta().unwrap().iter().all(|m| m.device_key == "dk2"));
         assert_eq!(s.take_activity_tickets("b1"), ["a2"]);
         assert_eq!(s.activity_tickets("b1").len(), 0);
     }

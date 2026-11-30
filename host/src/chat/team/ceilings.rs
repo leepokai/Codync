@@ -13,7 +13,7 @@ use std::sync::Mutex;
 /// (a routine, background work, a follow-up, a message to another bot, the bot's instructions, skills, fallbacks or
 /// memory, a dev server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any
 /// tool added after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 18] = [
+const UNDER_CEILING: [&str; 22] = [
     "send_message",
     "send_file",
     "request_decision",
@@ -32,6 +32,10 @@ const UNDER_CEILING: [&str; 18] = [
     "search_memory",
     "search_history",
     "read_memory",
+    "get_health_snapshot",
+    "get_calendar_snapshot",
+    "get_reminders_snapshot",
+    "get_contacts_snapshot",
 ];
 
 /// Each bot's ceiling, keyed by the bot whose turn runs (a thread's own id for a thread); a bot under none has no entry.
@@ -93,6 +97,7 @@ mod tests {
             crate::chat::team::tools(),
             crate::chat::manage::tools(),
             crate::chat::memory::tools(),
+            crate::mcp::snapshots::tools(),
         ]
         .iter()
         .flat_map(|t| t.as_array().cloned().unwrap_or_default())

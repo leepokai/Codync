@@ -244,6 +244,8 @@ pub enum Field {
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
+    /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
+    SlowNearLimit,
     Approvals,
     Compaction,
     Notify,
@@ -257,7 +259,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 29] = [
+pub const FIELDS: [Field; 30] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -276,6 +278,7 @@ pub const FIELDS: [Field; 29] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
+    Field::SlowNearLimit,
     Field::ThreadWorktrees,
     Field::Approvals,
     Field::Notify,
@@ -321,6 +324,8 @@ pub struct Form {
     /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
+    /// One thread at a time near the agent's usage limit; `None`: the host doesn't have the setting.
+    pub slow_near_limit: Option<bool>,
     /// Its projects, the first its default; `None`: the host has no projects.
     pub projects: Option<Vec<String>>,
     pub worktree_mode: crate::store::WorktreeMode,

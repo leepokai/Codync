@@ -313,7 +313,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     }
     val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenu(task, bot, enabled, showThread, openChat, openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) }) { text ->
+        threadMenu(task, bot, enabled, showThread, openChat, openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } }) { text ->
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
         }
     // The row is one element, so UI tests find its mark by the row.
@@ -338,7 +338,7 @@ private fun threadMenu(task: WorkTask, bot: Bot, enabled: Boolean, showThread: (
         // The box of threads without a bot has no chat of its own.
         MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left") { openChat() }.takeIf { !bot.plain },
     )
-    val actions = workActions(task, bot.work, bot.maxThreads)
+    val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
     val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->
         MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0, enabled = enabled) { run(action) }
     }

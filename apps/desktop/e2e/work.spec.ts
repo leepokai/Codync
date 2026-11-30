@@ -28,7 +28,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
-interface BotState { status: string; maxThreads: number | null; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -899,7 +899,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, and Threads at once steps between 1 and 6, then Unlimited', async () => {
+test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns off', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
@@ -927,7 +927,64 @@ test('Settings holds Instructions and Agent first, and Threads at once steps bet
     await expect(again.locator('.stepper-value')).toHaveText('Unlimited')
     await again.getByRole('button', { name: 'Decrease' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
+
+    // Right under it, on by default: one thread at a time near the agent's usage limit.
+    const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
+    await expect(guard).toHaveAttribute('aria-checked', 'true')
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(true)
   } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+/** Claude Code's status line on the sandbox host: `percent` of its five-hour window used, for an hour more. */
+async function claudeUsage(percent: number) {
+  const { home, port } = sandbox()
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
+    body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: percent, resets_at } } }),
+  })
+  expect(res.status).toBe(204)
+}
+
+test('near the usage limit a task waits saying why, starts anyway, and the gear opens the setting that lets it run', async () => {
+  const { browser, page } = await attach()
+  const name = `Usage guard e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    // A bot on Claude Code (the scripted agent standing in) at 91% of its five-hour window.
+    botId = await openBot(page, name, 3, 'claude')
+    await claudeUsage(91)
+    await addWork(page, botId, 'First job', HOLD)
+    await expect.poll(async () => (await statuses(page, botId!))['First job']).toBe('working')
+    await addWork(page, botId, 'Second job', HOLD)
+    const details = await openDetailsFromCapsule(page)
+    const second = row(details, 'Event box', 'Second job')
+    await expect(second).toContainText('Waiting: Claude Code usage near limit')
+    // The reason has its own line under the title and reads whole; the title stays whole beside the hidden actions.
+    const cut = (el: Element, at: string) => { const t = el.querySelector(at)!; return t.scrollWidth > t.clientWidth }
+    expect(await second.evaluate(cut, '.work-row-name .truncate')).toBe(false)
+    expect(await second.evaluate(cut, '.work-row-reason')).toBe(false)
+
+    // Start anyway: it runs beside the first, which gives nothing up.
+    await hoverAction(second, 'Start anyway')
+    await expect.poll(async () => statuses(page, botId!)).toEqual({ 'First job': 'working', 'Second job': 'working' })
+
+    // The next one waits too; its gear lands on the switch, and turning it off starts it.
+    await addWork(page, botId, 'Third job', HOLD)
+    await hoverAction(row(details, 'Event box', 'Third job'), 'Slow down near usage limit')
+    const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
+    await expect(guard).toHaveAttribute('aria-checked', 'true')
+    await guard.click()
+    await expect.poll(async () => (await statuses(page, botId!))['Third job']).toBe('working')
+  } finally {
+    await claudeUsage(5)
     await cleanUp(page, botId)
     await browser.close()
   }

@@ -127,7 +127,7 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
             // `Git repository` reads the same in Chinese.
             for word in ["Not a git repository", "Git isn't installed on this computer",
                          "About working folders and git", "Message this thread", "What it was told",
-                         "Copy path", "Path copied", "Near the usage limit: one at a time", "Read only: a routine's run",
+                         "Copy path", "Path copied", "Waiting: usage near limit", "Read only: a routine's run",
                          "Read only: another bot's request"] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }

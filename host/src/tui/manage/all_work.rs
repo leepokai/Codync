@@ -4,8 +4,8 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::super::app::{App, Bot, Overlay, Sections, WorkTask, can_cut_in};
-use super::{DetailRow, WorkAct};
+use super::super::app::{App, Bot, Overlay, Sections, WorkTask};
+use super::{DetailRow, Offers, WorkAct};
 
 /// The page of every bot's work.
 #[derive(Default)]
@@ -106,8 +106,7 @@ impl App {
                 None
             }
             Some(AllWorkRow::Task(bot, row)) => {
-                let full = can_cut_in(&bot.work, bot.max_threads);
-                let found = WorkAct::of(k.code, row, full).zip(row.task().cloned());
+                let found = WorkAct::of(k.code, row, Offers::of(Some(bot))).zip(row.task().cloned());
                 let Some((act, task)) = found else { return Some(Overlay::AllWork(p)) };
                 let bot = bot.id.clone();
                 self.work_act(&bot, act, &task, Overlay::AllWork(p))

@@ -474,7 +474,7 @@ Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unautho
 - **佇列（DO `hookbox`）**：每 hook ≤ 100、每 computer ≤ 1000 則、總計 ≤ 16 MiB（滿 → `429 full`，`Retry-After: 60`）；TTL 72 小時。成功入列 → `202 {"delivery","queued":true}`。
 - **投遞**：host `ready` 時，DO 依 `seq` 一次送一則 `hook.item`（狀態 `delivering`），跳過 `not_before` 未到的；host 斷線時退回 `queued`。alarm 清除過期項目，並在最早的 `not_before` 喚醒。
 - **轉給 host 的 header 白名單**：`authorization`、`content-type`、`user-agent`、`x-delivery-id`、`idempotency-key`、`x-github-event`、`x-github-delivery`、`x-github-hook-id`、`x-hub-signature-256`。
-- **Host 處理**（`routines::hooks`）：驗證 → GitHub `ping` 回 ok 不執行 → 暫停回 `paused` → 轉成 event（JSON 物件原樣；GitHub → `{source:"github", event:"<event>.<action>", repo, sender, text, url, payload}`；其他 → `{text}`）→ trigger 不符回 ok（忽略）→ 排入 run。routine 正在執行 → `retry:true`。
+- **Host 處理**（`routines::hooks`）：驗證 → GitHub `ping` 回 ok 不執行 → 暫停回 `paused` → 轉成 event（JSON 物件原樣；GitHub → `{source:"github", event:"<event>.<action>", repo, sender, text, url, payload}`；其他 → `{text}`）→ trigger 不符回 ok（忽略）→ 排入 run。routine 已有 16 個 run 在排隊 → `retry:true`（正在執行的 run 不會擋，新 delivery 排在它後面）。
 - **信任邊界**：webhook 內容在 Cloudflare 以 HTTPS 解開，雲端看得到明文，也存著 key（用來驗 HMAC）。這不是 §6 的端對端加密；App 與文件都需明講。
 
 ### 7.9 Cloud assistant（MCP connector）

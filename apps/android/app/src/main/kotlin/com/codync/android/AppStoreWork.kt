@@ -28,8 +28,14 @@ internal fun AppStore.stopWork(botId: String, taskId: String) = changeWork("stop
 /** A stopped or failed task goes back to waiting, last. */
 internal fun AppStore.retryWork(botId: String, taskId: String) = changeWork("retryWork", botId, taskId)
 
-/** Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later. */
-internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String) =
+/** A task the usage guard holds starts now beside what runs, or waits first for a seat; nothing gives way to it. */
+internal fun AppStore.workStartAnyway(botId: String, taskId: String) = changeWork("workStartAnyway", botId, taskId)
+
+/**
+ * Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later
+ * (none: the host picks the one that started last).
+ */
+internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String? = null) =
     command("workCutIn", body("botId" to botId, "taskId" to taskId, "insteadOf" to insteadOf), workKey(botId))
 
 private fun AppStore.changeWork(method: String, botId: String, taskId: String) =

@@ -324,7 +324,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
             steer::replace(hub, bot, id, brief)?;
         }
         Steer::Stop => steer::stop(hub, bot, Some(id))?,
-        Steer::Drop | Steer::Retry => return Err(refused()),
+        Steer::Drop | Steer::Retry | Steer::Anyway => return Err(refused()),
     }
     // What the user said about it stays with it: a thread that starts it again reads it.
     if let Some(words) = users_words(hub, bot) {

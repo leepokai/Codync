@@ -14,7 +14,8 @@ public struct ThreadList: View {
     let sections: ThreadSections<RosterItem>
     let found: [ThreadSections<RosterItem>.Item]?
     let store: (RosterItem) -> BotStore?
-    let openDetails: (RosterItem) -> Void
+    /// The bot's details, on a page.
+    let openDetails: (RosterItem, DetailsTab) -> Void
     /// The bot's chat, at the card `task` waits on when it needs the user.
     let openChat: (RosterItem, WorkTask) -> Void
     /// The list reached its end: older threads load from there.
@@ -31,7 +32,7 @@ public struct ThreadList: View {
     private static let shownRecent = 8
 
     public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, store: @escaping (RosterItem) -> BotStore?,
-                openDetails: @escaping (RosterItem) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
+                openDetails: @escaping (RosterItem, DetailsTab) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
                 thread: Binding<ThreadTarget?>, loadMore: (() -> Void)? = nil) {
         self.loadMore = loadMore
         self.sections = sections
@@ -199,7 +200,7 @@ public struct ThreadList: View {
         } else if item.task.status == .needsYou {
             openChat(item.of, item.task)
         } else {
-            openDetails(item.of)
+            openDetails(item.of, .details)
         }
     }
 
@@ -208,9 +209,11 @@ public struct ThreadList: View {
     private func menu(_ item: ThreadSections<RosterItem>.Item) -> [MenuItem] {
         let (task, bot) = (item.task, item.of.bot)
         guard let store = store(item.of) else { return [] }
-        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads)
+        let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
         let offline = store.isOffline
-        let act = { (action: WorkAction) in store.run(action, on: task, of: bot) { question = $0 } }
+        let act = { (action: WorkAction) in
+            store.run(action, on: task, of: bot, ask: { question = $0 }, settings: { openDetails(item.of, .settings) })
+        }
         var go: [MenuItem] = []
         if task.thread != nil { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch") { thread = ThreadTarget(of: item.of, task: task) }) }
         if let pr = task.pr {

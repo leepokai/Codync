@@ -10,7 +10,7 @@ import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { refKey, type RosterItem } from '../../store/app-model'
-import { analytics } from '../../store/analytics'
+import { analytics, useScreenViewed } from '../../store/analytics'
 import { StoreContext, useStore } from '../../store/context'
 import { matchItems } from '../palette-items'
 import { botItems } from '../search-items'
@@ -46,6 +46,7 @@ const makeMeasurer = () => {
 /** Apply one agent, model and its model options to many bots at once. */
 export function ModelManagerView({ items, onClose }: { items: RosterItem[]; onClose: () => void }) {
   const tr = useTr()
+  useScreenViewed('bot_manager')
   // Groups carry members, not a model of their own; the batch swap targets bots.
   const bots = items.filter((item) => !isGroup(item.bot))
   // The picker names agents and their logins from one computer's `hello`. A restart can bring the cached bots of a

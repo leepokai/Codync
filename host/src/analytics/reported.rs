@@ -393,6 +393,8 @@ pub enum Screen {
     Thread,
     /// Every bot's work on one page.
     AllWork,
+    /// The Bot Manager sheet: one agent, model and settings applied to many bots at once (desktop).
+    BotManager,
     #[serde(other)]
     Other,
 }

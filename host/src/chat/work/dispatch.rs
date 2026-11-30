@@ -172,16 +172,9 @@ pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> Threa
 
 /// What `cfg`'s waiting tasks can count on now. `tasks`: its box.
 pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>) -> Capacity {
-    // A thread told to stop (its task stopped, gave way or was replaced) still works until its turn ends.
-    let stopping = of(&hub.store, &cfg.id)
-        .iter()
-        .filter(|thread| tasks::of_thread(tasks, &thread.id).is_none() && turn_runs(hub, &thread.id, over))
-        .count();
+    let stopping = stopping(hub, cfg, tasks, over);
     let running = tasks::working(tasks) + stopping;
-    // A thread waiting on the user (a card, a sign-in) keeps its seat: its answer would take it past the ceiling.
-    // No ceiling (`maxThreads` null): every waiting task may start.
-    let free =
-        cfg.max_threads.map_or(usize::MAX, |most| usize::from(most).saturating_sub(tasks::in_seats(tasks) + stopping));
+    let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     let chat_free = over == Some(cfg.id.as_str())
         || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
@@ -189,6 +182,27 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     // fallback's.
     let starts_on = fallback::starting(&hub.store, &fallback::threads(cfg), now_ms());
     Capacity { free, running, near_limit: crate::usage::near_limit(hub, &starts_on), chat_free }
+}
+
+/// How many more of `cfg`'s threads may work at once now (`tasks`: its box), past those working or still stopping.
+pub(super) fn free_seats(hub: &Hub, cfg: &BotConfig, tasks: &[Task]) -> usize {
+    seats_left(cfg, tasks, stopping(hub, cfg, tasks, None))
+}
+
+/// `cfg`'s threads told to stop (their task stopped, gave way or was replaced) whose turn still runs: each still
+/// works until it ends. `over`: the turn that just ended, which runs no more.
+fn stopping(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>) -> usize {
+    of(&hub.store, &cfg.id)
+        .iter()
+        .filter(|thread| tasks::of_thread(tasks, &thread.id).is_none() && turn_runs(hub, &thread.id, over))
+        .count()
+}
+
+/// The seats under `cfg`'s ceiling no task and none of its `stopping` threads takes. A thread waiting on the user (a
+/// card, a sign-in) keeps its seat: its answer would take it past the ceiling. No ceiling (`maxThreads` null): every
+/// waiting task may start.
+fn seats_left(cfg: &BotConfig, tasks: &[Task], stopping: usize) -> usize {
+    cfg.max_threads.map_or(usize::MAX, |most| usize::from(most).saturating_sub(tasks::in_seats(tasks) + stopping))
 }
 
 /// What a pass decided, done once the box is saved.

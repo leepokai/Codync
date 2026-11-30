@@ -1,13 +1,12 @@
 //! Talking to a thread: the user writes to the thread that works, or worked, one of the bot's own tasks, as to a
 //! chat. The thread is a bot with an actor, so the message is a message in the thread's own chat: it waits behind a
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
-//! the first message, and reports again when that turn ends. The bot's chat passes words on to a task here too
-//! (`tell`). A routine's run and another bot's request take none: their result has an owner already.
+//! the first message, and reports again when that turn ends. A routine's run and another bot's request take none:
+//! their result has an owner already. The bot's chat talks to a thread in `tell`, with the pieces here.
 
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
-use crate::agent::bot::Cmd;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
@@ -115,7 +114,7 @@ pub fn written(data: &Value) -> String {
     }
 }
 
-fn note(notes: &mut Vec<String>, words: &str) {
+pub(super) fn note(notes: &mut Vec<String>, words: &str) {
     let words = words.trim();
     if !words.is_empty() && notes.last().map(String::as_str) != Some(words) {
         notes.push(words.to_owned());
@@ -125,7 +124,7 @@ fn note(notes: &mut Vec<String>, words: &str) {
 /// A task that ended works again, in the thread it had: under Threads, timed from now, counted against the bot's
 /// threads at once even past the ceiling (the user asked). Its worktree, if it was kept, is its folder again. A
 /// restart that cuts this turn off ends it: the work was done once, and isn't done again from its brief.
-fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
+pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -189,10 +188,7 @@ pub(super) fn send(
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     // A thread that ended over a week ago is in the archive: it comes back to be written to, once `check` lets the
     // message through, so a refused one leaves it where it was.
-    if let Some(archived) = super::archive::task(&hub.store, bot, id) {
-        check(&archived, &owner)?;
-    }
-    super::archive::bring_back(hub, bot, id)?;
+    super::archive::bring_back_if(hub, bot, id, |archived| check(archived, &owner))?;
     // Under the box's lock to the end: the task's end and the dispatcher's look at its thread come before all of
     // this or after it, so neither ends a thread a message is on its way to.
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
@@ -249,48 +245,13 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 
-/// Where words passed on to a task went (`tell`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Told {
-    /// With the waiting task, for its thread to read when it starts.
-    Waiting,
-    /// A message in the working task's thread; `queued`: it waits behind a running turn.
-    Working { queued: bool },
-}
-
-/// The bot passes `text` on to its task `id` (`tell_task`), which keeps it (`Task::relayed`) so a session that
-/// starts the task, or starts it again, reads it. A working task also gets it as a message in its thread from the chat
-/// (`from: host`, `relay`; every client quotes it there, as what the thread was told), which waits behind a running
-/// turn as the user's does and keeps the task going until it is taken. `now` hands it to that turn at its next step,
-/// or stops the turn for it where the agent takes no message mid-turn (`agent::bot::steer`).
-pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool) -> Result<Told> {
-    let (told, steer) = tasks::change(hub, bot, |tasks| {
-        let task = tasks::find(tasks, id)?;
-        writable(task)?;
-        match task.status {
-            Status::Waiting => {
-                note(&mut task.relayed, text);
-                Ok((Told::Waiting, None))
-            }
-            Status::Working => {
-                let thread = thread_of(&hub.store, task)?;
-                note(&mut task.relayed, text);
-                let (entry, queued) = post_to(hub, &thread, json!({"text": text, "from": "host", "relay": true}))?;
-                Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
-            }
-            _ => {
-                let why = format!(
-                    "\"{}\" has ended: its report came to you already. For more of that work, add a new task",
-                    task.title
-                );
-                Err(Refused::error("ended", why))
-            }
-        }
-    })?;
-    if let Some((thread, entry_id)) = steer {
-        hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
+/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
+pub(super) fn bots_own(task: &Task) -> Result<()> {
+    if task.source.is_user() {
+        let why = "that thread is one the user started: it's theirs to steer, not yours".to_owned();
+        return Err(Refused::error("users", why));
     }
-    Ok(told)
+    Ok(())
 }
 
 /// A turn of thread `cfg` begins for what the user wrote to its thread (`words`, each message's): the task's next
@@ -320,10 +281,10 @@ pub fn unhear(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     });
 }
 
-/// What a new session of thread `cfg` is told before the user's message, when the session that did its task can't
-/// be picked up: the task, what the user said about it and what it reported.
-pub fn picked_up(store: &Store, cfg: &BotConfig) -> Option<String> {
-    super::task_of(store, cfg).map(|task| prompts::picked_up(&task))
+/// What a new session of thread `cfg` is told before `writer`'s message, when the session that did its task can't
+/// be picked up: the task, what was said about it and what it reported.
+pub fn picked_up(store: &Store, cfg: &BotConfig, writer: prompts::Writer) -> Option<String> {
+    super::task_of(store, cfg).map(|task| prompts::picked_up(&task, writer))
 }
 
 /// What a new session of thread `cfg` is told before the task its bot handed on to it there ("in this same

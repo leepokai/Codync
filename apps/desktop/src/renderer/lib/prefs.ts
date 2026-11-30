@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import type { StarAsk } from './star-ask'
 import type { ActiveDays, KofiAsk } from './kofi-ask'
 import type { VoiceTap } from '../../shared/voice-shortcut'
-import type { AccessPage } from './access-onboarding'
+import type { AccessPage } from '../../shared/computer-access'
 
 /** A stored value, or the fallback when it's missing, unreadable or of another kind (a `null` where a string
  * belongs crashed the chat window). A `null` fallback takes any value. */

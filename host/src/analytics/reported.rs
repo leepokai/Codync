@@ -262,7 +262,6 @@ pub enum SignInFailure {
     Other,
 }
 
-/// Which time the GitHub star sheet asked.
 /// A page of the desktop's computer access setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -277,6 +276,7 @@ pub enum AccessPage {
     Other,
 }
 
+/// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {

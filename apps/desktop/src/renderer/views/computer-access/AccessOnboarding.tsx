@@ -1,14 +1,13 @@
-import { useEffect, useRef } from 'react'
 import { Button, IconButton, SegmentedChoice } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
-import { accessPages, accessPageReady, resumedPage, type AccessPage } from '../../lib/access-onboarding'
-import { prefs, usePref } from '../../lib/prefs'
+import { accessPages, accessPageReady } from '../../lib/access-onboarding'
 import { useStarAsk } from '../../lib/use-star-ask'
 import { useTr } from '../../lib/use-language'
-import { analytics, useScreenViewed } from '../../store/analytics'
+import { useScreenViewed } from '../../store/analytics'
 import { AccessNotice } from './ComputerAccessView'
 import { AccessSteps } from './AccessSteps'
+import { useAccessPage } from './use-access-page'
 import { useComputerAccess } from './use-computer-access'
 import appIcon from '../../../../resources/icon.png'
 import './access-onboarding.css'
@@ -19,32 +18,20 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
   const tr = useTr()
   const star = useStarAsk()
   const pages = accessPages(window.codync.platform)
-  const [saved, setSaved] = usePref(prefs.accessOnboardingPage)
-  const selection = pages.find((page) => page.id === saved)?.id ?? pages[0]!.id
+  const { selection, setSelection, clear } = useAccessPage(pages.map((page) => page.id), access.step, access.screen)
   const index = pages.findIndex((page) => page.id === selection)
   const ready = access.step === 'ready'
   useScreenViewed('computer_access')
-  // A page saved before the app quit is picked up once the computer's state is known; moving on by hand ends that.
-  const resuming = useRef(saved !== null)
-  const setSelection = (page: AccessPage) => {
-    resuming.current = false
-    setSaved(page)
-  }
-  useEffect(() => {
-    if (!resuming.current) return
-    const page = resumedPage(pages.map((p) => p.id), selection, access.step, access.screen)
-    if (!page) return
-    resuming.current = false
-    analytics.track({ event: 'computer_access_resumed', page, advanced: page !== selection })
-    setSaved(page)
-  })
 
   const finish = () => {
     star.answer(false)
-    prefs.accessOnboardingPage.set(null)
+    clear()
     onContinue(ready)
   }
-  const back = index > 0 ? () => setSelection(pages[index - 1]!.id) : onBack
+  const back = index > 0 ? () => setSelection(pages[index - 1]!.id) : onBack && (() => {
+    clear()
+    onBack()
+  })
 
   return <section className="computer-access access-onboarding" aria-label={tr('Computer access setup')}>
     <div className="access-onboarding-content">

@@ -6,6 +6,13 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.55.1
+### zh-Hant
+- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道。
+
+### en-US
+- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track.
+
 ## 2.55.0
 ### zh-Hant
 - 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。

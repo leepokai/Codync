@@ -7,6 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.55.1
+### zh-Hant
+- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了。
+
+### en-US
+- The Effort slider's track now shows when picking a model in a bot's Settings.
+
 ## 2.55.0
 ### zh-Hant
 - 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。

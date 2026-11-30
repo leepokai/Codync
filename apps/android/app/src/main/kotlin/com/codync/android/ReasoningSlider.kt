@@ -37,7 +37,8 @@ import kotlin.math.roundToInt
         if (stop in option.values.indices) option.selection(stop).let { if (it != value) choose(it) }
     }
     val position by animateFloatAsState(index.toFloat() / last, Motion.hover(), label = "Reasoning position")
-    val track = Palette.background
+    // The field fill step, a tint of the ink, so the track shows on a card (the panel) and on the page (Settings).
+    val track = Palette.text.copy(alpha = .06f)
     val ink = Palette.text
     val dots = Palette.secondary
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

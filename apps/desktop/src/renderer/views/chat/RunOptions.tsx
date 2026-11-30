@@ -100,8 +100,9 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const pick = sent ?? saved
   const save = (next: ThreadPick) => {
     setSent(next)
-    const moved = !sameLogin(next.login, saved.login)
-    void store.setThreadModel(botId, task.id, next.model, moved ? next.login : undefined).then((ok) => { if (!ok) setSent(null) })
+    // Every save names the agent and login it is for (a host before `threadAgent` takes none), so a later save never
+    // leaves the thread on an earlier pick's agent.
+    void store.setThreadModel(botId, task.id, next.model, store.switchesThreadAgents ? next.login : undefined).then((ok) => { if (!ok) setSent(null) })
   }
   const models = useAgentModels(pick.login.backend, pick.login.loginProfile ?? null)
   // Another login of its agent keeps the model; another agent starts on its default one.

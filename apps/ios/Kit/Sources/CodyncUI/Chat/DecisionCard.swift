@@ -126,7 +126,7 @@ struct RowNumber<Content: View>: View {
         content
             .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.secondary)
             .frame(width: 24, height: 24)
-            .background(Palette.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 }

@@ -26,6 +26,8 @@ object Palette {
     val text: Color @Composable @ReadOnlyComposable get() = pair(0x141414, 0xF2F2F2)
     val secondary: Color @Composable @ReadOnlyComposable get() = pair(0x6B6B6B, 0x9A9A9A)
     val tertiary: Color @Composable @ReadOnlyComposable get() = pair(0x767676, 0x929292)
+    /** The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it shows on a card and on the page alike. */
+    val field: Color @Composable @ReadOnlyComposable get() = text.copy(alpha = .06f)
     /** Ink used for fills (primary buttons, the send button, the unread dot). */
     val accentFill: Color @Composable @ReadOnlyComposable get() = pair(0x000000, 0xFFFFFF)
     /** Ink readable as text and tint on the background. */

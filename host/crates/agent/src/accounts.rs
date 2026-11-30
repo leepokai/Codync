@@ -13,6 +13,7 @@ mod agents;
 mod identity;
 mod slot;
 
+pub(crate) use agents::ANTIGRAVITY_TOKEN_FILES;
 pub use agents::{Agent, SignIn, SignedIn, agent, agents};
 pub use identity::jwt_claims;
 

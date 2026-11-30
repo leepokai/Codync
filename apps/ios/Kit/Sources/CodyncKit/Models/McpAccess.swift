@@ -5,7 +5,7 @@ import Foundation
 public struct McpApp: Decodable, Sendable, Identifiable, Equatable {
     public var id: String
     public var label: String
-    /// `readOnly` | `ask` | `auto` | `full`; an unknown one reads as Read only.
+    /// `deny` | `read` | `ask` | `auto` | `allow`; an unknown one reads as Deny.
     public var access: String
     public var createdAt: Int64
     public var expiresAt: Int64
@@ -13,12 +13,7 @@ public struct McpApp: Decodable, Sendable, Identifiable, Equatable {
 
     /// The name of its level, as the computer's settings say it.
     public var levelName: String {
-        switch access {
-        case "ask": "Ask for every request"
-        case "auto": "Auto"
-        case "full": "Full access"
-        default: "Read only"
-        }
+        (AccessLevel(rawValue: access) ?? .deny).title
     }
 
     /// Whole days until it stops working, 0 once it has.
@@ -44,9 +39,8 @@ public struct McpApps: Decodable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        struct Lossy: Decodable { let value: McpApp?; init(from d: Decoder) throws { value = try? McpApp(from: d) } }
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        clients = (try c.decodeIfPresent([Lossy].self, forKey: .clients) ?? []).compactMap(\.value)
+        clients = (try c.decodeIfPresent([Lossy<McpApp>].self, forKey: .clients) ?? []).compactMap(\.value)
     }
 
     private enum CodingKeys: String, CodingKey { case clients }

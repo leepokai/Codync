@@ -6,9 +6,9 @@ import { api, attach, echoBot } from './sandbox.ts'
 // A scripted agent that asks before editing a.txt, then replies with the answer it got (host/tests/fake_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fake_agent.py')
 
-// Issue #366: a bot blocked on an approval card keeps showing that it waits on you in the sidebar,
-// the card counted in its badge until answered, even after its chat was opened.
-test('a bot waiting on an approval card keeps its badge until the card is answered', async () => {
+// Issue #366: a bot blocked on an approval card keeps showing that it waits on you in the sidebar, its amber
+// notification dot there until the card is answered, even after its chat was opened.
+test('a bot waiting on an approval card keeps its amber dot until the card is answered', async () => {
   const { browser, page } = await attach()
   const ids: string[] = []
   try {
@@ -25,38 +25,36 @@ test('a bot waiting on an approval card keeps its badge until the card is answer
     await page.locator('.roster-row', { hasText: other }).click()
     await api(page, 'send', { botId: bot.id, text: 'go' })
     await expect(row).toContainText('Needs approval')
-    await expect(row.locator('.unread-badge')).toHaveText('1')
-    await expect(row.locator('.unread-badge')).toHaveClass(/waiting/)
+    await expect(row.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
 
-    // Opened once and left unanswered, the card still waits, so the badge stays, read or not.
+    // Opened once and left unanswered, the card still waits, so the dot stays, read or not.
     await row.click()
     await expect(page.locator('.permission-card')).toBeVisible()
     await api(page, 'markRead', { botId: bot.id })
     await page.locator('.roster-row', { hasText: other }).click()
     await expect(row).toContainText('Needs approval')
-    await expect(row.locator('.unread-badge')).toHaveText('1')
+    await expect(row.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
 
-    // Folded away in a section, its heading carries the amber count and says why.
+    // Folded away in a section, its heading carries the amber dot and says why.
     const section = `Waiting section ${Date.now()}`
     await api(page, 'updateBot', { id: bot.id, section })
     const heading = page.locator(`.roster-section-toggle[title="${section}"]`)
     await heading.click()
-    await expect(heading.locator('.unread-badge')).toHaveText('1')
-    await expect(heading.locator('.unread-badge')).toHaveClass(/waiting/)
+    await expect(heading.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
     await expect(heading).toHaveAttribute('aria-label', `${section}, Needs approval`)
     await heading.click()
 
-    // The roster's Mark as Read leaves it counted too.
+    // The roster's Mark as Read leaves it amber too.
     await row.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Mark as Read' }).click()
-    await expect(row.locator('.unread-badge')).toHaveText('1')
+    await expect(row.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
 
-    // Answered (the reply read in its open chat), it leaves the badge.
+    // Answered (the reply read in its open chat), the dot goes.
     await row.click()
     await page.locator('.permission-card').getByRole('button', { name: 'Deny' }).click()
     await expect(page.locator('.request-line').last()).toContainText('Denied') // folded to its quiet line
     await page.locator('.roster-row', { hasText: other }).click()
-    await expect(row.locator('.unread-badge')).toHaveCount(0)
+    await expect(row.locator('[data-dot]')).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

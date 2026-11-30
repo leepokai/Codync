@@ -26,7 +26,9 @@ object Palette {
     val text: Color @Composable @ReadOnlyComposable get() = pair(0x141414, 0xF2F2F2)
     val secondary: Color @Composable @ReadOnlyComposable get() = pair(0x6B6B6B, 0x9A9A9A)
     val tertiary: Color @Composable @ReadOnlyComposable get() = pair(0x767676, 0x929292)
-    /** Ink used for fills (primary buttons, the send button, unread badges). */
+    /** The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it shows on a card and on the page alike. */
+    val field: Color @Composable @ReadOnlyComposable get() = text.copy(alpha = .06f)
+    /** Ink used for fills (primary buttons, the send button, the unread dot). */
     val accentFill: Color @Composable @ReadOnlyComposable get() = pair(0x000000, 0xFFFFFF)
     /** Ink readable as text and tint on the background. */
     val accent: Color @Composable @ReadOnlyComposable get() = pair(0x000000, 0xFFFFFF)
@@ -35,6 +37,8 @@ object Palette {
     val danger: Color @Composable @ReadOnlyComposable get() = pair(0xC23A2B, 0xF0A7A7)
     val warning: Color get() = hex(0xF0A030)
     val onWarning: Color get() = hex(0x000000)
+    /** The failed dot and a thread's failed mark: a soft coral red that sits with the amber, not [danger]. */
+    val dotFailed: Color @Composable @ReadOnlyComposable get() = pair(0xC4503E, 0xE07A66)
     /** A bot that needs you, in widgets and task cards: readable amber in both modes. */
     val attention: Color @Composable @ReadOnlyComposable get() = pair(0x936000, 0xECAF52)
     val codeBackground: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x111111)

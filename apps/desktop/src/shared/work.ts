@@ -2,9 +2,10 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
-import type { Entry } from './models'
+import type { Bot, Entry } from './models'
 import { isTold } from './threads.ts'
 
 /** The six words for work, the same on the wire and in every client. */
@@ -30,6 +31,8 @@ export interface WorkWait {
   kind: 'next' | 'behind' | 'after' | 'usage'
   /** `behind`: how many are ahead. */
   ahead: number
+  /** `usage`: the agent near its limit; absent from a host before it named one. */
+  agent?: string
 }
 
 /** Where a task came from when the bot didn't add it itself: a run of the routine `id`, or a request from the bot
@@ -87,6 +90,11 @@ export interface WorkTask {
   model?: ThreadModel
   /** Its agent's login profile; undefined for the default login, and from an older host. */
   loginProfile?: string
+  /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
+   * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
+  origin: 'user' | 'bot'
+  /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
+  dot: Dot | null
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
@@ -132,6 +140,13 @@ export interface ThreadSetup {
   workflow?: string
 }
 
+/** A new thread without a bot once its last choice (`lastPlainThread`) is in: that choice, unless the user picked an
+ *  agent, login, model or approvals already (a pick of one never mixes with another agent's others). */
+export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSetup {
+  const untouched = picked.backend === undefined && picked.loginProfile === undefined && picked.model === undefined && picked.approval === undefined
+  return untouched ? { ...last, ...picked } : picked
+}
+
 type Translate = (text: string) => string
 type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
@@ -147,7 +162,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           status: t.status as WorkStatus,
           activity: t.activity ?? '',
           thread: t.thread ?? null,
-          wait: t.wait && WAITS.includes(t.wait.kind ?? '') ? { kind: t.wait.kind as WorkWait['kind'], ahead: t.wait.ahead ?? 1 } : null,
+          wait: t.wait && WAITS.includes(t.wait.kind ?? '') ? { kind: t.wait.kind as WorkWait['kind'], ahead: t.wait.ahead ?? 1, ...(t.wait.agent ? { agent: t.wait.agent } : {}) } : null,
           cutIn: t.cutIn ?? false,
           createdAt: t.createdAt ?? 0,
           startedAt: t.startedAt ?? null,
@@ -169,6 +184,8 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
+          origin: t.origin === 'user' ? 'user' : 'bot',
+          dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]
       : [],
   )
@@ -265,13 +282,12 @@ export interface ThreadGroup<T> {
  * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
- * the order the computers come), then the rest. `keyOf` tells the bots apart. `working` is how many tasks are worked on in all (the count on the rail's Threads).
+ * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
-  working: number
 } {
   // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
@@ -300,7 +316,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
-  return { needsYou, groups: byBot, recent, working: rows.filter((r) => r.task.status === 'working').length }
+  return { needsYou, groups: byBot, recent }
 }
 
 /** Where a bot stands in a list sorted by status: it needs the user, it works, it has work in the background, the rest. */
@@ -450,7 +466,7 @@ export function waitText(task: WorkTask, tr: Translate): string {
     case 'after':
       return tr('Follows what it works on')
     case 'usage':
-      return tr('Near the usage limit: one at a time')
+      return task.wait.agent ? fill(tr('Waiting: {agent} usage near limit'), { agent: task.wait.agent }) : tr('Waiting: usage near limit')
     default:
       return tr('Waiting')
   }
@@ -478,6 +494,14 @@ export const canRetry = (task: WorkTask) => (task.status === 'failed' || task.st
 /** A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A routine's
  * run or another bot's request is stopped, never set aside, and a thread the user started (no seat) never gives way. */
 export const givesWay = (task: WorkTask) => isLive(task) && task.source === null && task.seat !== false
+
+/** It waits only because `bot` slows down near its agent's usage limit: the user may start it anyway
+ * (`workStartAnyway`), or turn the slowing off in the bot's Settings (`slowNearLimit`). Never from a host without
+ * that setting, which has no Start anyway. */
+export const waitsForUsage = (bot: Pick<Bot, 'slowNearLimit'>, task: WorkTask) => bot.slowNearLimit !== null && heldForUsage(task)
+
+/** It waits near its agent's usage limit: its row reads the reason whole, on its own line under the title. */
+export const heldForUsage = (task: WorkTask) => task.status === 'waiting' && task.wait?.kind === 'usage'
 
 /** Every seat is taken, so the task first in line can only start now if a thread gives way, and one may. Not one that
  * follows unfinished work or waits for usage: a freed thread wouldn't start it. */

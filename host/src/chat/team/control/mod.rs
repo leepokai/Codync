@@ -36,9 +36,15 @@ pub struct Caller<'a> {
 }
 
 impl Caller<'_> {
-    /// The level it acts under.
+    /// The level it acts under, before any bot's row narrows it.
     pub fn ceiling(&self) -> Level {
         self.admitted.ceiling
+    }
+
+    /// The level it acts under on `cfg`'s threads (none: where no bot's row applies): the lesser of its ceiling and
+    /// that bot's row, or the rows naming any agent.
+    pub fn ceiling_in(&self, cfg: Option<&BotConfig>) -> Level {
+        cfg.map_or_else(|| self.principal.level_anywhere(), |c| self.principal.level_in(c)).min(self.ceiling())
     }
 }
 
@@ -59,9 +65,7 @@ fn text<'a>(args: &'a Value, field: &str) -> Result<&'a str> {
 fn level_arg(args: &Value, field: &str) -> Result<Option<Level>> {
     match args[field].as_str() {
         None => Ok(None),
-        Some(word) => {
-            Level::parse(word).map(Some).ok_or_else(|| invalid(format!("{field}: readOnly, ask, auto or full")))
-        }
+        Some(word) => Level::parse(word).map(Some).ok_or_else(|| invalid(format!("{field}: read, ask, auto or allow"))),
     }
 }
 
@@ -90,13 +94,13 @@ pub fn has(tool: &str) -> bool {
 pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
     let outcome = admitted(hub, principal, tool, args).await;
     // Every cloud assistant is filed under the one cloud row; `via` names which.
-    let client = if principal.cloud { clients::CLOUD } else { principal.id.as_str() };
+    let client = if principal.is_cloud() { clients::CLOUD } else { principal.id.as_str() };
     let who = json!({"client": client, "via": principal.via});
-    keep(hub, who, principal.cloud, tool, args, outcome.as_ref().err());
+    keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
     outcome
 }
 
-/// A worker call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
+/// A call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
 /// analytics like any other, never with the token.
 pub fn refused_token(hub: &Arc<Hub>, tool: &str, args: &Value, refusal: anyhow::Error) -> anyhow::Error {
     keep(hub, json!({"client": null, "via": null}), false, tool, args, Some(&refusal));
@@ -132,7 +136,7 @@ async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
     let caller = principal.session.as_deref().map_or_else(|| principal.id.clone(), |s| format!("{}/{s}", principal.id));
     hub.control.calls.take(&caller)?;
     let limit = level_arg(args, "accessLimit")?;
-    let ceiling = access::ceiling(principal.approved, clients::max_access(&hub.store), limit);
+    let ceiling = access::ceiling(principal.approved, limit);
     let admitted = access::admit(tool, args, ceiling, &principal.scopes)?;
     let me = Caller { principal, admitted: &admitted };
     match tool {

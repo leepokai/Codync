@@ -84,7 +84,7 @@ class LayoutTest {
         compose.onNodeWithText("Computer management").assertIsDisplayed()
     }
 
-    @Test fun largerTextKeepsTheHeaderControlsAndUnreadBadgeAccessible() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun largerTextKeepsTheHeaderControlsAndUnreadDotAccessible() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
@@ -94,7 +94,7 @@ class LayoutTest {
         val account = compose.onNodeWithContentDescription("Switch account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val summary = compose.onNode(computers).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val new = compose.onNodeWithContentDescription("New").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithContentDescription("12 unread").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Unread").assertIsDisplayed()
         assertTrue(account.right <= summary.left)
         assertTrue(summary.right <= new.left)
         snapshot("large-text")

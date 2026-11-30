@@ -145,6 +145,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Clients show Pause when this is true, or when the version is at least 2.55.0. A host that omits it
             // still ignores the field.
             hello["botPause"] = true.into();
+            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart: the
+            // object above is as long as `json!` takes.
+            hello["threadAgent"] = true.into();
             hello
         }
         "refreshBackends" => {

@@ -190,6 +190,16 @@ pub fn check(cfg: &BotConfig) -> Result<()> {
     Ok(())
 }
 
+/// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
+/// profile ("Claude Code (Work)").
+pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -> String {
+    let agent = name(backend);
+    match crate::agent::login_profiles::name_of(store, backend, login_profile) {
+        Some(profile) => format!("{agent} ({profile})"),
+        None => agent,
+    }
+}
+
 /// What the user calls agent `backend`.
 pub fn name(backend: &str) -> String {
     if backend == "custom" {

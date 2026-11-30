@@ -200,6 +200,10 @@ pub struct BotConfig {
     /// `chat::work::worktree`). Only matters where the thread's folder is in a repository.
     #[serde(default)]
     pub worktree_mode: WorktreeMode,
+    /// Near its agent's usage limit the bot runs one thread at a time (`slowNearLimit`, see `chat::work::dispatch`):
+    /// on unless the user turns it off, which lets it run up to `max_threads` all the same.
+    #[serde(default = "yes")]
+    pub slow_near_limit: bool,
     #[serde(default)]
     pub created_at: i64,
 }

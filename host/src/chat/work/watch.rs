@@ -530,9 +530,9 @@ mod tests {
         assert_eq!(
             prompt,
             "[Codync watchdog] Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: tell_task it what to change, steer_task it (stop, or replace \
-             it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on your work, \
-             not the user speaking: if you act, tell the user in a sentence what you did."
+             (work_status, recall_task) and do one thing: tell_thread its thread what to change, steer_task it (stop, \
+             or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
+             your work, not the user speaking: if you act, tell the user in a sentence what you did."
         );
         let elsewhere = Stuck { thread: "thread-2".into(), ..stuck };
         assert!(elsewhere.turn(&hub.store, "b1").is_none(), "set aside, or another thread has it now");

@@ -370,6 +370,7 @@ pub(crate) mod tests {
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
+            slow_near_limit: true,
             lead: false,
             created_at: 0,
         }

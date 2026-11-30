@@ -36,7 +36,7 @@ class WorkWordsTest {
     private val english = { text: String -> text }
     private val chinese = mapOf("Needs you" to "需要你", "{count} working" to "{count} 進行中", "{count} waiting" to "{count} 等待中", "Thinking…" to "思考中…",
         "Next up" to "下一個", "{count} ahead" to "前面還有 {count} 件", "Follows what it works on" to "接在進行中的事後面",
-        "Near the usage limit: one at a time" to "用量接近上限，一次只跑一個",
+        "Waiting: {agent} usage near limit" to "等待中：{agent} 用量接近上限", "Waiting: usage near limit" to "等待中：用量接近上限",
         "Was cut in on; starts again" to "被插隊，會重新開始", "Waiting" to "等待中", "Stopped" to "已停止")
     private val traditional = { text: String -> chinese[text] ?: text }
     private fun bot(status: String = "idle", activity: String = "", work: List<WorkTask> = emptyList()) =
@@ -115,11 +115,13 @@ class WorkWordsTest {
         assertEquals("Next up", text(WorkWait(WaitKind.Next)))
         assertEquals("2 ahead", text(WorkWait(WaitKind.Behind, 2)))
         assertEquals("Follows what it works on", text(WorkWait(WaitKind.After)))
-        assertEquals("Near the usage limit: one at a time", text(WorkWait(WaitKind.Usage)))
+        assertEquals("Waiting: Claude Code usage near limit", text(WorkWait(WaitKind.Usage, agent = "Claude Code")))
+        assertEquals("Waiting: usage near limit", text(WorkWait(WaitKind.Usage)))
+        assertEquals("等待中：Codex 用量接近上限", text(WorkWait(WaitKind.Usage, agent = "Codex"), tr = traditional))
         assertEquals("Waiting", text(null))
         // One that gave way says so, whatever it waits for now.
         assertEquals("Was cut in on; starts again", text(WorkWait(WaitKind.Next), cutIn = true))
-        assertEquals(listOf("下一個", "前面還有 3 件", "接在進行中的事後面", "用量接近上限，一次只跑一個", "等待中", "被插隊，會重新開始"),
+        assertEquals(listOf("下一個", "前面還有 3 件", "接在進行中的事後面", "等待中：用量接近上限", "等待中", "被插隊，會重新開始"),
             listOf(text(WorkWait(WaitKind.Next), tr = traditional), text(WorkWait(WaitKind.Behind, 3), tr = traditional), text(WorkWait(WaitKind.After), tr = traditional),
                 text(WorkWait(WaitKind.Usage), tr = traditional), text(null, tr = traditional), text(null, cutIn = true, tr = traditional)))
     }
@@ -231,9 +233,9 @@ class WorkWordsTest {
         assertEquals(DetailsTab.Details, DetailsRequest().tab)
     }
 
-    @Test fun `a thread's entry never makes a chat unread`() {
+    @Test fun `a thread's entry is read in the thread on screen, never in a chat`() {
         val entry = Entry("e", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "hi") })
-        assertEquals(emptyList<String>(), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
+        assertEquals(listOf("thread-1"), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
     }
 
     @Test fun `the timer counts minutes, then hours`() {

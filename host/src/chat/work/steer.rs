@@ -23,6 +23,8 @@ pub enum Steer {
     /// The user's alone, as is `Retry`.
     Drop,
     Retry,
+    /// The user's alone: Start anyway, past the usage guard, never making work give way.
+    Anyway,
 }
 
 impl Steer {
@@ -34,9 +36,15 @@ impl Steer {
             "stopWork" => Self::Stop,
             "dropWork" => Self::Drop,
             "retryWork" => Self::Retry,
+            "workStartAnyway" => Self::Anyway,
             _ => return None,
         })
     }
+}
+
+/// The settings of live bot `bot`.
+fn config(hub: &Hub, bot: &str) -> Result<BotConfig> {
+    Ok(hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config)
 }
 
 fn waiting<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
@@ -127,30 +135,62 @@ fn giver(tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -
 /// the front to start again in a new session. With a thread free, or when the task couldn't start anyway (no work can
 /// give way, it waits for usage), this is [`first`], and it still follows what it followed.
 pub fn cut_in(hub: &Arc<Hub>, bot: &str, id: &str, instead_of: Option<&str>) -> Result<()> {
-    let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
-    let released = tasks::change(hub, bot, |tasks| {
-        waiting(tasks, id)?;
-        let follows = standing(hub, &cfg, tasks, id, None) == Some(Standing::Wait(Wait::After));
-        let followed = find(tasks, id)?.after.clone().filter(|_| follows);
-        let full = dispatch::capacity(hub, &cfg, tasks, None).free == 0;
-        let gives_way = giver(tasks, instead_of, followed.as_deref())?.filter(|_| full);
-        // Tried on a copy first: a session is only closed, and what it follows let go, for a task that then starts.
-        let mut freed = tasks.clone();
-        if follows {
-            stop_following(&mut freed, id)?;
-        }
-        let closed = give_way(hub, &mut freed, id, gives_way.as_deref())?;
-        // The bot's own turn (it may be the one steering) only delays the start, and so does the closed thread's
-        // while it stops.
-        // A follow-up whose thread is idle goes on there once a seat is free.
-        let starts =
-            matches!(standing(hub, &cfg, &freed, id, closed.as_deref()), Some(Standing::Start | Standing::Join(_)));
-        if starts && follows {
-            stop_following(tasks, id)?;
-        }
-        give_way(hub, tasks, id, gives_way.as_deref().filter(|_| starts))
-    })?;
+    let cfg = config(hub, bot)?;
+    let released = tasks::change(hub, bot, |tasks| cut_in_box(hub, &cfg, tasks, id, instead_of))?;
     settle(hub, bot, released);
+    Ok(())
+}
+
+/// [`cut_in`] in `cfg`'s box `tasks`: the thread that gave its task up, to close.
+fn cut_in_box(
+    hub: &Hub,
+    cfg: &BotConfig,
+    tasks: &mut [Task],
+    id: &str,
+    instead_of: Option<&str>,
+) -> Result<Option<String>> {
+    waiting(tasks, id)?;
+    let before = standing(hub, cfg, tasks, id, None);
+    let follows = before == Some(Standing::Wait(Wait::After));
+    let followed = find(tasks, id)?.after.clone().filter(|_| follows);
+    let full = dispatch::capacity(hub, cfg, tasks, None).free == 0;
+    let gives_way = giver(tasks, instead_of, followed.as_deref())?.filter(|_| full);
+    // Tried on a copy first: a session is only closed, and what it follows let go, for a task that then starts.
+    let mut freed = tasks.to_vec();
+    if follows {
+        stop_following(&mut freed, id)?;
+    }
+    let closed = give_way(hub, &mut freed, id, gives_way.as_deref())?;
+    // The bot's own turn (it may be the one steering) only delays the start, and so does the closed thread's
+    // while it stops.
+    // A follow-up whose thread is idle goes on there once a seat is free.
+    let starts = matches!(standing(hub, cfg, &freed, id, closed.as_deref()), Some(Standing::Start | Standing::Join(_)));
+    if starts && follows {
+        stop_following(tasks, id)?;
+    }
+    give_way(hub, tasks, id, gives_way.as_deref().filter(|_| starts))
+}
+
+/// Start anyway (`workStartAnyway`, the user's alone): waiting task `id` goes past the usage guard (`pastLimit`) and to
+/// the front. It starts beside what runs, in a free seat or as a thread the user started (which takes none); nothing
+/// ever gives way to it. Once every seat is taken (another app started one first), it waits first in line for a seat.
+pub fn start_anyway(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
+    let cfg = config(hub, bot)?;
+    tasks::change(hub, bot, |tasks| start_anyway_box(hub, &cfg, tasks, id))?;
+    settle(hub, bot, None);
+    Ok(())
+}
+
+/// [`start_anyway`] in `cfg`'s box `tasks`.
+fn start_anyway_box(hub: &Hub, cfg: &BotConfig, tasks: &mut [Task], id: &str) -> Result<()> {
+    waiting(tasks, id)?;
+    if standing(hub, cfg, tasks, id, None) == Some(Standing::Wait(Wait::Usage)) {
+        dispatch::usage_guard(hub, cfg, dispatch::GuardAction::StartedAnyway);
+    }
+    let front = tasks::front(tasks);
+    let task = waiting(tasks, id)?;
+    task.past_limit = true;
+    task.order = front;
     Ok(())
 }
 
@@ -203,16 +243,21 @@ fn project_of(tasks: &[Task], id: &str) -> Option<String> {
 }
 
 /// Why `bot`'s task `id` still waits after `steer_task now`, in words for the bot; none once it works.
-pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<&'static str> {
-    let cfg = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?.config;
+pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
+    let cfg = config(hub, bot).ok()?;
     let mut tasks = tasks::load(&hub.store, bot);
     let task = tasks.iter().find(|i| i.id == id && i.status == Status::Waiting)?;
     if dispatch::held(hub, task) {
-        return Some(HELD);
+        return Some(HELD.into());
     }
-    Some(match standing(hub, &cfg, &tasks, id, None)? {
+    let note = match standing(hub, &cfg, &tasks, id, None)? {
         Standing::Start | Standing::Join(_) => AFTER_TURN,
-        Standing::Wait(Wait::Usage) => NEAR_LIMIT,
+        Standing::Wait(Wait::Usage) => {
+            return Some(format!(
+                "It would start now, but the agent is near its usage limit: {}",
+                dispatch::usage_guard_note()
+            ));
+        }
         Standing::Wait(Wait::After) => FOLLOWS,
         // A thread that gave way, or was told to stop, still ends its turn.
         Standing::Wait(Wait::Next | Wait::Behind { .. })
@@ -223,13 +268,12 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<&'static str
         // Its own work could give way, yet one seat freed would leave none: more works than the ceiling.
         Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(&mut tasks, None, None).ok()?.is_some() => OVER,
         Standing::Wait(Wait::Next | Wait::Behind { .. }) => NO_GIVER,
-    })
+    };
+    Some(note.into())
 }
 
 const AFTER_TURN: &str = "It is first in line and starts as soon as this turn of yours ends: work never starts during \
                           your own turn.";
-const NEAR_LIMIT: &str = "It is first in line, but the agent is near its usage limit, so one thread runs at a time: it \
-                          starts when the one working ends.";
 const FOLLOWS: &str = "It still follows the unfinished work named in its after, since no seat is free beside it and \
                        that work doesn't give way to it: it goes on in that work's thread once it is done. To start it \
                        now, name another working task with insteadOf, or stop one with steer_task stop.";
@@ -276,6 +320,10 @@ pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
                 let thread = task.thread.clone().filter(|_| task.status == Status::Working);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
+                // The user stopped a thread of their own: they know, so it isn't news.
+                if task.source.is_user() {
+                    task.read_at = Some(now);
+                }
                 // Under the box's lock, so it comes before any message the user writes to its thread from here,
                 // which reopens it: its Stop drops only what waited in the thread until now.
                 if let Some(thread) = thread {
@@ -353,9 +401,71 @@ mod tests {
     fn working(id: &str, started: i64, kind: &str) -> Task {
         serde_json::from_value(json!({
             "id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
-            "startedAt": started, "source": {"kind": kind},
+            "startedAt": started, "source": {"kind": kind}, "thread": format!("t-{id}"),
         }))
         .expect("a task")
+    }
+
+    /// A bot on Claude Code at 91% of its five-hour window, with `box_` in its box.
+    fn near_the_limit(max_threads: u8, box_: &[Task]) -> (Arc<Hub>, BotConfig) {
+        let hub = crate::chat::calls::context::tests::hub();
+        let resets = now_ms() / 1000 + 3600;
+        let five_hour = json!({"used_percentage": 91, "resets_at": resets});
+        crate::usage::ingest_statusline(&hub, None, &json!({"rate_limits": {"five_hour": five_hour}}));
+        let cfg = BotConfig {
+            backend: "claude".into(),
+            max_threads: Some(max_threads),
+            ..crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")
+        };
+        hub.store.save_bot(&cfg).expect("saved");
+        hub.store.kv_set(&tasks::key("b1"), &serde_json::to_string(box_).expect("json")).expect("saved");
+        (hub, cfg)
+    }
+
+    fn waits(id: &str, kind: &str) -> Task {
+        Task { status: Status::Waiting, order: 2, started_at: None, thread: None, ..working(id, 0, kind) }
+    }
+
+    #[test]
+    fn near_the_usage_limit_the_user_starts_a_task_anyway_and_the_bot_hears_why_it_waits() {
+        let (hub, cfg) = near_the_limit(3, &[working("w", 1, "bot"), waits("q", "bot")]);
+        let row = |hub: &Hub| tasks::wire(hub, &cfg)[1]["wait"].clone();
+        assert_eq!(row(&hub), json!({"kind": "usage", "agent": "Claude Code"}));
+        let lines = tasks::lines(&hub, &cfg, "Your").expect("work");
+        assert!(lines.contains("1 of them wait because Claude Code is near its usage limit: over 75%"), "{lines}");
+        let note = still_waits(&hub, "b1", "q").expect("it waits");
+        assert!(note.contains("near its usage limit") && note.contains("Slow down near usage limit"), "{note}");
+
+        // The bot's own steer_task now leaves it waiting.
+        let mut box_ = tasks::load(&hub.store, "b1");
+        assert_eq!(cut_in_box(&hub, &cfg, &mut box_, "q", None).expect("steered"), None);
+        assert!(!box_[1].past_limit);
+        assert_eq!(standing(&hub, &cfg, &box_, "q", None), Some(Standing::Wait(Wait::Usage)));
+        // The user's Start anyway starts it beside the working one, which gives nothing up.
+        start_anyway_box(&hub, &cfg, &mut box_, "q").expect("started");
+        assert!(box_[1].past_limit && box_[0].status == Status::Working && !box_[0].cut_in);
+        assert_eq!(standing(&hub, &cfg, &box_, "q", None), Some(Standing::Start));
+    }
+
+    #[test]
+    fn a_task_started_anyway_with_every_seat_taken_closes_no_thread() {
+        // A thread the user started takes no seat: near the limit it waits for usage, not for the one seat.
+        let (hub, cfg) = near_the_limit(1, &[working("w", 1, "bot"), waits("u", "user")]);
+        let mut box_ = tasks::load(&hub.store, "b1");
+        assert_eq!(standing(&hub, &cfg, &box_, "u", None), Some(Standing::Wait(Wait::Usage)));
+        start_anyway_box(&hub, &cfg, &mut box_, "u").expect("started");
+        assert!(box_[1].past_limit && box_[0].status == Status::Working && !box_[0].cut_in);
+        // A Start anyway that arrives after the last seat was taken (another app started one first) leaves it
+        // waiting first for a seat: no thread gives way, whatever the usage reads by then.
+        let (hub, cfg) = near_the_limit(1, &[working("w", 1, "bot"), waits("p", "bot"), waits("q", "bot")]);
+        let mut box_ = tasks::load(&hub.store, "b1");
+        assert_eq!(tasks::wire(&hub, &cfg)[2]["wait"], json!({"kind": "behind", "ahead": 1}));
+        start_anyway_box(&hub, &cfg, &mut box_, "q").expect("moved");
+        assert!(box_[2].past_limit && box_[0].status == Status::Working && !box_[0].cut_in);
+        assert_eq!(standing(&hub, &cfg, &box_, "q", None), Some(Standing::Wait(Wait::Next)));
+        // Cut in still makes a thread give way.
+        assert_eq!(cut_in_box(&hub, &cfg, &mut box_, "q", None).expect("cut in"), Some("t-w".into()));
+        assert!(box_[0].cut_in);
     }
 
     #[test]

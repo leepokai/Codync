@@ -53,14 +53,8 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
         if cleared {
             return None;
         }
+        // How many rules there are now is `access_rules_changed`'s.
         p.insert(key.into(), value.into());
-        // How many rules there are at each level, never whom they name.
-        if method == "setNetworkRules" {
-            for level in ["allow", "auto", "ask", "deny"] {
-                let rules = b["rules"].as_array().map_or(0, |r| r.iter().filter(|r| r["access"] == level).count());
-                p.insert(level.into(), rules.into());
-            }
-        }
         event
     } else if let Some(&(_, setting)) = SETTINGS.iter().find(|s| s.0 == method) {
         let on = if method == "setApproval" { b["approval"] == "auto" } else { b["enabled"] == true };
@@ -346,6 +340,10 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
+                // Slow down near usage limit turned on or off.
+                if let Some(on) = b["slowNearLimit"].as_bool().filter(|on| *on != row.config.slow_near_limit) {
+                    p.insert("slowNearLimit".into(), on.into());
+                }
                 p.insert("fields".into(), fields.into());
             }
         }
@@ -397,8 +395,11 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         }
         // A message sent before (the same `clientNonce`) is not a new one.
         Event::WorkMessaged if answer["reopened"].is_null() => return None,
+        // Whether it moved to another agent, or another login of the same one; never which.
         Event::ThreadModelSwitched => {
             p.insert("outcome".into(), "switched".into());
+            p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
+            p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
         }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
@@ -453,6 +454,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
+        // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         Event::WorkMessaged | Event::ThreadModelSwitched => {
             let category = error.downcast_ref::<crate::chat::work::ThreadRefused>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());

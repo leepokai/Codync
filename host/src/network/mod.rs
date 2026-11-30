@@ -10,7 +10,7 @@
 
 mod api;
 mod handles;
-mod saved;
+pub(crate) mod saved;
 pub mod sessions;
 
 use crate::LockExt;
@@ -64,7 +64,7 @@ pub struct Network {
     /// still message the others and hear back.
     unoffered: Mutex<Vec<String>>,
     /// One change to the saved networks at a time: create, join, leave, rules.
-    changing: tokio::sync::Mutex<()>,
+    pub(crate) changing: tokio::sync::Mutex<()>,
     /// Coding agents' sessions on this computer, with their mail.
     pub sessions: sessions::Sessions,
 }
@@ -316,6 +316,10 @@ pub async fn start(hub: &Arc<Hub>) {
     if let Err(error) = saved::migrate(&hub.store, &crate::service::data_dir()) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the network this computer was in");
     }
+    // Before any node takes its rules from the table.
+    if let Err(error) = crate::access::migrate::run(hub) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't make the access rules from the settings before them");
+    }
     for saved in saved::load(&hub.store) {
         let id = saved.id.clone();
         match boot(hub, &saved).await {
@@ -335,10 +339,8 @@ async fn keep_members(hub: &Hub, slot: &Slot) {
     let members: Vec<String> = slot.node.directory().into_iter().filter(|p| !p.me).map(|p| p.name).collect();
     let rules = saved::kept_members(slot.node.rules(), &members);
     let kept = slot.node.set_rules(rules.clone()).and_then(|()| {
-        saved::update(&hub.store, &slot.id, |saved| {
-            saved.rules = rules;
-            saved.auto_default = true;
-        })
+        crate::access::set_network(&hub.store, &slot.id, &rules)?;
+        saved::update(&hub.store, &slot.id, |saved| saved.auto_default = true)
     });
     match kept {
         Ok(()) => {
@@ -370,7 +372,7 @@ fn take_in(
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
     node.set_default_access(DEFAULT_ACCESS);
-    if let Err(error) = node.set_rules(saved.rules.clone()) {
+    if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }
     node.set_network_name(Some(saved.name.clone()));

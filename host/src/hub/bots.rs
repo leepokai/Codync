@@ -97,7 +97,12 @@ impl Hub {
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);
-        crate::network::publish(self);
+        if !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread() {
+            crate::access::set_open_to_cloud(&self.store, &cfg.id, false)?;
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         if !cfg.is_group() {
             // Created paused: the gate has to be closed before the actor can take a message, as `start` does for a
             // bot paused before a restart. Otherwise a message to it is queued rather than refused, and runs (and
@@ -169,7 +174,12 @@ impl Hub {
             }
         };
         projects::changed(self, &before.projects, &cfg.projects);
-        crate::network::publish(self);
+        if let Some(open) = patch["reachableByAssistants"].as_bool() {
+            crate::access::set_open_to_cloud(&self.store, &id, open)?;
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         // A bot taken out of a group loses its reply thread there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
             crate::chat::group::thread::forget(self, &id, gone);
@@ -257,6 +267,8 @@ impl Hub {
         }
         self.routines.disable_bot(&self.store, id)?;
         crate::workflows::clear_bot(self, id);
+        let had_rows =
+            !crate::store::is_thread_id(id) && crate::access::forget(&self.store, crate::access::Kind::Cloud, id)?;
         self.end_turn(id);
         self.ceilings.set(id, codync_network::Access::Allow);
         crate::chat::group::stop(self, id);
@@ -274,7 +286,11 @@ impl Hub {
             }
         }
         crate::chat::work::forget(self, id);
-        crate::network::publish(self);
+        if had_rows {
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted.
         let folders =
             [crate::chat::files::root(id), crate::chat::artifacts::root(id), crate::chat::uploads::data_root(id)];

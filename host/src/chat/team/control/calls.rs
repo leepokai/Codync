@@ -159,9 +159,7 @@ mod tests {
     use crate::chat::calls::context::tests::hub;
 
     fn app(id: &str) -> Principal {
-        let mut p = super::super::clients::cloud(&hub().store);
-        p.id = id.into();
-        p
+        Principal::new(id, "App", crate::access::Sender::App(id.into()), Vec::new())
     }
 
     #[test]
@@ -210,7 +208,7 @@ mod tests {
     #[test]
     fn a_call_with_a_token_no_app_has_is_kept_as_refused() {
         let hub = hub();
-        let refusal = super::super::clients::local(&hub.store, Some("cdy_mcp_none")).unwrap_err();
+        let refusal = super::super::clients::local(&hub.store, Some("cdy_mcp_none"), "api-claude").unwrap_err();
         let _ = super::super::refused_token(&hub, "thread_list", &json!({}), refusal);
         let kept = audit(&hub.store).pop().unwrap();
         assert_eq!(

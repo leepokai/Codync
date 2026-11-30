@@ -917,7 +917,10 @@ mod tests {
         set_approval(&hub, Approval::Auto).unwrap();
         *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
         pull(&hub, &base).await.unwrap();
-        assert!(!assistant::enabled(&hub.store) && !hub.cloud.status().assistants, "the next account is asked again");
+        assert!(
+            !crate::access::assistants_on(&hub.store) && !hub.cloud.status().assistants,
+            "the next account is asked again"
+        );
         assert_eq!(hub.cloud.status().approval, Approval::Code, "the next account's devices show a code");
         assert_eq!(approval(&hub.store), Approval::Code);
     }

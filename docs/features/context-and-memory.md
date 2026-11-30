@@ -125,7 +125,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   A move keeps the line, so it doesn't count toward the quarter. It runs for this even with no new conversation,
   and again after each run that moved something, until there is room or a run moves nothing (`tidied` in `kv`
   holds, per layer, the hash of the `MEMORY.md` a run last saw nearly full). Runs of bots that see the shared
-  layer take turns, so one run tidies it and the others find it tidied. It waits while the plan's usage is above 75%. It writes the files
+  layer take turns, so one run tidies it and the others find it tidied. It waits while the agent is near its usage limit ([what counts](work.md#the-usage-guard)). It writes the files
   compare-and-swap; when one changed meanwhile, the rest waits for the next run. Every run is logged (the lines it
   added and took out, the notes it wrote).
 - **The harness's own memory** is off for every bot and for background jobs (`agent/own_memory.rs`; how each harness's is switched, `codync_agent::own_memory`): Claude Code

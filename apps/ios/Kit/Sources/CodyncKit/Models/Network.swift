@@ -14,6 +14,8 @@ public struct NetworkView: Codable, Hashable, Sendable {
     public var sessions: [Session]?
     /// The account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer; hosts before them send none.
     public var cloudAssistants: [CloudAssistant]?
+    /// Who may reach this computer's bots and how far, as one table; hosts before it send none.
+    public var accessRules: AccessRules?
 
     /// One of the account's cloud assistant apps, with its address on the account.
     public struct CloudAssistant: Codable, Hashable, Sendable, Identifiable {
@@ -197,10 +199,10 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var name: String
     }
 
-    /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions, or
-    /// the account has cloud assistant apps.
+    /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions,
+    /// the account has cloud assistant apps, or the access rules hold a rule of the user's.
     public var hasContent: Bool {
         joined || (assistantsAvailable == true && assistants == true) || !(sessions ?? []).isEmpty
-            || !(cloudAssistants ?? []).isEmpty
+            || !(cloudAssistants ?? []).isEmpty || accessRules?.hasRules == true
     }
 }

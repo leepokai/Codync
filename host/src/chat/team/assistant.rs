@@ -15,12 +15,13 @@ use super::{
     Back, Exchange, MessageLifetime, RequestStatus, check_message, directory, message_args, remote, request_prompt,
     visible_bot,
 };
+use crate::access::{self as rules, Level, Row, Sender};
 use crate::analytics::SessionAction;
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::network::sessions::{Caller, Live, Mail, Session};
 use crate::remote::cloud::{self, CloudStatus};
-use crate::store::{BotConfig, Store};
+use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, AgentKind};
 pub use replies::Replies;
@@ -43,8 +44,6 @@ fn cloud_id(client: &str) -> String {
     let hex = crate::chat::files::digest_hex(&Sha256::digest(client.as_bytes()));
     format!("cloud:{}", &hex[..16])
 }
-/// kv: `on` lets the cloud assistant in.
-const KV: &str = "cloud_assistants";
 /// Requests still running at a time.
 const MAX_RUNNING: usize = 16;
 const OFF: &str = "Cloud assistants are off on this computer. To let ChatGPT or Claude message its bots, \
@@ -52,39 +51,47 @@ turn on Cloud assistants in Codync's settings on it (or run `codync-host cloud -
 it has to be in your Codync account.";
 const NOT_IN_ACCOUNT: &str = "This computer isn't in your Codync account.";
 
-pub fn enabled(store: &Store) -> bool {
-    store.kv_get(KV).as_deref() == Some("on")
-}
-
 /// Whether the cloud can bring the user's assistant here at all: this computer is in their Codync
 /// account (a private relay has none).
 pub fn available(hub: &Hub) -> bool {
     hub.cloud.status().owner.is_some()
 }
 
-/// A letter the cloud assistant sent through another of the user's computers: this computer's own
-/// switches decide whether it reaches `bot`, as they do for its calls here.
-pub(super) fn admit_letter(hub: &Hub, bot: &BotConfig) -> Result<()> {
-    switched_on(hub)?;
-    if !bot.reachable_by_assistants {
-        return Err(closed(bot));
+/// The cloud assistant `client` (`meta.cloud` of its letter; `None` from an older computer, which only `cloud:*`
+/// rows then name) writing through another of the user's computers to the agent `names` names here: what this
+/// computer's own rows let it do, on the network's scale. The receiving side holds it to the stricter of this and the
+/// sending computer's row (`remote::take`).
+pub(super) fn letter_access(
+    hub: &Hub,
+    client: Option<&str>,
+    names: &[&str],
+    bot: Option<&BotConfig>,
+) -> Result<Access> {
+    let sender = Sender::Cloud(client.unwrap_or_default().to_owned());
+    let rows = rules::rows_for(hub, &sender);
+    let level = match bot {
+        Some(bot) => rules::on_bot_in(&rows, &sender, bot, names.first().copied()),
+        None => rules::level(&rows, &sender, names),
+    };
+    if !level.sends() {
+        if rules::widest(&rows, &sender) == Level::Deny {
+            bail!(OFF);
+        }
+        let name = bot.map_or_else(|| names.first().copied().unwrap_or_default().to_owned(), |b| b.name.clone());
+        return Err(closed(&name, level));
     }
-    Ok(())
+    Ok(level.access())
 }
 
-/// Refuses the cloud assistant while the user has it off here.
-pub(super) fn switched_on(hub: &Hub) -> Result<()> {
-    if !enabled(&hub.store) {
-        bail!(OFF);
+fn closed(name: &str, level: Level) -> anyhow::Error {
+    match level {
+        Level::Deny => anyhow!("{name} isn't open to you: this computer's access rules keep it from you"),
+        _ => anyhow!("{name} is open to you only to read: this computer's access rules don't let you message it"),
     }
-    Ok(())
 }
 
-fn closed(bot: &BotConfig) -> anyhow::Error {
-    anyhow!("{} isn't open to cloud assistants: Reachable by cloud assistants is off in its settings", bot.name)
-}
-
-/// `setAssistants`: whether the cloud assistant may reach this computer's bots. Local only.
+/// `setAssistants`, an older app's Cloud assistants switch over the access rules (`access::set_assistants`). Local
+/// only.
 pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
     // Off always works; on needs the account the cloud routes the assistant's calls from.
     if on && !available(hub) {
@@ -98,11 +105,9 @@ pub fn set_enabled(hub: &Hub, on: bool) -> Result<CloudStatus> {
         }
         bail!("{NOT_IN_ACCOUNT} Sign in on the desktop app or a phone and add this computer to your account first.");
     }
-    hub.store.kv_set(KV, if on { "on" } else { "off" })?;
+    rules::set_assistants(&hub.store, on)?;
     tracing::info!(on, "cloud assistants changed");
-    cloud::update_status(hub, |s| s.assistants = on);
-    // Phones see the switch through the network view.
-    crate::network::emit(hub);
+    rules::api::applied(hub);
     Ok(hub.cloud.status())
 }
 
@@ -146,7 +151,12 @@ const OLD_CLOUD: &str =
     "Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.";
 
 async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args: &Value) -> Result<Value> {
-    switched_on(hub)?;
+    let client = app.client.ok_or_else(|| anyhow!(OLD_CLOUD))?;
+    let sender = Sender::Cloud(client.to_owned());
+    // What the user set first; that no rows apply out of the account the account check says next.
+    if rules::widest(&rules::load(&hub.store), &sender) == Level::Deny {
+        bail!(OFF);
+    }
     // The cloud only routes the account's own calls here; this computer checks that too.
     if user.is_empty() || hub.cloud.status().owner.map(|o| o.user_id).as_deref() != Some(user) {
         bail!(NOT_IN_ACCOUNT);
@@ -154,7 +164,7 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args:
     let asker = Asker::cloud(hub, app)?;
     let key = asker.mailbox.key.clone();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::cloud_app(&hub.store, app.client);
+        let mut principal = super::control::clients::cloud_app(hub, client);
         principal.label.clone_from(&asker.name);
         super::control::call(hub, &principal, tool, args).await?
     } else {
@@ -164,10 +174,9 @@ async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args:
 }
 
 /// `agentCall`: a coding agent's session on this computer that isn't a Codync bot, through
-/// `codync-host mcp network`. It's on the computer, like the user, so neither the cloud switch nor
-/// the per-bot cloud scope applies. Loopback only.
-/// `token`: an outside app's (`control::clients`), for the worker tools; without one they run at the computer's
-/// level for its own sessions.
+/// `codync-host mcp network`, at the level its `session:` rows give it (Auto unless the user set less). Loopback only.
+/// `token`: an outside app's (`control::clients`): every tool then runs as that app, at its level and on its bots;
+/// without one they run at the computer's level for its own sessions.
 pub async fn local_call(
     hub: &Arc<Hub>,
     caller: &Caller,
@@ -184,12 +193,31 @@ pub async fn local_call(
 }
 
 async fn session_call(hub: &Arc<Hub>, caller: &Caller, token: Option<&str>, tool: &str, args: &Value) -> Result<Value> {
-    let asker = Asker::session(hub, caller).await?;
+    let mut asker = Asker::session(hub, caller).await?;
+    // With a token the call is that app's, for every tool: a revoked or expired one is refused, and its messages are
+    // held to the app's rows and bots, not the session's.
+    let mut principal = super::control::clients::local(&hub.store, token, &asker.handle)
+        .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
+    let app = token.is_some_and(|t| !t.is_empty());
+    if app {
+        // Its worker calls are refused (and kept) by `control::call`; its messages here, before any of their paths.
+        if !super::control::has(tool) && principal.approved == Level::Deny {
+            bail!("This app may not use Codync's tools here: the user can change its access in Codync.");
+        }
+        if tool == "message_bot" && !principal.approved.sends() {
+            bail!("This app may only read here: messages need Ask or more.");
+        }
+        asker.sender = principal.sender.clone();
+        asker.rows.clone_from(&principal.rows);
+        asker.bots.clone_from(&principal.bots);
+    } else if rules::widest(&asker.rows, &asker.sender) == Level::Deny {
+        bail!(
+            "This computer's access rules don't let its sessions use Codync's tools: the user can change them in Codync."
+        );
+    }
     let key = asker.mailbox.key.clone();
     let result = if super::control::has(tool) {
-        let mut principal = super::control::clients::local(&hub.store, token)
-            .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
-        if token.is_none() {
+        if !app {
             // A thread it starts says which session: its Network address; and its request ids are its own.
             principal.label.clone_from(&asker.handle);
             principal.session = Some(key.clone());
@@ -215,6 +243,11 @@ struct Asker {
     session: Option<Session>,
     /// Where its letters and bots' replies wait: the session's, or the cloud assistant's mailbox here.
     mailbox: Session,
+    /// Who it is to the access rules, and the rows that apply to it now.
+    sender: Sender,
+    rows: Vec<Row>,
+    /// The bots of this computer it may reach, for an outside app given some; `None` every one.
+    bots: Option<Vec<String>>,
 }
 
 impl Asker {
@@ -224,13 +257,17 @@ impl Asker {
             bail!(OLD_CLOUD)
         };
         let mailbox = crate::remote::assistants::mailbox(hub, client, address, &label)?;
+        let sender = Sender::Cloud(client.to_owned());
         Ok(Self {
+            rows: rules::rows_for(hub, &sender),
+            sender,
             id: cloud_id(client),
             who: format!("{label}, the user's cloud assistant they connected to Codync,"),
             name: label,
             handle: HANDLE.into(),
             session: None,
             mailbox,
+            bots: None,
         })
     }
 
@@ -260,19 +297,55 @@ impl Asker {
         if registered.offer {
             crate::network::publish(hub);
         }
+        let sender = Sender::Session(s.address.clone());
         Ok(Self {
+            rows: rules::rows_for(hub, &sender),
+            sender,
             id: owner,
             name: format!("{} (this computer)", s.address),
             who: format!("{}, a {} session on this computer that isn't a Codync bot,", s.address, s.kind.as_str()),
             handle: s.address.clone(),
             mailbox: s.clone(),
             session: Some(s),
+            bots: None,
         })
     }
 
-    /// Whether it may see and message `bot`: a cloud assistant only the bots open to it.
-    fn reaches(&self, bot: &BotConfig) -> bool {
-        self.session.is_some() || bot.reachable_by_assistants
+    /// What its rows let it do with `bot`.
+    fn level_on(&self, hub: &Hub, bot: &BotConfig) -> Level {
+        if !super::control::clients::listed(self.bots.as_deref(), Some(&bot.id)) {
+            return Level::Deny;
+        }
+        rules::on_bot_in(&self.rows, &self.sender, bot, hub.network.handle_of(&bot.id).as_deref())
+    }
+
+    /// What its rows let it do with the agents `names` name that aren't this computer's bots (another computer's, a
+    /// session's): nothing for an app held to some bots.
+    fn level_to(&self, names: &[&str]) -> Level {
+        if !self.everywhere() {
+            return Level::Deny;
+        }
+        rules::level(&self.rows, &self.sender, names)
+    }
+
+    /// Whether it may reach agents other than this computer's bots: not an app held to some bots.
+    fn everywhere(&self) -> bool {
+        super::control::clients::listed(self.bots.as_deref(), None)
+    }
+
+    /// An app writes to a cloud assistant, or answers another computer, only as its rows for `names` say; a session
+    /// here always may.
+    fn app_sends(&self, names: &[&str], to: &str) -> Result<()> {
+        if !matches!(self.sender, Sender::App(_)) {
+            return Ok(());
+        }
+        let level = self.level_to(names);
+        if level.sends() { Ok(()) } else { Err(closed(to, level)) }
+    }
+
+    /// Whether it may see `bot` (and message it at Ask or more).
+    fn reaches(&self, hub: &Hub, bot: &BotConfig) -> bool {
+        self.level_on(hub, bot) >= Level::Read
     }
 }
 
@@ -281,12 +354,17 @@ async fn run(hub: &Arc<Hub>, asker: &Asker, tool: &str, args: &Value) -> Result<
         // Also the bots on the user's other computers in this one's network (what they offer), and
         // for a session the other sessions here.
         "list_bots" => {
-            let sessions = match &asker.session {
-                Some(me) => sessions_here(hub, Some(&me.key), args).await?,
-                None => Vec::new(),
+            // An app held to some bots lists only them.
+            let (sessions, remote) = if asker.everywhere() {
+                let sessions = match &asker.session {
+                    Some(me) => sessions_here(hub, Some(&me.key), args).await?,
+                    None => Vec::new(),
+                };
+                (sessions, hub.network.directory().await)
+            } else {
+                Default::default()
             };
-            let remote = hub.network.directory().await;
-            directory::list(hub, &asker.id, args, &remote, &sessions, |bot| asker.reaches(bot))
+            directory::list(hub, &asker.id, args, &remote, &sessions, |bot| asker.reaches(hub, bot))
         }
         "message_bot" => message(hub, asker, args).await,
         "read_replies" => read_replies(hub, asker, args),
@@ -346,9 +424,17 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     if let Some(mailbox) = super::cloud_mail::mailbox_named(hub, to)? {
         match (&asker.session, mailbox.kind) {
             (Some(me), AgentKind::Cloud) => {
+                asker.app_sends(&[mailbox.address.as_str()], &mailbox.address)?;
                 return super::cloud_mail::from_session(hub, me, &mailbox, message, reply_to);
             }
-            (Some(me), _) => return mail_here(hub, me, &mailbox, message, reply_to),
+            (Some(me), _) => {
+                // A session writes to another as its rows for that address say: read sends nothing.
+                let level = asker.level_to(&[mailbox.address.as_str()]);
+                if !level.sends() {
+                    return Err(closed(&mailbox.address, level));
+                }
+                return mail_here(hub, me, &mailbox, message, reply_to);
+            }
             (None, AgentKind::Cloud) => bail!("cloud assistants don't write to each other"),
             (None, _) => {}
         }
@@ -365,6 +451,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
         Recipient::There(address) => {
             // A session answering a letter from another computer.
             if let (Some(me), Some(reply_to)) = (&asker.session, args["replyTo"].as_str()) {
+                asker.app_sends(&[], &hub.network.address_text(&address))?;
                 // A slow connection keeps trying in the background; the call says so rather than time out.
                 let sending = remote::session_answer(hub, &me.address, &address, reply_to, message);
                 // Its own task: a slow connection keeps trying past this call, into the outbox.
@@ -386,9 +473,11 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     };
     limit()?;
     let target = visible_bot(hub, &to)?;
-    if !asker.reaches(&target) {
-        return Err(closed(&target));
+    let level = asker.level_on(hub, &target);
+    if !level.sends() {
+        return Err(closed(&target.name, level));
     }
+    let access = level.access();
     let request = uuid::Uuid::new_v4().to_string();
     let back = Back::Assistant { request: request.clone() };
     let target_epoch = {
@@ -406,7 +495,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
-    lifetime.deliver(&target.id, Access::Allow, request_prompt(&asker.who, name, Access::Allow, message))?;
+    lifetime.deliver(&target.id, access, request_prompt(&asker.who, name, access, message))?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",
@@ -430,7 +519,20 @@ fn mail_here(hub: &Hub, me: &Session, to: &Session, message: &str, reply_to: Opt
 /// A bot on another of the user's computers (`reviewer@laptop`): a letter from this computer,
 /// whose answer comes back here. That computer's own rules and switches decide whether it takes it.
 fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target, message: &str) -> Result<Value> {
-    let (request, peer) = remote::ask_for_replies(hub, &asker.id, &asker.mailbox.key, &asker.handle, to, message)?;
+    // What it may do with the agents no row here names: the other computer holds it to its own rows too.
+    let level = asker.level_to(&[]);
+    if !level.sends() {
+        return Err(closed(&hub.network.address_text(to), level));
+    }
+    // A cloud assistant's letter still says cloud-assistant, for older computers, and which one it is for newer ones.
+    let meta = match &asker.sender {
+        Sender::Cloud(client) => Some(
+            json!({"cloud": {"client": codync_agent::acp::truncate(client, rules::MAX_PART), "address": asker.mailbox.address}}),
+        ),
+        _ => None,
+    };
+    let (request, peer) =
+        remote::ask_for_replies(hub, &asker.id, &asker.mailbox.key, &asker.handle, to, message, meta)?;
     Ok(json!({
         "requestId": request, "botId": hub.network.address_text(to), "name": peer, "status": RequestStatus::Queued,
         "note": "Queued on that computer. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

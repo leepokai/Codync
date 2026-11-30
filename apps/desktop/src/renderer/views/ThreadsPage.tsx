@@ -13,7 +13,9 @@ import { openLink, useScreenViewed } from '../store/analytics'
 import { refKey, sameRef, type BotRef, type RosterItem } from '../store/app-model'
 import { StoreContext, useStore } from '../store/context'
 import { relativeTime } from './chat/chat-items'
-import { CutInDialog, StopWorkDialog, WORK_MARK, WorkDot } from './chat/WorkDialogs'
+import { foldedGroupMark, threadMark } from '../lib/notification-dot'
+import { CutInDialog, StopWorkDialog } from './chat/WorkDialogs'
+import { ThreadStatusMark } from './chat/ThreadStatusMark'
 import { threadMenuItems } from './thread-menu'
 import { ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
@@ -39,13 +41,15 @@ const SHOWN_RECENT = 8
  * (`pick`). A row's `…` (shown on hover) and its right-click open its menu (`threadMenuItems`): the thread, its bot's
  * chat (`openChat`), another thread with the bot, what its bot's Details does with it, and copying its title or folder.
  */
-export function ThreadList({ roster, picked, pick, start, openChat }: {
+export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   roster: RosterItem[]
   picked: ThreadPick | null
   pick: (thread: ThreadPick) => void
   start: (ref: BotRef | null) => void
   /** Opens a bot's chat on the Bots page. */
   openChat: (ref: BotRef) => void
+  /** Opens a bot's settings. */
+  editBot: (of: RosterItem) => void
 }) {
   const tr = useTr()
   useScreenViewed('all_work')
@@ -72,6 +76,8 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
           startAnother: () => start(of.ref),
           stop: () => setAsking({ of, task, kind: 'stop' }),
           cutIn: () => setAsking({ of, task, kind: 'cutIn' }),
+          startAnyway: () => of.store.workStartAnyway(of.bot.id, task.id),
+          openSettings: () => editBot(of),
           first: () => of.store.workFirst(of.bot.id, task.id),
           retry: () => of.store.retryWork(of.bot.id, task.id),
           drop: () => of.store.dropWork(of.bot.id, task.id),
@@ -105,14 +111,14 @@ export function ThreadList({ roster, picked, pick, start, openChat }: {
               // Its `+` starts a thread with its bot; the No bot group's, which spans computers, with no bot on the first that can.
               const plainOn = plain ? plainStores(roster)[0] : undefined
               const starter = group.kind !== 'bot' ? undefined : plain ? plainOn && { computerId: plainOn.ref.computerId, botId: '' } : threadBots([of])[0]?.ref
-              // Folded, its heading still says that something in it went wrong or works.
-              const loud = isFolded ? (group.rows.find((r) => r.task.status === 'failed') ?? group.rows.find((r) => r.task.status === 'working')) : undefined
+              // Folded, its heading still says what is new in it, else that something in it went wrong or works.
+              const loud = isFolded ? foldedGroupMark(group.rows.map((r) => r.task)) : null
               return (
                 <div key={group.key} className="thread-group" role="group" aria-label={title}>
                   <ListSectionHeading
                     leading={group.kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
                     title={title}
-                    mark={loud ? <StatusMark status={loud.task.status} /> : null}
+                    mark={loud ? <span className="thread-mark"><ThreadStatusMark mark={loud} /></span> : null}
                     folded={isFolded}
                     onFold={() => setFolded(toggled(folded, group.key))}
                     add={starter ? { title: 'New thread', action: () => start(starter) } : null}
@@ -160,13 +166,9 @@ function ListEnd({ reached }: { reached: () => void }) {
   return <div ref={end} aria-hidden />
 }
 
-/** How a thread stands, at the end of its row: working, needs the user, went wrong, waits; nothing once it is done. */
-function StatusMark({ status }: { status: WorkTask['status'] }) {
-  return status === 'done' ? null : <WorkDot mark={WORK_MARK[status]} />
-}
-
 /** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started), its pull request
- * (a click opens it) and its mark, whose place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
+ * (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too), whose
+ * place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
 function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: string; task: WorkTask; agent: string | null; label: string; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
   const tr = useTr()
   const store = useStore()
@@ -180,7 +182,7 @@ function ThreadRow({ flip, task, agent, label, selected, open, items }: { flip: 
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         <Text tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
-        <span className="thread-mark"><StatusMark status={task.status} /></span>
+        <span className="thread-mark"><ThreadStatusMark mark={threadMark(task)} /></span>
       </Open>
       <IconButton
         className="thread-more"

@@ -52,6 +52,7 @@ impl App {
             max_threads: b.max_threads,
             // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
+            slow_near_limit: b.slow_near_limit,
             projects: self.projects.then(|| b.projects.clone()),
             worktree_mode: b.worktree_mode.unwrap_or_default(),
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
@@ -196,6 +197,7 @@ impl App {
                         | Field::Advisor
                         | Field::ThreadAgent
                         | Field::MaxThreads
+                        | Field::SlowNearLimit
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::Approvals
@@ -246,6 +248,7 @@ impl App {
                     }
                     Field::ThreadAgent => self.cycle_thread_agent(&mut f, d),
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
+                    Field::SlowNearLimit => f.slow_near_limit = f.slow_near_limit.map(|on| !on),
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::MaxThreads if !space => {
                         // Unlimited is the step past six, on a host that has it.
@@ -361,6 +364,7 @@ impl Form {
             "cwd": self.cwd,
             "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
+            "slowNearLimit": self.slow_near_limit,
             "permission": if self.auto { "auto" } else { "ask" },
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
@@ -630,7 +634,11 @@ mod tests {
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         f.field = at - 1;
         let f = press(&mut app, f, [KeyCode::Tab]);
-        assert_eq!(f.field, at + 2, "past the fields it doesn't have: this one and Worktree per thread");
+        assert_eq!(
+            f.field,
+            at + 3,
+            "past the fields it doesn't have: this one, Slow down near usage limit and Worktree per thread"
+        );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
     }

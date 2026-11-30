@@ -346,6 +346,17 @@ async fn a_turn_the_agent_begins_as_its_threads_turn_ends_joins_it() {
     assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
 }
 
+/// A turn the agent joins to its thread's turn and that fails fails the task, though that turn itself ended well.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_joined_turn_that_fails_fails_its_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review JOIN TURNFAILS").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "its agent failed: its agent's turn failed", "{failed}");
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]
@@ -474,7 +485,7 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
     for (method, tool) in [
         ("chatCall", "set_name"),
         ("chatCall", "steer_task"),
-        ("chatCall", "tell_task"),
+        ("chatCall", "tell_thread"),
         ("chatCall", "work_status"),
         ("chatCall", "recall_task"),
         ("teamCall", "message_bot"),
@@ -2338,6 +2349,47 @@ async fn send_now_stops_the_threads_turn_for_the_message_or_joins_it_where_the_a
     assert!(relayed.contains("not the thread's: «use tabs»]"), "{relayed}");
 }
 
+/// A thread that ended waiting on something (CI, say) goes on when its chat tells it to: the same task, thread and
+/// session, reporting again, instead of a new task that starts over knowing nothing.
+#[tokio::test]
+async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Ship|wait for CI").await;
+    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Ship: briefed; no chat");
+    let done = task(&host, &bot, "Ship", "done").await;
+
+    host.reply(&bot, "TELL Ship|CI is green: merge it").await;
+    let told = reply(&host, &bot, "Told:").await;
+    assert!(told.contains("it goes on from this in the same session"), "{told}");
+    let over = result(&host, &bot, "Ship", "Heard").await;
+    assert_eq!(
+        (&over["result"], &over["status"], &over["thread"]),
+        (&json!("Heard CI is green: merge it"), &json!("done"), &done["thread"])
+    );
+    wait("its second report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    assert_eq!(relayed(&host, &bot).await[1], "Relayed: Heard CI is green: merge it");
+    let heard = host.log(&bot, "prompts.jsonl");
+    let relay = heard.iter().find(|p| p["text"].as_str().is_some_and(|t| t.starts_with("CI is green"))).expect("told");
+    assert_eq!(relay["session"], task_prompts(&host, &bot, "Ship")[0]["session"], "the session that did the work");
+
+    // An agent that can't pick its session up: a new one, told the work first.
+    let fresh = host.fixture_bot("Nell", "work_agent.py", "no-load").await;
+    host.reply(&fresh, "ADD Ship|wait for CI").await;
+    reply(&host, &fresh, "Relayed:").await;
+    task(&host, &fresh, "Ship", "done").await;
+    host.reply(&fresh, "TELL Ship|CI is green").await;
+    result(&host, &fresh, "Ship", "Heard").await;
+    let heard = host.log(&fresh, "prompts.jsonl");
+    let text =
+        heard.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("CI is green\n\n[Codync: your chat"));
+    let text = text.expect("told in a new session");
+    assert!(text.contains("[Task] You worked on \"Ship\" before") && text.contains("wait for CI"), "{text}");
+    assert!(text.contains("[Codync: your chat now passes this on to you about it."), "{text}");
+    assert!(!text.contains("the user now writes"), "the chat speaks, not the user: {text}");
+    assert_eq!(text.matches("CI is green").count(), 1, "the words once, as the message: {text}");
+}
+
 #[tokio::test]
 async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     let host = Host::start().await;
@@ -2616,7 +2668,15 @@ async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
     let folder = host.home.join("project");
     std::fs::create_dir_all(&folder).unwrap();
     let setup = json!({"backend": "custom", "cwd": folder});
+    assert!(host.call("lastPlainThread", json!({})).await["setup"].is_null(), "none started yet");
     let started = host.call("startThread", json!({"text": "Look around", "setup": setup})).await;
+    // The next one starts on what this one did, in a folder of its own.
+    let last = host.call("lastPlainThread", json!({})).await;
+    assert_eq!(last["setup"], json!({"backend": "custom"}));
+    // A thread with a bot leaves it as it was.
+    let with_bot = json!({"botId": made["bot"]["id"], "text": "Elsewhere", "setup": {"model": {"id": "other"}}});
+    host.call("startThread", with_bot).await;
+    assert_eq!(host.call("lastPlainThread", json!({})).await, last);
     let done = task(&host, &owner, "Look around", "done").await;
     assert_eq!((&done["id"], &done["folder"]), (&started["taskId"], &json!(folder)));
     assert_eq!((&started["botId"], &done["agent"]), (&json!(owner), &json!("custom")), "where it went, on what");
@@ -2856,10 +2916,10 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     host.reply(&bot, "hello").await;
     host.reply(&bot, "ADD Deploy|CHATQ:which branch?;").await;
 
-    // The chat's turn answers it with answer_task, and the thread goes on with the answer to its report.
+    // The chat's turn answers it with answer_thread, and the thread goes on with the answer to its report.
     let report = relayed_for(&host, &bot, "Deploy").await;
     assert!(report.contains(r#"Chat said: {"answered":true,"answer":"Chat: which branch?"}"#), "{report}");
-    let answered = host.log(&bot, "answer_task.jsonl");
+    let answered = host.log(&bot, "answer_thread.jsonl");
     assert!(answered[0]["content"][0]["text"].as_str().unwrap().contains(r#""status":"answered""#), "{answered:?}");
     let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
     let question = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("asks you this while it works"));
@@ -2876,7 +2936,7 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     assert!(finals.iter().all(|t| said.iter().any(|s| t.starts_with(s))), "(pass) says nothing: {finals:?}");
     task(&host, &bot, "Deploy", "done").await;
 
-    // Refused: from the chat itself, from a thread the user started, and answer_task from a thread.
+    // Refused: from the chat itself, from a thread the user started, and answer_thread from a thread.
     let ask = |id: &Value| json!({"botId": id, "name": "ask_chat", "arguments": {"question": "which?"}});
     let refused = host.refused("chatCall", ask(&json!(bot))).await;
     assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
@@ -2885,9 +2945,9 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let refused = host.refused("chatCall", ask(&mine["thread"])).await;
     assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
     let answer =
-        json!({"botId": mine["thread"], "name": "answer_task", "arguments": {"task": mine["id"], "answer": "x"}});
+        json!({"botId": mine["thread"], "name": "answer_thread", "arguments": {"thread": mine["id"], "answer": "x"}});
     let refused = host.refused("chatCall", answer).await;
-    assert!(refused.contains("answer_task isn't available in a thread"), "{refused}");
+    assert!(refused.contains("answer_thread isn't available in a thread"), "{refused}");
     release(&host, &bot, "mine");
 }
 
@@ -2942,9 +3002,9 @@ async fn an_answer_after_the_wait_is_passed_on_to_the_thread() {
     assert_eq!(got["answered"], false, "{got}");
     assert!(started.elapsed() >= Duration::from_secs(265), "{:?}", started.elapsed());
     let late = task(&host, &bot, "Late", "working").await;
-    let args = json!({"task": late["id"], "answer": "Prod after all."});
-    let told = host.call("chatCall", json!({"botId": bot, "name": "answer_task", "arguments": args})).await;
-    eprintln!("late answer_task: {told}");
+    let args = json!({"thread": late["id"], "answer": "Prod after all."});
+    let told = host.call("chatCall", json!({"botId": bot, "name": "answer_thread", "arguments": args})).await;
+    eprintln!("late answer_thread: {told}");
     assert!(told.to_string().contains("It stopped waiting for your answer"), "{told}");
     release(&host, &bot, "late");
     task(&host, &bot, "Late", "done").await;
@@ -3017,4 +3077,19 @@ async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends()
     assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent);
     assert_eq!(views(), 2, "the link it had is the same one: asked once");
     let _ = std::fs::remove_dir_all(&bin);
+}
+
+/// Slow down near usage limit is on for a new bot, and the user turns it off and on again (`slowNearLimit`). What it
+/// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
+#[tokio::test]
+async fn slow_down_near_the_usage_limit_is_on_until_the_user_turns_it_off() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 3).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "on unless turned off");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
+    host.call("updateBot", json!({"id": bot, "name": "Mika"})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "saving another field keeps it");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true);
 }

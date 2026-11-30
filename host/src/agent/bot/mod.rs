@@ -45,7 +45,7 @@ use cmd::{Admitted, HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::listed as agent_commands;
 pub use compaction::{context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, owe_move};
+pub(crate) use fallback::{kept_step, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
@@ -154,6 +154,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,
+        joined_failure: None,
         active_request: None,
         task_source: crate::chat::work::Source::Bot,
         reply_hops: None,
@@ -386,6 +387,8 @@ struct Actor {
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
     agent_turn: Option<background_tasks::AgentTurn>,
+    /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
+    joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     done_tx: Option<mpsc::UnboundedSender<Done>>,
     plan_entry: Option<String>,
@@ -461,6 +464,7 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         // A pause can be saved, and a resume can reopen admission, before this failure is retried.
         race_gate::wait("before_fallback").await;

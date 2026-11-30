@@ -156,7 +156,9 @@ class MainActivity : ComponentActivity() {
             val workflowId = intent.getStringExtra(NotificationDisplay.WORKFLOW_ID) ?: uri.getQueryParameter("workflow")
             val runId = intent.getStringExtra(NotificationDisplay.RUN_ID) ?: uri.getQueryParameter("run")
             val stepId = intent.getStringExtra(NotificationDisplay.STEP_ID) ?: uri.getQueryParameter("step")
+            val threadId = intent.getStringExtra(NotificationDisplay.THREAD_ID) ?: uri.getQueryParameter("thread")
             if (uri.host == "bot" && !workflowId.isNullOrBlank()) accounts.openWorkflowLink(uri, workflowId, runId, stepId)
+            else if (uri.host == "bot" && !threadId.isNullOrBlank()) accounts.openThreadLink(uri, threadId)
             else accounts.openLink(uri)
         }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "oauth") { intent.data = null; accounts.finishConnectorSignIn(uri) }

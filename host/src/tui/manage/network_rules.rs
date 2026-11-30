@@ -251,6 +251,7 @@ impl App {
         Step::NewRule(form)
     }
 
+    /// Saves the network's rules: the host replaces that network's rows of the computer's access rules.
     fn save_rules(&self, n: &mut NetworkSheet, rules: &[Value]) {
         n.busy = true;
         self.net("setNetworkRules", json!({"network": n.id(), "rules": rules}), NetReply::View);
@@ -290,7 +291,7 @@ mod tests {
         assert_eq!((form.access, form.from_computer.as_str()), (Access::Auto, "laptop"));
         assert_eq!(form.from_agent, "coder", "only the laptop's agents once it's picked");
         assert!(matches!(app.rule_form_key(&mut n, form, key(KeyCode::Enter)), Step::Rules(_)));
-        assert!(n.busy, "saved with setNetworkRules");
+        assert!(n.busy, "saved");
     }
 
     #[tokio::test]

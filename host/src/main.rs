@@ -4,6 +4,7 @@
 // default recursion allows.
 #![recursion_limit = "256"]
 
+mod access;
 mod agent;
 mod analytics;
 mod analytics_cli;

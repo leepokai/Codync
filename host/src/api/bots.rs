@@ -55,6 +55,7 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
         match steer {
             Steer::First => work::first(&hub, &bot, named()?),
             Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
+            Steer::Anyway => work::start_anyway(&hub, &bot, named()?),
             Steer::Drop => work::drop_task(&hub, &bot, named()?),
             Steer::Retry => work::retry(&hub, &bot, named()?),
             // One task, or every one that is working or waiting.
@@ -210,13 +211,25 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
-        // The user switches the model one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat.
+        // What the last thread without a bot started on (`{setup}`, null when none or it can't run now): the next one
+        // starts on it.
+        "lastPlainThread" => {
+            let hub = hub.clone();
+            json!({"setup": tokio::task::spawn_blocking(move || work::plain::last(&hub)).await??})
+        }
+        // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
+        // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
         "setThreadModel" => {
             let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
             let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
+                backend: backend.to_owned(),
+                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+            });
             let hub = hub.clone();
-            tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model)).await??;
-            json!({})
+            let switched =
+                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login})
         }
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.

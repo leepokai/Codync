@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -31,23 +33,20 @@ import com.codync.android.core.Bot
 import com.codync.android.design.*
 
 /**
- * A section's heading, drawn like iOS `ComputerSection`: its name and bot count, their unread while
- * folded, and the chevron. Tap folds it; touch and hold opens [actions] (none for a host without sections).
+ * A section's heading, drawn like iOS `ComputerSection`: its name and bot count, the highest dot of
+ * their chats while folded, and the chevron. Tap folds it; touch and hold opens [actions] (none for a host without sections).
  */
 @Composable internal fun SectionHeader(header: RosterLine.Header, toggle: () -> Unit, actions: List<MenuItem>, modifier: Modifier = Modifier, drag: ContextDrag? = null, move: (Int) -> Unit = {}) {
     val translate = translator()
     val turn by animateFloatAsState(if (header.folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val state = if (header.folded) tr("Collapsed") else tr("Expanded")
-    // "Work, 2 bots, 3 unread", its phrase translated before the name goes in: last, so one that reads "{count}" stays as typed.
-    val unread = header.folded && header.unread > 0
-    val spoken = when {
-        header.count == 1 && !unread -> tr("{name}, 1 bot")
-        !unread -> tr("{name}, {count} bots")
-        header.count == 1 -> tr("{name}, 1 bot, {unread} unread")
-        else -> tr("{name}, {count} bots, {unread} unread")
-    }.replace("{count}", "${header.count}").replace("{unread}", "${header.unread}").replace("{name}", header.name)
-        // The amber badge, said: its rows, which would say it, are folded away.
-        .let { if (unread && header.waiting) it + ", " + tr("Needs approval") else it }
+    // The dot it shows: only while its rows, which show their own, are folded away.
+    val dot = header.dot.takeIf { header.folded }
+    // "Work, 2 bots, Unread", its phrase translated before the name goes in: last, so one that reads "{count}" stays as typed.
+    val counted = (if (header.count == 1) tr("{name}, 1 bot") else tr("{name}, {count} bots"))
+        .replace("{count}", "${header.count}").replace("{name}", header.name)
+    // The dot, said: its rows, which would say it, are folded away.
+    val spoken = dot?.let { counted + ", " + translate(it.label) } ?: counted
     val tap = if (actions.isEmpty() && drag == null) Modifier.clickable(role = Role.Button, onClick = toggle)
         else Modifier.contextActions(onClick = toggle, reorder = drag) { actions }.semantics { role = Role.Button }
     Row(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).then(tap)
@@ -65,9 +64,12 @@ import com.codync.android.design.*
             Text("${header.count}", style = Type.footnote, color = Palette.tertiary)
         }
         Spacer(Modifier.width(8.dp))
-        // The badge sits at the trailing edge, next to the chevron, as on iPhone and the desktop.
-        AnimatedVisibility(header.folded && header.unread > 0, Modifier.padding(end = 6.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            UnreadBadge(header.unread, waiting = header.waiting)
+        // The dot sits at the trailing edge, next to the chevron, as on iPhone and the desktop.
+        AnimatedVisibility(dot != null, Modifier.padding(end = 6.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+            // Keeps the last dot while it fades out.
+            val shown = remember { mutableStateOf(dot) }
+            if (dot != null) shown.value = dot
+            shown.value?.let { NotificationDotView(it) }
         }
         Symbol("chevron.down", Modifier.rotate(turn), size = 14.dp, tint = Palette.tertiary)
     }

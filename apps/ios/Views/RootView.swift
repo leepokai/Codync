@@ -146,6 +146,10 @@ struct RootView: View {
     /// chat is open.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData))
+        // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
+        let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
+        let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
+        let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         return TabView(selection: Bindable(app).tab) {
             Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
                 NavigationStack(path: path) {
@@ -156,12 +160,12 @@ struct RootView: View {
                         }
                 }
             }
-            // Counts what is worked on; no badge at zero.
+            .badge(botsDot == nil ? nil : Text(verbatim: ""))
             Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
                 ThreadsTab(roster: threads)
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
-            .badge(ThreadSections.working(in: threads) { $0.bot })
+            .badge(threadsDot == nil ? nil : Text(verbatim: ""))
             Tab(L10n.tr("Workflows"), image: "workflow", value: AppTab.workflows) {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
@@ -172,6 +176,7 @@ struct RootView: View {
             }
         }
         .tint(Palette.text)
+        .tabDotColors([0: botsDot, 1: threadsDot])
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in

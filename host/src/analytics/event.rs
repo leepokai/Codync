@@ -87,6 +87,8 @@ pub enum Event {
     RoutineDeleted,
     RoutineRun,
     RoutineRetried,
+    /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
+    RoutineWebhookRefused,
     /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
@@ -110,6 +112,9 @@ pub enum Event {
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
+    /// The usage guard held a task back near its agent's usage limit, or the user started one anyway (`action`,
+    /// `agent`).
+    UsageGuard,
     /// At host start, worktrees no task knew any more went, their work merged (`removed`).
     WorktreesTidied,
     /// Projects were added to a bot (`count`), by any client or tool (`hub::projects`).
@@ -120,6 +125,12 @@ pub enum Event {
     BotProjectsMigrated,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
+    /// `unread`, `failed`).
+    ThreadSeen,
+    /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
+    /// (`kind`: `done`, `failed`, `needsInput`).
+    ThreadAlertSkipped,
     /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
     /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
     WorkHeld,
@@ -131,9 +142,9 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A bot's `tell_task` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
-    /// A bot's `ask_task` finished (`outcome`): the thread answered in time, later, or the question was refused.
+    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
     TaskAsked,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,
@@ -146,6 +157,10 @@ pub enum Event {
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
+    /// The access rules were made from the settings before them, once (`access::migrate`): rows by kind and level.
+    AccessMigrated,
+    /// The access rules changed (`setAccessRules`, `setNetworkRules`, `setAssistants`): rows by kind and level.
+    AccessRulesChanged,
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
@@ -343,6 +358,7 @@ impl Event {
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
+            Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
             Self::RoutineProgressSaved => "routine_progress_saved",
@@ -354,11 +370,14 @@ impl Event {
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
             Self::WorkOverCeiling => "work_over_ceiling",
+            Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::ThreadSeen => "thread_seen",
+            Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::WorkHeld => "work_held",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
@@ -371,6 +390,8 @@ impl Event {
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
+            Self::AccessMigrated => "access_migrated",
+            Self::AccessRulesChanged => "access_rules_changed",
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",

@@ -222,6 +222,8 @@ Releases that kept the floor on purpose:
 
 - 2.54.0 (`minApp` stays 2.51.0): `agentModels` answers from the list the host kept, and a refresh asks for a new read with `refresh: true`; a list read again behind a kept one goes out only as a `models` event. Older apps send no `refresh` and pass the event over, so their Refresh may show the kept list (for 10 minutes, or until a second press once it's older). Kept because nothing breaks: the list is the one the host last read, and the next open shows the new one.
 
+- 2.55.0 (`minApp` stays 2.51.0 on purpose, decided for this release): a thread the user started alerts as the thread (`threadId` beside `botId`), and a thread without a bot alerts too, its `botId` the hidden box of those threads. Apps older than 2.55.0 ignore `threadId`: tapping a thread's push or desktop notification opens its bot's chat, where the thread's reply isn't shown, and for a thread without a bot the hidden box's own chat, empty and never listed. Push tickets carry no app version, so the host can't hold these back from older apps. Kept because only the tap lands in the wrong place (the alert's text is right, and the thread is in the app's thread list); raising `minApp` to 2.55.0 instead would hold this release until both stores have it ([notification dots](../design/notification-dots.md)).
+
 ## Trying it on a simulator
 
 Run a throwaway Debug host (it registers with the dev cloud) on its own data and port, never

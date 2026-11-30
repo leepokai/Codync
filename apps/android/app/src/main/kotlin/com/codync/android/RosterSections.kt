@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.highestDot
 import com.codync.android.core.ThreadGrouping
 import java.text.Collator
 import kotlinx.serialization.json.JsonObject
@@ -18,8 +20,8 @@ internal sealed interface RosterLine {
         override val key: String get() = bot.id
     }
 
-    /** [count], [unread] and [waiting] (those count a card waiting on the user) cover the section's unpinned bots, the ones shown under it. */
-    data class Header(val name: String, val count: Int, val unread: Int, val waiting: Boolean, val folded: Boolean) : RosterLine {
+    /** [count] and [dot] (the highest of their chats') cover the section's unpinned bots, the ones shown under it. */
+    data class Header(val name: String, val count: Int, val dot: NotificationDot?, val folded: Boolean) : RosterLine {
         override val key: String get() = "section:$name"
     }
 
@@ -46,7 +48,7 @@ internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<Str
             if (!moving) sections[null].orEmpty().forEach { add(RosterLine.Row(it)) }
         } else {
             val bots = sections.getValue(name)
-            val header = RosterLine.Header(name, bots.size, bots.sumOf { it.unread }, bots.any { it.waiting > 0 }, moving || name in folded)
+            val header = RosterLine.Header(name, bots.size, bots.highestDot { it.dot }, moving || name in folded)
             add(header)
             if (!header.folded) bots.forEach { add(RosterLine.Row(it)) }
         }

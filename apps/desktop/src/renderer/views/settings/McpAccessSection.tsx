@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { HostError, type HostClient } from '../../client/host-client'
-import { CardSection, ChoicePicker, IconButton, ValueRow } from '../../components/Controls'
+import { CardSection, ChoicePicker, IconButton } from '../../components/Controls'
 import { Dialog, DialogField } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -68,15 +68,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
         footer={tr('Approvals are never answered through MCP: every request still comes to your devices.')}
       >
         {[
-          <ValueRow key="max" label="Most an app may do" detail="An app given more acts as if given this.">
-            <ChoicePicker selection={access.levels.max} options={levelOptions} onChange={(max) => void run('setMcpAccess', { max })} />
-          </ValueRow>,
-          <ValueRow key="local" label="Sessions on this computer" detail="Coding agents here without a token. Any program of yours can act as one.">
-            <ChoicePicker selection={access.levels.local} options={levelOptions} onChange={(local) => void run('setMcpAccess', { local })} />
-          </ValueRow>,
-          <ValueRow key="cloud" label="Cloud assistants" detail="ChatGPT or Claude through your Codync account. Codync's cloud can read these calls.">
-            <ChoicePicker selection={access.levels.cloud} options={levelOptions} onChange={(cloud) => void run('setMcpAccess', { cloud })} />
-          </ValueRow>,
+          // Sessions here and cloud assistants are rows of the access rules, on the Network page.
           ...clients.map((client) => (
             <HStack key={client.id} gap={8} className="settings-row settings-appear">
               <VStack grow className="settings-stack">

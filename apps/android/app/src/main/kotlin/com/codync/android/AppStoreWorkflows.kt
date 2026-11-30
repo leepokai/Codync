@@ -1,12 +1,10 @@
 package com.codync.android
 
 import android.content.Context
-import androidx.lifecycle.viewModelScope
 import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -65,32 +63,8 @@ fun AppStore.closeWorkflows() {
 }
 
 /** A notification that names a workflow: leave the chat, land on Bots, open the workflow, its run or a step run on its own. */
-fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runId: String?, stepId: String? = null) {
-    linkJob?.cancel()
-    linkJob = viewModelScope.launch {
-        val completed = withTimeoutOrNull(30_000) {
-            val ready = activated()
-            val destination = try { BotDestination.parse(uri.toString(), BuildConfig.URL_SCHEME) }
-            catch (_: Exception) {
-                mutableState.update { it.copy(error = "This notification has an invalid destination.") }
-                return@withTimeoutOrNull true
-            }
-            if (destination.scope != ready.contextId) {
-                mutableState.update { it.copy(error = "Switch to the account used by this notification to open its bot.") }
-                return@withTimeoutOrNull true
-            }
-            val store = store(destination.computerId)
-            if (store == null) {
-                mutableState.update { it.copy(error = "This notification's computer is no longer paired here.") }
-                return@withTimeoutOrNull true
-            }
-            if (state.value.generation != ready.generation) return@withTimeoutOrNull true
-            focusWorkflows(destination.computerId, workflowId, runId, stepId)
-            true
-        }
-        if (completed == null) mutableState.update { it.copy(error = "Couldn't open this notification yet. Reconnect and try again.") }
-    }
-}
+fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runId: String?, stepId: String? = null) =
+    openNotification(uri) { destination -> focusWorkflows(destination.computerId, workflowId, runId, stepId) }
 
 internal suspend fun AppStore.refreshWorkflows() {
     if (state.value.hello?.get("workflows")?.jsonPrimitive?.booleanOrNull != true) return

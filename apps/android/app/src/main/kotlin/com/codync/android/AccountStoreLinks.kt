@@ -151,6 +151,43 @@ internal fun AccountStore.focusWorkflows(computerId: String, id: String? = null,
     mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = LinkPage.Workflows) }
 }
 
+/** Opens a notification's `codync://bot` [uri] once its account is active: checks it names this account and a paired
+ *  computer, then, unless the account changed meanwhile, runs [then] with where it points. Each failure shows why. */
+internal fun AccountStore.openNotification(uri: Uri, then: (BotDestination) -> Unit) {
+    linkJob?.cancel()
+    linkJob = viewModelScope.launch {
+        val completed = withTimeoutOrNull(30_000) {
+            val ready = activated()
+            val destination = try { BotDestination.parse(uri.toString(), BuildConfig.URL_SCHEME) }
+            catch (_: Exception) {
+                mutableState.update { it.copy(error = "This notification has an invalid destination.") }
+                return@withTimeoutOrNull true
+            }
+            if (destination.scope != ready.contextId) {
+                mutableState.update { it.copy(error = "Switch to the account used by this notification to open its bot.") }
+                return@withTimeoutOrNull true
+            }
+            if (store(destination.computerId) == null) {
+                mutableState.update { it.copy(error = "This notification's computer is no longer paired here.") }
+                return@withTimeoutOrNull true
+            }
+            if (state.value.generation == ready.generation) then(destination)
+            true
+        }
+        if (completed == null) mutableState.update { it.copy(error = "Couldn't open this notification yet. Reconnect and try again.") }
+    }
+}
+
+/** A thread's alert ([threadId] in its bot's `codync://bot` link): the Threads tab, which opens the thread once its
+ *  computer's roster has it (iOS `pendingThread`). */
+fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(uri) { destination ->
+    navigate(LinkPage.Threads)
+    mutableState.update { it.copy(threadLink = ThreadLink(destination.computerId, destination.botId, threadId)) }
+}
+
+/** The Threads tab opened the notification's thread. */
+internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
+
 /** Closes what's open, then shows [page] over the roster. */
 private fun AccountStore.navigate(page: LinkPage) {
     openBot(null)

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
+import com.codync.android.core.ThreadPick
 import com.codync.android.core.ThreadSetup
 import com.codync.android.core.fill
 import com.codync.android.core.folderName
@@ -86,6 +87,17 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     var login by remember(plain?.computer?.id) { mutableStateOf(initial) }
     var model by remember(plain?.computer?.id) { mutableStateOf<String?>(null) }
     var options by remember(plain?.computer?.id) { mutableStateOf(emptyMap<String, String>()) }
+    // Without a bot, the approvals the last one started on, while on its agent; null: ask, in the agent's Auto mode.
+    var approval by remember(plain?.computer?.id) { mutableStateOf<ThreadSetup.Approval?>(null) }
+    // Without a bot it starts on what the last one did on that computer (while that can still run), unless the user
+    // picked already (iOS `NewThreadView`, desktop `ThreadStart`).
+    LaunchedEffect(plain?.computer?.id) {
+        val setup = plain?.let { accounts.store(it.computer.id) }?.lastPlainThread() ?: return@LaunchedEffect
+        val last = ThreadPick.lastOf(setup) ?: return@LaunchedEffect
+        if (model == null && options.isEmpty() && login == initial) {
+            login = last.login; model = last.model.id; options = last.model.options; approval = setup.approval
+        }
+    }
     var choosingModel by remember { mutableStateOf(false) }
     // The folder it works in, a full path; null for the default (the bot's default project, or a folder of its own).
     // Another bot (or none), or another computer, starts from its own.
@@ -138,7 +150,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                         }) { message, _ ->
                         val starting = store ?: return@ThreadComposer
                         failure = null
-                        val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options).body()
+                        val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
                             else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault })?.body()
                         starting.startThread(bot?.bot?.id, message, setup, failed = { failure = it }) { ref ->
                             // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
@@ -159,7 +171,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
             if (plain != null && plainStore != null)
                 ModelPanel(plain, plainStore, backend = login.backend, loginProfile = login.loginProfile, model = model, options = options,
                     choose = { m, o -> model = m; options = o }, fast = null, setFast = null, bot = null, seats = readySeats(plain, login),
-                    pickSeat = { login = it; model = null; options = emptyMap() })
+                    pickSeat = { if (it.backend != login.backend) approval = null; login = it; model = null; options = emptyMap() })
         } else if (bot != null && store != null && botAgent != null && shownBotModel != null) {
             // With a bot: the thread's model on the agent and login its threads start on, which stay.
             val botLogin = botAgent.login

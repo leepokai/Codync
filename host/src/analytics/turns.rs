@@ -107,8 +107,8 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `agent_switched_by_user`: the user moved a bot with a conversation to `agent` (`login_profile`: on a login
-/// profile, never which), and its next message carries a recap.
+/// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
+/// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
     let p = on_login_profile(json!({"agent": agent}), login_profile);
     capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());
@@ -208,13 +208,15 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
 fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
     use crate::agent::fallback::{Reason, reason};
     use codync_agent::acp::{Failure, FailureKind, RpcError};
-    if let Some(f) = e.chain().find_map(|c| c.downcast_ref::<Failure>()) {
+    // `downcast_ref` rather than the chain: it finds a `Failure` added as context too (`FailureKind::StartRace`).
+    if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
+            FailureKind::StartRace => "start_race",
         };
         return (kind, None);
     }
@@ -289,6 +291,10 @@ mod tests {
         assert_eq!(code(&setup), ("not_installed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
+        let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))
+            .context(Failure::new(FailureKind::StartRace, "table settings already exists"))
+            .context("starting");
+        assert_eq!(code(&raced.expect_err("failed")), ("start_race", None));
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "/Users/me/bin/agent");
         let spawn = Err::<(), _>(missing).context("starting `/Users/me/bin/agent`");
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));

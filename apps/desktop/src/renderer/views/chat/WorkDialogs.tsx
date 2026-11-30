@@ -8,10 +8,10 @@ import { useStore } from '../../store/context'
 import { Timer } from './WorkingIndicator'
 import './work.css'
 
-/** A task's mark: the attention dot, a moving dot, a faint ring, a ring, the danger dot. */
-export type WorkMark = 'attention' | 'live' | 'waiting' | 'done' | 'danger'
+/** A task's mark: the attention dot, a moving dot, a faint ring, a ring, the coral dot. */
+export type WorkMark = 'attention' | 'live' | 'waiting' | 'done' | 'failed'
 
-export const WORK_MARK: Record<WorkStatus, WorkMark> = { needsYou: 'attention', working: 'live', waiting: 'waiting', done: 'done', failed: 'danger', stopped: 'danger' }
+export const WORK_MARK: Record<WorkStatus, WorkMark> = { needsYou: 'attention', working: 'live', waiting: 'waiting', done: 'done', failed: 'failed', stopped: 'failed' }
 
 export function WorkDot({ mark }: { mark: WorkMark }) {
   return <span className={`work-dot ${mark}`} />

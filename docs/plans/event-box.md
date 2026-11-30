@@ -1,6 +1,9 @@
 # Event box
 
-Status: **being built**, 2026-11-15, on `feat/background-tasks`. Builds on background tasks as
+Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
+[bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
+went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is
+[bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Builds on background tasks as
 merged in 2.48.0 ([its first design](../archive/background-tasks-plan-2026-11-15.md)): what was "one task, a second
 refused" becomes a queue.
 
@@ -162,7 +165,7 @@ every bot's work (stage 4).
 **Words** (English key = Traditional Chinese): `Threads` Threads, `Event box` Event Box, `Free` 空位,
 `Later` 之後, `Recent` 最近,
 `{count} working` {count} 進行中, `{count} waiting` {count} 等待中, `Next up` 下一個, `{count} ahead` 前面還有
-{count} 件, `Follows what it works on` 接在進行中的事後面, `Near the usage limit: one at a time` 用量接近上限，一次只跑一個
+{count} 件, `Follows what it works on` 接在進行中的事後面, `Waiting: {agent} usage near limit` 等待中：{agent} 用量接近上限
 (stage 11; `Waiting for usage` 等用量恢復 before it), `Was cut in on; starts
 again` 被插隊，會重新開始, `First` 先做, `Cut in` 插隊, `Drop` 丟掉, `Try again` 再試, `Threads at once` 同時幾個
 thread, `Let "{title}" cut in` 讓「{title}」插隊, `Every thread is busy. Pick the task that gives way: its thread
@@ -277,7 +280,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   have (another computer, the cloud assistant, a deleted bot) has no mark. **Try again** isn't offered on a
   request's row. **Cut in** shows only when some live task can give way (the bot's own), and the list it asks with
   holds only those.
-- **4.** On the phones the **Threads** tab (its badge the count of working tasks, none at zero; it replaced the
+- **4.** On the phones the **Threads** tab (its badge the highest [notification dot](../design/notification-dots.md) of the threads the user started; it replaced the
   roster header's Work button and sheet), on the desktop the Threads page, lists the bots in the roster's
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
@@ -332,7 +335,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   `docs/upstream-agents/`) were run for the agents installed on the computer. Codex, Hermes, oh-my-pi and OpenCode
   advertise fork and passed, so they fork; Antigravity, Cursor, DeepSeek Harness, Grok Build and pi don't advertise
   it and start from a brief (Grok Build wasn't signed in, so only its `initialize` was read). The spikes ran
-  without Codync's MCP servers: a fork with them attached was not checked for these agents.
+  without Codync's MCP servers: a fork with them attached was not checked for these agents. Since removed: every
+  thread now starts from a brief ([no fork](bots-projects-threads.md#no-fork)).
 - [x] **11. Talking to a thread** ([below](#stage-11-talking-to-a-thread)), on the host and the four clients: the
   host and the terminal ([as built](#as-built-host-and-terminal-stage-11)), then the iPhone, Android and desktop
   thread views, the where line and the git state in Settings
@@ -410,8 +414,8 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
   words, shortened), so the chat's account of the work stays whole. A reopened task reports again when it ends.
 - **Read-only threads.** A routine's run and another bot's request can be read and stopped, not written to: their
   result has an owner already. The composer is absent there, with one quiet line saying why.
-- **Wording.** A waiting task held back by usage reads `Near the usage limit: one at a time` instead of
-  `Waiting for usage`.
+- **Wording.** A waiting task held back by usage reads `Waiting: {agent} usage near limit` (Built,
+  2026-11-30, with Start anyway and the Slow down near usage limit switch).
 
 **Where it works, shown** (decided 2026-11-16: "顯示資料夾並且顯示這是不是 git project … information button … 打開我的 docs
 網站"; review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):

@@ -4,7 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,7 +15,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -31,13 +35,18 @@ import kotlin.math.roundToInt
     val last = (option.values.size - 1).coerceAtLeast(1)
     val index = option.restingLevel(value)
     val name = option.values.getOrNull(index)?.let { tr(it.name) }.orEmpty()
-    // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own level
-    // clears a saved one the model no longer lists.
+    val haptics = LocalHapticFeedback.current
     val pickCurrent by rememberUpdatedState { stop: Int ->
-        if (stop in option.values.indices) option.selection(stop).let { if (it != value) choose(it) }
+        if (stop in option.values.indices) {
+            // A tick each time the knob reaches another level.
+            if (stop != index) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            // Against what is saved, not what shows: the middle level shown by default can be saved, and the agent's own
+            // level clears a saved one the model no longer lists.
+            option.selection(stop).let { if (it != value) choose(it) }
+        }
     }
     val position by animateFloatAsState(index.toFloat() / last, Motion.hover(), label = "Reasoning position")
-    val track = Palette.background
+    val track = Palette.field
     val ink = Palette.text
     val dots = Palette.secondary
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -56,6 +65,8 @@ import kotlin.math.roundToInt
                 }
             }
             .testTag("effort-slider")
+            // Nothing is picked on touch-down: a tap picks where it lands, and only a sideways drag moves the knob, so a
+            // vertical swipe that starts on the track still scrolls the page or pulls the sheet down.
             .pointerInput(option.id, option.values) {
                 fun pick(x: Float) {
                     val edge = 18.dp.toPx()
@@ -65,8 +76,16 @@ import kotlin.math.roundToInt
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    pick(down.position.x)
-                    drag(down.id) { change -> pick(change.position.x); change.consume() }
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (drag != null) {
+                        pick(drag.position.x)
+                        horizontalDrag(drag.id) { change -> pick(change.position.x); change.consume() }
+                    } else {
+                        // A tap: lifted where it went down, not taken by a scroll.
+                        currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }
+                            ?.takeIf { (it.position - down.position).getDistance() < viewConfiguration.touchSlop }
+                            ?.let { pick(it.position.x) }
+                    }
                 }
             }) {
             val edge = 18.dp.toPx()

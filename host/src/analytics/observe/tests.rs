@@ -411,6 +411,11 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!(p["maxThreads"], json!(5));
+    // Slow down near usage limit turned off; the apps' whole form with it unchanged says nothing of it.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
+    assert_eq!(p["slowNearLimit"], json!(false));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
+    assert!(p.get("slowNearLimit").is_none(), "on already");
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =
@@ -502,8 +507,11 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
     let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
     assert_eq!(event, Event::ThreadModelSwitched);
-    let switched = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
-    assert_eq!(switched, json!({"client": "local", "default": false, "options": 1, "outcome": "switched"}));
+    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
+    let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
+        "loginChanged": true});
+    assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
     assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));

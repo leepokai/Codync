@@ -3,7 +3,7 @@
 //! the computer's, a hidden bot that is never a bot to the user (`BotConfig::plain`), so they are steered, stopped
 //! and listed as any thread is. What the box's threads run on is each one's `Setup`.
 
-use super::tasks::Task;
+use super::tasks::{Setup, Task};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{MAX_THREADS, Store};
@@ -93,10 +93,86 @@ pub async fn owner(hub: &Arc<Hub>) -> Result<String> {
     .await?
 }
 
+/// Where what the last thread without a bot started on is kept: its agent, login, model and approvals.
+const LAST: &str = "plain.lastThread";
+
+/// What of `setup` the next thread without a bot starts on: its agent, login, model and approvals (its folder is
+/// its own).
+fn kept(setup: &Setup) -> Setup {
+    Setup {
+        backend: setup.backend.clone(),
+        login_profile: setup.login_profile.clone(),
+        model: setup.model.clone(),
+        approval: setup.approval.clone(),
+        ..Setup::default()
+    }
+}
+
+/// The last thread without a bot's setup as kept, if any.
+fn kept_last(store: &Store) -> Option<Setup> {
+    store.kv_get(LAST).and_then(|last| serde_json::from_str(&last).ok())
+}
+
+/// Whether a thread without a bot starts on `setup` as the last one did, for analytics (`work_added`'s `lastChoice`).
+pub(super) fn is_last(store: &Store, setup: &Setup) -> bool {
+    kept_last(store).is_some_and(|last| last == kept(setup))
+}
+
+/// The user started a thread without a bot on `setup`: the next one starts on what of it is [`kept`] ([`last`]).
+pub(super) fn remember(store: &Store, setup: &Setup) {
+    let saved =
+        serde_json::to_string(&kept(setup)).map_err(anyhow::Error::from).and_then(|last| store.kv_set(LAST, &last));
+    if let Err(error) = saved {
+        tracing::warn!(error = format!("{error:#}"), "couldn't keep what a thread without a bot started on");
+    }
+}
+
+/// What the last thread without a bot started on, for the next one to start on; none when there was none, or its
+/// agent isn't installed or its login is signed out or gone now (the app's own default then).
+pub fn last(hub: &Hub) -> Result<Option<Setup>> {
+    last_on(hub, &codync_agent::backends::list())
+}
+
+/// [`last`] with the computer's `agents` (`backends::list`).
+fn last_on(hub: &Hub, agents: &[serde_json::Value]) -> Result<Option<Setup>> {
+    let Some(last) = kept_last(&hub.store) else { return Ok(None) };
+    let Some(owner) = find(&hub.store)?.map(|id| hub.store.bot(&id)).transpose()?.flatten() else { return Ok(None) };
+    Ok(super::thread_model::runs_here(hub, &last.over(&owner.config), agents).then_some(last))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::BotConfig;
+
+    #[test]
+    fn a_thread_without_a_bot_starts_on_what_the_last_one_did_while_it_can_run() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let agents = |claude: bool| serde_json::json!([{"id": "claude", "available": claude, "signedIn": true}]);
+        let agents = |claude| agents(claude).as_array().cloned().expect("a list");
+        assert!(last_on(&hub, &agents(true)).expect("read").is_none(), "nothing started yet");
+        let plain = BotConfig { plain: true, ..crate::chat::calls::context::tests::bot("box", "Agents", "/tmp") };
+        hub.store.save_bot(&plain).expect("saved");
+        let model =
+            super::super::tasks::Model { id: Some("sonnet".into()), options: std::collections::BTreeMap::new() };
+        let started = Setup {
+            backend: Some("claude".into()),
+            login_profile: Some(String::new()),
+            model: Some(model),
+            cwd: Some("/tmp/somewhere".into()),
+            ..Setup::default()
+        };
+        remember(&hub.store, &started);
+        assert!(is_last(&hub.store, &Setup { cwd: Some("/elsewhere".into()), ..started.clone() }), "its folder aside");
+        let last = last_on(&hub, &agents(true)).expect("read").expect("remembered");
+        assert_eq!(last, Setup { cwd: None, ..started }, "all but its folder");
+        assert!(last_on(&hub, &agents(false)).expect("read").is_none(), "its agent went: the app's default");
+        let signed_out = serde_json::json!([{"id": "claude", "available": true, "signedIn": false}]);
+        let signed_out = signed_out.as_array().cloned().expect("a list");
+        assert!(last_on(&hub, &signed_out).expect("read").is_none(), "its login signed out: the app's default");
+        remember(&hub.store, &Setup { login_profile: Some("gone".into()), ..last });
+        assert!(last_on(&hub, &agents(true)).expect("read").is_none(), "its login went: the app's default");
+    }
 
     #[test]
     fn a_thread_without_a_bot_works_in_its_own_folder_which_never_gets_a_worktree() {

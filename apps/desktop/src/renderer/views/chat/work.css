@@ -58,8 +58,9 @@
 .work-dot.done {
   border: 1.5px solid var(--secondary);
 }
-.work-dot.danger {
-  background: var(--danger);
+/* What failed or was stopped: the coral of the failed notification dot, on every thread's mark. */
+.work-dot.failed {
+  background: var(--dot-failed);
 }
 @keyframes work-dot-live {
   50% {
@@ -90,6 +91,11 @@
   font-size: var(--text-body);
   text-align: left;
 }
+/* Its lines start at the leading edge, so each needs the row's width as its own limit to end with an ellipsis
+ * (before the status's own 60% below, which must win over it). */
+.work-row-open .truncate {
+  max-width: 100%;
+}
 /* A task's title with where it came from before it. */
 .work-row-title {
   max-width: 100%;
@@ -105,9 +111,10 @@
   min-width: 0;
   max-width: 60%;
 }
-/* Its lines start at the leading edge, so each needs the row's width as its own limit to end with an ellipsis. */
-.work-row-open .truncate {
+/* A status read whole (why a task waits near the usage limit): its own line, wrapping. */
+.work-row-reason {
   max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .work-row-source {
   display: flex;

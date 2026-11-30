@@ -131,21 +131,39 @@ impl Actor {
 
     /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: the bot's Approvals only decide
     /// what Codync does with the requests that reach it, and a freer mode sends fewer. The bot's own mode comes back
-    /// before its next turn. An agent with no such mode (or that lists none, so how freely it works can't be told)
-    /// doesn't take the turn.
+    /// before its next turn. An agent with no such mode for Auto works under its asking mode instead (every request a
+    /// card); one without a mode careful enough for Ask either (or that lists none, so how freely it works can't be
+    /// told) doesn't take the turn: its current mode may approve tools by itself (Goose's `auto`).
     async fn sync_mode_under(&mut self, sid: &str, ceiling: Ceiling) -> Result<()> {
         let wanted = self.cfg.mode.clone();
         let Some(conn) = self.conn.as_mut() else { return Ok(()) };
         conn.mode_set.remove(sid);
-        let found = conn.modes.get_mut(sid).and_then(|m| Some((m.under(wanted.as_deref(), ceiling)?.clone(), m)));
-        let Some((mode, modes)) = found else {
-            let name = crate::agent::fallback::name(&self.cfg.backend);
+        let listed = conn.modes.get(sid);
+        let fits = listed.and_then(|m| m.under(wanted.as_deref(), ceiling)).cloned();
+        // Held to Auto without a mode for it: the agent's asking mode, never its current one, which may approve
+        // tools by itself.
+        let asks = match (&fits, ceiling) {
+            (None, Ceiling::Auto) => listed.and_then(|m| m.under(wanted.as_deref(), Ceiling::Ask)).cloned(),
+            _ => None,
+        };
+        let as_ask = asks.is_some();
+        let name = crate::agent::fallback::name(&self.cfg.backend);
+        let Some(mode) = fits.or(asks) else {
             crate::analytics::network_failed(&self.hub, crate::analytics::NetworkStage::Ceiling);
             bail!(
                 "{name} has no mode careful enough for what this computer's network rules allow the sender, so \
                  this bot didn't work on its message"
             );
         };
+        if as_ask {
+            self.notice(
+                &format!(
+                    "{name} has no mode careful enough for Auto, so every request in this turn is an approval card."
+                ),
+                super::NoticeStyle::Info,
+            );
+        }
+        let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) else { return Ok(()) };
         if modes.current.as_deref() == Some(mode.id.as_str()) {
             return Ok(());
         }

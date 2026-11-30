@@ -39,14 +39,22 @@ internal suspend fun AppStore.refreshThreadPr(botId: String, threadId: String): 
     catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { null }
 
-/** One more thread chat shows [threadId] (the same thread can show under its bot's details over it). */
-internal fun AppStore.watchThread(threadId: String) { threadViews.merge(threadId, 1, Int::plus) }
+/** One more thread chat holds [threadId]'s transcript (the same thread can show under its bot's details over it). */
+internal fun AppStore.watchThread(threadId: String) = threadViews.open(threadId)
 
-/** A thread chat of [threadId] closed: its transcript is let go once none shows it. */
+/** A thread chat of [threadId] closed: its transcript is let go once none holds it. */
 internal fun AppStore.closeThread(threadId: String) {
-    if (threadViews.compute(threadId) { _, shown -> ((shown ?: 1) - 1).takeIf { it > 0 } } != null) return
-    mutableState.update { it.copy(threadEntries = it.threadEntries - threadId) }
+    if (threadViews.close(threadId)) mutableState.update { it.copy(threadEntries = it.threadEntries - threadId) }
 }
+
+/** A thread chat of [threadId] came on screen: it is read while it stays, as a chat is, and its white or red dot goes
+ *  on every device. */
+internal fun AppStore.showThread(threadId: String) {
+    if (threadViews.show(threadId)) acknowledgeVisible(listOf(threadId))
+}
+
+/** A thread chat of [threadId] left the screen (its tab hid, or it closed): what comes now stays unread. */
+internal fun AppStore.hideThread(threadId: String) = threadViews.hide(threadId)
 
 internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.update { state ->
     val received = state.threadEntries.receivingThreads(events)

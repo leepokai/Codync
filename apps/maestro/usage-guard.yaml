@@ -1,0 +1,72 @@
+# The usage guard on the phones: near Claude Code's usage limit (91% of its five-hour window) a second task waits saying
+# why (`Waiting: Claude Code usage near limit`), Start anyway (the row's button) starts it beside the first, and the next
+# one's Slow down near usage limit (touch and hold) opens the bot's Settings at that switch, on by default; turned off,
+# the waiting task starts. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot with tasks.js:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: tasks.js
+      env:
+        USAGE: "5"
+  - runScript:
+      file: tasks.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tasks.js
+- runScript:
+    file: tasks.js
+    env:
+      USAGE: "91"
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Write the docs|HOLD:docs"
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · .*"
+    timeout: 20000
+- tapOn: "Work · .*"
+- extendedWaitUntil:
+    visible: ".*Waiting: Claude Code usage near limit.*"
+    timeout: 10000
+- takeScreenshot: usage-guard-waiting
+# Start anyway: it runs beside the first.
+- tapOn: "Start anyway"
+- extendedWaitUntil:
+    visible: "2 / 3"
+    timeout: 20000
+# The next one waits too; its touch-and-hold menu leads to the switch, and turning it off starts it.
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Fix the build|HOLD:build"
+- extendedWaitUntil:
+    visible: ".*Waiting: Claude Code usage near limit.*"
+    timeout: 10000
+- longPressOn: ".*Fix the build.*"
+- tapOn: "Slow down near usage limit"
+# iOS reads the switch row as one element, its title then its detail.
+- scrollUntilVisible:
+    element: "Slow down near usage limit.*"
+    centerElement: true
+    timeout: 60000
+- assertVisible: ".*Over 75% of the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+- takeScreenshot: usage-guard-setting
+- tapOn: "Slow down near usage limit.*"
+- scrollUntilVisible:
+    element: "Details"
+    direction: UP
+    timeout: 60000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "3 / 3"
+    timeout: 20000

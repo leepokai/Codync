@@ -26,13 +26,18 @@ struct ReasoningSlider: View {
     }
 
     private var track: some View {
-        GeometryReader { geometry in
-            let travel = max(0, geometry.size.width - 36)
+        let height: CGFloat = 36, edge = height / 2, knob: CGFloat = 30, stopSize: CGFloat = 4
+        return GeometryReader { geometry in
+            let travel = max(0, geometry.size.width - height)
             let last = levels.count - 1
             let x = CGFloat(shown) / CGFloat(last) * travel
+            let pickAt = { (locationX: CGFloat) in
+                guard travel > 0 else { return }
+                let position = min(1, max(0, (locationX - edge) / travel))
+                pick(Int((position * CGFloat(last)).rounded()))
+            }
             ZStack(alignment: .leading) {
-                // The field fill step, a tint of the ink, so the track shows on a card (the panel) and on the page (Settings).
-                Capsule().fill(Palette.text.opacity(0.06)).frame(height: 36)
+                Capsule().fill(Palette.field).frame(height: height)
                 Canvas { context, size in
                     let columns = Int(size.width / 6)
                     for column in 0...columns {
@@ -43,21 +48,23 @@ struct ReasoningSlider: View {
                         }
                     }
                 }
-                .frame(height: 36)
-                .mask(alignment: .leading) { Capsule().frame(width: x + 36) }
+                .frame(height: height)
+                .mask(alignment: .leading) { Capsule().frame(width: x + height) }
                 .accessibilityHidden(true)
                 ForEach(levels.indices, id: \.self) { stop in
-                    Circle().fill(Palette.secondary).frame(width: 4, height: 4)
-                        .offset(x: 16 + CGFloat(stop) / CGFloat(last) * travel)
+                    Circle().fill(Palette.secondary).frame(width: stopSize, height: stopSize)
+                        .offset(x: edge - stopSize / 2 + CGFloat(stop) / CGFloat(last) * travel)
                 }
-                Circle().fill(Palette.text).frame(width: 30, height: 30).offset(x: 3 + x)
+                Circle().fill(Palette.text).frame(width: knob, height: knob).offset(x: edge - knob / 2 + x)
             }
-            .frame(height: 36)
+            .frame(height: height)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { gesture in
-                guard travel > 0 else { return }
-                let position = min(1, max(0, (gesture.location.x - 18) / travel))
-                pick(Int((position * CGFloat(last)).rounded()))
+            // Nothing is picked on touch-down: a tap picks where it lands, and only a sideways drag moves the knob, so a
+            // vertical swipe that starts on the track still scrolls the page or pulls the sheet down.
+            .onTapGesture { location in pickAt(location.x) }
+            .gesture(DragGesture(minimumDistance: 10).onChanged { gesture in
+                guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
+                pickAt(gesture.location.x)
             })
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.tr(option.name))
@@ -71,7 +78,7 @@ struct ReasoningSlider: View {
             }
             .accessibilityIdentifier("effort-slider")
         }
-        .frame(height: 36)
+        .frame(height: height)
         .animation(Motion.reduced(Motion.hover, reduceMotion), value: shown)
     }
 

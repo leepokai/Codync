@@ -34,6 +34,9 @@ public enum Palette {
     public static let text = Color(light: 0x141414, dark: 0xF2F2F2)
     public static let secondary = Color(light: 0x6B6B6B, dark: 0x9A9A9A)
     public static let tertiary = Color(light: 0x767676, dark: 0x929292)
+    /// The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it
+    /// shows on a card and on the page alike.
+    public static let field = text.opacity(0.06)
     /// Ink used for fills (primary buttons, the send button, the unread dot).
     public static let accentFill = Color(light: 0x000000, dark: 0xFFFFFF)
     /// Ink readable as text and tint on the background.

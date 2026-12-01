@@ -1821,8 +1821,7 @@ mod tests {
         assert_eq!(texts(&app), ["the earlier transcript"]);
     }
 
-    #[tokio::test]
-    async fn go_to_enter_keeps_an_open_bot_settings_form() {
+    async fn go_to_keeps_an_open_bot_settings_form(select_bot: impl FnOnce(&mut App)) -> App {
         let mut app = test_app();
         bot_with(&mut app, &[]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "b", "name": "B"}})));
@@ -1836,7 +1835,7 @@ mod tests {
 
         app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
         key(&mut app, 'b');
-        app.on_key(KeyEvent::from(KeyCode::Enter));
+        select_bot(&mut app);
         assert_eq!(app.selected.as_deref(), Some("b"));
         let [Overlay::Form(form)] = app.overlays.as_slice() else { panic!("A's settings form stays open") };
         assert_eq!(form.bot_id, "a");
@@ -1862,8 +1861,20 @@ mod tests {
         ));
         assert!(app.overlays.is_empty());
         assert_eq!(app.bots["a"].description, instructions);
+        app
+    }
+
+    #[tokio::test]
+    async fn go_to_enter_keeps_an_open_bot_settings_form() {
+        let mut app = go_to_keeps_an_open_bot_settings_form(|app| app.on_key(KeyEvent::from(KeyCode::Enter))).await;
         key(&mut app, 'm');
         assert_eq!(app.drafts["b"].text, "m");
+    }
+
+    #[tokio::test]
+    async fn go_to_click_keeps_an_open_bot_settings_form() {
+        let app = go_to_keeps_an_open_bot_settings_form(click_go_to_bot_b).await;
+        assert_eq!(app.focus, Focus::Roster);
     }
 
     #[tokio::test]
@@ -1906,22 +1917,21 @@ mod tests {
         assert!(draw_terminal(&mut app).contains("draft-icon.png"));
     }
 
+    fn click_go_to_bot_b(app: &mut App) {
+        draw_terminal(app);
+        let row = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Bot(id) if id == "b"));
+        let (rect, _) = row.expect("the bot row is on screen");
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.x,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        });
+    }
+
     #[tokio::test]
     async fn go_to_click_keeps_a_thread_draft_and_opens_a_safe_bot_in_the_roster() {
-        go_to_preserves_a_thread_until_its_send_succeeds(
-            |app| {
-                draw_terminal(app);
-                let row = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Bot(id) if id == "b"));
-                let (rect, _) = row.expect("the bot row is on screen");
-                app.on_mouse(MouseEvent {
-                    kind: MouseEventKind::Down(MouseButton::Left),
-                    column: rect.x,
-                    row: rect.y,
-                    modifiers: KeyModifiers::NONE,
-                });
-            },
-            Focus::Roster,
-        );
+        go_to_preserves_a_thread_until_its_send_succeeds(click_go_to_bot_b, Focus::Roster);
     }
 
     #[tokio::test]

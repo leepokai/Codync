@@ -435,7 +435,10 @@ impl App {
                         if !self.go_to_bot(&id) {
                             return;
                         }
-                        self.overlays.clear();
+                        if matches!(self.overlays.last(), Some(Overlay::Goto(_))) {
+                            self.overlays.pop();
+                            self.close_thread_overlays();
+                        }
                         self.focus = Focus::Roster;
                         if self.width == Width::Narrow {
                             self.chat_page = true;

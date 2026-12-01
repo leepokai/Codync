@@ -165,12 +165,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let vw = inner.right().saturating_sub(vx);
     let mut y = inner.y + 1;
     let agent_name = app.agent_name(&f.backend);
-    // The form can outgrow the terminal: it starts as far down as keeps the focused field in sight.
+    // The form can outgrow the terminal: it starts as far down as keeps the focused field, all its rows, in sight.
     let room = inner.bottom().saturating_sub(FOOTER).saturating_sub(y);
     let shown = |field: &Field| app.field_shown(f, *field);
     let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(app, f, *x) + 1).sum::<u16>();
     let mut first = 0;
-    while first < f.field && height(&FIELDS[first..f.field]) >= room {
+    while first < f.field && height(&FIELDS[first..=f.field]) > room + 1 {
         first += 1;
     }
     for (i, field) in FIELDS.iter().enumerate().skip(first).filter(|(_, field)| shown(field)) {
@@ -400,8 +400,13 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ProjectSettings => {
                 if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref()) {
                     put(buf, vx, y, vw, switch(project_settings::on(s)), t.text.patch(base));
+                    let bottom = inner.bottom().saturating_sub(FOOTER);
                     for (j, (line, style)) in project_settings::detail_lines(app, s).into_iter().enumerate() {
-                        put(buf, vx, y + 1 + u(j), vw, &truncate(&line, usize::from(vw)), style.patch(base));
+                        let row = y + 1 + u(j);
+                        if row >= bottom {
+                            break;
+                        }
+                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
                     }
                 }
             }

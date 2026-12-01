@@ -166,7 +166,7 @@ impl Actor {
             if starting {
                 crate::agent::project_settings::sync(&hub, &cfg);
             }
-            crate::agent::project_settings::session_servers(&cfg, &codync, &exe, port)
+            crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
         })
         .await;
         match (project, servers.as_array_mut()) {

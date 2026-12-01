@@ -11,7 +11,12 @@ pub(super) fn on(s: &ProjectSettings) -> bool {
     s.state == Answer::On
 }
 
-/// The lines under the switch: what it does, the project, then each file with its agent and status, and what it needs or carries.
+/// The most rows the files take under the switch: the form is 42 rows and scrolls by field, so a project with
+/// dozens of skills shows the first and how many more.
+const FILE_ROWS: usize = 12;
+
+/// The lines under the switch: what it does, the project, then each file with its agent and status, and what it needs
+/// or carries, up to [`FILE_ROWS`] and "and N more".
 pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style)> {
     let t = theme();
     let name = std::path::Path::new(&s.project)
@@ -21,27 +26,44 @@ pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style
         (tr("Use the project's agent settings in the chat").into_owned(), t.text),
         (tr("From {name}").replace("{name}", &name), t.secondary),
     ];
-    for file in &s.files {
-        let agent = app.agent_name(&file.agent);
-        let style = if matches!(file.status, FileStatus::Untrusted | FileStatus::Failed) { t.amber } else { t.text };
-        lines.push((format!("{}  {agent}  {}", file.path, status_label(file)), style));
-        if file.status == FileStatus::Untrusted {
-            let fix = tr("Open the project once with Codex and trust it; Codync then trusts the bot's folder too.");
-            lines.push((format!("  {fix}"), t.dim));
+    let mut rows = 0;
+    for (shown, file) in s.files.iter().enumerate() {
+        let file_lines = file_lines(app, file);
+        let more = s.files.len() - shown;
+        // The last row says how many are left, unless this is the last file and fits.
+        let room = if more == 1 { FILE_ROWS } else { FILE_ROWS - 1 };
+        if rows + file_lines.len() > room {
+            lines.push((tr("and {count} more").replace("{count}", &more.to_string()), t.dim));
+            break;
         }
-        if let Some(error) = &file.error {
-            lines.push((format!("  {error}"), t.red));
-        } else if !file.servers.is_empty() {
-            let servers: Vec<String> = file
-                .servers
-                .iter()
-                .map(|server| match server.renamed() {
-                    Some(name) => format!("{} · {}", server.name, tr("runs as {name}").replace("{name}", name)),
-                    None => server.name.clone(),
-                })
-                .collect();
-            lines.push((format!("  {}", servers.join(", ")), t.dim));
-        }
+        rows += file_lines.len();
+        lines.extend(file_lines);
+    }
+    lines
+}
+
+/// One file's lines: its status, then what it needs or carries.
+fn file_lines(app: &App, file: &ProjectFile) -> Vec<(String, Style)> {
+    let t = theme();
+    let agent = app.agent_name(&file.agent);
+    let style = if matches!(file.status, FileStatus::Untrusted | FileStatus::Failed) { t.amber } else { t.text };
+    let mut lines = vec![(format!("{}  {agent}  {}", file.path, status_label(file)), style)];
+    if file.status == FileStatus::Untrusted {
+        let fix = tr("Open the project once with Codex and trust it; Codync then trusts the bot's folder too.");
+        lines.push((format!("  {fix}"), t.dim));
+    }
+    if let Some(error) = &file.error {
+        lines.push((format!("  {error}"), t.red));
+    } else if !file.servers.is_empty() {
+        let servers: Vec<String> = file
+            .servers
+            .iter()
+            .map(|server| match server.renamed() {
+                Some(name) => format!("{} · {}", server.name, tr("runs as {name}").replace("{name}", name)),
+                None => server.name.clone(),
+            })
+            .collect();
+        lines.push((format!("  {}", servers.join(", ")), t.dim));
     }
     lines
 }
@@ -168,5 +190,43 @@ mod tests {
         ] {
             assert!(drawn.contains(shown), "{shown}: {drawn}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_project_with_many_skills_keeps_the_form_in_its_box() {
+        let mut app = app("on");
+        let skills: Vec<serde_json::Value> = (0..40)
+            .map(|n| json!({"path": format!(".claude/skills/skill-{n:02}"), "agent": "claude", "status": "linked"}))
+            .collect();
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "projects": ["/code/app"],
+            "projectSettings": {"project": "/code/app", "state": "on", "files": skills}});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        let s = app.bots["b"].project_settings.clone().expect("settings");
+        let lines: Vec<String> = detail_lines(&app, &s).into_iter().map(|(l, _)| l).collect();
+        assert_eq!(lines.len(), 2 + FILE_ROWS, "{lines:?}");
+        assert_eq!(lines.last().map(String::as_str), Some("and 29 more"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = super::super::super::app::FIELDS
+            .iter()
+            .position(|x| *x == super::super::super::app::Field::ProjectSettings)
+            .expect("the field");
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 42)).expect("terminal");
+        terminal.draw(|frame| super::super::draw(frame, &mut app)).expect("draw the form");
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = (0..buffer.area.height)
+            .map(|y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect();
+        let drawn = rows.join("\n");
+        for shown in
+            ["Project agent settings ◉ On   ○ Off", "skill-00", "and 29 more", "Live links: edits in the project"]
+        {
+            assert!(drawn.contains(shown), "{shown}: {drawn}");
+        }
+        let help = rows.iter().position(|r| r.contains("Live links")).expect("the help");
+        let more = rows.iter().position(|r| r.contains("and 29 more")).expect("the count");
+        assert!(more < help, "the files stay above the help: {drawn}");
     }
 }

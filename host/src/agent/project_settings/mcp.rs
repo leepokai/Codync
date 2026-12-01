@@ -4,9 +4,10 @@
 //! paths are wrong, and a failed one would just be missing.
 //!
 //! Names: Codync's servers and the bot's own `.mcp.json` keep theirs; a project server named like one of them is
-//! handed over as `project-<name>`. A server the user turned off in Claude Code isn't handed over.
+//! handed over as `project-<name>`. A server the user turned off in Claude Code (the project's settings, or those of
+//! the login the chat runs on) isn't handed over.
 
-use codync_agent::project_mcp::{self, Server, Transport};
+use codync_agent::project_mcp::{self, ClaudeHome, Server, Transport};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -19,16 +20,21 @@ pub(crate) struct Named {
     pub name: String,
 }
 
-/// The servers of `project`'s `.mcp.json` but the ones the user turned off, named for a session where `taken` are
-/// used already. Unreadable: none, and why. Blocking.
-pub(crate) fn servers(project: &Path, taken: &HashSet<String>) -> Result<Vec<Named>, String> {
+/// The servers of `project`'s `.mcp.json` but the ones the user turned off (in the project, or in `claude`: the
+/// settings of the Claude Code login the chat runs on), named for a session where `taken` are used already.
+/// Unreadable: none, and why. Blocking.
+pub(crate) fn servers(
+    project: &Path,
+    taken: &HashSet<String>,
+    claude: Option<&ClaudeHome>,
+) -> Result<Vec<Named>, String> {
     let file = project.join(".mcp.json");
     let Ok(text) = std::fs::read_to_string(&file) else { return Ok(Vec::new()) };
     let (servers, skipped) = project_mcp::parse(&text).map_err(|e| format!("its .mcp.json isn't valid JSON: {e}"))?;
     for (name, why) in skipped {
         tracing::info!(server = name, why, "a project MCP server left out");
     }
-    let off = project_mcp::disabled(project, dirs::home_dir().as_deref());
+    let off = project_mcp::disabled(project, claude);
     let mut used: HashSet<String> = taken.iter().map(|n| fold(n)).collect();
     Ok(servers
         .into_iter()
@@ -119,7 +125,7 @@ mod tests {
         std::fs::create_dir_all(project.join(".claude")).unwrap();
         std::fs::write(project.join(".claude/settings.local.json"), r#"{"disabledMcpjsonServers": ["deploy"]}"#)
             .unwrap();
-        let found = servers(&project, &taken(&own, &["notion".into()])).unwrap();
+        let found = servers(&project, &taken(&own, &["notion".into()]), None).unwrap();
         let names: Vec<(&str, &str)> = found.iter().map(|n| (n.server.name.as_str(), n.name.as_str())).collect();
         assert_eq!(
             names,
@@ -138,9 +144,9 @@ mod tests {
         assert_eq!(local["env"][1], json!({"name": super::super::run::SERVER_ENV, "value": r#"{"API_KEY":"secret"}"#}));
         let remote = acp(&found[3], "bot-1", &project, Path::new("/bin/codync-host"), 19222);
         assert_eq!(remote["url"], "https://x/mcp");
-        assert_eq!(servers(&dir.join("none"), &HashSet::new()).unwrap(), [] as [Named; 0]);
+        assert_eq!(servers(&dir.join("none"), &HashSet::new(), None).unwrap(), [] as [Named; 0]);
         std::fs::write(project.join(".mcp.json"), "{").unwrap();
-        assert!(servers(&project, &HashSet::new()).is_err());
+        assert!(servers(&project, &HashSet::new(), None).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -13,8 +13,9 @@ fn key(bot: &str) -> String {
 }
 
 /// After a save that took the bot from `before` (none: it's new) to `cfg`: a new default project with agent config
-/// the user wasn't asked about gets an offer in the chat. Blocking.
+/// the user wasn't asked about gets an offer in the chat. The bot's snapshot is brought up to date too. Blocking.
 pub fn offer(hub: &Hub, before: Option<&BotConfig>, cfg: &BotConfig) {
+    super::cache::refresh(hub, cfg);
     let Some((project, State::Ask)) = state(cfg) else { return };
     if before.and_then(crate::agent::workspace::default_project) == Some(project) {
         return;

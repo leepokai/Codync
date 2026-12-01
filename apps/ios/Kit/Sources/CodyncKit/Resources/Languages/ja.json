@@ -2635,6 +2635,7 @@
   "Using the project's agent settings": "プロジェクトのエージェント設定を使用中",
   "Not using the project's agent settings": "プロジェクトのエージェント設定は使用していません",
   "runs as {name}": "{name} として実行",
+  "and {count} more": "ほか {count} 件",
   "use project settings": "プロジェクトの設定を使う",
   "not now": "今はしない",
   "Couldn't link it": "リンクできませんでした"

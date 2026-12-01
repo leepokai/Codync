@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How a server is reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,18 +64,44 @@ fn transport(entry: &Value) -> Result<Transport, String> {
     }
 }
 
+/// Where a Claude Code login keeps the user's own settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClaudeHome {
+    /// The computer's default: `<home>/.claude/settings.json` and `<home>/.claude.json`.
+    Default(PathBuf),
+    /// A `CLAUDE_CONFIG_DIR` (a login profile's folder): `settings.json` and `.claude.json` inside it.
+    ConfigDir(PathBuf),
+}
+
+impl ClaudeHome {
+    fn settings(&self) -> PathBuf {
+        match self {
+            Self::Default(home) => home.join(".claude/settings.json"),
+            Self::ConfigDir(dir) => dir.join("settings.json"),
+        }
+    }
+
+    /// Where `/mcp` keeps each project's choices.
+    fn state(&self) -> PathBuf {
+        match self {
+            Self::Default(home) => home.join(".claude.json"),
+            Self::ConfigDir(dir) => dir.join(".claude.json"),
+        }
+    }
+}
+
 /// The project servers the user turned off in Claude Code (`disabledMcpjsonServers`), which it doesn't start: in the
-/// project's `.claude/settings.json` and `.claude/settings.local.json`, the user's `~/.claude/settings.json`, and the
-/// project's entry of `~/.claude.json` (where `/mcp` keeps them). Blocking: it reads them.
-pub fn disabled(project: &Path, home: Option<&Path>) -> HashSet<String> {
+/// project's `.claude/settings.json` and `.claude/settings.local.json`, and the login's (`user`) `settings.json` and
+/// its `.claude.json`'s entry for the project (where `/mcp` keeps them). Blocking: it reads them.
+pub fn disabled(project: &Path, user: Option<&ClaudeHome>) -> HashSet<String> {
     let read = |file: &Path| -> Value {
         std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     };
     let mut lists =
         vec![read(&project.join(".claude/settings.json")), read(&project.join(".claude/settings.local.json"))];
-    if let Some(home) = home {
-        lists.push(read(&home.join(".claude/settings.json")));
-        lists.push(read(&home.join(".claude.json"))["projects"][project.to_string_lossy().as_ref()].clone());
+    if let Some(user) = user {
+        lists.push(read(&user.settings()));
+        lists.push(read(&user.state())["projects"][project.to_string_lossy().as_ref()].clone());
     }
     lists
         .iter()
@@ -157,8 +183,15 @@ mod tests {
             names.sort();
             names
         };
-        assert_eq!(names(disabled(&project, Some(&home))), ["db", "deploy", "slack"]);
+        assert_eq!(names(disabled(&project, Some(&ClaudeHome::Default(home.clone())))), ["db", "deploy", "slack"]);
         assert_eq!(names(disabled(&project, None)), ["deploy"]);
+        // A login profile's folder: its own settings and `.claude.json`, not the default login's.
+        let profile = dir.join("profile");
+        std::fs::create_dir_all(&profile).expect("profile");
+        std::fs::write(profile.join("settings.json"), off(&["docs"])).expect("profile settings");
+        let projects = json!({"projects": {project.to_string_lossy(): {"disabledMcpjsonServers": ["jira"]}}});
+        std::fs::write(profile.join(".claude.json"), projects.to_string()).expect("profile claude.json");
+        assert_eq!(names(disabled(&project, Some(&ClaudeHome::ConfigDir(profile)))), ["deploy", "docs", "jira"]);
         std::fs::remove_dir_all(dir).expect("cleanup");
     }
 

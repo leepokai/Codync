@@ -152,18 +152,18 @@ fn only_a_claude_code_chat_gets_the_projects_mcp_servers() {
     std::fs::write(w.dir.join("project/.mcp.json"), r#"{"mcpServers": {"db": {"command": "node"}}}"#).unwrap();
     let mut cfg = bot(&w, "t6-a", Some("project"));
     let exe = Path::new("/bin/codync-host");
-    assert_eq!(session_servers(&cfg, &[], exe, 1), [] as [Value; 0], "not while it isn't on");
+    assert_eq!(session_servers(&w.hub.store, &cfg, &[], exe, 1), [] as [Value; 0], "not while it isn't on");
     set(&w.hub, "t6-a", true, Via::Settings).unwrap();
     cfg = saved(&w, "t6-a");
     let codync = [json!({"name": "db"})];
-    let servers = session_servers(&cfg, &codync, exe, 1);
+    let servers = session_servers(&w.hub.store, &cfg, &codync, exe, 1);
     assert_eq!(servers.len(), 1);
     assert_eq!(servers[0]["name"], "project-db", "named past the session's own");
     let files = wire(&w.hub.store, &cfg)["files"].clone();
     assert!(files.as_array().unwrap().iter().any(|f| f["path"] == ".mcp.json"));
     assert!(instructions(&cfg).unwrap().contains(".mcp.json"));
     cfg.backend = "codex".into();
-    assert_eq!(session_servers(&cfg, &codync, exe, 1), [] as [Value; 0]);
+    assert_eq!(session_servers(&w.hub.store, &cfg, &codync, exe, 1), [] as [Value; 0]);
     let files = wire(&w.hub.store, &cfg)["files"].clone();
     assert!(!files.as_array().unwrap().iter().any(|f| f["path"] == ".mcp.json"), "{files}");
     assert!(!instructions(&cfg).unwrap().contains(".mcp.json"));
@@ -192,9 +192,68 @@ fn a_deleted_bots_links_and_record_go() {
     let w = world();
     let cfg = bot(&w, "t8-a", Some("project"));
     set(&w.hub, "t8-a", true, Via::Settings).unwrap();
-    assert!(links::load("t8-a").links.contains(&"CLAUDE.md".to_owned()));
+    assert!(links::load("t8-a").has("CLAUDE.md"));
     forget(&w.hub, &cfg)();
     assert!(std::fs::symlink_metadata(w.dir.join("t8-a/CLAUDE.md")).is_err());
     assert_eq!(links::load("t8-a"), Record::default());
     assert!(w.dir.join("project/CLAUDE.md").exists());
+}
+
+#[test]
+fn trust_codync_gave_goes_when_the_linked_project_isnt_trusted() {
+    let w = world();
+    let home = w.dir.join("codex-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(w.dir.join("project/.codex")).unwrap();
+    std::fs::write(w.dir.join("project/.codex/config.toml"), "model = \"o3\"").unwrap();
+    std::fs::create_dir_all(w.dir.join("other/.codex")).unwrap();
+    std::fs::write(w.dir.join("other/.codex/config.toml"), "model = \"o3\"").unwrap();
+    *w.hub.store.secret_key.locked() = Some(zeroize::Zeroizing::new(vec![7; 32]));
+    let saved_home = json!({"CODEX_HOME": home}).to_string();
+    crate::market::vault::write(&w.hub.store, "agent-env:codex", &saved_home).unwrap();
+    let config = home.join("config.toml");
+    let entry = |folder: &str| {
+        format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", trust::real(&w.dir.join(folder)).display())
+    };
+    std::fs::write(&config, entry("project")).unwrap();
+    let mut cfg = bot(&w, "t9-a", Some("project"));
+    cfg.backend = "codex".into();
+    w.hub.store.save_bot(&cfg).unwrap();
+    let on = set(&w.hub, "t9-a", true, Via::Settings).unwrap();
+    let own = w.dir.join("t9-a");
+    assert!(trust::trusted(&trust::load(&config), &own), "trusted as its project is");
+    let codex = |bot: &Value| {
+        bot["projectSettings"]["files"].as_array().unwrap().iter().find(|f| f["path"] == ".codex/config.toml").unwrap()
+            ["status"]
+            .clone()
+    };
+    assert_eq!(codex(&on), "linked");
+    // Another default project, one Codex doesn't trust: Codync's trust goes before it's linked.
+    cfg = saved(&w, "t9-a");
+    cfg.projects.insert(0, w.dir.join("other").to_string_lossy().into_owned());
+    w.hub.store.save_bot(&cfg).unwrap();
+    let other = set(&w.hub, "t9-a", true, Via::Settings).unwrap();
+    assert!(!trust::trusted(&trust::load(&config), &own), "never kept for a project that isn't trusted");
+    assert_eq!(codex(&other), "untrusted");
+    assert_eq!(links::load("t9-a").codex_trust, [] as [PathBuf; 0]);
+}
+
+#[test]
+fn a_snapshot_reads_the_cache_and_a_stale_one_refreshes_off_the_lock() {
+    let w = world();
+    let cfg = bot(&w, "t10-a", Some("project"));
+    let mut events = w.hub.events.subscribe();
+    assert_eq!(snapshot(&w.hub, &cfg), Value::Null, "never built: null for now");
+    let sent = loop {
+        let event = events.blocking_recv().unwrap();
+        if event["type"] == "bot" && event["bot"]["id"] == "t10-a" {
+            break event;
+        }
+    };
+    assert_eq!(sent["bot"]["projectSettings"]["state"], "ask", "the refresh sent the bot again");
+    // Built and kept: a file added later shows once something refreshes it.
+    std::fs::write(w.dir.join("project/AGENTS.md"), "agents").unwrap();
+    assert_eq!(snapshot(&w.hub, &cfg)["files"].as_array().unwrap().len(), 2);
+    let on = set(&w.hub, "t10-a", true, Via::Settings).unwrap();
+    assert_eq!(on["projectSettings"]["files"].as_array().unwrap().len(), 3, "set refreshes it before it emits");
 }

@@ -141,7 +141,26 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
 
 /// One saved value its agent reads as is (a folder, such as `CODEX_HOME`); never a proxied key.
 pub fn saved_value(store: &Store, backend: &str, name: &str) -> Result<Option<String>> {
-    Ok(visible(store, &env_slot(backend))?.remove(name))
+    slot_value(store, &env_slot(backend), name)
+}
+
+/// One value saved in vault slot `slot`, read as is; never a proxied key.
+pub(crate) fn slot_value(store: &Store, slot: &str, name: &str) -> Result<Option<String>> {
+    Ok(visible(store, slot)?.remove(name))
+}
+
+/// The value [`launch_env`] gives variable `name` (a folder, such as `CODEX_HOME`) for `backend` on
+/// `login_profile`: the profile's own, else the one saved for the agent; none where neither sets it (the process
+/// then has the host's). Read without starting anything, nor a proxied key.
+pub fn launch_value(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> Result<Option<String>> {
+    if let Some(value) = crate::agent::login_profiles::value(store, backend, login_profile, name)? {
+        return Ok(Some(value));
+    }
+    let on_profile = crate::agent::login_profiles::vars(store, backend, login_profile).is_some();
+    if on_profile && crate::agent::login_profiles::login_keys(backend).contains(&name) {
+        return Ok(None);
+    }
+    saved_value(store, backend, name)
 }
 
 /// The environment `backend`'s process starts with on `login_profile` (none: the computer's own login): the saved

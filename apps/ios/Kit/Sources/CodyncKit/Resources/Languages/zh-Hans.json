@@ -2635,6 +2635,7 @@
   "Using the project's agent settings": "正在使用项目的代理设置",
   "Not using the project's agent settings": "未使用项目的代理设置",
   "runs as {name}": "以 {name} 运行",
+  "and {count} more": "及其他 {count} 项",
   "use project settings": "使用项目设置",
   "not now": "暂时不要",
   "Couldn't link it": "无法链接"

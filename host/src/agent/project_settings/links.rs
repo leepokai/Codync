@@ -1,11 +1,13 @@
 //! The links Codync makes in a bot's own folder to its project's agent config, and the record of them
 //! (`<data>/bots/<id>/project-links.json`), so they are the only ones it ever removes. A file of the bot's own at a
 //! link's place is never touched: it stays, and the project's goes where the agent reads it under the bot's
-//! (`Item::layer`) or isn't linked.
+//! (`Item::layer`) or isn't linked. A link the user made is theirs, even one to the same project file: it counts as
+//! linked, but Codync never records or removes it.
 
 use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The lines Codync keeps in the folder's `.git/info/exclude`, so its versions never save the links.
@@ -16,15 +18,40 @@ const EXCLUDE_END: &str = "# codync: end of project agent settings";
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Record {
-    /// The links it made, relative to the bot's own folder.
+    /// The links it made.
     #[serde(default)]
-    pub links: Vec<String>,
+    pub links: Vec<Link>,
     /// The links it couldn't make the last time it tried, relative to the bot's own folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed: Vec<String>,
-    /// The Codex config it added the bot's folder to as trusted (`trust`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_trust: Option<PathBuf>,
+    /// The Codex configs it added the bot's folder to as trusted (`trust`), one per Codex home the bot runs on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codex_trust: Vec<PathBuf>,
+}
+
+/// A link Codync made: where, and what it pointed to then. Once the user points it elsewhere it is theirs.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Link {
+    /// Relative to the bot's own folder.
+    pub path: String,
+    pub target: PathBuf,
+}
+
+impl Record {
+    /// Whether the link at `place` is still the one Codync made there.
+    fn owns(&self, own: &Path, place: &str) -> bool {
+        self.links.iter().any(|l| l.path == place && is_link_to(&own.join(place), &l.target))
+    }
+
+    pub(super) fn has(&self, place: &str) -> bool {
+        self.links.iter().any(|l| l.path == place)
+    }
+}
+
+/// Whether `at` is a symlink to `target`.
+fn is_link_to(at: &Path, target: &Path) -> bool {
+    std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink())
+        && std::fs::read_link(at).is_ok_and(|t| t == target)
 }
 
 fn record_file(id: &str) -> PathBuf {
@@ -68,24 +95,41 @@ pub(crate) enum Status {
 pub(crate) struct Planned {
     pub found: Found,
     pub status: Status,
-    /// Its link, relative to the bot's folder; none when it isn't linked (kept, or `.mcp.json`).
+    /// The link Codync makes for it, relative to the bot's folder; none when it makes none: kept, `.mcp.json`, or
+    /// linked already by a link of the user's own.
     pub link: Option<String>,
 }
 
-/// Whether `place` is free for a link to `source`: nothing there, a link Codync made (`record`), or that same link.
-fn free(own: &Path, place: &str, source: &Path, record: &Record) -> bool {
-    let at = own.join(place);
-    match std::fs::symlink_metadata(&at) {
-        Err(_) => true,
-        Ok(meta) => {
-            meta.file_type().is_symlink()
-                && (record.links.iter().any(|l| l == place) || std::fs::read_link(&at).is_ok_and(|t| t == source))
-        }
+/// What is at a link's place in the bot's folder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Nothing, or a link Codync made: free for its link.
+    Free,
+    /// A link of the user's own to the same project file: linked, but not Codync's.
+    Users,
+    /// Something else of the bot's own (or claimed by another of the project's files in this plan).
+    Taken,
+}
+
+fn place(own: &Path, at: &str, source: &Path, record: &Record, claimed: &HashSet<String>) -> Place {
+    if claimed.contains(at) {
+        return Place::Taken;
+    }
+    let path = own.join(at);
+    match std::fs::symlink_metadata(&path) {
+        Err(_) => Place::Free,
+        Ok(_) if record.owns(own, at) => Place::Free,
+        Ok(_) if is_link_to(&path, source) => Place::Users,
+        Ok(_) => Place::Taken,
     }
 }
 
-/// Where each of `project`'s agent config files would go in the bot's folder `own`. Blocking: it reads both.
+/// Where each of `project`'s agent config files would go in the bot's folder `own`, in the project's order: a
+/// place one file claims (its own name, or its layer under the bot's file) is taken for the later ones, so the
+/// root `CLAUDE.md` layered at `.claude/CLAUDE.md` keeps the project's own `.claude/CLAUDE.md` out. Blocking: it
+/// reads both.
 pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> {
+    let mut claimed = HashSet::new();
     project_config::find(project)
         .into_iter()
         .map(|found| {
@@ -93,12 +137,21 @@ pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> 
                 return Planned { found, status: Status::Linked, link: None };
             }
             let source = found.source(project);
-            let (status, link) = if free(own, &found.path, &source, record) {
-                (Status::Linked, Some(found.path.clone()))
-            } else if let Some(layer) = found.item.layer.filter(|l| free(own, l, &source, record)) {
-                (Status::Layered, Some(layer.to_owned()))
-            } else {
-                (Status::Kept, None)
+            let at = |place_at: &str, claimed: &HashSet<String>| place(own, place_at, &source, record, claimed);
+            let (status, link) = match at(&found.path, &claimed) {
+                Place::Free => (Status::Linked, Some(found.path.clone())),
+                Place::Users => (Status::Linked, None),
+                Place::Taken => match found.item.layer.map(|l| (l, at(l, &claimed))) {
+                    Some((layer, Place::Free)) => (Status::Layered, Some(layer.to_owned())),
+                    Some((_, Place::Users)) => (Status::Layered, None),
+                    _ => (Status::Kept, None),
+                },
+            };
+            // What it reaches the chat by is no other file's: its own name, or its layer.
+            match status {
+                Status::Linked => claimed.insert(found.path.clone()),
+                Status::Layered => claimed.insert(found.item.layer.unwrap_or_default().to_owned()),
+                Status::Kept => false,
             };
             Planned { found, status, link }
         })
@@ -114,50 +167,51 @@ pub(super) struct Applied {
 }
 
 /// Makes the links `project` (none: no project settings) asks for in `own`, and removes the ones Codync made that it
-/// no longer does. A link that can't be made is left out, and listed with why.
+/// no longer does. Only a link still as Codync made it is removed; one the user changed is theirs now, and left. A
+/// link that can't be made is left out, and listed with why.
 pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> Result<Applied> {
     let planned = project.map(|p| plan(own, p, record)).unwrap_or_default();
-    let wanted: Vec<(String, PathBuf)> = planned
+    let wanted: Vec<Link> = planned
         .iter()
-        .filter_map(|p| Some((p.link.clone()?, p.found.source(project.expect("a plan has a project")))))
+        .filter_map(|p| {
+            Some(Link { path: p.link.clone()?, target: p.found.source(project.expect("a plan has a project")) })
+        })
         .collect();
     for old in std::mem::take(&mut record.links) {
-        let at = own.join(&old);
-        let same =
-            wanted.iter().any(|(link, source)| *link == old && std::fs::read_link(&at).is_ok_and(|t| t == *source));
-        if same {
+        let at = own.join(&old.path);
+        if !is_link_to(&at, &old.target) {
+            continue; // gone, or the user's now
+        }
+        if wanted.contains(&old) {
             record.links.push(old);
-        } else if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            remove_link(&at).with_context(|| format!("removing the link {old}"))?;
+        } else {
+            remove_link(&at).with_context(|| format!("removing the link {}", old.path))?;
         }
     }
     record.failed.clear();
     let mut failed = Vec::new();
-    for (link, source) in &wanted {
-        if record.links.contains(link) {
+    for link in wanted {
+        if record.links.contains(&link) {
             continue;
         }
-        match make_link(source, &own.join(link)) {
-            Ok(()) => record.links.push(link.clone()),
+        match make_link(&link.target, &own.join(&link.path)) {
+            Ok(()) => record.links.push(link),
             Err(error) => {
-                record.failed.push(link.clone());
-                failed.push(error.context(format!("linking {link}")));
+                failed.push(error.context(format!("linking {}", link.path)));
+                record.failed.push(link.path);
             }
         }
     }
     record.links.sort();
-    exclude(own, &record.links)?;
-    let linked = planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.links.contains(l))).collect();
+    let paths: Vec<&str> = record.links.iter().map(|l| l.path.as_str()).collect();
+    exclude(own, &paths)?;
+    let linked = planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.has(l))).collect();
     Ok(Applied { linked, failed })
 }
 
 fn make_link(source: &Path, at: &Path) -> Result<()> {
     if let Some(dir) = at.parent() {
         std::fs::create_dir_all(dir).context("creating the link's folder")?;
-    }
-    // Ours from before, to another target: replaced.
-    if std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink()) {
-        remove_link(at)?;
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(source, at).context("linking")?;
@@ -177,7 +231,7 @@ fn remove_link(at: &Path) -> std::io::Result<()> {
 
 /// Lists `links` in `own`'s `.git/info/exclude` (its versions, `agent::versions`), in a block of Codync's own that
 /// replaces the last one. No repository: nothing to do.
-fn exclude(own: &Path, links: &[String]) -> Result<()> {
+fn exclude(own: &Path, links: &[&str]) -> Result<()> {
     let info = own.join(".git/info");
     if !own.join(".git").is_dir() {
         return Ok(());
@@ -236,6 +290,10 @@ mod tests {
         dir
     }
 
+    fn paths(record: &Record) -> Vec<&str> {
+        record.links.iter().map(|l| l.path.as_str()).collect()
+    }
+
     fn statuses(planned: &[Planned]) -> Vec<(&str, Status, Option<&str>)> {
         planned.iter().map(|p| (p.found.path.as_str(), p.status, p.link.as_deref())).collect()
     }
@@ -266,7 +324,7 @@ mod tests {
         // Off: Codync's links go, the project and the bot's own files stay.
         std::fs::write(own.join("notes.md"), "mine").unwrap();
         apply(&own, None, &mut record).unwrap();
-        assert_eq!(record.links, [] as [String; 0]);
+        assert_eq!(paths(&record), [] as [&str; 0]);
         assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err());
         assert!(own.join("notes.md").exists() && project.join("CLAUDE.md").exists());
         assert!(!std::fs::read_to_string(own.join(".git/info/exclude")).unwrap().contains("codync"));
@@ -313,7 +371,7 @@ mod tests {
         assert_eq!(applied.failed.len(), 1);
         assert!(format!("{:#}", applied.failed[0]).starts_with("linking .claude/skills/review"));
         assert!(!applied.linked.iter().any(|p| p.found.path == ".claude/skills/review"));
-        assert_eq!(record.links, ["AGENTS.md", "CLAUDE.md"]);
+        assert_eq!(paths(&record), ["AGENTS.md", "CLAUDE.md"]);
         // Made the next time: no longer listed.
         apply(&own, Some(&project), &mut record).unwrap();
         assert_eq!(record.failed, [] as [String; 0]);
@@ -330,9 +388,60 @@ mod tests {
         let mut record = Record::default();
         apply(&own, Some(&dir.join("project")), &mut record).unwrap();
         apply(&own, Some(&other), &mut record).unwrap();
-        assert_eq!(record.links, ["CLAUDE.md"]);
+        assert_eq!(paths(&record), ["CLAUDE.md"]);
         assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "other");
         assert!(std::fs::symlink_metadata(own.join("AGENTS.md")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_link_the_user_made_is_theirs_even_to_the_same_file() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        make_link(&project.join("CLAUDE.md"), &own.join("CLAUDE.md")).unwrap();
+        let mut record = Record::default();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        assert_eq!(statuses(&linked)[0], ("CLAUDE.md", Status::Linked, None), "linked, by the user's link");
+        assert!(!record.has("CLAUDE.md"), "never recorded as Codync's");
+        apply(&own, None, &mut record).unwrap();
+        assert!(is_link_to(&own.join("CLAUDE.md"), &project.join("CLAUDE.md")), "turning it off leaves it");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_link_the_user_pointed_elsewhere_is_no_longer_codyncs() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        let mut record = Record::default();
+        apply(&own, Some(&project), &mut record).unwrap();
+        std::fs::remove_file(own.join("AGENTS.md")).unwrap();
+        make_link(&dir.join("elsewhere"), &own.join("AGENTS.md")).unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        assert!(linked.iter().any(|p| p.found.path == "AGENTS.md" && p.status == Status::Kept));
+        assert!(!record.has("AGENTS.md"));
+        apply(&own, None, &mut record).unwrap();
+        assert!(is_link_to(&own.join("AGENTS.md"), &dir.join("elsewhere")), "the user's link stays");
+        assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "Codync's went");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_projects_claude_folder_instructions_give_way_to_the_layered_root_file() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        std::fs::write(project.join(".claude/CLAUDE.md"), "project .claude").unwrap();
+        let mut record = Record::default();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        assert_eq!(statuses(&linked)[1], (".claude/CLAUDE.md", Status::Linked, Some(".claude/CLAUDE.md")));
+        // With a CLAUDE.md of the bot's own, the root file takes `.claude/CLAUDE.md`: the other is kept out.
+        apply(&own, None, &mut record).unwrap();
+        std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        assert_eq!(
+            statuses(&linked)[..2],
+            [("CLAUDE.md", Status::Layered, Some(".claude/CLAUDE.md")), (".claude/CLAUDE.md", Status::Kept, None)]
+        );
+        assert_eq!(std::fs::read_to_string(own.join(".claude/CLAUDE.md")).unwrap(), "CLAUDE.md");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -2635,6 +2635,7 @@
   "Using the project's agent settings": "Utilise les réglages d'agent du projet",
   "Not using the project's agent settings": "N'utilise pas les réglages d'agent du projet",
   "runs as {name}": "s'exécute sous {name}",
+  "and {count} more": "et {count} de plus",
   "use project settings": "utiliser les réglages du projet",
   "not now": "pas maintenant",
   "Couldn't link it": "Impossible de le lier"

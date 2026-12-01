@@ -18,7 +18,7 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 
 | Agent | Project files | How |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json` | a link by the same name in the bot's folder |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json` | a link by the same name in the bot's folder |
 | Claude Code | `.claude/skills/*`, `.claude/agents/*`, `.claude/commands/*`, `.claude/rules/*` | one link per entry, so the bot's own entries of other names stay beside them |
 | Claude Code | `.mcp.json` | read at session start; each server handed to the session with Codync's (ACP `mcpServers`) |
 | Codex | `AGENTS.md`, `.codex/config.toml`, `.agents/skills/*` | links; the config only in a trusted folder (below) |
@@ -28,8 +28,11 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 
 - **Links** are symlinks (on Windows, file and folder symlinks: they need Developer Mode or the right to make them; a
   link that can't be made is left out, counted (`project_settings_link_failed`) and recorded, and settings show it as
-  *Couldn't link it*). Codync records the links it made in `<data>/bots/<id>/project-links.json` and only ever
-  removes those; it lists them in the folder's `.git/info/exclude`, so the bot's
+  *Couldn't link it*). Codync records the links it made, each with its target, in
+  `<data>/bots/<id>/project-links.json` and only ever removes those, while they still point where it made them: one
+  the user pointed elsewhere is theirs from then on. A link the user made at the place, even to the same project
+  file, is theirs too: settings show the file as linked (it is), and Codync never records or removes it. It lists its
+  links in the folder's `.git/info/exclude`, so the bot's
   [versions](bot-workspaces.md#versions) never save them. Deleting the bot removes its links, the Codex trust Codync
   added for its folder, and the record.
 - **`.mcp.json` isn't linked**: Claude Code would start its servers in the bot's folder, where a relative path
@@ -38,8 +41,10 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
   `${VAR}` and `${VAR:-default}` filled in from the agent's environment as Claude Code does. The server's `env` goes
   in the wrapper's environment (`CODYNC_PROJECT_MCP_ENV`), never its command line, which other local users can read.
   A server the user turned off in Claude Code (`disabledMcpjsonServers` in the project's `.claude/settings.json` or
-  `.claude/settings.local.json`, `~/.claude/settings.json`, or the project's entry of `~/.claude.json`) isn't handed
-  over, nor listed. Remote servers (`type`
+  `.claude/settings.local.json`, and the user's settings and the project's entry of `.claude.json` of the login the
+  chat runs on: its login profile's `CLAUDE_CONFIG_DIR` (`<dir>/settings.json`, `<dir>/.claude.json`), else the one
+  saved for Claude Code or the host's, else `~/.claude/settings.json` and `~/.claude.json`) isn't handed over, nor
+  listed. Remote servers (`type`
   `http` / `sse`) go to the session as they are, their `${VAR}`s filled in from the host's environment. Only for a
   Claude Code session: `.mcp.json` is Claude Code's file, so a bot whose agent isn't Claude Code doesn't list it in
   settings, isn't offered it, and its instructions don't mention its servers.
@@ -56,7 +61,10 @@ name), the bot's own wins. Codync never overwrites or moves it, nor a link someo
 
 - **Layered** where the agent reads two: the bot's own `CLAUDE.md` stays, the project's is linked as
   `.claude/CLAUDE.md` (Claude Code reads both `./CLAUDE.md` and `./.claude/CLAUDE.md`), and the instructions say the
-  bot's comes first. Settings show it as *Under the bot's own*.
+  bot's comes first. Settings show it as *Under the bot's own*. That place is the project's own `.claude/CLAUDE.md`'s
+  too: each place goes to the first file that claims it, in the table's order, so with a `CLAUDE.md` of the bot's own
+  the project's root `CLAUDE.md` takes `.claude/CLAUDE.md` and the project's `.claude/CLAUDE.md` is kept out (*Not
+  used: the bot has its own*; Claude Code reads one file there).
 - **Kept** where the agent reads one: `AGENTS.md` (Codex reads one per folder), `.claude/settings.json` (Claude Code
   has no project-level slot under it; key by key merging would need a copy), a skill of the same name. The project's
   isn't linked; settings show it as *Not used: the bot has its own*.
@@ -73,7 +81,14 @@ Codex; the path is the real one, without Windows' `\\?\` prefix. Codync follows 
 or its threads'), when the project is trusted in Codex, it adds the bot's folder as trusted too, and takes that entry
 out again when the link goes (only an entry it added). When the project isn't trusted, the file is still linked but
 settings show *Codex doesn't trust this project yet*, with how to fix it: open the project once with `codex` and trust
-it. `CODEX_HOME` is the one saved for Codex in Codync, else the host's, else `~/.codex`.
+it. The project is checked first, at every sync (before the agent starts, and when the answer or the default
+project changes): once the project isn't trusted (the user took it back, or the default project is another one),
+the entry Codync added for the bot's folder is taken out, so a project nobody trusted never reads through the bot's
+folder; an entry the user made for the folder is never touched. The config is each Codex login's the bot runs (its
+own agent, a fallback, its threads'): `CODEX_HOME` of its login profile (an account's folder), else the one saved for
+Codex in Codync, else the host's, else `~/.codex`; one written through a profile's link is written where it points.
+Every read, change and write of a Codex config is one step under a host-wide lock, and the file is replaced whole
+(written beside it, then renamed), so two bots never write over each other's entry and Codex never reads half a file.
 
 ## When a project MCP server fails
 
@@ -116,6 +131,12 @@ default project, or when it has no agent config and isn't on):
 `at` only when it is linked somewhere else (layered); `servers` / `error` only on `.mcp.json`. Additive: older apps
 ignore it, and `updateBot` ignores what they send back.
 
+Building it scans the project and reads config files, and a bot's snapshot is built under the hub's event lock, so
+the host keeps each bot's value in memory (`project_settings::Cache`) and snapshots only read it. It is rebuilt off
+the lock whenever it may change: each sync (an answer, an agent start, the migration) and each create or update of
+the bot. A snapshot whose bot config changed since (or that was never built) carries the last value, or null, and a
+blocking refresh sends the bot again once it differs. A file added to the project shows at the next of these.
+
 ## Clients
 
 All four show the same things:
@@ -129,7 +150,9 @@ All four show the same things:
   (kept), *Codex doesn't trust this project yet* (untrusted, with the fix in a line under it), *Couldn't link it*
   (failed; a status a client doesn't know shows none), and for `.mcp.json`
   its servers (`name → as` where renamed) or its `error`. Turning it off removes the links; the files stay in the
-  project.
+  project. The terminal UI shows the files in up to 12 rows, then "and N more", so the field stays inside its form.
+- **An answer** the terminal UI shows at once; when `setProjectSettings` fails, it shows the answer before again (an
+  offer's keys come back) with the error.
 
 ## Analytics
 

@@ -31,7 +31,8 @@ pub struct Item {
     pub kind: Kind,
     /// Where the agent also reads a file like it, under the starting folder's own: when that folder has its own
     /// file at `path`, the project's goes here and the agent reads both (Claude Code reads `./CLAUDE.md` and
-    /// `./.claude/CLAUDE.md`).
+    /// `./.claude/CLAUDE.md`). That place can be an item of its own too (the project's `.claude/CLAUDE.md`): an app
+    /// that links them gives it to the first that claims it.
     pub layer: Option<&'static str>,
     /// The agent reads it only in a folder the user trusted (Codex's `.codex/config.toml`).
     pub needs_trust: bool,
@@ -44,6 +45,7 @@ const fn item(path: &'static str, agent: &'static str, kind: Kind) -> Item {
 /// Every project file or folder an agent reads from the folder it starts in, in the order they are shown.
 pub const ITEMS: &[Item] = &[
     Item { layer: Some(".claude/CLAUDE.md"), ..item("CLAUDE.md", "claude", Kind::File) },
+    item(".claude/CLAUDE.md", "claude", Kind::File),
     item("CLAUDE.local.md", "claude", Kind::File),
     item(".mcp.json", "claude", Kind::McpServers),
     item(".claude/settings.json", "claude", Kind::File),
@@ -113,7 +115,14 @@ mod tests {
         std::fs::create_dir_all(project.join(".claude/skills/review")).expect("skills");
         std::fs::create_dir_all(project.join(".claude/skills/deploy")).expect("skills");
         std::fs::create_dir_all(project.join(".codex")).expect("codex");
-        for file in ["CLAUDE.md", ".mcp.json", "AGENTS.md", ".codex/config.toml", ".claude/skills/.DS_Store"] {
+        for file in [
+            "CLAUDE.md",
+            ".claude/CLAUDE.md",
+            ".mcp.json",
+            "AGENTS.md",
+            ".codex/config.toml",
+            ".claude/skills/.DS_Store",
+        ] {
             std::fs::write(project.join(file), "x").expect("file");
         }
         let found: Vec<(String, &str)> = find(&project).into_iter().map(|f| (f.path, f.item.agent)).collect();
@@ -121,6 +130,7 @@ mod tests {
             found,
             [
                 ("CLAUDE.md".into(), "claude"),
+                (".claude/CLAUDE.md".into(), "claude"),
                 (".mcp.json".into(), "claude"),
                 (".claude/skills/deploy".into(), "claude"),
                 (".claude/skills/review".into(), "claude"),

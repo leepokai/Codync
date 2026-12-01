@@ -131,16 +131,27 @@ impl App {
         self.set_project_settings(id, state != Answer::On, None);
     }
 
-    /// Sends the answer, shown at once; the host's bot and entry events confirm it.
+    /// Sends the answer, shown at once; the host's bot and entry events confirm it, and a failure shows the answer
+    /// before again.
     fn set_project_settings(&mut self, id: &str, on: bool, via: Option<&str>) {
-        if let Some(s) = self.bots.get_mut(id).and_then(|b| b.project_settings.as_mut()) {
-            s.state = if on { Answer::On } else { Answer::Off };
-        }
+        let Some(s) = self.bots.get_mut(id).and_then(|b| b.project_settings.as_mut()) else { return };
+        let before = s.state;
+        s.state = if on { Answer::On } else { Answer::Off };
         let mut args = json!({"botId": id, "on": on});
         if let Some(via) = via {
             args["via"] = via.into();
         }
-        self.call("setProjectSettings", args, After::Nothing);
+        self.call("setProjectSettings", args, After::ProjectSettings { bot: id.to_owned(), before });
+    }
+
+    /// `setProjectSettings` answered: failed, the host kept the answer before, so it shows again (an offer open
+    /// again) with the error.
+    pub(super) fn project_settings_answered(&mut self, id: &str, before: Answer, r: Result<Value, String>) {
+        let Err(error) = r else { return };
+        if let Some(s) = self.bots.get_mut(id).and_then(|b| b.project_settings.as_mut()) {
+            s.state = before;
+        }
+        self.flash(&error);
     }
 }
 
@@ -264,5 +275,30 @@ mod tests {
         assert!(app.overlays.is_empty(), "n didn't open a new bot");
         app.on_key(KeyEvent::from(KeyCode::Char('n')));
         assert!(!app.overlays.is_empty(), "without an open offer n is a new bot again");
+    }
+
+    #[tokio::test]
+    async fn a_failed_answer_shows_the_offer_again() {
+        let mut app = super::super::test_app();
+        app.bots.insert("b".into(), bot("ask"));
+        app.selected = Some("b".into());
+        app.chat_page = true;
+        app.entries.entry("b".into()).or_default().insert(1, offer(1, "/code/app", None));
+        app.answer_project_offer(true);
+        assert!(app.open_project_offer().is_none(), "shown answered at once");
+        app.on_msg(super::super::Msg::Reply(
+            After::ProjectSettings { bot: "b".into(), before: Answer::Ask },
+            Err("unknown bot".into()),
+        ));
+        assert_eq!(app.bots["b"].project_settings.as_ref().map(|s| s.state), Some(Answer::Ask));
+        assert_eq!(app.open_project_offer().map(|e| e.id.as_str()), Some("n1"), "its keys back");
+
+        app.toggle_project_settings("b");
+        assert_eq!(app.bots["b"].project_settings.as_ref().map(|s| s.state), Some(Answer::On));
+        app.on_msg(super::super::Msg::Reply(
+            After::ProjectSettings { bot: "b".into(), before: Answer::Ask },
+            Ok(Value::Null),
+        ));
+        assert_eq!(app.bots["b"].project_settings.as_ref().map(|s| s.state), Some(Answer::On), "kept once it's done");
     }
 }

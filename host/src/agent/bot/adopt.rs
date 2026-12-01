@@ -62,6 +62,8 @@ impl Actor {
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
+        // Its login profile isn't removed under it while it runs, as when this host starts one.
+        conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
     }
@@ -152,6 +154,7 @@ impl Actor {
             turn,
             session: session.clone(),
             backend: self.cfg.backend.clone(),
+            profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
             command: conn.command.clone(),
             init: conn.init.clone(),
             tools: self.tools.clone(),

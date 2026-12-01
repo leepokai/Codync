@@ -794,8 +794,14 @@ export class BotStore extends BotSync {
     this.threadSendReceipts.delete(nonce)
     const saved = res?.entries.find((e) => e.kind === 'user' && e.botId === entry.botId && e.id === entry.id &&
       e.seq === entry.seq && e.data?.clientNonce === nonce && !e.data.removed)
-    if (saved) this.confirmThreadSend(local.botId, nonce, saved)
-    else this.markThreadSendFailed(local)
+    if (saved) {
+      if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
+        this.keepUnstreamedSend(saved, local, stream, botId)
+      }
+      this.confirmThreadSend(local.botId, nonce, saved)
+    } else {
+      this.markThreadSendFailed(local)
+    }
   }
 
   private confirmThreadSend(threadId: string, nonce: string, entry: Entry) {

@@ -650,11 +650,13 @@ for (const acknowledgedBy of ['send reply', 'history first']) {
   })
 }
 
-test('a late thread receipt is confirmed when a normal reconnect can read the saved row', { timeout: 5000 }, async (t) => {
+test('a thread receipt confirmed after reconnect retains files until its event is replayed', { timeout: 5000 }, async (t) => {
   const reads: DeferredCall<{ entries: Entry[] }>[] = []
   const sends: DeferredCall<{ entry: Entry }>[] = []
-  const { store, connect, drop, update } = storeWithStream(t, async (method, params) => {
+  const uploads: Record<string, unknown>[] = []
+  const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
     const body = params as Record<string, unknown>
+    if (method === 'upload') uploads.push(body)
     if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
     if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
     return hostHello
@@ -664,7 +666,7 @@ test('a late thread receipt is confirmed when a normal reconnect can read the sa
   await connect(130, 1)
   update('a', 128, 'idle')
   t.after(store.watchThread(threadId))
-  store.sendToThread(thread, threadId, reportText, { nonce: reportNonce })
+  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
   await nextTurn()
   const [local] = store.threadEntriesOf(threadId)
   assert.ok(local)
@@ -684,6 +686,22 @@ test('a late thread receipt is confirmed when a normal reconnect can read the sa
   await nextTurn()
   assert.deepEqual(store.threadEntriesOf(threadId), [entry])
   assert.equal(sends.length, 1)
+
+  await connect(129, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 128, 130, 0])
+  send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+  update('a', 128, 'idle')
+  const [recovered] = store.threadEntriesOf(threadId)
+  assert.deepEqual(recovered, { ...local, data: { ...local.data, status: 'failed' } })
+
+  store.resendToThread(thread, recovered!)
+  await nextTurn()
+  assert.equal(uploads.length, 2)
+  assert.equal(sends.length, 2)
+  const uploadId = uploads[1]?.uploadId
+  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
 })
 
 test('a second zero-cursor fetch discards the first partial replay', { timeout: 5000 }, async (t) => {

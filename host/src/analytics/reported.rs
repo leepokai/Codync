@@ -212,7 +212,7 @@ pub enum Reported {
         on: bool,
     },
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it (`user` | `bot`)
-    /// and whether *Show bot threads' status* was on. `bot` with it off is the bug fixed in 2.x (always 0).
+    /// and whether *Show bot threads' status* was on. `bot` with it off is the folded-heading bug fixed in 2.56.2 (always 0).
     ThreadsHeadingMark {
         source: ThreadSource,
         bot_status: bool,

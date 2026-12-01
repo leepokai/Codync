@@ -103,7 +103,7 @@ async fn a_follow_up_is_refused_in_a_room_and_taken_in_the_bots_own_chat() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The room would see neither the line nor the later turn: the member is told why, to say so there.
+    // The room would see neither the line nor the later turn: the member's reply thread there has no follow_up.
     host.send(&room, "FOLLOW_UP_HERE[Check CI]").await;
     host.wait_event("member", "follow_up_refused", "only in your own chat").await;
     assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"], json!([]));
@@ -126,7 +126,7 @@ async fn a_follow_up_cut_off_by_a_restart_is_resumed_as_a_follow_up() {
     host.restart().await;
     // Told it is still its follow-up, so a look that found nothing passes without a word or an alert.
     host.wait_event("cutoff", "resume_prompt", "still the follow-up you set for yourself").await;
-    std::fs::write(host.home.join("cutoff/release-look"), "").unwrap();
+    std::fs::write(common::folder(&host.home, "cutoff").join("release-look"), "").unwrap();
     host.wait_event("cutoff", "finished", "BLOCK[look] the build").await;
     // What it set after the restart continues its chain (3, then 4): a restart doesn't reset the limit on a watch.
     let next = host.call("routines", json!({"botId":bot})).await["followUps"].clone();

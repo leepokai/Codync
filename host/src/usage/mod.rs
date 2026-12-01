@@ -1,45 +1,21 @@
-//! Subscription usage, read on the host.
+//! Subscription usage: which agents' plan limits this computer reads, when, and what the apps get.
 //!
-//! Claude: `claude -p /usage`, the status line, and the ACP rate-limit event.
-//! Codex: the CLI's live account rate limits. The other agents Codync runs are
-//! read the same way when they can report locally: `omp usage`, `amp usage`,
-//! `hermes usage`, `auggie account status`, `kilo profile`, `kiro-cli /usage`, a `kimi`
-//! screen, Antigravity's ACP `/usage` command or its IDE's language server, Copilot's
-//! headless server, Grok's ACP billing extension, OpenCode's database, Vibe's session logs,
-//! and the `JetBrains` IDE quota file. Which of them get read and shown: [`services`].
-//! Failures: [`reading`].
-//!
-//! Cursor's saved CLI or app login reads the dashboard service's weekly unified
-//! allowance, or the website's usage summary for legacy monthly plans. These are
-//! the only provider requests, and the token is never logged.
+//! Each agent's reader is in the agent crate (`codync_agent::usage`): its CLI's own report, its server's account API,
+//! or its files here (Cursor's saved login reads Cursor's own service, the only provider request). The host adds
+//! Claude's status line and the ACP rate-limit event ([`claude`]), chooses which agents are read and shown
+//! ([`services`]), lands each reading on its login, and reports failures ([`reading`]).
 
-mod acp_read;
-mod amp;
-mod antigravity;
-mod auggie;
 mod claude;
-mod codex;
-mod command;
-mod copilot;
-mod cursor;
-mod grok;
-mod hermes;
-mod junie;
-mod kilo;
-mod kimi;
-mod kiro;
-mod omp;
-mod opencode;
 mod reading;
 mod services;
-mod vibe;
 
 pub use claude::{ingest_claude_rate_limit, ingest_statusline};
-pub(crate) use command::strip_ansi;
+pub use codync_agent::usage::Window;
 pub use services::{bots_changed, login_profiles_changed, set_order, set_shown};
 
 use crate::LockExt;
 use crate::hub::Hub;
+use codync_agent::usage::{self, Outcome};
 use futures::future::BoxFuture;
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde::Serialize;
@@ -50,18 +26,38 @@ use std::time::Duration;
 const POLL_EVERY: Duration = Duration::from_mins(5);
 /// How long a forced refresh holds up whoever asked. A slower reader lands through `usage` events.
 const REFRESH_WAIT: Duration = Duration::from_mins(1);
-/// Usage of a plan above which background work (dreaming, the lead's check-ins) waits.
-const HEADROOM_PERCENT: f64 = 75.0;
+/// Usage of a plan above which background work (dreaming, the lead's check-ins) waits, and a bot that slows down near
+/// its limit runs one thread at a time.
+pub(crate) const HEADROOM_PERCENT: f64 = 75.0;
+/// While the agent's checks fail (offline, the API unreachable), a reading older than this says nothing about now.
+/// Checks that succeed keep their reading however old: a reader that reads seldom (Copilot's, every 30 minutes)
+/// or only on a turn (Claude's status line) still knows, and a window that reset since no longer counts.
+const STALE_AFTER_MS: i64 = 30 * 60 * 1000;
 
 /// Usage of the plan `cfg`'s agent runs on (its login profile's, or the default login's) above
-/// [`HEADROOM_PERCENT`] in any window. A note (today's tokens, a dollar balance) is not a plan window.
+/// [`HEADROOM_PERCENT`] in any window. A note (today's tokens, a dollar balance) is not a plan window. Not knowing is
+/// not near: no reading, one older than [`STALE_AFTER_MS`] while checks fail, or a window that has reset since.
 pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
     let profile = crate::agent::login_profiles::of_bot(&hub.store, &cfg.backend, cfg);
-    hub.usage.locked().windows(&cfg.backend, profile).is_some_and(over_headroom)
+    let model = cfg.model.as_deref().unwrap_or_default();
+    let usage = hub.usage.locked();
+    let windows = usage.plan(&cfg.backend, profile).map(|(windows, checked)| (for_model(windows, model), checked));
+    windows.is_some_and(|(windows, checked)| over_headroom(&windows, checked, crate::store::now_ms()))
 }
 
-fn over_headroom(windows: &[Window]) -> bool {
-    windows.iter().any(|w| w.text.is_none() && w.percent > HEADROOM_PERCENT)
+/// The windows that hold back `model`: a model's own weekly window (Claude's `seven_day_opus`, `seven_day_sonnet`,
+/// `seven_day_fable`) only for that model, so a full Opus week doesn't slow a bot on Sonnet. A bot on its agent's
+/// default model can't tell which one it runs on: not knowing is not near.
+fn for_model(windows: &[Window], model: &str) -> Vec<Window> {
+    let model = model.to_ascii_lowercase();
+    let applies = |w: &&Window| w.id.strip_prefix("seven_day_").is_none_or(|family| model.contains(family));
+    windows.iter().filter(applies).cloned().collect()
+}
+
+fn over_headroom(windows: &[Window], checked: Checked, now: i64) -> bool {
+    let stale = checked.updated_at == 0 || (checked.failed_at.is_some() && now - checked.updated_at >= STALE_AFTER_MS);
+    let counts = |w: &&Window| w.text.is_none() && w.resets_at.is_none_or(|at| at > now);
+    !stale && windows.iter().filter(counts).any(|w| w.percent > HEADROOM_PERCENT)
 }
 
 /// Everything the apps show about limits (wire shape of the `usage` event).
@@ -152,35 +148,6 @@ impl Checked {
     }
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Window {
-    pub id: String,
-    pub label: String,
-    /// Share of the cap already used, 0–100. Zero when [`Self::text`] is set.
-    pub percent: f64,
-    /// Epoch milliseconds, when known.
-    pub resets_at: Option<i64>,
-    /// Human text when only that is known ("Sep 26 at 12pm (Asia/Taipei)").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resets_text: Option<String>,
-    /// A reading that isn't a share of a cap ("$4.20", "1.2M tokens", "Unlimited").
-    /// Clients show this instead of the percent, and it never counts as the tightest limit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-}
-
-impl Window {
-    fn new(id: impl Into<String>, label: impl Into<String>, percent: f64, resets_at: Option<i64>) -> Self {
-        Self { id: id.into(), label: label.into(), percent, resets_at, resets_text: None, text: None }
-    }
-
-    /// A row with no bar: today's tokens, an uncapped balance, an unlimited plan.
-    fn note(id: impl Into<String>, label: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { text: Some(text.into()), ..Self::new(id, label, 0.0, None) }
-    }
-}
-
 impl Usage {
     /// What the apps get: without the readings of the agents the user doesn't show.
     pub fn visible(&self) -> Self {
@@ -194,11 +161,18 @@ impl Usage {
 
     /// The windows of `backend`'s login: `profile`'s, or the default one's.
     pub fn windows(&self, backend: &str, profile: Option<&str>) -> Option<&[Window]> {
-        let id = crate::agent::backends::agent_id(backend);
+        self.plan(backend, profile).map(|(windows, _)| windows)
+    }
+
+    /// [`Self::windows`], with when they were read.
+    fn plan(&self, backend: &str, profile: Option<&str>) -> Option<(&[Window], Checked)> {
+        let id = codync_agent::backends::agent_id(backend);
         let provider = self.providers.iter().find(|p| p.id == id)?;
         match profile {
-            None => Some(&provider.windows),
-            Some(profile) => provider.login_profiles.iter().find(|l| l.id == profile).map(|l| l.windows.as_slice()),
+            None => Some((&provider.windows, provider.checked)),
+            Some(profile) => {
+                provider.login_profiles.iter().find(|l| l.id == profile).map(|l| (l.windows.as_slice(), l.checked))
+            }
         }
     }
 
@@ -224,7 +198,7 @@ impl Usage {
     fn provider(&mut self, reader: &Reader, source: &'static str) -> &mut Provider {
         let at = self.providers.iter().position(|p| p.id == reader.id).unwrap_or_else(|| {
             let unread =
-                Provider { checked: Checked::default(), ..Provider::new(reader.id, reader.name, source, Vec::new()) };
+                Provider { checked: Checked::default(), ..Provider::new(reader.id, reader.name(), source, Vec::new()) };
             self.providers.push(unread);
             self.providers.len() - 1
         });
@@ -342,18 +316,18 @@ async fn readers(hub: &Arc<Hub>, pick: fn(&Hub) -> Vec<&'static Reader>) -> Vec<
 /// Each reading lands as it comes in: a slow agent doesn't hold back the others. A reader that can read a login
 /// profile reads each one listed under its agent, beside the default login.
 async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
-    if crate::agent::backends::agent_checks_off() {
+    if codync_agent::backends::agent_checks_off() {
         return;
     }
     let mut readings: FuturesUnordered<BoxFuture<'_, ()>> = FuturesUnordered::new();
     for reader in readers {
         readings.push(Box::pin(async move {
             let reading = match (reader.read)(hub).await {
-                reading::Outcome::Read(windows) => Reading::All(windows),
+                Outcome::Read(windows) => Reading::All(windows),
                 // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
-                reading::Outcome::Skipped => return,
-                reading::Outcome::Failed if reading::busy(reader.id) => return,
-                reading::Outcome::Failed => Reading::Unknown,
+                Outcome::Skipped => return,
+                Outcome::Failed if usage::busy(reader.id) => return,
+                Outcome::Failed => Reading::Unknown,
             };
             hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
         }));
@@ -394,29 +368,6 @@ async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<W
             None
         }
     }
-}
-
-fn iso_ms(text: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(text).ok().map(|at| at.timestamp_millis())
-}
-
-/// A window id made from its label.
-fn slug(label: &str) -> String {
-    label.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
-}
-
-pub(super) fn finite_i64(n: f64) -> Option<i64> {
-    if !n.is_finite() {
-        return None;
-    }
-    let rounded = n.round();
-    #[allow(clippy::cast_precision_loss)]
-    let (min, max) = (i64::MIN as f64, i64::MAX as f64);
-    if !(min..=max).contains(&rounded) {
-        return None;
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    Some(rounded as i64)
 }
 
 #[cfg(test)]
@@ -561,22 +512,13 @@ mod tests {
     }
 
     #[test]
-    fn a_note_is_not_serialized_as_a_missing_percent() {
-        let window = Window::note("cost", "Cost today", "$1.50");
-        let value = serde_json::to_value(&window).unwrap();
-        assert_eq!(value["text"], "$1.50");
-        assert_eq!(value["percent"], 0.0);
-        assert!(value.get("resetsText").is_none());
-    }
-
-    #[test]
     fn the_apps_get_only_what_the_user_shows() {
         let window = Window::new("weekly", "Weekly", 10.0, None);
         let provider = |id| Provider { windows: vec![window.clone()], ..Provider::new(id, id, "test", Vec::new()) };
         let usage = Usage {
             providers: vec![provider("claude"), provider("cursor"), provider("codex")],
             services: vec![
-                Service { id: "claude", name: "Claude", registry: None, shown: true },
+                Service { id: "claude", name: "Claude Code", registry: None, shown: true },
                 Service { id: "cursor", name: "Cursor", registry: None, shown: false },
             ],
         };
@@ -599,8 +541,36 @@ mod tests {
 
     #[test]
     fn a_note_does_not_count_as_the_plan_running_out() {
+        let now = crate::store::now_ms();
+        let checked = Checked { updated_at: now, failed_at: None };
         let note = Window { percent: 99.0, ..Window::note("cost", "Cost today", "$9") };
-        assert!(!over_headroom(&[note]));
-        assert!(over_headroom(&[Window::new("five_hour", "5-hour", 80.0, None)]));
+        assert!(!over_headroom(&[note], checked, now));
+        assert!(over_headroom(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, now));
+    }
+
+    #[test]
+    fn not_knowing_the_usage_is_not_near_the_limit() {
+        let now = crate::store::now_ms();
+        let high = [Window::new("five_hour", "5-hour", 90.0, Some(now + 3_600_000))];
+        let read = |ago: i64, failed: bool| Checked { updated_at: now - ago, failed_at: failed.then_some(now) };
+        assert!(over_headroom(&high, read(60_000, false), now), "a fresh reading counts");
+        assert!(over_headroom(&high, read(60_000, true), now), "one failed check keeps a fresh reading");
+        // Checks failing for an hour (the API unreachable): what was read then says nothing about now.
+        assert!(!over_headroom(&high, read(STALE_AFTER_MS + 1, true), now));
+        // A reader that reads seldom (Copilot's, every 30 minutes) or on a turn only: its last reading still holds.
+        assert!(over_headroom(&high, read(31 * 60 * 1000, false), now), "an old reading no check contradicts");
+        assert!(!over_headroom(&high, Checked::default(), now), "never read");
+        let reset = [Window::new("five_hour", "5-hour", 90.0, Some(now - 1))];
+        assert!(!over_headroom(&reset, read(60_000, false), now), "a window that has reset since is empty again");
+    }
+
+    #[test]
+    fn a_models_own_weekly_window_holds_back_only_that_model() {
+        let windows =
+            [Window::new("seven_day", "Weekly", 20.0, None), Window::new("seven_day_opus", "Opus", 95.0, None)];
+        let ids = |model| for_model(&windows, model).into_iter().map(|w| w.id).collect::<Vec<_>>();
+        assert_eq!(ids("claude-opus-5-5"), ["seven_day", "seven_day_opus"]);
+        assert_eq!(ids("sonnet"), ["seven_day"]);
+        assert_eq!(ids(""), ["seven_day"], "the default model: not known to be Opus");
     }
 }

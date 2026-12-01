@@ -2,16 +2,20 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// A computer's heading above its bots: badge, name and connection. Tap folds its bots away;
-/// touch and hold, then drag, moves the computer (on this device).
+/// A computer's heading above its bots: badge, name and connection, and while folded the highest dot of its bots'
+/// chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
 struct ComputerSection: View {
     let store: BotStore
     let empty: Bool
     let collapsed: Bool
+    /// Its bots' highest dot: shown only while they're folded away, as a folded section's.
+    let dot: NotificationDot?
     let toggle: () -> Void
     let move: (ComputerID, Int) -> Void
     /// This computer's own Extensions; nil while it can't be reached.
     let extensions: (() -> Void)?
+    /// This computer's workflows; nil while it is offline or the host has no workflows.
+    let workflows: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -30,7 +34,7 @@ struct ComputerSection: View {
         .padding(.horizontal, -8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityLabel("\(store.hostName), \(store.statusText)")
+        .accessibilityLabel([store.hostName, L10n.tr(store.statusText), shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
         .accessibilityHint("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device.")
         .accessibilityAction(named: collapsed ? "Expand" : "Collapse", toggle)
@@ -38,9 +42,12 @@ struct ComputerSection: View {
         .accessibilityActions {
             Button(L10n.tr("Move up")) { move(store.computer.id, -1) }
             Button(L10n.tr("Move down")) { move(store.computer.id, 1) }
+            if let workflows { Button(L10n.tr("Workflows"), action: workflows) }
             if let extensions { Button(L10n.tr("Extensions"), action: extensions) }
         }
     }
+
+    private var shownDot: NotificationDot? { collapsed ? dot : nil }
 
     private var heading: some View {
         HStack(spacing: 4) {
@@ -59,14 +66,34 @@ struct ComputerSection: View {
             if store.connection == .online {
                 RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
             }
-            Image(systemName: "chevron.down")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.tertiary)
-                .rotationEffect(.degrees(collapsed ? -90 : 0))
-                // A finger-sized target: the heading's tap folds, and this spot is where it's aimed.
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
-                .accessibilityHidden(true)
+            if let shownDot {
+                NotificationDotView(shownDot).padding(.leading, 4).transition(.opacity)
+            }
+            // A button of its own, not only the heading's tap: beside the Workflows button, a plain tap gesture loses
+            // to that button's touch area, which reaches past its frame, so a tap on the chevron's right half opened Workflows.
+            Button(action: toggle) {
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.tertiary)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHidden(true)
+            if let workflows {
+                Button(action: workflows) {
+                    Image("workflow")
+                        .resizable()
+                        .frame(width: 17, height: 17)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 44, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L10n.tr("Workflows"))
+                .help(L10n.tr("Workflows"))
+            }
             if let extensions {
                 // After the chevron, as on the desktop; the glyph is light like it, the target finger-sized.
                 Button(action: extensions) {

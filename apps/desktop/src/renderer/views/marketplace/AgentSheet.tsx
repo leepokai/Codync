@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { AgentIcon, agentTint } from '../../components/AgentIcon'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
@@ -15,7 +15,11 @@ import { ErrorText, Field, OptionRow, ScreenHeader, SlideStack, WebLink, filled 
 import { LoginProfileKeys } from './LoginProfileKeys'
 import { CheckAgain, LoginProfiles } from './LoginProfiles'
 import { AgentBrings } from './AgentBrings'
+import { AgentSource } from './AgentSource'
 import { SetupTerminalView } from './SetupTerminal'
+import { InstallSheet } from './InstallSheet'
+import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
+import { OpenExtensions } from '../NavRail'
 
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
@@ -56,12 +60,16 @@ export function NodeNotice({ onAdd }: { onAdd: () => void }) {
 /** `recheck`: opened from a chat's sign-in request, whose agent refused a turn, so the agent is
  *  asked again however signed in it looked. `signInProfile`: the request is for that login profile,
  *  so its sign-in (an account) or its key form (an API key) opens, not a check of the computer's own login. */
-export function AgentSheet({ initial, recheck = false, signInProfile }: { initial: Backend; recheck?: boolean; signInProfile?: string | null }) {
+export function AgentSheet({ initial, recheck = false, signInProfile, showInstall = false }: { initial: Backend; recheck?: boolean; signInProfile?: string | null; showInstall?: boolean }) {
   const store = useStore()
+  const tr = useTr()
+  const openExtensions = useContext(OpenExtensions)
   const asked = signInProfile ? initial.loginProfiles?.find((p) => p.id === signInProfile) : undefined
   const [route, setRoute] = useState<SetupRoute | null>(
     asked?.kind === 'apiKey' ? { kind: 'profileKeys', loginProfile: asked.id }
       : asked && initial.loginProfileSignIn !== 'browser' ? { kind: 'terminal', method: null, loginProfile: asked.id }
+      // Opened from an install's row or notice: its progress, not the overview.
+      : showInstall ? { kind: initial.node === 'missing' && !setupFor(store.agentSetups, initial.id, 'install') ? 'node' : 'install' }
       : null,
   )
   const [auth, setAuth] = useState<AgentAuth | null>(null)
@@ -80,6 +88,8 @@ export function AgentSheet({ initial, recheck = false, signInProfile }: { initia
   // check can download it, so only Set up starts one.
   const setUp = installed || backend.signedIn != null || auth !== null
   const host = store.hostName
+  const installing = setupFor(store.agentSetups, backend.id, 'install')
+  const addingNode = setupFor(store.agentSetups, backend.id, 'node')
 
   const check = async () => {
     const client = store.client
@@ -131,16 +141,17 @@ export function AgentSheet({ initial, recheck = false, signInProfile }: { initia
   useEffect(() => {
     const last = lastRoute.current
     if (route === null && last?.kind === 'terminal' && last.loginProfile) void checkProfile(last.loginProfile)
-    // A login profile's key form shows what it saved itself.
-    else if (route === null && last && last.kind !== 'profileKeys') void check()
+    // A login profile's key form shows what it saved itself; an install still running has changed nothing yet (its
+    // end reads the agents again).
+    else if (route === null && last && last.kind !== 'profileKeys' && !(last.kind === 'install' && isLive(installing)) && !(last.kind === 'node' && isLive(addingNode))) void check()
     lastRoute.current = route
   }, [route])
 
   const back = () => setRoute(null)
   const routed = route === null ? null
-    : route.kind === 'install' ? <SetupTerminalView backend={backend} step="install" back={back} />
-    : route.kind === 'node' ? <SetupTerminalView backend={backend} step="node" back={back} />
-    : route.kind === 'terminal' ? <SetupTerminalView backend={backend} step="login" method={route.method} loginProfile={route.loginProfile} back={back} />
+    : route.kind === 'install' ? <InstallSheet backend={backend} step="install" back={back} />
+    : route.kind === 'node' ? <InstallSheet backend={backend} step="node" back={back} />
+    : route.kind === 'terminal' ? <SetupTerminalView backend={backend} method={route.method} loginProfile={route.loginProfile} back={back} />
     : route.kind === 'profileKeys' ? <LoginProfileKeys backend={backend} loginProfile={route.loginProfile} back={back} />
     : <AgentKeysForm backend={backend} method={route.method} saved={auth?.savedEnv ?? []} back={back} done={setAuth} />
 
@@ -209,24 +220,25 @@ export function AgentSheet({ initial, recheck = false, signInProfile }: { initia
             <SetupStepRow
               number={1}
               title="Install"
-              detail={installed ? `Installed on ${host}.` : backend.canInstall ? `Runs the official installer on ${host}.` : backend.installHint}
+              detail={installed ? `Installed on ${host}.` : setupStatus(installing) ?? (backend.canInstall ? `Runs the official installer on ${host}.` : backend.installHint)}
               done={installed}
-              action={installed || !backend.canInstall ? null : { label: 'Install', run: () => setRoute({ kind: 'install' }) }}
+              action={installed || !backend.canInstall ? null : { label: isLive(installing) ? 'Show' : installing?.state === 'failed' ? 'Details' : 'Install', run: () => setRoute({ kind: 'install' }) }}
             />
           </CardSection>
         ) : null}
+        <AgentSource backendId={backend.id} installed={installed} />
         {backend.node ? (
           <CardSection>
             <SetupStepRow
               number={curated ? 2 : 1}
               title="Node.js"
-              detail={nodeMissing ? `${backend.name} runs on Node.js. Codync adds its own copy.` : `Added on ${host}.`}
+              detail={!nodeMissing ? `Added on ${host}.` : (isLive(addingNode) ? setupStatus(addingNode) : null) ?? `${backend.name} runs on Node.js. Codync adds its own copy.`}
               done={!nodeMissing}
-              action={nodeMissing ? { label: 'Add', run: () => setRoute({ kind: 'node' }) } : null}
+              action={nodeMissing ? { label: isLive(addingNode) ? 'Show' : 'Add', run: () => setRoute({ kind: 'node' }) } : null}
             />
           </CardSection>
         ) : null}
-        {backend.loginProfiles ? (
+        {backend.loginProfiles && asked ? (
           <LoginProfiles
             backend={backend}
             own={{ status: statusText, checking, check: () => void check() }}
@@ -250,7 +262,19 @@ export function AgentSheet({ initial, recheck = false, signInProfile }: { initia
             {options}
           </CardSection>
         )}
-        <AgentBrings backendId={backend.id} />
+        {backend.loginProfiles && !asked && openExtensions ? (
+          <CardSection footer="Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.">
+            <OptionRow
+              icon="person.2"
+              title={tr('Login profiles')}
+              detail={fill(tr('{count} besides the default one'), { count: String(backend.loginProfiles.length) })}
+              onClick={() => openExtensions(store.computer.id, { section: 'logins', agent: backend.id })}
+              trailing={<Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />}
+            />
+          </CardSection>
+        ) : null}
+        {/* An agent with login profiles shows what it brings under its default login, on Login profiles. */}
+        {backend.loginProfiles ? null : <AgentBrings backendId={backend.id} />}
         {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
       </CardForm>
     </SheetPage>

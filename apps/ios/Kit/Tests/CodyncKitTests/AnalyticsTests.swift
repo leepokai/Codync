@@ -79,6 +79,12 @@ import Testing
         == #"{"action":"copy_image","error":"unavailable","from":"viewer","outcome":"failed"}"#)
     #expect(try json(.imagePreviewAction(.copyImage, from: .viewer, outcome: .failed(.clipboard)))
         == #"{"action":"copy_image","error":"clipboard","from":"viewer","outcome":"failed"}"#)
+    #expect(try json(.composerFilesPasted(.field, files: 1)) == #"{"files":1,"from":"field","outcome":"attached"}"#)
+    #expect(try json(.composerFilesPasted(.menu, files: 0, failure: .unreadable))
+        == #"{"error":"unreadable","files":0,"from":"menu","outcome":"failed"}"#)
+    #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
+        == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
+    #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
     #expect(try json(.imagePreviewOpened) == "{}")
     #expect(AnalyticsEvent.imagePreviewOpened.name == "image_preview_opened")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
@@ -175,6 +181,23 @@ import Testing
     let unknown = CrashReports.properties(callStack: Data("{}".utf8), exceptionType: 99, signal: nil, appVersion: "1")
     let encoded = String(decoding: try JSONEncoder().encode(unknown), as: UTF8.self)
     #expect(encoded.contains(#""type":"Crash""#) && encoded.contains(#""frames":[]"#) && unknown["$debug_images"] == nil)
+    // A crash without frames says why, in the payload's key names only.
+    #expect(unknown["stack_problem"] == .string("no callStacks"))
+    #expect(p["stack_problem"] == nil)
+    let broken = CrashReports.stack(Data(#"{"callStacks":[{"callStackRootFrames":[{"subFrames":"secret"}]}]}"#.utf8))
+    #expect(broken.frames.isEmpty)
+    #expect(broken.problem == "unreadable: callStacks.0.callStackRootFrames.0.subFrames: type mismatch")
+    // An attributed thread with no frames falls back to one that has them, and says so.
+    let empty = CrashReports.stack(Data(#"{"callStacks":[{"threadAttributed":true,"callStackRootFrames":[]},{"callStackRootFrames":[\#(frame("Codync", 7))]}]}"#.utf8))
+    #expect(empty.frames.count == 1)
+    #expect(empty.problem == "attributed thread has no frames")
+    let none = CrashReports.stack(Data(#"{"callStacks":[{"threadAttributed":true}]}"#.utf8))
+    #expect(none.frames.isEmpty && none.problem == "no frames")
+    // An address written as a float still counts.
+    let float = CrashReports.stack(Data(#"{"callStacks":[{"callStackRootFrames":[{"binaryName":"Codync","address":4370464775.0,"offsetIntoBinaryTextSegment":7.0}]}]}"#.utf8))
+    #expect(float.frames == [.object(["platform": .string("apple"), "function": .string("Codync + 7"), "module": .string("Codync"),
+                                      "in_app": .bool(true), "instruction_addr": .string("0x104800007"), "image_addr": .string("0x104800000")])])
+    #expect(float.problem == nil)
 
     // A runaway stack keeps the 200 frames nearest the crash, all in one binary.
     var deep = frame("Codync", 0)

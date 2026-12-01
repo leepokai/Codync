@@ -68,6 +68,7 @@ jobs:
           HOST=$(python3 -c 'import tomllib; print(tomllib.load(open("../../host/Cargo.toml", "rb"))["package"]["version"])')
           test "$APP" = "$HOST" || { echo "apps/desktop ($APP) and host ($HOST) versions must match"; exit 1; }
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm run build
 

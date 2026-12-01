@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
 import com.codync.android.core.FastModeState
 import com.codync.android.core.GroupFastMode
@@ -13,10 +14,13 @@ import com.codync.android.core.runningAgent
  * commands ([agent]: the agent that lists it, whose logo marks the row).
  */
 internal data class SlashCommand(val name: String, val icon: String, val title: String, val detail: String, val warning: Boolean,
-    val skill: String? = null, val agent: String? = null) {
+    val skill: String? = null, val agent: String? = null, val side: Boolean = false) {
     /** Picking it fills in `/<name> ` rather than running it. */
-    val fills: Boolean get() = skill != null || agent != null
+    val fills: Boolean get() = skill != null || agent != null || side
 }
+
+/** The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's. */
+private const val SIDE_HOST = "2.55.0"
 
 /**
  * The composer's `/` commands, listed while the draft is just `/partial`, the same in a group (iOS `SlashCommands`): Fast mode
@@ -30,13 +34,13 @@ internal object SlashCommands {
 
     /**
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
-     * agent's own commands whose name holds it. `members` are a group's bots.
+     * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's.
      */
-    fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList()): List<SlashCommand> {
+    fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null): List<SlashCommand> {
         val group = bot.kind == "group"
         val owners = if (group) members else listOf(bot)
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, false, it.id) }
-        val codync = (builtIn(bot, members) + own).filter { query.isEmpty() || it.name.contains(query, true) || it.title.contains(query, true) }
+        val codync = (builtIn(bot, members, hostVersion) + own).filter { query.isEmpty() || it.name.contains(query, true) || it.title.contains(query, true) }
         val agent = if (group) emptyList() else bot.agentCommands.map {
             SlashCommand(it.name, "", it.name, it.description.ifEmpty { it.hint.orEmpty() }, false, agent = bot.runningAgent)
         }
@@ -52,21 +56,24 @@ internal object SlashCommands {
         }
 
     /** A draft that is just a built-in command (`/fast`): sending it runs the command. */
-    fun builtIn(bot: Bot, draft: String, members: List<Bot> = emptyList()): SlashCommand? =
-        query(draft.trim())?.let { name -> builtIn(bot, members).firstOrNull { it.name == name } }
+    fun builtIn(bot: Bot, draft: String, members: List<Bot> = emptyList(), hostVersion: String? = null): SlashCommand? =
+        query(draft.trim())?.let { name -> builtIn(bot, members, hostVersion).firstOrNull { it.name == name } }
 
-    /** Fast mode, while the bot (or a member of the group) shows it. */
-    private fun builtIn(bot: Bot, members: List<Bot>): List<SlashCommand> {
-        val (detail, state) = if (bot.kind == "group") {
+    /** Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question. */
+    private fun builtIn(bot: Bot, members: List<Bot>, hostVersion: String?): List<SlashCommand> {
+        if (bot.kind == "group") {
             val group = GroupFastMode(members)
-            if (group.members.isEmpty()) return emptyList()
-            group.detail to group.state
-        } else {
-            if (!bot.fastModeShown) return emptyList()
-            bot.fastModeDetail to bot.fastModeState
+            return if (group.members.isEmpty()) emptyList() else listOf(fast(group.detail, group.state))
         }
-        return listOf(SlashCommand("fast", "bolt", "Fast mode", detail, state == FastModeState.Refused))
+        val fast = if (bot.fastModeShown) listOf(fast(bot.fastModeDetail, bot.fastModeState)) else emptyList()
+        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
+        if (hostVersion != null && AppVersion.isBelow(hostVersion, SIDE_HOST)) return fast
+        return fast + SlashCommand("side", "questionmark.circle", "Side question",
+            "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)", false, side = true)
     }
+
+    private fun fast(detail: String, state: FastModeState) =
+        SlashCommand("fast", "bolt", "Fast mode", detail, state == FastModeState.Refused)
 }
 
 /**

@@ -2,8 +2,9 @@
 //! mid-turn, the fallback carries the same turn on with what it did, the bot goes back on request with a catch-up (a
 //! recap when its session is gone), a new session carries nothing over, and a chain that's used up says so.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;
@@ -555,4 +556,347 @@ async fn a_turn_pi_ended_in_an_error_says_so() {
     host.call("send", json!({"botId": bot, "text": "Fix the login tests", "clientNonce": "n-470"})).await;
     let notice = wait_for(&host, &bot, "error notice", |e| e["data"]["style"] == "error").await;
     assert!(notice["data"]["text"].as_str().unwrap().contains("upstream busy"), "{notice}");
+}
+
+#[tokio::test]
+async fn a_switch_the_user_makes_carries_the_conversation_and_says_so() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    host.call("updateBot", json!({"id": bot, "backend": "codex", "command": agent("standin")})).await;
+    let line = wait_for(&host, &bot, "pending line", manual).await;
+    assert_eq!(line["data"]["agentSwitch"]["state"], "pending", "{line}");
+    assert_eq!(line["data"]["text"], "Context handoff pending: Custom command → Codex");
+
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "standin");
+    assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+    let done = wait_for(&host, &bot, "handed-off line", |e| state(e, "handedOff")).await;
+    assert_eq!(done["id"], line["id"], "the same line moves on");
+    assert_eq!(done["data"]["text"], "Context handed off: Custom command → Codex");
+    assert!(done["data"]["agentSwitch"]["carried"].as_str().is_some_and(|c| c.contains("Fix the login tests")));
+
+    // Switched back, then a new session: nothing is carried, and the line says so.
+    host.call("updateBot", json!({"id": bot, "backend": "custom", "command": agent("primary")})).await;
+    let back = wait_for(&host, &bot, "second line", |e| manual(e) && e["id"] != line["id"]).await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.reply(&bot, "Fresh start").await;
+    let last = last_prompt(&host, &bot, "primary");
+    assert!(!last.contains("<handoff>") && !last.contains("Fix the login tests"), "{last}");
+    let dropped = wait_for(&host, &bot, "dropped line", |e| e["id"] == back["id"] && state(e, "switched")).await;
+    assert_eq!(dropped["data"]["text"], "Switched: Codex → Custom command");
+}
+
+#[tokio::test]
+async fn a_switch_the_user_makes_outlives_a_second_switch_and_a_host_restart() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    host.call("updateBot", json!({"id": bot, "backend": "codex", "command": agent("standin")})).await;
+    let line = wait_for(&host, &bot, "pending line", manual).await;
+    // Only the model: the same login, so nothing more is said, and the recap stays owed.
+    host.call("updateBot", json!({"id": bot, "model": "bigger"})).await;
+    host.call("updateBot", json!({"id": bot, "model": null})).await;
+    // Back before the next message: the same line names the login it just left.
+    host.call("updateBot", json!({"id": bot, "backend": "custom", "command": agent("primary")})).await;
+    let moved =
+        wait_for(&host, &bot, "moved line", |e| e["data"]["text"] == "Context handoff pending: Codex → Custom command")
+            .await;
+    assert_eq!(moved["id"], line["id"], "one line per handoff");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(history["entries"].as_array().unwrap().iter().filter(|e| manual(e)).count(), 1, "{history}");
+
+    host.restart(|_| {}).await;
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+    let done = wait_for(&host, &bot, "handed-off line", |e| state(e, "handedOff")).await;
+    assert_eq!(done["id"], line["id"]);
+}
+
+#[tokio::test]
+async fn a_command_right_after_the_users_switch_leaves_the_recap_for_the_next_message() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    std::fs::write(host.workspace(&bot).join("standin.commands"), "").unwrap();
+    host.reply(&bot, "Fix the login tests").await;
+
+    host.call("updateBot", json!({"id": bot, "backend": "codex", "command": agent("standin")})).await;
+    wait_for(&host, &bot, "pending line", manual).await;
+    host.reply(&bot, "/review the login tests").await;
+    assert_eq!(last_prompt(&host, &bot, "standin"), "/review the login tests", "the command goes as typed");
+    let line = wait_for(&host, &bot, "line", manual).await;
+    assert_eq!(line["data"]["agentSwitch"]["state"], "pending", "{line}");
+    host.reply(&bot, "Thanks").await;
+    let last = last_prompt(&host, &bot, "standin");
+    assert!(last.contains("<handoff>") && last.contains("Fix the login tests"), "{last}");
+    wait_for(&host, &bot, "handed-off line", |e| state(e, "handedOff")).await;
+}
+
+#[tokio::test]
+async fn a_switch_of_model_carries_the_conversation_as_its_own_without_a_line() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    // The same login on another model: a new session, told the chat so far as its own.
+    host.call("updateBot", json!({"id": bot, "model": "bigger"})).await;
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(prompt.contains("<handoff>\nThis chat has been going on with you on another model"), "{prompt}");
+    assert!(prompt.contains("Fix the login tests") && !prompt.contains("another agent"), "{prompt}");
+    host.reply(&bot, "Thanks").await;
+    assert!(!last_prompt(&host, &bot, "primary").contains("<handoff>"), "carried once");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert!(!history["entries"].as_array().unwrap().iter().any(manual), "a model switch shows no line: {history}");
+
+    // A bot with no session yet has no conversation to carry.
+    let fresh = relay_bot(&host).await;
+    host.call("updateBot", json!({"id": fresh, "model": "bigger"})).await;
+    host.reply(&fresh, "Hello").await;
+    assert!(!last_prompt(&host, &fresh, "primary").contains("<handoff>"));
+}
+
+/// Another login of the same agent, on a Gemini CLI that is a shell script (Unix only).
+#[cfg(unix)]
+mod other_logins {
+    use super::*;
+
+    /// A host whose Gemini CLI is the relay fixture (`primary`): an agent whose logins share their sessions, run as itself
+    /// (a custom command has no login profiles).
+    async fn gemini_host() -> Host {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = std::env::temp_dir().join(format!("codync-gemini-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&bin).unwrap();
+        let gemini = bin.join("gemini");
+        std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).unwrap();
+        std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path =
+            std::env::join_paths([bin.as_path(), std::path::Path::new("/usr/bin"), std::path::Path::new("/bin")]);
+        Host::start_with(&[("PATH", path.unwrap().as_os_str())]).await
+    }
+
+    /// A bot on Gemini CLI, moved by the user to a login profile of it after one message.
+    async fn on_another_login(host: &Host) -> String {
+        let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        host.reply(&bot, "Fix the login tests").await;
+        let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
+        let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+        let saved = host.call("updateBot", json!({"id": bot, "loginProfile": profile})).await;
+        assert_eq!(saved["bot"]["loginProfile"], profile.as_str(), "{saved}");
+        bot
+    }
+
+    #[tokio::test]
+    async fn another_login_of_the_same_agent_carries_on_in_the_same_session() {
+        let host = gemini_host().await;
+        let bot = on_another_login(&host).await;
+        let line = wait_for(&host, &bot, "pending line", manual).await;
+
+        host.reply(&bot, "And the signup tests").await;
+        let log = host.log(&bot, "primary.jsonl");
+        let calls = |method: &str| log.iter().filter(|r| r["method"] == method).count();
+        assert_eq!((calls("session/new"), calls("session/load")), (1, 1), "the new login reopened the session");
+        let prompt = last_prompt(&host, &bot, "primary");
+        assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
+        let done = wait_for(&host, &bot, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
+        assert_eq!(done["data"]["agentSwitch"]["resumed"], true, "{done}");
+        assert!(
+            done["data"]["text"].as_str().unwrap().starts_with("Same session: Gemini CLI → Gemini CLI ("),
+            "{done}"
+        );
+    }
+
+    #[tokio::test]
+    async fn another_login_that_cant_reopen_the_session_hears_the_conversation() {
+        let host = gemini_host().await;
+        let bot = on_another_login(&host).await;
+        let line = wait_for(&host, &bot, "pending line", manual).await;
+        // The session doesn't open on the new login: it starts a new one, told the chat so far.
+        std::fs::write(host.workspace(&bot).join("primary.noload"), "").unwrap();
+
+        host.reply(&bot, "And the signup tests").await;
+        let prompt = last_prompt(&host, &bot, "primary");
+        assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+        let done = wait_for(&host, &bot, "handed-off line", |e| e["id"] == line["id"] && state(e, "handedOff")).await;
+        assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
+    }
+
+    /// A thread of a bot on Gemini CLI that worked in its own folder and is done, moved by the user to a login profile of
+    /// Gemini CLI (`setThreadModel`). The bot, its task and that folder.
+    async fn a_thread_on_another_login(host: &Host) -> (String, Value, PathBuf) {
+        let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        let folder = host.home.join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        let started =
+            host.call("startThread", json!({"botId": bot, "text": "Fix the login tests", "setup": {"cwd": folder}}));
+        let id = started.await["taskId"].clone();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let task = loop {
+            let work = bot_value(host, &bot).await["work"].clone();
+            if let Some(task) = work.as_array().unwrap().iter().find(|t| t["id"] == id && t["status"] == "done") {
+                break task.clone();
+            }
+            assert!(Instant::now() < deadline, "the thread never finished: {work}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
+        let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+        host.call("setLoginProfileKeys", json!({"loginProfile": profile, "vars": {"GEMINI_API_KEY": "key"}})).await;
+        let model = json!({"id": null, "options": {}});
+        let picked = json!({"botId": bot, "taskId": id, "model": model, "backend": "gemini", "loginProfile": profile});
+        let switched = host.call("setThreadModel", picked).await;
+        assert_eq!((&switched["agentChanged"], &switched["loginChanged"]), (&json!(false), &json!(true)), "{switched}");
+        (bot, task, folder)
+    }
+
+    /// The entry of `task`'s thread that `found` picks, within 30 s.
+    async fn in_thread(host: &Host, bot: &str, task: &Value, what: &str, found: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let entries = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
+            if let Some(e) = entries["entries"].as_array().unwrap().iter().rev().find(|e| found(e)) {
+                return e.clone();
+            }
+            assert!(Instant::now() < deadline, "no {what}: {entries}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The user writes `text` to `task`'s thread.
+    async fn tell(host: &Host, bot: &str, task: &Value, text: &str) {
+        let nonce = uuid::Uuid::new_v4().to_string();
+        host.call("send", json!({"botId": bot, "taskId": task["id"], "text": text, "clientNonce": nonce})).await;
+    }
+
+    /// The fixture agent's requests in `folder`, and the last prompt it got there once it has `prompts` of them.
+    async fn heard_in(folder: &std::path::Path, prompts: usize) -> (Vec<Value>, String) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let log = std::fs::read_to_string(folder.join("primary.jsonl")).unwrap_or_default();
+            let log: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+            let asked: Vec<&Value> = log.iter().filter(|r| r["method"] == "session/prompt").collect();
+            if asked.len() >= prompts {
+                let text = asked[prompts - 1]["params"]["prompt"][0]["text"].as_str().unwrap().to_owned();
+                return (log, text);
+            }
+            assert!(Instant::now() < deadline, "the agent got {} prompts", asked.len());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_thread_moved_to_another_login_of_its_agent_carries_on_in_its_session() {
+        let host = gemini_host().await;
+        let (bot, task, folder) = a_thread_on_another_login(&host).await;
+        let line = in_thread(&host, &bot, &task, "pending line", |e| state(e, "pending")).await;
+
+        tell(&host, &bot, &task, "And the signup tests").await;
+        let (log, prompt) = heard_in(&folder, 2).await;
+        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login reopened the session");
+        assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
+        let done =
+            in_thread(&host, &bot, &task, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
+        assert_eq!(done["data"]["agentSwitch"]["resumed"], true, "{done}");
+    }
+
+    #[tokio::test]
+    async fn a_thread_on_a_login_that_cant_reopen_its_session_picks_its_work_up_in_a_new_one() {
+        let host = gemini_host().await;
+        let (bot, task, folder) = a_thread_on_another_login(&host).await;
+        let line = in_thread(&host, &bot, &task, "pending line", |e| state(e, "pending")).await;
+        std::fs::write(folder.join("primary.noload"), "").unwrap();
+
+        tell(&host, &bot, &task, "And the signup tests").await;
+        let (log, prompt) = heard_in(&folder, 2).await;
+        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login tried the session");
+        // A new session: the thread picks its work up from what it was (`work::picked_up`), not as the same session.
+        assert!(prompt.contains("Fix the login tests") && prompt.contains("primary answered"), "{prompt}");
+        let ended = |e: &Value| e["id"] == line["id"] && (state(e, "handedOff") || state(e, "switched"));
+        let done = in_thread(&host, &bot, &task, "line no longer pending", ended).await;
+        assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
+        assert!(!done["data"]["text"].as_str().unwrap().starts_with("Same session"), "{done}");
+    }
+}
+
+/// The host moves `bot`, which works in a project, to its own folder (`hub::projects::migrate`, at a host start):
+/// its store is set back to before projects, and the host starts again.
+async fn moved_home(host: &mut Host, bot: &str) {
+    let project = host.home.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let old = "UPDATE bots SET config = json_set(config, '$.cwd', ?2, '$.projects', json('[]')) WHERE id = ?1";
+        db.execute(old, rusqlite::params![bot, project.to_string_lossy()]).unwrap();
+        db.execute("DELETE FROM kv WHERE k = 'projects.migrated'", []).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_move_to_its_own_folder_carries_the_conversation_once() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    // The agent starts again in its own folder, in a new session: the next message carries the chat.
+    moved_home(&mut host, &bot).await;
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+    assert!(prompt.contains("in another working folder") && !prompt.contains("another agent"), "{prompt}");
+    host.reply(&bot, "Thanks").await;
+    assert!(!last_prompt(&host, &bot, "primary").contains("<handoff>"), "carried once");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert!(!history["entries"].as_array().unwrap().iter().any(manual), "a move shows no switch line: {history}");
+}
+
+#[tokio::test]
+async fn a_switch_after_a_move_to_its_own_folder_says_so_and_names_the_agent_left() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    moved_home(&mut host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "backend": "codex", "command": agent("standin")})).await;
+    wait_for(&host, &bot, "pending line", manual).await;
+    host.reply(&bot, "And the signup tests").await;
+    let prompt = last_prompt(&host, &bot, "standin");
+    assert!(prompt.contains("<handoff>") && prompt.contains("Fix the login tests"), "{prompt}");
+    assert!(prompt.contains("another agent") && !prompt.contains("another working folder"), "{prompt}");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(history["entries"].as_array().unwrap().iter().filter(|e| manual(e)).count(), 1, "{history}");
+}
+
+#[tokio::test]
+async fn a_new_session_after_a_move_to_its_own_folder_carries_nothing() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Fix the login tests").await;
+
+    moved_home(&mut host, &bot).await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.reply(&bot, "Fresh start").await;
+    let prompt = last_prompt(&host, &bot, "primary");
+    assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "{prompt}");
+}
+
+async fn relay_bot(host: &Host) -> String {
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+}
+
+/// A line of a switch the user made.
+fn manual(e: &Value) -> bool {
+    e["data"]["agentSwitch"]["manual"] == true
+}
+
+/// A line of a switch the user made, in `state`.
+fn state(e: &Value, state: &str) -> bool {
+    manual(e) && e["data"]["agentSwitch"]["state"] == state
 }

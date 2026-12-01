@@ -19,7 +19,6 @@ fn test_cloud_key() -> String {
 /// Runs `codync-host serve` for `home` until it answers: the process and its base URL. A port
 /// picked here is only free for a moment; when something else takes it before the host binds, the
 /// host exits and this starts it again on another one.
-#[allow(dead_code, reason = "tests on `host::Host` start it through `serve_with`")]
 pub async fn serve(home: &Path) -> (Child, String) {
     serve_with(home, &[]).await
 }
@@ -44,6 +43,8 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_AGENT_CHECKS", "off")
             // And the computer's credential store: its key goes with `home`, so no test can leave one behind.
             .env("CODYNC_VAULT", "folder")
+            // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
+            .env("CODYNC_AGENT_SHIMS", "off")
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))
@@ -89,10 +90,13 @@ pub async fn ready(base: &str, home: &Path) -> Result<(), String> {
 
 /// Stops a test host the way launchd does (SIGTERM), so it shuts down its own
 /// children: a SIGKILL would orphan whatever it had running, such as a harness
-/// sign-in check (`cursor-agent status` then spins forever). Kills it after 5 s.
+/// sign-in check (`cursor-agent status` then spins forever). Kills it after 20 s, this
+/// test's own limit (launchd gives `HOST_EXIT`, 40 s): an agent's background program keeps the host
+/// waiting its whole 10 s exit grace.
 pub fn stop(child: &mut Child) {
-    let _ = Command::new("kill").arg(child.id().to_string()).status();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Where no `kill` delivers it (Windows), waiting would only delay the kill.
+    let signalled = Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
+    let deadline = Instant::now() + if signalled { Duration::from_secs(20) } else { Duration::ZERO };
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {
             return;
@@ -104,7 +108,6 @@ pub fn stop(child: &mut Child) {
 }
 
 /// Kills process `pid` at once.
-#[allow(dead_code, reason = "only tests that leave a process of their own use it")]
 pub fn kill(pid: &str) {
     let mut command = Command::new(if cfg!(windows) { "taskkill" } else { "kill" });
     if cfg!(windows) {
@@ -115,8 +118,12 @@ pub fn kill(pid: &str) {
     command.status().unwrap();
 }
 
+/// Whether process `pid` still runs.
+pub fn alive(pid: &str) -> bool {
+    Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
+}
+
 /// Waits until `done` holds, checking every 100 ms; fails naming `what` after `within`.
-#[allow(dead_code, reason = "only some tests wait this way")]
 pub async fn eventually(what: &str, within: Duration, mut done: impl AsyncFnMut() -> bool) {
     let deadline = Instant::now() + within;
     while !done().await {
@@ -131,7 +138,6 @@ pub fn python() -> &'static str {
 }
 
 /// Whether the test machine lacks Python, which a test of a Python fixture then skips.
-#[allow(dead_code, reason = "only the tests of Python fixtures check")]
 pub fn python_missing() -> bool {
     let missing = Command::new(python()).arg("--version").output().is_err();
     if missing {
@@ -158,7 +164,6 @@ pub fn fixture_command(fixture: &str, args: &str) -> String {
 }
 
 /// The command of a program that listens on `port` of this computer until it's stopped.
-#[allow(dead_code, reason = "only the tests of dev servers use it")]
 pub fn port_server(port: u16) -> String {
     fixture_command("port_server.py", &port.to_string())
 }
@@ -206,7 +211,6 @@ pub async fn snapshot(base: &str, token: &str) -> serde_json::Value {
 /// How many routine runs still hold a session in `home`'s store: the host keeps each as a
 /// `lane.session.<bot>@<bot>/routine-<run>` row (`store::model::run_session_key`) and forgets
 /// it when the run ends.
-#[allow(dead_code, reason = "only the routine tests wait for runs")]
 pub fn routine_sessions(home: &Path) -> i64 {
     rusqlite::Connection::open(home.join("codync.db"))
         .and_then(|db| {
@@ -215,8 +219,16 @@ pub fn routine_sessions(home: &Path) -> i64 {
         .expect("read the host's store")
 }
 
+/// Bot `name`'s own folder in `home`'s store: where its agent runs, and a fixture agent logs.
+pub fn folder(home: &Path, name: &str) -> std::path::PathBuf {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("read the host's store");
+    let sql =
+        "SELECT json_extract(config, '$.cwd') FROM bots WHERE json_extract(config, '$.name') = ?1 AND deleted = 0";
+    let cwd: String = db.query_row(sql, [name], |r| r.get(0)).expect("a bot of that name");
+    cwd.into()
+}
+
 /// Bot `id` in a [`snapshot`] (which also holds the lead bot every host makes).
-#[allow(dead_code, reason = "not every test binary looks bots up")]
 pub fn bot<'a>(sync: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
     sync["bots"].as_array().and_then(|bots| bots.iter().find(|b| b["id"] == id)).expect("the bot is in the snapshot")
 }

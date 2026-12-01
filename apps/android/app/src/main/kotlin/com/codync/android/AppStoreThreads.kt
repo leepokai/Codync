@@ -3,11 +3,18 @@ package com.codync.android
 import com.codync.android.core.*
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
-// A thread's own transcript, read and written to from its page ([WorkThreadView]). Its entries never enter a chat
+// A thread's own transcript, read and written to from its chat ([ThreadChat]). Its entries never enter a chat
 // (`AppState.entries`) nor the mirror: they are held per thread id while the thread is open.
 
 /**
@@ -24,8 +31,30 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     }
 }
 
-/** The thread's transcript closed: it is let go. */
-internal fun AppStore.closeThread(threadId: String) = mutableState.update { it.copy(threadEntries = it.threadEntries - threadId) }
+/** Asks the computer to look a shown thread's pull request up again (it keeps to once a minute): it comes in the bot's
+ *  `work[].pr` and in the answer, which an older thread (past `work`) shows. Null without an answer: offline, or a
+ *  computer from before pull requests, which doesn't know the call. */
+internal suspend fun AppStore.refreshThreadPr(botId: String, threadId: String): ShownPull? =
+    try { shownPull(hostCall("refreshThreadPr", body("botId" to botId, "threadId" to threadId), 60_000)) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
+
+/** One more thread chat holds [threadId]'s transcript (the same thread can show under its bot's details over it). */
+internal fun AppStore.watchThread(threadId: String) = threadViews.open(threadId)
+
+/** A thread chat of [threadId] closed: its transcript is let go once none holds it. */
+internal fun AppStore.closeThread(threadId: String) {
+    if (threadViews.close(threadId)) mutableState.update { it.copy(threadEntries = it.threadEntries - threadId) }
+}
+
+/** A thread chat of [threadId] came on screen: it is read while it stays, as a chat is, and its white or red dot goes
+ *  on every device. */
+internal fun AppStore.showThread(threadId: String) {
+    if (threadViews.show(threadId)) acknowledgeVisible(listOf(threadId))
+}
+
+/** A thread chat of [threadId] left the screen (its tab hid, or it closed): what comes now stays unread. */
+internal fun AppStore.hideThread(threadId: String) = threadViews.hide(threadId)
 
 internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.update { state ->
     val received = state.threadEntries.receivingThreads(events)
@@ -33,13 +62,17 @@ internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.u
 }
 
 /**
- * The user writes [text] to the thread of [botId]'s task [taskId]. It shows at once (`AppState.threadSends`), and one
- * the computer refuses (a task that takes no message, one that ended too long ago) stays with why, to send again or drop.
+ * The user writes [text] to the thread of [botId]'s task [taskId], with the files of its box's draft [draftKey], which
+ * leaves the draft. It shows at once (`AppState.threadSends`), and one the computer refuses (a task that takes no
+ * message, one that ended too long ago) stays with why, to send again or drop.
  */
-internal fun AppStore.sendToThread(botId: String, taskId: String, text: String) {
-    if (text.isBlank()) return
-    val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis())
+internal fun AppStore.sendToThread(botId: String, taskId: String, draftKey: String, text: String) {
+    val files = state.value.drafts[draftKey]?.files.orEmpty()
+    if (text.isBlank() && files.isEmpty()) return
+    val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis(), files = files)
     lastSentNonce = send.nonce
+    mutableState.update { it.copy(drafts = it.drafts - draftKey) }
+    persistDrafts()
     deliverToThread(taskId, send)
 }
 
@@ -48,9 +81,14 @@ internal fun AppStore.deliverToThread(taskId: String, send: PendingSend) {
     mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }
     contextScope.launch {
         try {
-            val reply = hostCall("send", body("botId" to send.botId, "taskId" to taskId, "text" to send.text, "clientNonce" to send.nonce), 30_000)
+            val connection = ready()
+            val ids = uploadFiles(connection, send, taskId)
+            // Hosts before 2.51.0 ([hostCallFor]): goes when MIN_HOST reaches 2.51.0.
+            val (method, body) = hostCallFor(state.value.hello?.text("version"), "send", send.body(ids, taskId))
+            val reply = connection.call(method, body, 30_000)
             val entry = Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
             mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(entry) }
+            withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed, error = error.message ?: "Couldn't send.")) }
@@ -59,7 +97,11 @@ internal fun AppStore.deliverToThread(taskId: String, send: PendingSend) {
 }
 
 /** A message to [taskId]'s thread that didn't go is dropped. */
-internal fun AppStore.discardThreadSend(taskId: String, nonce: String) = mutableState.update { it.withoutThreadSend(taskId, nonce) }
+internal fun AppStore.discardThreadSend(taskId: String, nonce: String) {
+    val files = state.value.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce }?.files.orEmpty()
+    mutableState.update { it.withoutThreadSend(taskId, nonce) }
+    if (files.isNotEmpty()) contextScope.launch(Dispatchers.IO) { files.forEach(attachments::discard) }
+}
 
 /** A message waiting in [taskId]'s thread goes now, as a chat's does ([steer]); the caller names the bot's task, never its thread. */
 internal fun AppStore.steerThread(botId: String, taskId: String, entry: Entry) =
@@ -86,3 +128,51 @@ internal fun AppState.receivingThreadEntry(entry: Entry): AppState {
     val held = threadEntries[entry.botId] ?: return this
     return copy(threadEntries = threadEntries + (entry.botId to mergeThreadEntries(held, listOf(entry))))
 }
+
+/**
+ * Reads the computer's next page of older threads (`olderThreads`): the newest first, then the ones before the oldest held.
+ * Nothing on a host without them, off the link, while a page loads or once none are left. A page that lands after the
+ * list was dropped (a new hello, another Delete old threads), or fails after it, is let go and the first page asked again.
+ */
+internal fun AppStore.loadOlderThreads() {
+    val now = state.value
+    if (threadKeepDays(now.hello) == null || now.actualConnection !is LinkState.Ready) return
+    val held = now.olderThreads
+    if (held?.more == false) return
+    action("olderThreads") {
+        mutableState.readOlderThreads(held?.before, now.olderThreadsGeneration) { before ->
+            hostQuery("olderThreads", buildJsonObject { before?.let { put("before", it) } })
+        }
+    }
+}
+
+/** [loadOlderThreads]'s pages from [from], asked under [asked], through [query] (the host's `olderThreads`). */
+internal suspend fun MutableStateFlow<AppState>.readOlderThreads(from: Long?, asked: Int, query: suspend (before: Long?) -> JsonElement) {
+    var before = from
+    var generation = asked
+    while (true) {
+        val reply = try { query(before) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { if (value.droppedOlderThreadsSince(generation)) null else throw error }
+        val next = reply?.let { page -> updateAndGet { it.takingOlderThreads(generation, OlderThreads.decode(page.jsonObject)) } } ?: value
+        // Dropped meanwhile (a new hello, another Delete old threads): the first page is asked again.
+        if (!next.droppedOlderThreadsSince(generation) || threadKeepDays(next.hello) == null) return
+        before = null
+        generation = next.olderThreadsGeneration
+    }
+}
+
+/** [page] after the older threads held, unless they were dropped since it was asked under [generation]. */
+internal fun AppState.takingOlderThreads(generation: Int, page: OlderThreads): AppState =
+    if (droppedOlderThreadsSince(generation)) this
+    else copy(olderThreads = (olderThreads ?: OlderThreads(more = true)) + page)
+
+/** Whether the older threads were dropped since a page was asked under [generation]: that page, or its failure, is let go. */
+internal fun AppState.droppedOlderThreadsSince(generation: Int): Boolean = olderThreadsGeneration != generation
+
+/** The older threads are read again from the start; a page on its way is let go. */
+internal fun AppState.droppingOlderThreads(): AppState = copy(olderThreads = null, olderThreadsGeneration = olderThreadsGeneration + 1)
+
+/** [bot] with its computer's older threads it doesn't hold among its `work`, as the Threads list and a thread's page show them. */
+internal fun AppState.withOlder(bot: Bot): Bot =
+    olderThreads?.of(bot.id)?.takeIf { it.isNotEmpty() }?.let { bot.copy(work = mergedWork(bot.work, it)) } ?: bot

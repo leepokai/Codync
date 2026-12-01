@@ -56,6 +56,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description:
           "Add Codync to ChatGPT, Claude or another assistant as a connector, so it can give your bots tasks and read their answers.",
       },
+      {
+        slug: "mcp-access",
+        title: "MCP access",
+        description:
+          "Let coding agents and other apps start threads, follow them and run routines over MCP, at a level you choose.",
+      },
     ],
   },
   {
@@ -71,6 +77,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         title: "Routines",
         description:
           "Have a bot do work on a schedule or when a webhook arrives: set it up in the routine editor or by asking the bot.",
+      },
+      {
+        slug: "workflows",
+        title: "Workflows",
+        description:
+          "Chain steps on your computer: a trigger, prompts, assistants, a condition, an approval and a result, on a canvas or a step list.",
       },
       {
         slug: "artifacts",

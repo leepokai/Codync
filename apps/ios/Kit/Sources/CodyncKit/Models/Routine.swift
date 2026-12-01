@@ -13,6 +13,18 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
     public var nextRunAt: Int64?
     public var timeoutSeconds: Int?
     public var lastError: String?
+    /// The folder its runs work in, each in a thread of its own; nil = the bot's folder.
+    public var folder: String?
+
+    /// A run's time limit when none is set (seconds).
+    public static let defaultTimeout = 3600
+
+    /// Its triggers are other than one schedule or one webhook (a one-off time, an interval, several), which the
+    /// phones' editor keeps as they are until replaced.
+    public var keepsOriginal: Bool { triggers.count != 1 || !["cron", "webhook"].contains(triggers[0].type) }
+
+    /// It runs when something is posted to its URL, so it has a webhook address and key.
+    public var hasWebhook: Bool { triggers.contains { $0.type == "webhook" || $0.type == "event" } }
 
     /// A timeout as typed, in words: whole hours, else whole minutes, else seconds; anything else as typed.
     public static func timeoutText(_ text: String, locale: Locale = .autoupdatingCurrent) -> String {
@@ -26,6 +38,15 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
             unit = .seconds
         }
         return Duration.seconds(seconds).formatted(.units(allowed: [unit], width: .wide).locale(locale))
+    }
+
+    /// The timeouts the phones offer (seconds), 1 minute to the host's 24-hour limit; a routine's own other
+    /// value (one typed on the desktop, or set by the bot) is kept among them, in order.
+    /// `saved` is the routine's stored timeout, so picking another one can be undone in the same editor.
+    public static func timeoutChoices(saved: Int?) -> [Int] {
+        let presets = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+        guard let saved, saved > 0, !presets.contains(saved) else { return presets }
+        return (presets + [saved]).sorted()
     }
 }
 
@@ -126,23 +147,5 @@ extension HostClient {
     public func routineWebhook(botId: String, id: String, rotate: Bool = false) async throws -> RoutineWebhook {
         struct Body: Encodable { let botId: String; let id: String; let rotate: Bool }
         return try await call("routineWebhook", Body(botId: botId, id: id, rotate: rotate))
-    }
-}
-
-extension HostClient {
-    public func saveRoutine(botId: String, id: String?, name: String, instruction: String,
-                            triggers: [RoutineTrigger], timeoutSeconds: Int) async throws -> Routine {
-        struct Body: Encodable {
-            let botId: String
-            let id: String?
-            let name: String
-            let instruction: String
-            let triggers: [RoutineTrigger]
-            let timeoutSeconds: Int
-        }
-        struct Response: Decodable { let routine: Routine }
-        let response: Response = try await call("saveRoutine", Body(botId: botId, id: id, name: name,
-            instruction: instruction, triggers: triggers, timeoutSeconds: timeoutSeconds))
-        return response.routine
     }
 }

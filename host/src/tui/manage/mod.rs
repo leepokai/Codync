@@ -2,8 +2,10 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-// Key handlers read best with k (key), m / l / f / a (the sheet), n (rows).
-#![allow(clippy::many_single_char_names)]
+#![expect(
+    clippy::many_single_char_names,
+    reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
+)]
 
 mod agent;
 mod all_work;
@@ -17,10 +19,13 @@ mod icons;
 mod library;
 mod login_keys;
 mod market;
+mod mcp_access;
 mod memory;
 mod network;
+mod network_assistants;
 mod network_rules;
 mod network_setup;
+mod older;
 mod pages;
 mod replies;
 mod routines;
@@ -29,6 +34,10 @@ mod skill;
 mod threads;
 mod when;
 mod work;
+mod workflow_edit;
+mod workflow_outline;
+mod workflow_sync;
+mod workflows;
 
 pub use all_work::{AllWork, AllWorkRow};
 pub use analytics::AnalyticsSheet;
@@ -38,16 +47,24 @@ pub use gear::{Gear, GearRow};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
+pub use mcp_access::{
+    DraftField as McpDraftField, GROUPS as MCP_GROUPS, McpReply, McpSheet, McpStep, RuleDraft,
+    days_left as mcp_days_left,
+};
 pub use memory::{MemoryMode, MemorySheet, Section};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
-pub use network_rules::{LEVELS, RuleField, RuleForm, level_detail, level_name};
+pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
+pub use older::OlderThreads;
 pub use pages::Page;
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
-pub use work::{CutIn, DetailRow, DetailSection, WorkAct, giving_way};
+pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
+pub(in crate::tui) use workflow_edit::{Lane, step_rows};
+pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
+pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
@@ -69,6 +86,8 @@ pub enum Reply {
     /// A note the bot's memory sheet has open.
     MemoryFile(String),
     Routines(String),
+    /// A page of a bot's older threads (`olderThreads`), for that request (`older::ask`).
+    OlderThreads(String, u64),
     /// `cancelFollowUp` for that bot: its row leaves the list once the host has dropped it.
     FollowUpCancelled(String),
     RoutineSaved,
@@ -99,8 +118,11 @@ pub enum Reply {
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
     Auth(String),
-    /// The setup terminal opened; for a login profile's sign-in, that login profile.
-    Setup(Option<String>),
+    /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
+    Setup {
+        login_profile: Option<String>,
+        install: bool,
+    },
     /// An agent's login profiles changed (`backends` comes with the answer), on its sheet.
     LoginProfiles(String),
     /// `addLoginProfile` for that agent: the new login profile signs in, or gets its keys, next.
@@ -110,16 +132,42 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
+    ThreadRenamed {
+        bot: String,
+        task: String,
+        title: String,
+    },
     /// `renameSection` from a Fields sheet: saved like `FieldsSaved`, and the fold follows the name.
     SectionRenamed {
         from: String,
         to: Option<String>,
     },
     SignIn,
-    Models(String),
+    Models(super::app::ModelKey),
     Downloaded,
     /// Something changed: every open sheet loads again.
     Changed,
+    /// A workflow sheet's command.
+    Workflow(WorkflowReply),
+}
+
+/// Which workflow command the reply belongs to.
+#[derive(Clone)]
+pub enum WorkflowReply {
+    List,
+    /// `id` empty: the workflow just created.
+    Open {
+        id: String,
+        edit: bool,
+    },
+    Refresh(String),
+    Runs(String),
+    Saved(String),
+    Started,
+    Run(String),
+    Deleted,
+    Versions(String),
 }
 
 /// A read-only conversation between `bot` and `peer`, scrolled from the bottom.
@@ -152,6 +200,8 @@ pub struct DetailsPage {
     pub runs: Vec<Value>,
     /// The follow-ups the bot set for itself that still wait.
     pub follow_ups: Vec<Value>,
+    /// The bot's threads that ended before its `work` carries them, listed under Recent.
+    pub older: Box<OlderThreads>,
     /// Over `rows`.
     pub cursor: usize,
 }
@@ -160,6 +210,7 @@ pub struct DetailsPage {
 pub enum RoutineField {
     Name,
     Instruction,
+    Folder,
     When,
 }
 
@@ -169,6 +220,8 @@ pub struct RoutineForm {
     pub name: Editor,
     pub instruction: Editor,
     pub when: Editor,
+    /// The full path its runs work in, empty for the bot's own folder; `None` on a host without `routineFolder`.
+    pub folder: Option<Editor>,
     /// What an edited routine runs on; kept when `when` stays empty.
     pub original: Value,
     pub original_text: String,
@@ -269,6 +322,11 @@ pub enum Submit {
         bot: String,
         artifact: String,
     },
+    /// A thread's new name (`renameWork`).
+    RenameThread {
+        bot: String,
+        task: String,
+    },
     /// A login profile's name, or empty for who it signs in; no `login_profile`: the agent's default one.
     RenameLoginProfile {
         backend: String,
@@ -321,6 +379,8 @@ pub struct Shell {
     pub backend: String,
     /// The login profile it signs in; `None`: the computer's own sign-in.
     pub login_profile: Option<String>,
+    /// An install (or Codync's Node.js), which runs on when this app leaves it, instead of a sign-in.
+    pub install: bool,
     pub exited: Option<i64>,
     /// Output not yet written to the screen.
     pub out: Vec<u8>,
@@ -409,17 +469,43 @@ impl App {
 
     // ---------- model picker ----------
 
-    /// Loads the models `backend` offers, once per run.
-    pub(super) fn want_models(&mut self, backend: &str) {
-        if !backend.is_empty() && !self.models.contains_key(backend) {
-            self.models.insert(backend.to_owned(), None);
-            self.sheet("agentModels", json!({"backend": backend}), Reply::Models(backend.to_owned()));
+    /// The key a model list is kept under; an empty login profile is the default login.
+    pub(in crate::tui) fn model_key(backend: &str, login_profile: Option<&str>) -> super::app::ModelKey {
+        (backend.to_owned(), login_profile.filter(|s| !s.is_empty()).map(str::to_owned))
+    }
+
+    /// The model list `backend` on `login_profile` offers: `Some(None)` while it loads.
+    pub(in crate::tui) fn models_for(
+        &self,
+        backend: &str,
+        login_profile: Option<&str>,
+    ) -> Option<&Option<Vec<super::app::AgentModel>>> {
+        self.models.get(&Self::model_key(backend, login_profile))
+    }
+
+    /// Whether that model list came with Fast mode.
+    pub(in crate::tui) fn has_fast_mode(&self, backend: &str, login_profile: Option<&str>) -> bool {
+        self.fast_mode.contains(&Self::model_key(backend, login_profile))
+    }
+
+    /// Loads the models `backend` (on `login_profile`, if any) offers, once per run.
+    pub(super) fn want_models(&mut self, backend: &str, login_profile: Option<&str>) {
+        let key = Self::model_key(backend, login_profile);
+        if !backend.is_empty() && !self.models.contains_key(&key) {
+            self.models.insert(key.clone(), None);
+            self.sheet("agentModels", json!({"backend": backend, "loginProfile": key.1}), Reply::Models(key));
         }
     }
 
     /// ←→ on the model field: "default", then each advertised model.
-    pub(super) fn cycle_model(&self, backend: &str, current: &str, d: isize) -> Option<String> {
-        let list = self.models.get(backend)?.as_ref()?;
+    pub(super) fn cycle_model(
+        &self,
+        backend: &str,
+        login_profile: Option<&str>,
+        current: &str,
+        d: isize,
+    ) -> Option<String> {
+        let list = self.models_for(backend, login_profile)?.as_ref()?;
         let mut ids = vec![String::new()];
         ids.extend(list.iter().filter(|m| !m.id.is_empty()).map(|m| m.id.clone()));
         let i = ids.iter().position(|x| x == current).unwrap_or(0);
@@ -427,8 +513,13 @@ impl App {
     }
 
     /// The settings (effort, fast…) `backend`'s `model` offers.
-    pub(crate) fn model_settings(&self, backend: &str, model: &str) -> &[super::app::ModelOption] {
-        let list = self.models.get(backend).and_then(Option::as_ref);
+    pub(crate) fn model_settings(
+        &self,
+        backend: &str,
+        login_profile: Option<&str>,
+        model: &str,
+    ) -> &[super::app::ModelOption] {
+        let list = self.models_for(backend, login_profile).and_then(Option::as_ref);
         list.and_then(|l| l.iter().find(|m| m.id == model)).map_or(&[], |m| &m.options)
     }
 }
@@ -436,5 +527,5 @@ impl App {
 /// Opens `url` in this computer's browser, when the host is this computer.
 pub(super) fn open_browser(url: &str, host: &str) -> bool {
     let local = ["//127.0.0.1", "//localhost", "//[::1]"].iter().any(|h| host.contains(h));
-    local && !url.is_empty() && crate::shell::open(std::ffi::OsStr::new(url))
+    local && !url.is_empty() && crate::service::open(std::ffi::OsStr::new(url))
 }

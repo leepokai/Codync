@@ -105,13 +105,19 @@ impl App {
                 let body = json!({"botId": bot, "artifactId": artifact, "title": values["title"]});
                 self.sheet("renameArtifact", body, Reply::FieldsSaved);
             }
+            Submit::RenameThread { bot, task } => {
+                let title = values.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let body = json!({"botId": bot, "taskId": task, "title": title});
+                let r = Reply::ThreadRenamed { bot: bot.clone(), task: task.clone(), title };
+                self.sheet("renameWork", body, r);
+            }
             Submit::RenameLoginProfile { backend, login_profile } => {
                 let name: String = values
                     .get("name")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .chars()
-                    .take(codync_accounts::LABEL_MAX)
+                    .take(codync_agent::accounts::LABEL_MAX)
                     .collect();
                 let mut body = json!({"backend": backend, "name": name});
                 if let Some(login_profile) = login_profile {

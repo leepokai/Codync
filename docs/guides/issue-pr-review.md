@@ -3,7 +3,7 @@
 Every issue and pull request someone else opens is reviewed this way before anything else is done with it (a
 pull request aimed at `main` is retargeted to `dev`). Our own changes go through the
 [after-change](clean-code.md#after-every-change-review-e2e-cleanup) workflow instead (this review runs it on the
-item's branch too), and release pull requests into `main` follow [GitHub releases](development.md#github-releases). In Claude Code, run the `review-issue-pr` workflow
+item's branch too), and release pull requests into `main` go through the `release-pr` workflow ([GitHub releases](development.md#github-releases)). In Claude Code, run the `review-issue-pr` workflow
 (`.claude/workflows/review-issue-pr.js`) from the main checkout:
 
 ```
@@ -14,10 +14,14 @@ Codex (or a person) follows the same steps by hand. Each item ends in one outcom
 pushes to a PR's branch, approves its fork CI runs, asks Greptile for a review and merges, but it posts no comment:
 it returns drafts, and the session reads them, checks each claim against the code, and then posts them.
 
-A contributor's PR must fill in the template's *Validation* section: every checklist item of the template kept and
-ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
+Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
+the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
-until it is; the maintainer's own PRs and bots are skipped. Items are counted, not matched word for word, so
+until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
+that hold them on purpose (`MEDIA_HOMES` in the script: screenshots go in the PR description, pasted or dragged, never
+committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
+tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
+ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
 script, and the pre-commit hook runs it when the script or the template changes. A ticked box is the author's claim, not proof: the review still
 checks it against the diff and our own end-to-end run.

@@ -36,9 +36,9 @@ public struct HostVersionLine: Equatable, Sendable {
     public var accessory: Accessory?
 
     /// `latest` is the latest release the computer found (nil while it doesn't know: then no verdict);
-    /// `cloud`: a Codync Cloud computer.
+    /// `cloud`: a Codync Cloud computer; `keepsWork`: its bots keep working through the update (`Hello.keepsWork`).
     public static func make(version: String, latest: String?, mismatch: VersionMismatch?, offer: HostUpdateOffer,
-                            host: String, os: String?, cloud: Bool = false) -> HostVersionLine {
+                            host: String, os: String?, cloud: Bool = false, keepsWork: Bool = false) -> HostVersionLine {
         let minimum: String? = if case let .updateHost(_, minimum) = mismatch { minimum } else { nil }
         let available = latest.flatMap { AppVersion.isBelow(version, $0) ? $0 : nil }
         let due = minimum.map { "\(host) needs Codync \($0) or newer." } ?? available.map { "Version \($0) is available." }
@@ -51,7 +51,8 @@ public struct HostVersionLine: Equatable, Sendable {
             return HostVersionLine(version: version, detail: [UpdateNeededText.notUpdated(last, host: host)], warns: true,
                                    accessory: .button("Try again"))
         case let (.available(nil), due?):
-            return HostVersionLine(version: version, detail: [due], warns: minimum != nil, accessory: .button("Update"))
+            let keeps = keepsWork ? ["Bots and threads won't be interrupted."] : []
+            return HostVersionLine(version: version, detail: [due] + keeps, warns: minimum != nil, accessory: .button("Update"))
         case let (.unavailable, due?):
             return HostVersionLine(version: version, detail: [due, UpdateNeededText.how(os: os, cloud: cloud)], warns: minimum != nil)
         }
@@ -63,7 +64,8 @@ extension BotStore {
     public func hostVersionLine(now: Date = .now) -> HostVersionLine? {
         guard let hello else { return nil }
         return .make(version: hello.version, latest: hello.latestVersion, mismatch: mismatch,
-                     offer: hostUpdateOffer(now: now), host: hostName, os: hello.os, cloud: cloudHosting != nil)
+                     offer: hostUpdateOffer(now: now), host: hostName, os: hello.os, cloud: cloudHosting != nil,
+                     keepsWork: hello.keepsWork == true)
     }
 
     /// When an update asked from here stops reading as under way; nil when none was asked.

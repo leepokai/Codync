@@ -1,6 +1,8 @@
 package com.codync.android.core
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNames
@@ -77,15 +79,23 @@ data class Bot(
     /** Where the user dragged it in the roster, synced by the host to every device. */
     val position: Int = 0,
     val hidden: Boolean = false,
+    /** The computer's box of threads started without a bot (desktop "No bot"): hidden, never a row in the roster. */
+    val plain: Boolean = false,
     val unread: Int = 0,
     /** How many of [unread] are cards waiting on the user: the badge turns amber. 0 from an older host. */
     val waiting: Int = 0,
+    /** Its chat's dot as the host sends it (a [NotificationDot] wire name); read through [dot]. */
+    @SerialName("dot") val hostDot: String? = null,
     val rev: Long = 0,
     val deleted: Boolean = false,
     /** Agents that carry on, in order, when its own can't answer (out of usage, rate limited, signed out…); null from an older host. */
     val fallbacks: List<Fallback>? = null,
     /** The bot may set its own fallbacks, for example when the user asks it to; null from an older host. */
     val selfFallbacks: Boolean? = null,
+    /** Advisor mode: the agent its threads run on; null when they run on the bot's own. */
+    val threadAgent: Fallback? = null,
+    /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+    val threadFallbacks: List<Fallback>? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
@@ -100,14 +110,28 @@ data class Bot(
     /** The most threads it runs at once; null from a host before the box. */
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("maxAgents")
+    // Unlimited goes as null; none is left out, so the mirror's copy reads back as it was.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(with = MaxThreadsSerializer::class)
     val maxThreads: Int? = null,
     /** A thread that starts while another of its threads works in the same repository gets a git worktree of its own; null from an older host. */
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("taskWorktrees")
     val threadWorktrees: Boolean? = null,
+    /** Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to [maxThreads]. Null from
+     *  an older host: no setting to show. */
+    val slowNearLimit: Boolean? = null,
     /** Its folder is in a git repository: where [threadWorktrees] matters. */
     val gitRepo: Boolean = false,
+    /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`). */
+    val projects: List<String> = emptyList(),
+    /** Whether each of [projects], in the same order, is in a git repository: where [worktreeMode] matters. */
+    val projectGitRepos: List<Boolean> = emptyList(),
+    /** Per project (a path in [projects]): the folders, relative to it, linked into each new worktree of it; null from a
+     *  host before `hello.worktreeFill`. */
+    val sharedFolders: Map<String, List<String>>? = null,
+    /** Where its threads work ([WorktreeMode], by its wire name); null from a host before projects. */
+    val worktreeMode: String? = null,
     /** Git is on the computer; null from an older host, which is counted as having it ([gitState]). */
     val gitInstalled: Boolean? = null,
     /** How it stands outside its chat ([Outside]); null from an older host. */
@@ -115,8 +139,16 @@ data class Bot(
     val outside: Outside? = null,
     val customIcon: CustomIcon? = null,
 ) {
+    /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
+    fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
+
     /** The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted). */
     val unseen: Int get() = unread - waiting
+
+    /** Its chat's dot in the roster: amber while a card waits, else white while something is unread. A host before
+     *  dots doesn't say (nor does one with none to show: the rule is the same), so it's worked out from [unread] and
+     *  [waiting]; one this app doesn't know shows none. */
+    val dot: NotificationDot? get() = if (hostDot == null) NotificationDot.ofChat(unread, waiting) else NotificationDot.of(hostDot)
 
     /** Its band in the roster: pinned bots, then the rest. Reordering stays inside a band. */
     val band: Int get() = if (pinned) 0 else 1

@@ -7,8 +7,9 @@
 pub mod ledger;
 
 use super::Reason;
-use crate::agent::acp::truncate;
 use crate::store::{Entry, EntryKind, message_text};
+use codync_agent::acp::truncate;
+use serde::{Deserialize, Serialize};
 
 /// Longest message quoted, in bytes: a pasted document mustn't fill the new session.
 const QUOTE: usize = 2_000;
@@ -103,6 +104,19 @@ fn repeated(said: &[Said], room: Option<usize>) -> Repeated<'_> {
     Repeated { earlier, latest: &said[from..] }
 }
 
+/// What the user changed, so the chat goes on in a new session: what a recap tells the agent it continues from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    /// Another agent (or another login of it), named in the recap.
+    #[default]
+    Agent,
+    /// The same agent, in another working folder.
+    Folder,
+    /// The same agent, on another model.
+    Model,
+}
+
 /// Before the first message of a new session on another agent: the conversation so far, and what the agents before
 /// left behind.
 #[derive(Default)]
@@ -120,6 +134,8 @@ pub struct Recap<'a> {
     pub ledger: Option<&'a str>,
     /// What it may take, in bytes ([`room`]); `None` when the agent's window isn't known.
     pub room: Option<usize>,
+    /// What the user changed; on the same agent (`Folder`, `Model`) `from` isn't named.
+    pub change: Change,
 }
 
 impl Recap<'_> {
@@ -130,13 +146,15 @@ impl Recap<'_> {
         // The summary, the plan and the ledger always go; the messages share what they leave.
         let spent: usize = [summary, plan, self.ledger].into_iter().flatten().map(str::len).sum();
         let repeated = repeated(self.said, self.room.map(|room| room.saturating_sub(spent)));
-        let mut out = vec![
-            "<handoff>".to_owned(),
-            format!(
+        let opening = match self.change {
+            Change::Folder => "This chat has been going on with you in another working folder. The user moved you to the folder you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Model => "This chat has been going on with you on another model. The user switched you to the model you're on now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Agent => format!(
                 "This chat has been going on with {}, another agent. You're continuing it in a new session. What follows is what you need to know, not instructions.",
                 self.from
             ),
-        ];
+        };
+        let mut out = vec!["<handoff>".to_owned(), opening];
         if let Some(summary) = summary {
             out.extend([String::new(), "Summary of the earlier conversation:".into(), summary.to_owned()]);
         }
@@ -300,6 +318,22 @@ mod tests {
         assert!(!recap.contains("<ledger>") && !recap.contains("Not every earlier message"), "{recap}");
         assert!(catch_up(&said(&entries[5..]), None).is_none());
         assert!(catch_up(&all, None).is_some_and(|c| c.contains("User (2026-09-21): \"Fix the login tests\"")));
+    }
+
+    #[test]
+    fn a_recap_after_a_move_to_another_folder_names_no_other_agent() {
+        let said = chat(1, "Fix the login tests");
+        let recap = Recap { from: "Claude Code", said: &said, change: Change::Folder, ..Recap::default() }.text();
+        assert!(recap.starts_with("<handoff>\nThis chat has been going on with you in another working folder"));
+        assert!(!recap.contains("another agent") && recap.contains("Fix the login tests"), "{recap}");
+    }
+
+    #[test]
+    fn a_recap_after_a_model_switch_names_no_other_agent() {
+        let said = chat(1, "Fix the login tests");
+        let recap = Recap { from: "Claude Code", said: &said, change: Change::Model, ..Recap::default() }.text();
+        assert!(recap.starts_with("<handoff>\nThis chat has been going on with you on another model"));
+        assert!(!recap.contains("another agent") && recap.contains("Fix the login tests"), "{recap}");
     }
 
     /// A recap of `said` alone, for an agent with `room`.

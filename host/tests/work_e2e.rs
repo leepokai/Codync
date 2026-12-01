@@ -1,13 +1,15 @@
 //! A bot's box against a real host and its `chat` MCP server, with a scripted ACP agent: the bot adds tasks, threads
-//! take them up to `maxThreads` (a fork of the chat's session, or from a brief), raise their approval cards in the
+//! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,6 +22,15 @@ async fn wait<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// Removes `folder` once nothing holds it: Windows refuses while the run's agent still has it open (#603).
+async fn remove(folder: &Path) {
+    wait("the folder to go", async || {
+        let _ = std::fs::remove_dir_all(folder);
+        (!folder.exists()).then_some(())
+    })
+    .await;
 }
 
 async fn history(host: &Host, bot: &str) -> Vec<Value> {
@@ -82,9 +93,15 @@ fn task_prompts(host: &Host, bot: &str, title: &str) -> Vec<Value> {
     task_prompts_in(&host.workspace(bot), title)
 }
 
+/// The servers the session `prompt` went to was given, by name.
+fn servers_of(host: &Host, bot: &str, prompt: &Value) -> Vec<String> {
+    let started = host.log(bot, "servers.jsonl").into_iter().find(|s| s["session"] == prompt["session"]).unwrap();
+    started["servers"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect()
+}
+
 /// The prompts the threads working in `dir` got for `title`, oldest first.
 fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
-    let named = format!(": \"{title}\".");
+    let named = format!(" \"{title}\".");
     let of_title = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("[Task]") && t.contains(&named));
     logged(dir, "prompts.jsonl").into_iter().filter(of_title).collect()
 }
@@ -110,7 +127,53 @@ async fn no_thread_bot_reached(events: &mut tokio::sync::mpsc::UnboundedReceiver
 }
 
 #[tokio::test]
-async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
+async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_turn() {
+    // The watchdog looks every second here, not every five minutes.
+    let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Tail the log|LOOP HOLD:tail").await;
+
+    let looked = reply(&host, &bot, "Watchdog:").await;
+    assert_eq!(looked, "Watchdog: it has called \"Read the log\" 6 times in a row");
+    // It went on looking meanwhile: the bot is woken for a thread at most once an hour.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let woken: Vec<Value> = logged(&host.workspace(&bot), "prompts.jsonl")
+        .into_iter()
+        .filter(|p| p["text"].as_str().is_some_and(|t| t.contains("[Codync watchdog]")))
+        .collect();
+    assert_eq!(woken.len(), 1, "{woken:?}");
+    let task = task(&host, &bot, "Tail the log", "working").await;
+    assert!(woken[0]["text"].as_str().unwrap().contains(&format!("Task \"Tail the log\" ({})", id(&task))));
+
+    release(&host, &bot, "tail");
+    reply(&host, &bot, "Relayed: Report Tail the log").await;
+}
+
+#[tokio::test]
+async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
+    let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Tail PASS|LOOP HOLD:tail").await;
+    let replies = || async {
+        let entries = history(&host, &bot).await;
+        entries.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true).count()
+    };
+    let before = replies().await;
+
+    wait("the watchdog's turn", async || {
+        let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
+        prompts.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("[Codync watchdog]"))).then_some(())
+    })
+    .await;
+    wait("the chat to be idle", async || common::steer::idle(&host, &bot).await.then_some(())).await;
+    assert_eq!(replies().await, before, "(pass) says nothing");
+
+    release(&host, &bot, "tail");
+    reply(&host, &bot, "Relayed: Report Tail PASS").await;
+}
+
+#[tokio::test]
+async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "hello").await;
@@ -118,20 +181,24 @@ async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
 
     host.reply(&bot, "ADD Fix the login|Find why the redirect drops the path").await;
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert_eq!(relayed, "Relayed: Report Fix the login: forked; no chat", "its last message reached the chat's turn");
+    assert_eq!(relayed, "Relayed: Report Fix the login: briefed; no chat", "its last message reached the chat's turn");
 
-    // The fork was taken from the chat's session, by the thread's own agent process.
-    let forks = host.log(&bot, "forks.jsonl");
-    assert_eq!(forks.len(), 1);
+    // A new session of the thread's own, never a fork of the chat's, told the task and nothing of the chat.
+    assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0]);
     let prompts = host.log(&bot, "prompts.jsonl");
     let chat_session = prompts[0]["session"].as_str().unwrap();
-    assert_eq!(forks[0]["from"], chat_session);
     let thread_prompt = &task_prompts(&host, &bot, "Fix the login")[0];
-    assert_eq!(thread_prompt["session"], forks[0]["to"]);
+    assert_ne!(thread_prompt["session"], chat_session);
     let text = thread_prompt["text"].as_str().unwrap();
     assert!(text.contains("Find why the redirect drops the path"));
     assert!(text.contains("[The user's own words: «ADD Fix the login|Find why the redirect drops the path»]"));
-    assert!(!text.contains("<bot-profile>"), "a fork already holds the instructions");
+    assert!(text.contains("<bot-profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
+    assert!(!text.contains("Title: Mika") && !text.contains("add_task"), "nothing of the chat's: {text}");
+    assert_eq!(
+        servers_of(&host, &bot, thread_prompt),
+        ["connectors", "chat", "memory", "workflows"],
+        "nor its servers"
+    );
 
     // No client lists the thread as a bot or mixes its transcript into a chat.
     let snapshot = host.snapshot().await;
@@ -141,7 +208,7 @@ async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
 
     // The task stays in the box as done, with what its thread reported and the thread that had it.
     let done = task(&host, &bot, "Fix the login", "done").await;
-    assert_eq!(done["result"], "Report Fix the login: forked; no chat");
+    assert_eq!(done["result"], "Report Fix the login: briefed; no chat");
     assert!(done["wait"].is_null() && done["cutIn"] == false && done["endedAt"].is_i64(), "{done}");
     let threads = no_thread_bot_reached(&mut events).await;
     assert_eq!(
@@ -154,7 +221,6 @@ async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
     let details = host.call("threadEntries", json!({"botId": bot, "threadId": done["thread"]})).await;
     assert_eq!(details["thread"]["title"], "Fix the login");
     assert_eq!(details["thread"]["status"], "done");
-    assert_eq!(details["thread"]["start"], "fork");
     let finals: Vec<&str> = details["entries"]
         .as_array()
         .unwrap()
@@ -162,7 +228,7 @@ async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
         .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
         .filter_map(|e| e["data"]["text"].as_str())
         .collect();
-    assert_eq!(finals, ["Report Fix the login: forked; no chat"]);
+    assert_eq!(finals, ["Report Fix the login: briefed; no chat"]);
 
     host.reply(&bot, "STATUS").await;
     let status = reply(&host, &bot, "Status:").await;
@@ -173,17 +239,229 @@ async fn a_task_forks_the_chat_and_its_report_comes_back_as_a_turn() {
     assert_eq!(gone, "unknown thread", "a thread no task names goes with its transcript");
 }
 
+/// The thread's final messages, oldest first.
+#[cfg(unix)]
+async fn finals(host: &Host, bot: &str, thread: &Value) -> Vec<String> {
+    let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let entries = details["entries"].as_array().cloned().unwrap_or_default();
+    let finals = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    finals.map(|e| e["data"]["text"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// #634: a thread that ends its turn while something it started in the background still runs (a review, a CI run it
+/// watches) hasn't finished its task: its progress line isn't the report, and the work it waits on isn't cut off. The
+/// host asks it once to wait for that, and its next turn's end is the task's.
+#[cfg(unix)]
 #[tokio::test]
-async fn an_agent_that_cannot_fork_starts_the_task_from_the_chat_so_far() {
+async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not_over() {
     let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "no-fork").await;
-    host.reply(&bot, "hello").await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|DETACH:review").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let pid_file = host.workspace(&bot).join("detached.pid");
+    let pid = wait("the background command", async || std::fs::read_to_string(&pid_file).ok()).await;
+    let progress = "Report Review: briefed; no chat; started the review, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    // The box looks again as soon as the turn ends; give it time to.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    let alive = std::process::Command::new("/bin/kill").args(["-0", pid.trim()]).status().unwrap().success();
+    release(&host, &bot, "review");
+    assert_eq!(now["status"], "working", "its background work still runs, so the task isn't over: {now}");
+    assert_ne!(now["result"], progress, "a progress line isn't its report");
+    assert!(alive, "the work it waits on isn't cut off with its agent");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: it finished, all green", "its report came once the work had: {done}");
+    assert!(host.workspace(&bot).join("detached-done").exists());
+    let asked = host.log(&bot, "prompts.jsonl").into_iter().filter(|p| {
+        p["text"].as_str().unwrap_or_default().contains("[Codync: you ended your turn while a command started")
+    });
+    assert_eq!(asked.count(), 1, "asked once to wait");
+}
+
+/// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
+/// holds its task between turns without a word to the thread: it shows on the task, the agent stays, and the turn the
+/// agent begins by itself once that work ends is the thread's, whose last message is the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_reports() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the workflow, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    release(&host, &bot, "review");
+    assert_eq!(now["status"], "working", "the workflow still runs: {now}");
+    assert_eq!(now["activity"], "Review: diff", "what it does now is the workflow's: {now}");
+    let background = &now["background"][0];
+    assert_eq!((&background["kind"], &background["name"]), (&json!("workflow"), &json!("after-change")), "{now}");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the workflow passed", "the agent's own turn reported: {done}");
+    assert!(done.get("background").is_none(), "{done}");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let to_thread = prompts.iter().filter(|p| p["session"] != prompts[0]["session"]).count();
+    assert_eq!(to_thread, 1, "the thread was told nothing more than its task: {prompts:?}");
+    let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let merged = details["entries"].as_array().into_iter().flatten().any(|e| e["data"]["title"] == "git merge");
+    assert!(merged, "what the agent did by itself is the thread's: {details}");
+    let asked: Vec<bool> = host.log(&bot, "initialize.jsonl").iter().map(|i| i["asyncTasks"] == true).collect();
+    assert!(asked.contains(&true) && asked.contains(&false), "a thread asks, the chat doesn't: {asked:?}");
+}
+
+/// The agent hears nothing of a stop of its background work, so no turn of its own follows: the task that waited on
+/// the last of it asks its thread for the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stopped_workflow_has_its_thread_asked_for_the_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review STOP").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
+    release(&host, &bot, "review");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report after the stop", "{done}");
+}
+
+/// A turn the agent begins by itself just as the thread's turn ends is part of it: the task ends once both have, with
+/// the agent's own turn's last message as the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_turn_the_agent_begins_as_its_threads_turn_ends_joins_it() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review JOIN").await;
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
+}
+
+/// A turn the agent joins to its thread's turn and that fails fails the task, though that turn itself ended well.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_joined_turn_that_fails_fails_its_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review JOIN TURNFAILS").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "its agent failed: its agent's turn failed", "{failed}");
+}
+
+/// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
+/// message is the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_its_agent_leaves_listening_doesnt_hold_its_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .unwrap();
+    host.reply(&bot, &format!("ADD Serve|SERVE:{port}")).await;
+    let done = task(&host, &bot, "Serve", "done").await;
+    assert_eq!(done["result"], "Report Serve: briefed; no chat; the dev server runs", "{done}");
+}
+
+/// While its task waits on a workflow its agent reports, the bot's `work_status` names it; a Stop ends it with its
+/// agent, and an agent that dies meanwhile fails the task.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_waiting_on_its_agents_workflow_stops_or_fails_with_its_agent() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let agent_of = |title: &str| task_prompts(&host, &bot, title)[0]["pid"].to_string();
+    let waits = async |title: &str| {
+        let thread = task(&host, &bot, title, "working").await["thread"].clone();
+        wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
+    };
+
+    host.reply(&bot, "ADD One|WORKFLOW:one").await;
+    waits("One").await;
+    host.reply(&bot, "STATUS").await;
+    let status = reply(&host, &bot, "Status:").await;
+    assert!(status.contains(r#""inBackground":["after-change"]"#), "{status}");
+    let one = task(&host, &bot, "One", "working").await;
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&one)})).await;
+    let agent = agent_of("One");
+    common::eventually("its agent to stop", Duration::from_secs(10), async || !common::alive(&agent)).await;
+    let stopped = task(&host, &bot, "One", "stopped").await;
+    assert!(stopped.get("background").is_none() && stopped["result"].is_null(), "{stopped}");
+
+    host.reply(&bot, "ADD Two|WORKFLOW:two").await;
+    waits("Two").await;
+    common::kill(&agent_of("Two"));
+    let failed = task(&host, &bot, "Two", "failed").await;
+    assert_eq!(failed["result"], "its agent stopped while its background work still ran", "{failed}");
+}
+
+/// #634: a thread that ends its turn again while its background work still runs, after it was asked to wait, has
+/// stopped early: its task fails saying what still ran, never done with a progress line.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_that_ends_again_while_its_background_work_runs_stopped_early() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|DETACH:review AGAIN").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    release(&host, &bot, "review");
+    let why = "it ended its turn while a command started in the background still ran. Its last message:\n\n\
+               Still waiting for it";
+    assert_eq!(failed["result"], why, "what it said stays with why: {failed}");
+}
+
+/// #634: a message the user wrote to the thread while its turn ran takes the next turn first, with the work it left
+/// running still its task's: that turn's end asks it to wait, once, and the task ends with the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_still_waits_for_it() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|DETACH:review HOLD:slow").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let sent = tell(&host, &bot, &working, "also the tests").await;
+    assert_eq!(sent["queued"], true, "{sent}");
+    release(&host, &bot, "slow");
+    let asked = "[Codync: you ended your turn while a command started";
+    let prompts = wait("the host to ask it to wait", async || {
+        let prompts = host.log(&bot, "prompts.jsonl");
+        prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
+    })
+    .await;
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    release(&host, &bot, "review");
+    assert_eq!(now["status"], "working", "{now}");
+    let at = |what: &str| prompts.iter().position(|p| p["text"].as_str().unwrap_or_default().contains(what)).unwrap();
+    assert!(at("in this task's thread") < at(asked), "the user's message first: {prompts:?}");
+    let pid = |what: &str| &prompts[at(what)]["pid"];
+    assert!(pid("[Task]") == pid(asked) && pid("in this task's thread") == pid(asked), "one agent: {prompts:?}");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: it finished, all green", "{done}");
+    let asked =
+        host.log(&bot, "prompts.jsonl").into_iter().filter(|p| p["text"].as_str().unwrap_or_default().contains(asked));
+    assert_eq!(asked.count(), 1, "asked once to wait");
+}
+
+#[tokio::test]
+async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "Remember the blue theme").await;
     host.reply(&bot, "ADD Update the docs|Rewrite the install steps").await;
-    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Update the docs: briefed; saw the chat");
-    assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0]);
+    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Update the docs: briefed; no chat");
     let text = task_prompts(&host, &bot, "Update the docs")[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("<bot-profile>"), "a new session gets the bot's instructions");
-    assert!(text.contains("hello"), "and what the chat said");
+    assert!(text.contains("<bot-profile>"), "a new session gets its instructions");
+    assert!(!text.contains("blue theme"), "but not what the chat said: {text}");
 }
 
 #[tokio::test]
@@ -208,19 +486,161 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
     for (method, tool) in [
         ("chatCall", "set_name"),
         ("chatCall", "steer_task"),
+        ("chatCall", "tell_thread"),
         ("chatCall", "work_status"),
+        ("chatCall", "recall_task"),
         ("teamCall", "message_bot"),
         ("routineCall", "follow_up"),
-        ("manageCall", "create_bot"),
     ] {
         let refused = host.refused(method, json!({"botId": waits["thread"], "name": tool, "arguments": {}})).await;
         assert!(refused.contains(&format!("{tool} isn't available in a thread")), "{method} {tool}: {refused}");
     }
+    // A thread manages the team only as its bot does, and this one doesn't.
+    let refused =
+        host.refused("manageCall", json!({"botId": waits["thread"], "name": "create_bot", "arguments": {}})).await;
+    assert!(refused.contains("may not manage the team"), "{refused}");
 
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let relayed = reply(&host, &bot, "Relayed:").await;
     assert!(relayed.contains("Refused: add_task isn't available in a thread"), "{relayed}");
     assert!(relayed.ends_with("approved"), "{relayed}");
+    // The chat's `chat` server lists `add_task`; the thread's leaves it out, and the host refused the call anyway.
+    let listed: Vec<bool> = host
+        .log(&bot, "listed.jsonl")
+        .iter()
+        .filter(|l| l["tool"] == "add_task")
+        .map(|l| l["listed"].as_bool().unwrap())
+        .collect();
+    assert_eq!(listed, [true, false]);
+}
+
+#[tokio::test]
+async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_both_report() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.reply(&bot, "ADD Asks|PERMISSION:asks").await;
+    task(&host, &bot, "Asks", "working").await;
+    host.reply(&bot, "ADD Next|HOLD:next").await;
+    task(&host, &bot, "Next", "waiting").await;
+
+    // Its card raised, the thread keeps its seat: the next task waits, so the user's answer never takes the bot past
+    // its ceiling.
+    release(&host, &bot, "asks");
+    let card = wait("the thread's card", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(task(&host, &bot, "Next", "waiting").await["wait"], json!({"kind": "next"}));
+    let seats: Vec<(Value, Value)> =
+        work(&host, &bot).await.iter().map(|i| (i["title"].clone(), i["seat"].clone())).collect();
+    assert_eq!(seats, [(json!("Asks"), json!(true)), (json!("Next"), json!(false))], "one seat, the asking thread's");
+
+    // Answered, it finishes; then the next takes the seat, and each task reports once.
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    task(&host, &bot, "Asks", "done").await;
+    task(&host, &bot, "Next", "working").await;
+    release(&host, &bot, "next");
+    task(&host, &bot, "Next", "done").await;
+    let reports = wait("both reports", async || {
+        let relayed = relayed(&host, &bot).await.join(" | ");
+        (relayed.matches("Report ").count() == 2).then_some(relayed)
+    })
+    .await;
+    assert!(reports.contains("Report Asks:") && reports.contains("Report Next:"), "{reports}");
+}
+
+/// The modes the agent of `bot`'s thread on `title` was switched to, with whether a turn was running then.
+fn thread_modes(host: &Host, bot: &str, title: &str) -> Vec<(String, bool)> {
+    let Some(session) = task_prompts(host, bot, title).first().map(|p| p["session"].clone()) else { return Vec::new() };
+    let switches = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["session"] == session);
+    switches.map(|m| (m["mode"].as_str().unwrap().to_owned(), m["inTurn"] == true)).collect()
+}
+
+async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)]) {
+    let to: Vec<(String, bool)> = to.iter().map(|(m, t)| ((*m).to_owned(), *t)).collect();
+    wait(&format!("{title}'s thread to switch to {to:?}"), async || {
+        (thread_modes(host, bot, title) == to).then_some(())
+    })
+    .await;
+}
+
+/// A thread works in its bot's Approvals as they are now, not as they were when it started: switched while its turn
+/// runs, it switches there and then (so a request after it follows the new mode), both to and away from Bypass
+/// Permissions, and a thread that starts later opens in the new mode.
+#[tokio::test]
+async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default", "permission": "ask"})).await;
+    let card = async || {
+        history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+    };
+
+    // Started in the asking mode, switched to Bypass Permissions before it runs its command: it asks nothing.
+    host.reply(&bot, "ADD Quiet|PERMISSION:quiet").await;
+    thread_switched(&host, &bot, "Quiet", &[("default", false)]).await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    thread_switched(&host, &bot, "Quiet", &[("default", false), ("bypassPermissions", true)]).await;
+    release(&host, &bot, "quiet");
+    let quiet = task(&host, &bot, "Quiet", "done").await;
+    assert!(quiet["result"].as_str().unwrap().ends_with("bypassed"), "{quiet}");
+    assert!(card().await.is_none(), "no card while the bot bypasses permissions");
+
+    // A thread started after opens in Bypass Permissions; switched back to asking, its command asks the user.
+    host.reply(&bot, "ADD Asks|PERMISSION:asks").await;
+    thread_switched(&host, &bot, "Asks", &[("bypassPermissions", false)]).await;
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    thread_switched(&host, &bot, "Asks", &[("bypassPermissions", false), ("default", true)]).await;
+    release(&host, &bot, "asks");
+    let asked = wait("the thread's card", card).await;
+    host.call("respondPermission", json!({"entryId": asked["id"], "optionId": "allow"})).await;
+    let asks = task(&host, &bot, "Asks", "done").await;
+    assert!(asks["result"].as_str().unwrap().ends_with("approved"), "{asks}");
+}
+
+/// A follow-up set while one of the bot's tasks works is still set (the user may have asked for it), and its answer
+/// says the task's report comes by itself; once the task has reported, a follow-up's answer says nothing of it.
+#[tokio::test]
+async fn a_follow_up_set_while_a_task_works_is_set_and_says_its_report_comes_by_itself() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Build|HOLD:build").await;
+    task(&host, &bot, "Build", "working").await;
+    let follow_up = async |note: &str| {
+        let arguments = json!({"minutes": 30, "note": note});
+        host.call("routineCall", json!({"botId": bot, "name": "follow_up", "arguments": arguments})).await
+    };
+    let set = follow_up("Check the Build task").await;
+    assert!(set["followUp"]["id"].is_string(), "{set}");
+    let hint = set["hint"].as_str().expect("a hint");
+    assert!(hint.contains("\"Build\"") && hint.contains("cancel_follow_up"), "{hint}");
+
+    release(&host, &bot, "build");
+    task(&host, &bot, "Build", "done").await;
+    let later = follow_up("Check the deploy").await;
+    assert!(later.get("hint").is_none(), "{later}");
+    assert_eq!(host.call("routines", json!({"botId": bot})).await["followUps"].as_array().unwrap().len(), 2);
+}
+
+/// Unlimited (`maxThreads: null`) is kept as null and starts every task at once; back at six, the next one waits.
+#[tokio::test]
+async fn a_bot_with_no_ceiling_starts_every_task_at_once() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let saved = host.call("updateBot", json!({"id": bot, "maxThreads": null})).await;
+    assert!(saved["bot"].get("maxThreads").is_some_and(Value::is_null), "{saved}");
+    for n in 1..=7 {
+        host.reply(&bot, &format!("ADD T{n}|HOLD:t{n}")).await;
+    }
+    for n in 1..=7 {
+        task(&host, &bot, &format!("T{n}"), "working").await;
+    }
+
+    host.call("updateBot", json!({"id": bot, "maxThreads": 6})).await;
+    host.reply(&bot, "ADD T8|HOLD:t8").await;
+    task(&host, &bot, "T8", "waiting").await;
 }
 
 #[tokio::test]
@@ -229,7 +649,7 @@ async fn tasks_wait_their_turn_in_order_and_one_moved_first_starts_first() {
     for agents in [0, 7] {
         let bot = host.fixture_bot("Odd", "work_agent.py", "").await;
         let refused = host.refused("updateBot", json!({"id": bot, "maxThreads": agents})).await;
-        assert_eq!(refused, "maxThreads is 1 to 6");
+        assert_eq!(refused, "maxThreads is 1 to 6, or null for no limit");
     }
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD One|HOLD:one").await;
@@ -283,9 +703,14 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     let more = task(&host, &bot, "More", "waiting").await;
     assert_eq!(more["wait"], json!({"kind": "after"}));
 
-    // It follows what works: closing that session would only make both start over.
-    host.call("workCutIn", json!({"botId": bot, "taskId": id(&more), "insteadOf": id(&slow)})).await;
+    // It follows what works, which never gives way to it: closing that session would only make both start over.
+    let refused = host.refused("workCutIn", json!({"botId": bot, "taskId": id(&more), "insteadOf": id(&slow)})).await;
+    assert_eq!(refused, "\"Slow\" is the work it follows: it starts beside it, so name another to give way");
     host.call("workCutIn", json!({"botId": bot, "taskId": id(&more)})).await;
+    // The bot asked for it: it hears why it still waits.
+    host.reply(&bot, "STEER now|More").await;
+    let steered = reply(&host, &bot, "Steered:").await;
+    assert!(steered.contains("\"status\":\"waiting\"") && steered.contains("It still follows"), "{steered}");
     let listed = work(&host, &bot).await;
     let still = listed.iter().find(|i| i["title"] == "Slow").unwrap();
     assert!(still["status"] == "working" && still["thread"] == slow["thread"] && still["cutIn"] == false, "{still}");
@@ -294,6 +719,27 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     release(&host, &bot, "slow");
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
+    release(&host, &bot, "more");
+    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_task_that_follows_unfinished_work_cuts_in_beside_it_in_a_thread_of_its_own() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "ADD Slow|HOLD:slow").await;
+    let slow = task(&host, &bot, "Slow", "working").await;
+    host.reply(&bot, "ADD More|HOLD:more|after=Slow").await;
+    assert_eq!(task(&host, &bot, "More", "waiting").await["wait"], json!({"kind": "after"}));
+
+    // A seat is free: it stops following Slow and starts now, beside it.
+    host.reply(&bot, "STEER now|More").await;
+    let steered = reply(&host, &bot, "Steered:").await;
+    assert!(steered.contains("\"taskId\""), "{steered}");
+    let more = task(&host, &bot, "More", "working").await;
+    assert_ne!(more["thread"], slow["thread"], "in a thread of its own");
+    assert_eq!(task(&host, &bot, "Slow", "working").await["thread"], slow["thread"], "nothing gave way");
+    release(&host, &bot, "slow");
     release(&host, &bot, "more");
     wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
 }
@@ -329,7 +775,7 @@ async fn a_task_cuts_in_and_the_one_that_gave_way_starts_again_in_a_new_thread()
     wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(
         relayed(&host, &bot).await,
-        ["Relayed: Report Urgent: forked; no chat", "Relayed: Report Slow: forked; no chat; again"]
+        ["Relayed: Report Urgent: briefed; no chat", "Relayed: Report Slow: briefed; no chat; again"]
     );
     let prompts = task_prompts(&host, &bot, "Slow");
     assert_eq!(prompts.len(), 2);
@@ -368,7 +814,7 @@ async fn a_replaced_brief_is_what_the_task_starts_from_waiting_or_working() {
     wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(
         relayed(&host, &bot).await,
-        ["Relayed: Report Working: forked; no chat", "Relayed: Report Waiting: forked; no chat"]
+        ["Relayed: Report Working: briefed; no chat", "Relayed: Report Waiting: briefed; no chat"]
     );
     let again = task(&host, &bot, "Working", "done").await;
     assert_ne!(again["thread"], working["thread"]);
@@ -387,6 +833,62 @@ async fn a_replaced_brief_is_what_the_task_starts_from_waiting_or_working() {
 }
 
 #[tokio::test]
+async fn the_chat_passes_words_on_to_a_task_and_its_one_report_comes_after_them() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 1})).await;
+    host.reply(&bot, "ADD Working|HOLD:working").await;
+    task(&host, &bot, "Working", "working").await;
+    host.reply(&bot, "ADD Waiting|x").await;
+    task(&host, &bot, "Waiting", "waiting").await;
+
+    // A waiting task reads it when it starts.
+    host.reply(&bot, "TELL Waiting|the API page too").await;
+    assert!(reply(&host, &bot, "Told:").await.contains("It reads this when it starts."));
+    // A working one: now, into its running turn; or after it, as a turn of its own before it reports.
+    host.reply(&bot, "TELL Working|mind the docs|now").await;
+    host.reply(&bot, "TELL Working|and the tests").await;
+    let told: Vec<String> =
+        history(&host, &bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned)).collect();
+    assert!(told.iter().any(|t| t.contains("before it reports")), "{told:?}");
+    release(&host, &bot, "working");
+    task(&host, &bot, "Working", "done").await;
+    task(&host, &bot, "Waiting", "done").await;
+    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    assert_eq!(
+        relayed(&host, &bot).await,
+        ["Relayed: Heard and the tests", "Relayed: Report Waiting: briefed; no chat"],
+        "one report a task: the last turn's"
+    );
+    let heard = logged(&host.workspace(&bot), "prompts.jsonl");
+    let in_thread = |t: &&str| t.contains("and the tests") && !t.contains("TELL");
+    let relay = heard.iter().find_map(|p| p["text"].as_str().filter(in_thread)).unwrap();
+    assert!(
+        relay.contains("[Codync: your chat passed this on to you") && !relay.contains("[Codync: message "),
+        "{relay}"
+    );
+    let waiting = task_prompts(&host, &bot, "Waiting")[0]["text"].as_str().unwrap().to_owned();
+    assert!(waiting.contains("the API page too"), "{waiting}");
+}
+
+#[tokio::test]
+async fn in_advisor_mode_tasks_run_on_the_threads_agent() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    let worker = common::fixture_command("work_agent.py", "as=worker");
+    host.call("updateBot", json!({"id": bot, "threadAgent": {"backend": "custom", "command": worker}})).await;
+    host.reply(&bot, "ADD Fix|x").await;
+    wait("its report", async || (relayed(&host, &bot).await.len() == 1).then_some(())).await;
+    assert_eq!(relayed(&host, &bot).await, ["Relayed: Report Fix: briefed; no chat; on worker"]);
+
+    // Off: the chat's own agent again.
+    host.call("updateBot", json!({"id": bot, "threadAgent": null})).await;
+    host.reply(&bot, "ADD Again|x").await;
+    wait("its report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    assert_eq!(relayed(&host, &bot).await[1], "Relayed: Report Again: briefed; no chat");
+}
+
+#[tokio::test]
 async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
@@ -400,7 +902,7 @@ async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     wait("every report", async || (relayed(&host, &bot).await.join(" ").matches("Report ").count() == 3).then_some(()))
         .await;
     let reports = relayed(&host, &bot).await.join(" | ");
-    assert!(reports.contains("Report First: forked; no chat"), "{reports}");
+    assert!(reports.contains("Report First: briefed; no chat"), "{reports}");
     assert!(reports.contains("Report Second: next; no chat"), "{reports}");
 
     // The same thread and session took it, ahead of the ordinary task that was before it in the box.
@@ -412,12 +914,45 @@ async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     let prompts = host.log(&bot, "prompts.jsonl");
     let at = |prompt: &Value| prompts.iter().position(|p| p == prompt).unwrap();
     assert!(at(second) < at(&task_prompts(&host, &bot, "Other")[0]), "it had the place its thread kept");
-    assert_eq!(host.log(&bot, "forks.jsonl").len(), 2, "one fork per thread");
+    assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0], "no thread forks the chat");
 
     // Once that thread has ended, a task can't follow into it.
     host.reply(&bot, "ADD Third|more|after=First").await;
     let refused = reply(&host, &bot, "Refused:").await;
     assert_eq!(refused, "Refused: after names no task that is working or waiting: see work_status");
+}
+
+#[tokio::test]
+async fn a_follow_up_waits_for_a_seat_in_its_kept_thread_and_cuts_in_there() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Quick|look around").await;
+    let quick = task(&host, &bot, "Quick", "done").await;
+    host.reply(&bot, "ADD First|HOLD:first").await;
+    let first = task(&host, &bot, "First", "working").await;
+    host.reply(&bot, "ADD Second|HOLD:second|after=First").await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "after"}));
+    // The user writes to the ended task: it works again past the ceiling, so no seat is free when First is done.
+    assert_eq!(tell(&host, &bot, &quick, "once more HOLD:again").await["reopened"], true);
+    task(&host, &bot, "Quick", "working").await;
+
+    release(&host, &bot, "first");
+    task(&host, &bot, "First", "done").await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "next"}), "first in line");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "next"}), "still");
+
+    // Cut in, the reopened task gives way, and Second goes on in First's thread and session, kept for it.
+    host.call("workCutIn", json!({"botId": bot, "taskId": id(&task(&host, &bot, "Second", "waiting").await)})).await;
+    let second = task(&host, &bot, "Second", "working").await;
+    assert_eq!(second["thread"], first["thread"]);
+    let second = wait("Second's prompt", async || task_prompts(&host, &bot, "Second").into_iter().next()).await;
+    assert_eq!(task_prompts(&host, &bot, "First")[0]["session"], second["session"]);
+    assert_eq!(task(&host, &bot, "Quick", "waiting").await["cutIn"], true, "it gave way");
+    release(&host, &bot, "second");
+    release(&host, &bot, "again");
+    task(&host, &bot, "Second", "done").await;
+    task(&host, &bot, "Quick", "done").await;
 }
 
 #[tokio::test]
@@ -458,7 +993,7 @@ async fn tasks_stop_one_or_all_without_a_report_and_a_stopped_one_is_tried_again
     release(&host, &bot, "one");
     host.call("retryWork", json!({"botId": bot, "taskId": id(&one)})).await;
     wait("its report", async || {
-        relayed(&host, &bot).await.iter().any(|r| r == "Relayed: Report One: forked; no chat").then_some(())
+        relayed(&host, &bot).await.iter().any(|r| r == "Relayed: Report One: briefed; no chat").then_some(())
     })
     .await;
     let done = task(&host, &bot, "One", "done").await;
@@ -481,6 +1016,26 @@ async fn a_task_cut_off_by_a_host_restart_picks_up_and_still_reports() {
     assert!(relayed.contains("Codync restarted"), "{relayed}");
     assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
     task(&host, &bot, "Next", "done").await;
+}
+
+/// With shims on, a thread's agent works on through the restart: the task finishes in the same turn and reports once.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Long one|HOLD:long").await;
+    let long = task(&host, &bot, "Long one", "working").await;
+    host.reply(&bot, "ADD Next|quick").await;
+
+    host.restart(|_| {}).await;
+    release(&host, &bot, "long");
+    let report = relayed_for(&host, &bot, "Long one").await;
+    assert!(!report.contains("Codync restarted"), "{report}");
+    assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
+    task(&host, &bot, "Next", "done").await;
+    let reports = relayed(&host, &bot).await.into_iter().filter(|t| t.contains("Report Long one:")).count();
+    assert_eq!(reports, 1);
 }
 
 #[tokio::test]
@@ -559,6 +1114,69 @@ async fn said(host: &Host, bot: &str, kind: &str, prefix: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let folder = std::env::temp_dir().join(format!("codync-routine-folder-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let relative = json!({"botId": bot, "name": "Nope", "instruction": "PASS", "triggers": [{"type": "webhook"}],
+        "folder": "relative/path"});
+    assert_eq!(host.refused("saveRoutine", relative).await, "folder must be the full path of an existing folder");
+    let body = json!({"botId": bot, "name": "Elsewhere", "instruction": "PASS", "triggers": [{"type": "webhook"}],
+        "folder": folder});
+    let saved = host.call("saveRoutine", body).await;
+    assert_eq!(saved["routine"]["folder"], json!(folder));
+    let id = saved["routine"]["id"].as_str().unwrap().to_owned();
+
+    host.call("runRoutine", json!({"botId": bot, "id": id})).await;
+    run(&host, &bot, &id, "succeeded").await;
+    let there = logged(&folder, "prompts.jsonl");
+    assert!(there.iter().any(|p| p["text"].as_str().unwrap().contains("Scheduled routine: Elsewhere")), "{there:?}");
+
+    remove(&folder).await;
+    host.call("runRoutine", json!({"botId": bot, "id": id})).await;
+    let failed = run(&host, &bot, &id, "failed").await;
+    assert!(failed["detail"].as_str().unwrap().contains("is gone"), "{failed}");
+    // Gone, it is kept by a save that leaves it out or sends it unchanged (a drive not mounted); a new one must exist.
+    let edit = |folder: Option<Value>| {
+        let mut body = json!({"botId": bot, "id": id, "name": "Elsewhere", "instruction": "PASS",
+            "triggers": [{"type": "webhook"}]});
+        if let Some(folder) = folder {
+            body["folder"] = folder;
+        }
+        body
+    };
+    assert_eq!(host.call("saveRoutine", edit(None)).await["routine"]["folder"], json!(folder));
+    assert_eq!(host.call("saveRoutine", edit(Some(json!(folder)))).await["routine"]["folder"], json!(folder));
+    let elsewhere = folder.with_extension("other");
+    let refused = host.refused("saveRoutine", edit(Some(json!(elsewhere)))).await;
+    assert_eq!(refused, "folder must be the full path of an existing folder");
+    // Cleared, it runs in the bot's folder again.
+    assert_eq!(host.call("saveRoutine", edit(Some(Value::Null))).await["routine"]["folder"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_routine_with_a_folder_runs_in_a_thread_even_for_a_bot_that_runs_routines_in_its_chat() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
+    let folder = std::env::temp_dir().join(format!("codync-routine-folder-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let body = json!({"botId": bot, "name": "Team elsewhere", "instruction": "PASS",
+        "triggers": [{"type": "webhook"}], "folder": folder});
+    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned();
+
+    host.call("runRoutine", json!({"botId": bot, "id": id})).await;
+    run(&host, &bot, &id, "succeeded").await;
+    let there = logged(&folder, "prompts.jsonl");
+    assert!(
+        there.iter().any(|p| p["text"].as_str().unwrap().contains("Scheduled routine: Team elsewhere")),
+        "{there:?}"
+    );
+    remove(&folder).await;
+}
+
+#[tokio::test]
 async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in_the_chat() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
@@ -582,7 +1200,7 @@ async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in
     // What a run may not do in the chat it may not do here, and its progress note is its routine's.
     assert!(result.contains("Progress: {\"ok\":true"), "{result}");
     assert!(result.contains("Refused: request_decision works only in the current turn of your own chat"), "{result}");
-    assert!(result.contains("Refused: send_message isn't available in this turn"), "{result}");
+    assert!(result.contains("Refused: send_message isn't available in a thread"), "{result}");
     assert!(result.contains("Refused: add_task isn't available in a thread"), "{result}");
     let posted = said(&host, &bot, "agent", "Routine done:").await.remove(0);
     assert_eq!(posted["turn"], line["turn"], "in the turn its line took");
@@ -603,7 +1221,9 @@ async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in
     // It starts as a run in the chat did: a new session with only its own prompt, though the agent can fork.
     assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0], "a run never forks the chat");
     assert_ne!(ran["session"], prompts[0]["session"], "nor works in the chat's session");
-    assert!(!ran["text"].as_str().unwrap().contains("[The chat you come from, so far]"), "{ran}");
+    assert!(ran["text"].as_str().unwrap().contains("running one of your routines"), "a run's instructions: {ran}");
+    let servers = servers_of(&host, &bot, ran);
+    assert!(servers.contains(&"routines".to_owned()) && servers.contains(&"team".to_owned()), "{servers:?}");
     let threads = no_thread_bot_reached(&mut events).await;
     assert!(threads.iter().any(|thread| Some(thread.as_str()) == done["thread"].as_str()), "its trace is its thread's");
 
@@ -717,9 +1337,15 @@ async fn another_bots_request_is_a_task_and_its_last_message_is_the_reply() {
     assert!(prompt.contains("Request done:"), "{prompt}");
     // What a request's turn may not do in the chat it may not do here.
     assert!(prompt.contains("Refused: request_decision works only in the current turn of your own chat"), "{prompt}");
-    assert!(prompt.contains("Refused: send_message isn't available in a bot request"), "{prompt}");
+    assert!(prompt.contains("Refused: send_message isn't available in a thread"), "{prompt}");
     assert!(prompt.contains("Refused: follow_up works only in your own chat"), "{prompt}");
     assert!(prompt.contains("Refused: add_task isn't available in a thread"), "{prompt}");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let answered = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("sent you this request")).unwrap();
+    assert!(
+        answered["text"].as_str().unwrap().contains("another bot asked you"),
+        "a request's instructions: {answered}"
+    );
     let notice = said(&host, &bot, "notice", "Message from Ada").await.remove(0);
     assert_eq!(notice["data"]["status"], "completed");
     assert!(notice["data"]["botMessage"]["reply"].as_str().unwrap().starts_with("Request done:"), "{notice}");
@@ -962,7 +1588,7 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     .await;
     assert!(told.contains("you work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
     assert_eq!(task_prompts_in(&dir, "Second thread"), [] as [Value; 0], "not in the bot's folder");
-    assert_eq!(logged(&dir, "forks.jsonl").len(), 1, "only the first forked: a worktree's thread starts anew");
+    assert!(logged(&dir, "forks.jsonl").is_empty(), "no thread forks the chat");
 
     // Nothing changed in it: the worktree and its branch go, and the report says so.
     std::fs::write(folder(&second).join("release-second"), "").unwrap();
@@ -970,7 +1596,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     let done = task(&host, &bot, "Second thread", "done").await;
     // On Windows a folder a process is still in can't be removed: the worktree stays and the report says where.
     if cfg!(windows) {
-        assert!(report.contains("branch codync/second-thread") && report.contains("nothing was merged"), "{report}");
+        assert!(
+            report.contains("branch codync/second-thread") && report.contains("unless its report says it merged them"),
+            "{report}"
+        );
     } else {
         let removed = "had no changes and no commits your folder doesn't have, and was removed with its branch";
         assert!(report.contains(removed), "{report}");
@@ -982,10 +1611,38 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     std::fs::write(folder(&third).join("release-third"), "").unwrap();
     let report = relayed_for(&host, &bot, "Third").await;
     let place = format!("branch codync/third, in {}", folder(&third).display());
-    assert!(report.contains(&place) && report.contains("nothing was merged"), "{report}");
+    assert!(report.contains(&place) && report.contains("unless its report says it merged them"), "{report}");
     assert_eq!(task(&host, &bot, "Third", "done").await["worktree"], third["worktree"]);
     assert!(folder(&third).join("made.txt").exists() && branches().contains("codync/third"));
     assert!(!dir.join("made.txt").exists(), "not in the bot's folder");
+
+    // A thread that removed its worktree, as a project's rules may ask once its work is merged (Windows can't remove
+    // a folder its process is in): the report says the folder is gone, and nothing points at it any more.
+    if !cfg!(windows) {
+        host.reply(&bot, "ADD Fourth|HOLD:fourth REMOVE").await;
+        let fourth = in_worktree(&host, &bot, "Fourth").await;
+        std::fs::write(folder(&fourth).join("release-fourth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fourth").await;
+        assert!(report.contains("on branch codync/fourth, whose folder is gone now"), "{report}");
+        assert!(task(&host, &bot, "Fourth", "done").await["worktree"].is_null());
+
+        // A task that follows one whose thread did so goes on in that session, its agent started again in the
+        // folder a thread without a worktree works in.
+        host.reply(&bot, "ADD Fifth|HOLD:fifth REMOVE").await;
+        let fifth = in_worktree(&host, &bot, "Fifth").await;
+        host.reply(&bot, "ADD Sixth|TOUCH|after=Fifth").await;
+        std::fs::write(folder(&fifth).join("release-fifth"), "").unwrap();
+        let report = relayed_for(&host, &bot, "Fifth").await;
+        assert!(report.contains("on branch codync/fifth, whose folder is gone now"), "{report}");
+        let report = relayed_for(&host, &bot, "Sixth").await;
+        assert!(report.contains("Report Sixth: next"), "{report}");
+        let sixth = task(&host, &bot, "Sixth", "done").await;
+        assert_eq!(sixth["thread"], fifth["thread"]);
+        assert!(sixth["worktree"].is_null() && task(&host, &bot, "Fifth", "done").await["worktree"].is_null());
+        assert!(dir.join("made.txt").exists() && task_prompts_in(&dir, "Sixth").len() == 1);
+        assert_eq!(sixth["folder"], json!(dir), "its thread works there now");
+        std::fs::remove_file(dir.join("made.txt")).unwrap();
+    }
 
     // With the switch off, a thread beside another works in the bot's folder as before.
     host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;
@@ -1002,7 +1659,7 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     // Codync keeps versions in: all the bot's work stays there.
     let (plain, plain_dir) = project_bot(&host, 3).await;
     let own = bot_with(&host, 3).await;
-    wait("its own folder to keep versions", async || (row(&host, &own).await["gitRepo"] == true).then_some(())).await;
+    wait("its own folder to keep versions", async || host.workspace(&own).join(".git").exists().then_some(())).await;
     for (bot, dir) in [(&plain, plain_dir), (&own, host.workspace(&own))] {
         host.reply(bot, "ADD One|HOLD:one").await;
         task(&host, bot, "One", "working").await;
@@ -1012,6 +1669,55 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         assert!(work(&host, bot).await.iter().all(|i| i["worktree"].is_null()));
     }
     assert_eq!(row(&host, &plain).await["gitRepo"], false);
+}
+
+#[tokio::test]
+async fn a_bot_lives_at_home_and_sends_work_to_its_projects_by_its_worktree_mode() {
+    let host = Host::start().await;
+    assert_eq!(host.call("hello", json!({})).await["projects"], true);
+    let bot = bot_with(&host, 3).await;
+    let projects = host.home.join("projects");
+    let (a, b) = (projects.join("a"), projects.join("b"));
+    for dir in [&a, &b] {
+        std::fs::create_dir_all(dir).unwrap();
+        if !git_repo(dir) {
+            return;
+        }
+    }
+    // An older app picking a project folder: it becomes the first project, and the bot stays home.
+    host.call("updateBot", json!({"id": bot, "cwd": a, "name": "Mika"})).await;
+    let settings = row(&host, &bot).await;
+    let home = host.workspace(&bot);
+    assert_eq!((&settings["cwd"], &settings["projects"]), (&json!(home), &json!([a])));
+    assert_eq!((&settings["gitRepo"], &settings["projectGitRepos"]), (&json!(true), &json!([true])));
+    assert_eq!((&settings["worktreeMode"], &settings["threadWorktrees"]), (&json!("sideBySide"), &json!(true)));
+    host.call("updateBot", json!({"id": bot, "projects": [a, b, a]})).await;
+    assert_eq!(row(&host, &bot).await["projects"], json!([a, b]), "each once");
+    let missing = projects.join("missing");
+    assert!(host.refused("updateBot", json!({"id": bot, "projects": [a, missing]})).await.contains("does not exist"));
+
+    // Side by side counts the threads in one checkout: one in another repository doesn't give it a worktree.
+    host.reply(&bot, "ADD In A|HOLD:a").await;
+    task(&host, &bot, "In A", "working").await;
+    wait("its prompt in the default project", async || task_prompts_in(&a, "In A").pop()).await;
+    host.reply(&bot, &format!("ADD In B|HOLD:b|folder={}", b.display())).await;
+    wait("its prompt in the folder it names", async || task_prompts_in(&b, "In B").pop()).await;
+    assert!(work(&host, &bot).await.iter().all(|i| i["worktree"].is_null()), "one thread in each checkout");
+    host.reply(&bot, "ADD Bad|x|folder=projects/b").await;
+    reply(&host, &bot, "Refused: folder must be the full path").await;
+
+    // Always: the first thread in a checkout gets one too. An older app's switch, saved with another field, keeps it.
+    host.call("updateBot", json!({"id": bot, "worktreeMode": "always"})).await;
+    host.call("updateBot", json!({"id": bot, "description": "Ships", "threadWorktrees": true})).await;
+    assert_eq!(row(&host, &bot).await["worktreeMode"], "always");
+    std::fs::write(a.join("release-a"), "").unwrap();
+    task(&host, &bot, "In A", "done").await;
+    host.reply(&bot, "ADD First in A|HOLD:c").await;
+    let first = in_worktree(&host, &bot, "First in A").await;
+    assert_eq!(first["worktree"]["branch"], "codync/first-in-a");
+    assert!(task_prompts_in(&a, "First in A").is_empty(), "not in the user's checkout");
+    host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;
+    assert_eq!(row(&host, &bot).await["worktreeMode"], "off");
 }
 
 #[tokio::test]
@@ -1099,8 +1805,8 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
     host.reply(&bot, "hello again").await;
     let done = task(&host, &bot, "Login", "done").await;
     assert_eq!(done["thread"], waiting["thread"], "the same thread");
-    // A new agent process (the old one kept the old sign-in) goes on in the thread's session: its fork of the chat
-    // and what it did are still there.
+    // A new agent process (the old one kept the old sign-in) goes on in the thread's session: what it did is still
+    // there.
     let tries = task_prompts(&host, &bot, "Login");
     assert_eq!(tries.len(), 2, "{tries:?}");
     assert_eq!(tries[0]["session"], tries[1]["session"], "{tries:?}");
@@ -1110,7 +1816,7 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
 }
 
 #[tokio::test]
-async fn a_threads_sign_in_on_an_agent_that_cant_reopen_a_session_tells_the_new_one_the_chat() {
+async fn a_threads_sign_in_on_an_agent_that_cant_reopen_a_session_tells_the_new_one_nothing_of_the_chat() {
     let host = Host::start().await;
     let command = common::fixture_command("work_agent.py", "no-load");
     let bot = json!({"name": "Mika", "backend": "kimi", "command": command, "connectors": [], "notify": false});
@@ -1123,16 +1829,16 @@ async fn a_threads_sign_in_on_an_agent_that_cant_reopen_a_session_tells_the_new_
     std::fs::remove_file(signed_out).unwrap();
     host.reply(&bot, "hello again").await;
     task(&host, &bot, "Login", "done").await;
-    // A new agent process can't take the thread's session up again: a new one is told the chat it comes from.
+    // A new agent process can't take the thread's session up again: a new one, still nothing of the chat.
     let tries = task_prompts(&host, &bot, "Login");
     assert_eq!(tries.len(), 2, "{tries:?}");
     assert_ne!(tries[0]["session"], tries[1]["session"], "{tries:?}");
     let text = tries[1]["text"].as_str().unwrap();
-    assert!(text.contains("[The chat you come from, so far]") && text.contains("blue theme"), "{text}");
+    assert!(!text.contains("blue theme"), "{text}");
 }
 
 #[tokio::test]
-async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_agent_hears_the_chat() {
+async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_agent_hears_its_work_alone() {
     let host = Host::start().await;
     let bot = kimi_bot(&host, "Mika", json!([{"backend": "codex", "command": relay_agent("standin")}])).await;
     host.reply(&bot, "Remember the blue theme").await;
@@ -1148,11 +1854,11 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
     let texts: Vec<&str> = moved.iter().filter_map(|e| e["data"]["text"].as_str()).collect();
     assert!(texts.contains(&"Kimi Code is signed out. Codex carried on."), "{texts:?}");
     assert!(texts.contains(&"Asked in the chat to sign in to Kimi Code."), "{texts:?}");
-    // The fork that carried the chat stays with the agent that failed: the next one is told the chat.
+    // The next agent is told the thread's own work, nothing of the chat.
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().rfind(|r| r["method"] == "session/prompt").unwrap()["params"]["prompt"][0]["text"].clone();
     let prompt = prompt.as_str().unwrap();
-    assert!(prompt.contains("[The chat you come from, so far]") && prompt.contains("blue theme"), "{prompt}");
+    assert!(!prompt.contains("blue theme"), "{prompt}");
 }
 
 #[tokio::test]
@@ -1263,7 +1969,7 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     let twice = json!({"botId": bot, "taskId": slow["id"], "text": "also the tests", "clientNonce": nonce});
     assert_eq!(host.call("send", twice).await["entry"]["id"], entry["id"], "sent twice, it is one message");
 
-    // The caller names the bot and its task, never a thread; text only.
+    // The caller names the bot and its task, never a thread; no quote or call.
     let other = host.fixture_bot("Other", "work_agent.py", "").await;
     let (thread, id) = (&slow["id"], &entry["id"]);
     for (method, body, why) in [
@@ -1271,7 +1977,11 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
         ("send", json!({"botId": other, "taskId": thread, "text": "x"}), "no such task"),
         ("send", json!({"botId": slow["thread"], "text": "x"}), "unknown bot"),
         ("send", json!({"botId": bot, "taskId": thread, "text": ""}), "empty message"),
-        ("send", json!({"botId": bot, "taskId": thread, "text": "x", "replyTo": id}), "a thread takes text only"),
+        (
+            "send",
+            json!({"botId": bot, "taskId": thread, "text": "x", "replyTo": id}),
+            "a thread takes no quotes or calls",
+        ),
         ("steer", json!({"botId": other, "taskId": thread, "entryId": id}), "no such task"),
         ("unqueue", json!({"botId": slow["thread"], "entryId": id}), "unknown bot"),
     ] {
@@ -1313,6 +2023,64 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     );
 }
 
+/// Uploads a small file for a message to the thread of `task`: its upload id.
+async fn upload_to_thread(host: &Host, bot: &str, task: &Value, name: &str) -> String {
+    let upload = uuid::Uuid::new_v4().to_string();
+    let chunk = json!({"botId": bot, "taskId": task["id"], "uploadId": upload, "name": name, "offset": 0,
+        "data": "aGk=", "done": true});
+    host.call("upload", chunk).await;
+    upload
+}
+
+#[tokio::test]
+async fn files_sent_to_a_thread_are_its_own_and_go_with_it() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Slow|HOLD:slow").await;
+    let slow = task(&host, &bot, "Slow", "working").await;
+    assert_eq!(slow["talkFiles"], true, "its thread takes files");
+
+    // A file alone waits behind the running turn, read back by the thread's id; taken back, the file goes too.
+    let upload = upload_to_thread(&host, &bot, &slow, "shot.png").await;
+    let body = json!({"botId": bot, "taskId": slow["id"], "text": "", "attachments": [upload], "clientNonce": "n1"});
+    let sent = host.call("send", body).await;
+    assert_eq!(sent["queued"], true);
+    let entry = &sent["entry"];
+    assert_eq!((&entry["botId"], &entry["data"]["attachments"][0]["name"]), (&slow["thread"], &json!("shot.png")));
+    let read = json!({"botId": entry["botId"], "uploadId": upload, "offset": 0});
+    assert!(host.post("readUpload", &read).await.0, "the file is there while it waits");
+    let file = host.home.join("bots").join(slow["thread"].as_str().unwrap()).join("uploads").join(&upload);
+    assert!(file.exists(), "in the thread's own uploads");
+    host.call("unqueue", json!({"botId": bot, "taskId": slow["id"], "entryId": entry["id"]})).await;
+    wait("its file to leave the thread", async || (!file.exists()).then_some(())).await;
+    assert!(!host.post("readUpload", &read).await.0, "nor can a client read it");
+
+    // With words: the task's report names the file with them.
+    let upload = upload_to_thread(&host, &bot, &slow, "log.txt").await;
+    let body = json!({"botId": bot, "taskId": slow["id"], "text": "see this", "attachments": [upload]});
+    host.call("send", body).await;
+    release(&host, &bot, "slow");
+    let done = result(&host, &bot, "Slow", "Thread").await;
+    let relayed = reply(&host, &bot, "Relayed:").await;
+    assert!(relayed.contains("«see this [sent files: log.txt]»"), "{relayed}");
+
+    // A file to the ended task reopens it.
+    let upload = upload_to_thread(&host, &bot, &done, "more.png").await;
+    let body = json!({"botId": bot, "taskId": done["id"], "text": "", "attachments": [upload]});
+    assert_eq!(host.call("send", body).await["reopened"], true);
+    wait("the reopened task to end again", async || {
+        let task = work(&host, &bot).await.into_iter().find(|t| t["title"] == "Slow")?;
+        (task["status"] == "done" && task["endedAt"].as_i64() > done["endedAt"].as_i64()).then_some(())
+    })
+    .await;
+
+    // Its files go with the thread.
+    let uploads = host.home.join("bots").join(done["thread"].as_str().unwrap()).join("uploads");
+    assert!(uploads.join(&upload).exists(), "{}", uploads.display());
+    host.call("dropWork", json!({"botId": bot, "taskId": done["id"]})).await;
+    wait("the thread's files to go with it", async || (!uploads.exists()).then_some(())).await;
+}
+
 #[tokio::test]
 async fn send_now_stops_the_threads_turn_for_the_message_or_joins_it_where_the_agent_can() {
     let host = Host::start().await;
@@ -1338,9 +2106,50 @@ async fn send_now_stops_the_threads_turn_for_the_message_or_joins_it_where_the_a
     assert_eq!(task(&host, &steers, "Slow", "working").await["thread"], slow["thread"]);
     release(&host, &steers, "slow");
     let done = task(&host, &steers, "Slow", "done").await;
-    assert_eq!(done["result"], "Report Slow: forked; no chat; joined use tabs");
+    assert_eq!(done["result"], "Report Slow: briefed; no chat; joined use tabs");
     let relayed = reply(&host, &steers, "Relayed:").await;
     assert!(relayed.contains("not the thread's: «use tabs»]"), "{relayed}");
+}
+
+/// A thread that ended waiting on something (CI, say) goes on when its chat tells it to: the same task, thread and
+/// session, reporting again, instead of a new task that starts over knowing nothing.
+#[tokio::test]
+async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Ship|wait for CI").await;
+    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Ship: briefed; no chat");
+    let done = task(&host, &bot, "Ship", "done").await;
+
+    host.reply(&bot, "TELL Ship|CI is green: merge it").await;
+    let told = reply(&host, &bot, "Told:").await;
+    assert!(told.contains("it goes on from this in the same session"), "{told}");
+    let over = result(&host, &bot, "Ship", "Heard").await;
+    assert_eq!(
+        (&over["result"], &over["status"], &over["thread"]),
+        (&json!("Heard CI is green: merge it"), &json!("done"), &done["thread"])
+    );
+    wait("its second report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    assert_eq!(relayed(&host, &bot).await[1], "Relayed: Heard CI is green: merge it");
+    let heard = host.log(&bot, "prompts.jsonl");
+    let relay = heard.iter().find(|p| p["text"].as_str().is_some_and(|t| t.starts_with("CI is green"))).expect("told");
+    assert_eq!(relay["session"], task_prompts(&host, &bot, "Ship")[0]["session"], "the session that did the work");
+
+    // An agent that can't pick its session up: a new one, told the work first.
+    let fresh = host.fixture_bot("Nell", "work_agent.py", "no-load").await;
+    host.reply(&fresh, "ADD Ship|wait for CI").await;
+    reply(&host, &fresh, "Relayed:").await;
+    task(&host, &fresh, "Ship", "done").await;
+    host.reply(&fresh, "TELL Ship|CI is green").await;
+    result(&host, &fresh, "Ship", "Heard").await;
+    let heard = host.log(&fresh, "prompts.jsonl");
+    let text =
+        heard.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("CI is green\n\n[Codync: your chat"));
+    let text = text.expect("told in a new session");
+    assert!(text.contains("[Task] You worked on \"Ship\" before") && text.contains("wait for CI"), "{text}");
+    assert!(text.contains("[Codync: your chat now passes this on to you about it."), "{text}");
+    assert!(!text.contains("the user now writes"), "the chat speaks, not the user: {text}");
+    assert_eq!(text.matches("CI is green").count(), 1, "the words once, as the message: {text}");
 }
 
 #[tokio::test]
@@ -1348,7 +2157,7 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Quick|look around").await;
-    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Quick: forked; no chat");
+    assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Quick: briefed; no chat");
     let done = task(&host, &bot, "Quick", "done").await;
     assert_eq!(done["talk"], true, "its thread is kept with it");
 
@@ -1388,7 +2197,7 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     assert_ne!(prompt["session"], task_prompts(&host, &fresh, "Quick")[0]["session"]);
     let text = prompt["text"].as_str().unwrap();
     assert!(text.contains("You worked on \"Quick\" before") && text.contains("look around"), "{text}");
-    assert!(text.contains("[Codync: what you reported when it ended:]\nReport Quick: forked; no chat"), "{text}");
+    assert!(text.contains("[Codync: what you reported when it ended:]\nReport Quick: briefed; no chat"), "{text}");
     assert!(text.contains("and now?\n\n[Codync: the user wrote this to you directly"), "{text}");
 }
 
@@ -1471,4 +2280,596 @@ async fn what_waited_in_a_thread_goes_with_a_task_that_gives_way() {
     assert_eq!(prompts.len(), 2);
     let again = prompts[1]["text"].as_str().unwrap();
     assert!(again.contains("[The user said since: «mind the cache»]"), "{again}");
+}
+
+#[tokio::test]
+async fn a_users_thread_starts_past_the_ceiling_and_the_bot_never_sees_it() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Busy|HOLD:busy").await;
+    task(&host, &bot, "Busy", "working").await;
+    // The bot's one seat is taken; the user's thread starts anyway.
+    host.call("startThread", json!({"botId": bot, "text": "Mine HOLD:mine"})).await;
+    task(&host, &bot, "Mine HOLD:mine", "working").await;
+    host.reply(&bot, "STATUS").await;
+    let status = reply(&host, &bot, "Status:").await;
+    assert!(status.contains("Busy") && !status.contains("Mine"), "{status}");
+    release(&host, &bot, "busy");
+    release(&host, &bot, "mine");
+    task(&host, &bot, "Busy", "done").await;
+    task(&host, &bot, "Mine HOLD:mine", "done").await;
+}
+
+#[tokio::test]
+async fn a_thread_the_user_starts_opens_with_their_message_and_takes_no_turn_in_the_chat() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let started = host.call("startThread", json!({"botId": bot, "text": "Look at the tests\nall of them"})).await;
+
+    // Its first line names it; its turn is the user's message, in a session that starts without the chat.
+    let done = result(&host, &bot, "Look at the tests", "Thread").await;
+    assert_eq!((&done["id"], &done["status"]), (&started["taskId"], &json!("done")));
+    assert_eq!(done["result"], "Thread Look at the tests: same session");
+    assert_eq!((&done["source"], &done["talk"]), (&Value::Null, &json!(true)), "the bot's own to every client");
+    let opened = transcript(&host, &bot, &done).await;
+    let first = (&opened[0]["kind"], &opened[0]["data"]["text"]);
+    assert_eq!(first, (&json!("user"), &json!("Look at the tests\nall of them")));
+    let prompts = thread_prompts(&host, &bot);
+    let text = prompts[0]["text"].as_str().unwrap();
+    assert!(text.contains("the user opened this thread to work with you"), "{text}");
+    assert!(!host.workspace(&bot).join("forks.jsonl").exists(), "it forks nothing of the chat");
+    let servers = servers_of(&host, &bot, &prompts[0]);
+    assert!(!servers.iter().any(|s| s == "routines" || s == "team"), "the chat's own servers: {servers:?}");
+
+    // What it came to is read in the thread: the chat takes no turn for it.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(history(&host, &bot).await.is_empty(), "{:?}", history(&host, &bot).await);
+
+    // It takes more messages, as any thread of the bot's own work does, and still tells the chat nothing.
+    tell(&host, &bot, &done, "and the docs").await;
+    let again = result(&host, &bot, "Look at the tests", "Thread and").await;
+    assert_eq!(again["result"], "Thread and the docs: same session");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(relayed(&host, &bot).await, Vec::<String>::new());
+
+    // Only a bot starts one, with something to say.
+    let empty = "a thread starts with a message of at most 32000 bytes";
+    assert_eq!(host.refused("startThread", json!({"botId": bot, "text": "  "})).await, empty);
+    assert_eq!(host.refused("startThread", json!({"botId": done["thread"], "text": "x"})).await, "unknown bot");
+}
+
+#[tokio::test]
+async fn a_thread_the_user_starts_opens_with_their_files() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    // Uploaded to the bot first, then named by the thread: its first message carries them, read from the thread.
+    let upload = uuid::Uuid::new_v4().to_string();
+    let chunk =
+        json!({"botId": bot, "uploadId": upload, "name": "shot.png", "offset": 0, "data": "aGk=", "done": true});
+    host.call("upload", chunk).await;
+    host.call("startThread", json!({"botId": bot, "text": "Look at this", "attachments": [upload]})).await;
+    let done = result(&host, &bot, "Look at this", "Thread").await;
+    let opened = transcript(&host, &bot, &done).await;
+    assert_eq!(opened[0]["data"]["attachments"][0]["name"], "shot.png");
+    let read = json!({"botId": done["thread"], "uploadId": upload, "offset": 0});
+    assert!(host.post("readUpload", &read).await.0, "the thread has the file");
+    let text = thread_prompts(&host, &bot)[0]["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("[Attached files") && text.contains("shot.png"), "{text}");
+
+    // Files alone start one too, named by the first; one that was never uploaded starts nothing.
+    let alone = uuid::Uuid::new_v4().to_string();
+    let chunk = json!({"botId": bot, "uploadId": alone, "name": "log.txt", "offset": 0, "data": "aGk=", "done": true});
+    host.call("upload", chunk).await;
+    host.call("startThread", json!({"botId": bot, "text": "", "attachments": [alone]})).await;
+    result(&host, &bot, "log.txt", "Thread").await;
+    let missing = json!({"botId": bot, "text": "x", "attachments": [uuid::Uuid::new_v4().to_string()]});
+    assert!(host.refused("startThread", missing).await.starts_with("unknown upload"));
+}
+
+#[tokio::test]
+async fn a_thread_the_user_starts_works_where_its_setup_says() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let elsewhere = host.workspace(&bot).join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    // Its model and approvals are the thread bot's own (`tasks::Setup::over`): the scripted agent takes neither.
+    host.call("startThread", json!({"botId": bot, "text": "Elsewhere", "setup": {"cwd": elsewhere}})).await;
+    let done = result(&host, &bot, "Elsewhere", "Thread").await;
+    assert_eq!(done["folder"], json!(elsewhere), "its thread works in the folder the user chose");
+    // Without one, in the bot's default project.
+    let project = host.home.join("projects").join("mika");
+    std::fs::create_dir_all(&project).unwrap();
+    host.call("updateBot", json!({"id": bot, "projects": [project]})).await;
+    host.call("startThread", json!({"botId": bot, "text": "In the project"})).await;
+    let done = result(&host, &bot, "In the project", "Thread").await;
+    assert_eq!(done["folder"], json!(project), "the bot's default project");
+
+    // A setup is checked as a bot's is, and one that can't be read starts nothing.
+    let start = |setup: Value| host.refused("startThread", json!({"botId": bot, "text": "x", "setup": setup}));
+    assert_eq!(start(json!({"cwd": "elsewhere"})).await, "a thread's folder is a full path");
+    assert!(start(json!({"cwd": host.workspace(&bot).join("missing")})).await.contains("does not exist"));
+    assert!(start(json!({"approval": {"permission": "yolo", "mode": null}})).await.contains("a thread's setup"));
+
+    // Its login is one of its agent's: one this computer doesn't have, or another agent's, starts nothing; `""` is the
+    // agent's default login.
+    let other = host.call("addLoginProfile", json!({"backend": "cursor", "kind": "apiKey"})).await;
+    assert_eq!(start(json!({"loginProfile": "no-such-profile"})).await, "unknown login profile");
+    assert_eq!(start(json!({"loginProfile": other["loginProfile"]["id"]})).await, "unknown login profile");
+    host.call("startThread", json!({"botId": bot, "text": "At home", "setup": {"loginProfile": ""}})).await;
+    result(&host, &bot, "At home", "Thread").await;
+}
+
+/// What the scripted agent heard in `folder`, oldest first.
+fn heard_in(folder: &Path) -> Vec<Value> {
+    let log = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap_or_default();
+    log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["text"].clone()).collect()
+}
+
+#[tokio::test]
+async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
+    let host = Host::start().await;
+    let refused = "a thread without a bot names its agent";
+    assert_eq!(host.refused("startThread", json!({"text": "Hello"})).await, refused);
+    // The first one makes the computer's box, hidden, before its setup is checked: this one's folder isn't there.
+    let gone = json!({"backend": "claude", "cwd": std::env::temp_dir().join("codync-no-such-folder")});
+    assert!(host.refused("startThread", json!({"text": "Hello", "setup": gone})).await.contains("does not exist"));
+    let snapshot = host.snapshot().await;
+    let boxes: Vec<&Value> = snapshot["bots"].as_array().unwrap().iter().filter(|b| b["plain"] == true).collect();
+    assert_eq!(boxes.len(), 1, "one box");
+    let owner = boxes[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!((&boxes[0]["hidden"], &boxes[0]["connectors"]), (&json!(true), &json!([])));
+    // Only the host makes it, and it stays out of sight.
+    let made = host.call("createBot", json!({"name": "B", "backend": "custom", "command": "x", "plain": true})).await;
+    assert!(made["bot"]["plain"].is_null(), "{made}");
+    let shown = host.refused("updateBot", json!({"id": owner, "hidden": false})).await;
+    assert_eq!(shown, "the box of threads without a bot stays hidden");
+
+    // Here it runs the scripted agent, which hears the user's words and nothing of Codync's.
+    let agent = common::fixture_command("work_agent.py", "");
+    host.call("updateBot", json!({"id": owner, "backend": "custom", "command": agent})).await;
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let setup = json!({"backend": "custom", "cwd": folder});
+    assert!(host.call("lastPlainThread", json!({})).await["setup"].is_null(), "none started yet");
+    let started = host.call("startThread", json!({"text": "Look around", "setup": setup})).await;
+    // The next one starts on what this one did, in a folder of its own.
+    let last = host.call("lastPlainThread", json!({})).await;
+    assert_eq!(last["setup"], json!({"backend": "custom"}));
+    // A thread with a bot leaves it as it was.
+    let with_bot = json!({"botId": made["bot"]["id"], "text": "Elsewhere", "setup": {"model": {"id": "other"}}});
+    host.call("startThread", with_bot).await;
+    assert_eq!(host.call("lastPlainThread", json!({})).await, last);
+    let done = task(&host, &owner, "Look around", "done").await;
+    assert_eq!((&done["id"], &done["folder"]), (&started["taskId"], &json!(folder)));
+    assert_eq!((&started["botId"], &done["agent"]), (&json!(owner), &json!("custom")), "where it went, on what");
+    assert_eq!(heard_in(&folder), [json!("Look around")]);
+    // It takes more messages, as they are written.
+    tell(&host, &owner, &done, "and the docs").await;
+    wait("the second message", async || heard_in(&folder).get(1).cloned()).await;
+    assert_eq!(heard_in(&folder)[1], "and the docs");
+
+    // Its files go to the box, uploaded without a bot, and on to its thread.
+    let upload = uuid::Uuid::new_v4().to_string();
+    let chunk = json!({"uploadId": upload, "name": "notes.md", "offset": 0, "data": "aGk=", "done": true});
+    host.call("upload", chunk).await;
+    let with = json!({"text": "Read it", "setup": setup, "attachments": [upload]});
+    host.call("startThread", with).await;
+    let read = task(&host, &owner, "Read it", "done").await;
+    let opened = transcript(&host, &owner, &read).await;
+    assert_eq!(opened[0]["data"]["attachments"][0]["name"], "notes.md");
+}
+
+#[tokio::test]
+async fn a_thread_without_a_bot_keeps_its_conversation_on_another_model() {
+    let host = Host::start().await;
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let setup = json!({"backend": "custom", "cwd": folder});
+    // The computer's box of threads without a bot, made by the first one, here on the scripted agent.
+    let gone = json!({"backend": "claude", "cwd": std::env::temp_dir().join("codync-no-such-folder")});
+    host.refused("startThread", json!({"text": "Hello", "setup": gone})).await;
+    let snapshot = host.snapshot().await;
+    let boxed = snapshot["bots"].as_array().unwrap().iter().find(|b| b["plain"] == true).unwrap();
+    let owner = boxed["id"].as_str().unwrap().to_owned();
+    let agent = common::fixture_command("work_agent.py", "");
+    host.call("updateBot", json!({"id": owner, "backend": "custom", "command": agent})).await;
+    let started = host.call("startThread", json!({"text": "Look around PAUSE:look", "setup": setup})).await;
+    let working = task(&host, &owner, "Look around PAUSE:look", "working").await;
+    assert_eq!(working["id"], started["taskId"]);
+
+    // Switched mid-turn, the agent starts again on the new model once the turn ends, in a new session that hears the
+    // conversation so far before the user's words.
+    let model = json!({"id": "other-model", "options": {}});
+    host.call("setThreadModel", json!({"botId": owner, "taskId": working["id"], "model": model})).await;
+    std::fs::write(folder.join("release-look"), "").unwrap();
+    let done = task(&host, &owner, "Look around PAUSE:look", "done").await;
+    tell(&host, &owner, &done, "and the docs").await;
+    let heard = wait("the message on the new model", async || {
+        heard_in(&folder).into_iter().find(|t| t.as_str().is_some_and(|t| t.ends_with("and the docs")))
+    })
+    .await;
+    let heard = heard.as_str().unwrap();
+    assert!(heard.starts_with("<handoff>\nThis chat has been going on with you on another model"), "{heard}");
+    assert!(heard.contains("Look around") && !heard.contains("search_history"), "{heard}");
+}
+
+#[tokio::test]
+async fn a_bots_thread_keeps_its_conversation_on_another_model() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("startThread", json!({"botId": bot, "text": "Look around HOLD:look"})).await;
+    let working = task(&host, &bot, "Look around HOLD:look", "working").await;
+
+    // Switched mid-turn: the next message, in a new session, hears the thread so far and where to read further back.
+    let model = json!({"id": "other-model", "options": {}});
+    host.call("setThreadModel", json!({"botId": bot, "taskId": working["id"], "model": model})).await;
+    release(&host, &bot, "look");
+    let done = task(&host, &bot, "Look around HOLD:look", "done").await;
+    tell(&host, &bot, &done, "and the docs").await;
+    let heard = wait("the message on the new model", async || {
+        heard_in(&host.workspace(&bot)).into_iter().find(|t| t.as_str().is_some_and(|t| t.contains("and the docs")))
+    })
+    .await;
+    let heard = heard.as_str().unwrap();
+    assert!(heard.contains("<handoff>\nThis chat has been going on with you on another model"), "{heard}");
+    assert!(heard.contains("Look around") && heard.contains("search_history"), "{heard}");
+    assert!(!heard.contains("another agent"), "{heard}");
+}
+
+#[tokio::test]
+async fn the_bot_asks_a_working_task_and_gets_its_answer_apart_from_its_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Working|HOLD:working").await;
+    task(&host, &bot, "Working", "working").await;
+    host.reply(&bot, "ASKTASK Working|How far along are you?").await;
+    let asked = reply(&host, &bot, "Asked:").await;
+    assert!(asked.contains("\"answer\":\"Answer: How far along are you?\""), "{asked}");
+    // The thread heard it as its bot's question.
+    let heard = logged(&host.workspace(&bot), "prompts.jsonl");
+    assert!(heard.iter().all(|p| !p["text"].as_str().unwrap().contains("asks you this")), "it joined the turn");
+
+    // It goes on with its task, and its report is its last message, not the answer.
+    release(&host, &bot, "working");
+    let report = relayed_for(&host, &bot, "Working").await;
+    assert!(!report.contains("Answer:"), "{report}");
+    task(&host, &bot, "Working", "done").await;
+    // An ended task is refused: its report came already.
+    host.reply(&bot, "ASKTASK Working|And now?").await;
+    let refused = reply(&host, &bot, "Refused:").await;
+    assert!(refused.contains("has ended"), "{refused}");
+}
+
+/// The first message in `bot`'s chat that starts with `prefix`.
+async fn text_starting(host: &Host, bot: &str, prefix: &str) -> Option<String> {
+    let texts = history(host, bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
+    texts.into_iter().find(|t| t.starts_with(prefix))
+}
+
+#[tokio::test]
+async fn an_agent_that_cannot_take_the_question_mid_turn_answers_it_in_a_turn_of_its_own() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Working|HOLD:working").await;
+    task(&host, &bot, "Working", "working").await;
+    host.reply(&bot, "ASKTASK Working|Which file?").await;
+    let asked = reply(&host, &bot, "Asked:").await;
+    assert!(asked.contains("\"answer\":\"Answer: Which file?\""), "{asked}");
+    // Its running turn stopped for the question, and its answer, the turn's last message, is its report too.
+    task(&host, &bot, "Working", "done").await;
+    let report = wait("its report", async || relayed(&host, &bot).await.pop()).await;
+    assert_eq!(report, "Relayed: Answer: Which file?");
+}
+
+#[tokio::test]
+async fn an_answer_after_the_minute_comes_to_the_bot_as_a_turn_of_its_own() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Working|HOLD:working").await;
+    task(&host, &bot, "Working", "working").await;
+    host.call("send", json!({"botId": bot, "text": "ASKTASK Working|SLOW how far?"})).await;
+    let said = async |prefix: &str| text_starting(&host, &bot, prefix).await;
+    common::eventually("the call to give up", Duration::from_secs(90), async || said("Asked:").await.is_some()).await;
+    assert!(said("Asked:").await.unwrap().contains("no answer yet"));
+    common::eventually("the late answer's turn", Duration::from_secs(30), async || said("Late:").await.is_some()).await;
+    assert_eq!(said("Late:").await.unwrap(), "Late: Answer: SLOW how far?");
+    release(&host, &bot, "working");
+    let report = relayed_for(&host, &bot, "Working").await;
+    assert!(!report.contains("Answer:"), "{report}");
+}
+
+#[tokio::test]
+async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_shared_folders() {
+    let host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 3).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    // `.env` and `node_modules` are ignored, and `.worktreeinclude` lists the one to copy.
+    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n.env\nnode_modules/\n").unwrap();
+    std::fs::write(dir.join(".worktreeinclude"), ".env\nREADME.md\n").unwrap();
+    let commit = |args: &[&str]| assert!(git_in(&dir).args(args).output().unwrap().status.success());
+    commit(&["add", "."]);
+    commit(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignores"]);
+    std::fs::write(dir.join(".env"), "KEY=1").unwrap();
+    std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+    std::fs::write(dir.join("uncommitted.txt"), "the user's").unwrap();
+    let project = dir.to_string_lossy().into_owned();
+    let mut shared = serde_json::Map::new();
+    shared.insert(project.clone(), json!(["node_modules"]));
+    host.call("updateBot", json!({"id": bot, "worktreeMode": "off", "sharedFolders": shared})).await;
+    assert_eq!(row(&host, &bot).await["sharedFolders"][&project], json!(["node_modules"]));
+
+    // Off mode, but the task asks for a worktree: it gets one, filled before its agent starts.
+    host.reply(&bot, "ADD Alone|HOLD:alone|place=worktree").await;
+    let alone = in_worktree(&host, &bot, "Alone").await;
+    let folder = PathBuf::from(alone["worktree"]["path"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(folder.join(".env")).unwrap(), "KEY=1");
+    // A link on Windows needs Developer Mode; without it the thread starts all the same.
+    if cfg!(unix) {
+        assert!(folder.join("node_modules").symlink_metadata().unwrap().file_type().is_symlink());
+    }
+    assert!(!folder.join("uncommitted.txt").exists(), "never the user's uncommitted changes");
+    let told = wait("its prompt", async || std::fs::read_to_string(folder.join("prompts.jsonl")).ok()).await;
+    assert!(told.contains("from the project's last commit"), "{told}");
+
+    // Always mode, but the task asks to stay: it works in the folder itself.
+    host.call("updateBot", json!({"id": bot, "worktreeMode": "always"})).await;
+    host.reply(&bot, "ADD Here|HOLD:here|place=here").await;
+    wait("its prompt in the folder", async || task_prompts_in(&dir, "Here").pop()).await;
+    assert!(task(&host, &bot, "Here", "working").await["worktree"].is_null());
+    // The bot's own folder never gets one: the call says why.
+    let own = host.workspace(&bot).to_string_lossy().into_owned();
+    host.reply(&bot, &format!("ADD Mine|x|folder={own}|place=worktree")).await;
+    wait("why it gets no worktree", async || {
+        let texts =
+            history(&host, &bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
+        texts.into_iter().find(|t| t.starts_with("Added:") && t.contains("your own folder never gets a worktree"))
+    })
+    .await;
+
+    // Untouched, it goes with its link, and the project keeps its own folder.
+    std::fs::write(folder.join("release-alone"), "").unwrap();
+    std::fs::write(dir.join("release-here"), "").unwrap();
+    let report = relayed_for(&host, &bot, "Alone").await;
+    if !cfg!(windows) {
+        assert!(report.contains("was removed with its branch"), "{report}");
+        assert!(!folder.exists() && dir.join("node_modules/pkg").is_dir());
+    }
+}
+
+#[tokio::test]
+async fn a_thread_without_a_bot_and_no_folder_works_in_one_of_its_own() {
+    let host = Host::start().await;
+    let agent = common::fixture_command("work_agent.py", "");
+    // The first start makes the computer's box; then it runs the scripted agent.
+    let gone = json!({"backend": "claude", "cwd": std::env::temp_dir().join("codync-no-such-folder")});
+    host.refused("startThread", json!({"text": "x", "setup": gone})).await;
+    let snapshot = host.snapshot().await;
+    let owner = snapshot["bots"].as_array().unwrap().iter().find(|b| b["plain"] == true).unwrap()["id"].clone();
+    let owner = owner.as_str().unwrap().to_owned();
+    host.call("updateBot", json!({"id": owner, "backend": "custom", "command": agent})).await;
+    let started = host.call("startThread", json!({"text": "Look around", "setup": {"backend": "custom"}})).await;
+    let done = task(&host, &owner, "Look around", "done").await;
+    let own = host.home.join("threads").join(started["taskId"].as_str().unwrap());
+    assert_eq!(done["folder"], json!(own), "not the home folder");
+    assert_eq!(heard_in(&own), [json!("Look around")]);
+    // Versioned as a bot's own folder is, and never given a worktree of itself.
+    wait("its versions", async || own.join(".git").exists().then_some(())).await;
+    assert!(done["worktree"].is_null());
+}
+
+/// What a thread's `ask_chat` calls got back, oldest first.
+fn chat_asked(host: &Host, bot: &str) -> Vec<Value> {
+    let results = host.log(bot, "ask_chat.jsonl").into_iter();
+    results.map(|r| serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap_or(r)).collect()
+}
+
+/// Whether the chat got the turn with its thread's question.
+fn asked_in_chat(host: &Host, bot: &str) -> bool {
+    let prompts = logged(&host.workspace(bot), "prompts.jsonl");
+    prompts.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("asks you this while it works")))
+}
+
+#[tokio::test]
+async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    host.reply(&bot, "ADD Deploy|CHATQ:which branch?;").await;
+
+    // The chat's turn answers it with answer_thread, and the thread goes on with the answer to its report.
+    let report = relayed_for(&host, &bot, "Deploy").await;
+    assert!(report.contains(r#"Chat said: {"answered":true,"answer":"Chat: which branch?"}"#), "{report}");
+    let answered = host.log(&bot, "answer_thread.jsonl");
+    assert!(answered[0]["content"][0]["text"].as_str().unwrap().contains(r#""status":"answered""#), "{answered:?}");
+    let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
+    let question = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("asks you this while it works"));
+    let question = question.expect("the chat's turn")["text"].as_str().unwrap().to_owned();
+    assert!(question.contains("\"Deploy\"") && question.contains("which branch?"), "{question}");
+    // Its turn passes: the chat shows only its replies to the user and the report's.
+    let finals: Vec<String> = history(&host, &bot)
+        .await
+        .into_iter()
+        .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+        .map(|e| e["data"]["text"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    let said = ["reply: hello", "Added: ", "Relayed: "];
+    assert!(finals.iter().all(|t| said.iter().any(|s| t.starts_with(s))), "(pass) says nothing: {finals:?}");
+    task(&host, &bot, "Deploy", "done").await;
+
+    // Refused: from the chat itself, from a thread the user started, and answer_thread from a thread.
+    let ask = |id: &Value| json!({"botId": id, "name": "ask_chat", "arguments": {"question": "which?"}});
+    let refused = host.refused("chatCall", ask(&json!(bot))).await;
+    assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
+    host.call("startThread", json!({"botId": bot, "text": "Mine HOLD:mine"})).await;
+    let mine = task(&host, &bot, "Mine HOLD:mine", "working").await;
+    let refused = host.refused("chatCall", ask(&mine["thread"])).await;
+    assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
+    let answer =
+        json!({"botId": mine["thread"], "name": "answer_thread", "arguments": {"thread": mine["id"], "answer": "x"}});
+    let refused = host.refused("chatCall", answer).await;
+    assert!(refused.contains("answer_thread isn't available in a thread"), "{refused}");
+    release(&host, &bot, "mine");
+}
+
+#[tokio::test]
+async fn a_question_its_chat_leaves_unanswered_goes_with_its_stopped_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Wait|CHATQ:QUIET which branch?;").await;
+    wait("the chat's turn on the question", async || asked_in_chat(&host, &bot).then_some(())).await;
+    wait("the chat to be idle", async || common::steer::idle(&host, &bot).await.then_some(())).await;
+    // It only waits for its chat: the task is still working.
+    task(&host, &bot, "Wait", "working").await;
+    host.reply(&bot, "STEER stop|Wait").await;
+    let got = wait("the thread's call to hear it", async || chat_asked(&host, &bot).pop()).await;
+    assert_eq!(got["answered"], false, "{got}");
+}
+
+#[tokio::test]
+async fn what_only_the_user_can_decide_the_thread_asks_them_and_its_task_needs_them() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Ship|CHATQ:DECIDE may I deploy?; then ASK").await;
+    let card = wait("the thread's choice card", async || {
+        let mut cards = history(&host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    })
+    .await;
+    let waits = task(&host, &bot, "Ship", "needsYou").await;
+    assert_eq!(card["data"]["task"], waits["id"], "the thread's own card");
+    // The chat's host-started turn can't put a card in front of the user.
+    let tried = host.log(&bot, "chat_decision.jsonl");
+    eprintln!("the chat's request_decision: {tried:?}");
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "B"})).await;
+    let report = relayed_for(&host, &bot, "Ship").await;
+    assert!(report.contains("Only the user can decide that"), "{report}");
+    assert!(report.contains(r#"Asked: {"choice":"B"}"#), "{report}");
+}
+
+/// Real time: the call gives up after `ask_chat::WAIT` (270 s), and an answer after that is passed on to the thread.
+#[tokio::test]
+#[ignore = "waits out ask_chat's 270 seconds"]
+async fn an_answer_after_the_wait_is_passed_on_to_the_thread() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Late|CHATQ:QUIET which branch?; HOLD:late").await;
+    let started = Instant::now();
+    let got = common::eventually("the call to give up", Duration::from_mins(5), async || {
+        chat_asked(&host, &bot).pop().is_some()
+    });
+    got.await;
+    let got = chat_asked(&host, &bot).pop().unwrap();
+    assert_eq!(got["answered"], false, "{got}");
+    assert!(started.elapsed() >= Duration::from_secs(265), "{:?}", started.elapsed());
+    let late = task(&host, &bot, "Late", "working").await;
+    let args = json!({"thread": late["id"], "answer": "Prod after all."});
+    let told = host.call("chatCall", json!({"botId": bot, "name": "answer_thread", "arguments": args})).await;
+    eprintln!("late answer_thread: {told}");
+    assert!(told.to_string().contains("It stopped waiting for your answer"), "{told}");
+    release(&host, &bot, "late");
+    task(&host, &bot, "Late", "done").await;
+    let heard = logged(&host.workspace(&bot), "prompts.jsonl");
+    assert!(heard.iter().any(|p| p["text"].as_str().unwrap().contains("Prod after all.")), "the thread heard it");
+}
+
+/// A stand-in `gh` in `bin`: `pr view <url>` answers an open pull request numbered after the link, `pr list` none; with
+/// a `fail` file beside it, it fails as GitHub being down would. Each call is logged to `calls.log` there.
+#[cfg(unix)]
+fn stub_gh(bin: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir_all(bin).unwrap();
+    let script = r#"#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/calls.log"
+if [ -e "$dir/fail" ]; then echo "HTTP 502" >&2; exit 1; fi
+case "$1 $2" in
+  "pr view") printf '{"number":%s,"url":"%s","state":"OPEN","isDraft":false,"statusCheckRollup":[],"reviewDecision":"","updatedAt":""}' "${3##*/}" "$3" ;;
+  *) echo '[]' ;;
+esac
+"#;
+    let gh = bin.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends() {
+    let bin = std::env::temp_dir().join(format!("codync-gh-{}", uuid::Uuid::new_v4()));
+    stub_gh(&bin);
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&inherited))).unwrap();
+    let host = Host::start_with(&[("PATH", path.as_os_str())]).await;
+    let views = || {
+        let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default();
+        calls.lines().filter(|l| l.starts_with("pr view")).count()
+    };
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Ship the fix|Done").await;
+    let done = task(&host, &bot, "Ship the fix", "done").await;
+    assert_eq!(done["pr"], Value::Null, "no link and no worktree: nothing to look up");
+    assert_eq!(views(), 0);
+
+    // Its thread says a link (the fixture repeats what it is told): the turn's end looks it up, and the bot is sent.
+    let mut events = host.events().await;
+    tell(&host, &bot, &done, "Opened https://github.com/o/r/pull/7").await;
+    let sent = wait("the bot with its pull request", async || {
+        let event = tokio::time::timeout(Duration::from_millis(200), events.recv()).await.ok().flatten()?;
+        let tied = event["type"] == "bot" && event["bot"]["id"] == bot;
+        tied.then(|| event["bot"]["work"][0]["pr"].clone()).filter(|pr| !pr.is_null())
+    })
+    .await;
+    assert_eq!(sent, json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "open"}));
+    assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent, "saved on the task");
+    assert_eq!(views(), 1);
+
+    // An app showing it asks again, at most once a minute: that turn's look just began.
+    let thread = done["thread"].clone();
+    let shown = host.call("refreshThreadPr", json!({"botId": bot, "threadId": thread})).await;
+    assert_eq!(shown["pr"], sent, "the answer carries it, for an older thread past `work`");
+    assert_eq!(views(), 1, "too soon after the last look");
+
+    // `gh` fails: the next turn's look keeps the pull request it had.
+    std::fs::write(bin.join("fail"), "").unwrap();
+    tell(&host, &bot, &done, "Again").await;
+    wait("the next look", async || (views() == 2).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(task(&host, &bot, "Ship the fix", "done").await["pr"], sent);
+    assert_eq!(views(), 2, "the link it had is the same one: asked once");
+    let _ = std::fs::remove_dir_all(&bin);
+}
+
+#[tokio::test]
+async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Read the logs|CONTEXT:176000/200000").await;
+    let done = task(&host, &bot, "Read the logs", "done").await;
+    assert_eq!(done["context"], json!({"used": 176_000, "size": 200_000}), "{done}");
+
+    host.call("renameWork", json!({"botId": bot, "taskId": id(&done), "title": " Read the  server logs "})).await;
+    let renamed = task(&host, &bot, "Read the server logs", "done").await;
+    assert_eq!(id(&renamed), id(&done));
+    assert_eq!(renamed["context"], done["context"], "a new name keeps the conversation");
+
+    host.reply(&bot, "ADD Quiet one|Nothing to say").await;
+    let quiet = task(&host, &bot, "Quiet one", "done").await;
+    assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
+}
+
+/// Slow down near usage limit is off for a new bot, and the user turns it on and off again (`slowNearLimit`). What it
+/// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
+#[tokio::test]
+async fn slow_down_near_the_usage_limit_is_off_until_the_user_turns_it_on() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 3).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true);
+    host.call("updateBot", json!({"id": bot, "name": "Mika"})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "saving another field keeps it");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
 }

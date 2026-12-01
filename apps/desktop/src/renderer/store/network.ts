@@ -1,4 +1,5 @@
-import type { Network, NetworkRule, NetworkView } from '@shared/network'
+import type { AccessLevel, AccessRow, Network, NetworkRule, NetworkView } from '@shared/network'
+import { accessTable, changedRow, withRow } from '../lib/access-rules'
 import type { BotStore } from './bot-store'
 
 /**
@@ -19,9 +20,8 @@ async function call<T>(store: BotStore, method: string, body: object = {}, timeo
 export async function refreshNetwork(store: BotStore) {
   try {
     store.setNetwork(await call<NetworkView>(store, 'networkView'))
-  } catch {
-    // A host without the network screens, or one that went away: the next connection reads it again.
-  }
+  // eslint-disable-next-line no-restricted-syntax -- a host without the network screens, or one that went away: the next connection reads it again
+  } catch {}
 }
 
 async function changing<T>(store: BotStore, work: () => Promise<T>): Promise<T> {
@@ -35,6 +35,9 @@ export const copyOf = (net: Network, other: BotStore) => other.network?.networks
 
 /** An empty field is the host's default. */
 const orNull = (text: string) => text.trim() || null
+
+/** The whole access table, in order (loopback only, like who is in the network). */
+const saveAccess = (store: BotStore, rows: AccessRow[]) => changing(store, () => call(store, 'setAccessRules', { rows }))
 
 export const network = {
   /** Asks every computer in every network now. */
@@ -62,5 +65,14 @@ export const network = {
   remove: (store: BotStore, network: string, computer: string, cascade: boolean) =>
     changing(store, () => call(store, 'networkRemove', { network, computer, cascade })),
   recover: (store: BotStore, network: string, code: string) => changing(store, () => call(store, 'networkRecover', { network, code: code.trim() })),
-  setRules: (store: BotStore, network: string, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network, rules })),
+  /** A network's rules: the host replaces that network's rows of the computer's access rules. */
+  setRules: (store: BotStore, net: Network, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network: net.id, rules })),
+  /** Row `at` of access rules group `kind` at `level` (`null`: deleted), saving the whole table (loopback only). */
+  setAccessRow: (store: BotStore, kind: string, at: number, level: AccessLevel | null) =>
+    saveAccess(store, accessTable(changedRow(store.network?.accessRules ?? [], kind, at, level))),
+  /** `row` first in access rules group `kind`, replacing one for the same sender and bot. */
+  addAccessRow: (store: BotStore, kind: string, row: AccessRow) => saveAccess(store, accessTable(withRow(store.network?.accessRules ?? [], kind, row))),
+  /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
+  renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
+  forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),
 }

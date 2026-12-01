@@ -140,7 +140,7 @@ fn a_card_lists_the_routines_before_the_instructions() {
 }
 
 /// #395: a manager sets a bot's model settings (effort…) the way it sets its model; a card shows them. Checking a
-/// value against the agent's model list (`auth::check_options`) starts the agent, so the calls here set them empty
+/// value against the agent's model list (`acp::models::check_options`) starts the agent, so the calls here set them empty
 /// and the model they'd be checked against is picked by `model_after`.
 #[tokio::test]
 async fn a_manager_sets_a_bots_reasoning_effort() {
@@ -162,5 +162,99 @@ async fn a_manager_sets_a_bots_reasoning_effort() {
     assert_eq!(model_after(&options_only, Some("sonnet")), Some("sonnet"), "against the bot's own");
     let default = setup_patch(&json!({"model": "", "modelOptions": {"effort": "high"}}), &[]).unwrap();
     assert_eq!(model_after(&default, Some("sonnet")), None, "against the agent's default");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_thread_manages_the_team_as_its_bot() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let lead = agent_bot(&hub, "lead").unwrap();
+    let thread = BotConfig { id: "thread-1".into(), thread_of: Some("lead".into()), ..lead };
+    hub.store.save_bot(&thread).unwrap();
+
+    let team = call(&hub, "thread-1", "list_team", &json!({})).await.unwrap();
+    let ids: Vec<_> = team["bots"].as_array().unwrap().iter().map(|b| (b["id"].clone(), b["you"].clone())).collect();
+    assert_eq!(ids.len(), 2, "no thread in the team: {ids:?}");
+    assert!(ids.contains(&(json!("lead"), json!(true))), "the thread is its bot");
+    assert!(call(&hub, "thread-1", "update_bot", &json!({"botId": "thread-1", "name": "x"})).await.is_err());
+
+    let made = call(&hub, "thread-1", "create_bot", &json!({"name": "Scout", "agent": "claude"})).await.unwrap();
+    assert_eq!(made["bot"]["createdBy"], "lead", "what a thread creates is its bot's");
+    assert!(notices(&hub, "thread-1").contains(&json!("Created bot Scout")), "the notice is the thread's turn's");
+
+    // Its bot's switches reach its threads: it loses Manage the team, and so does the thread.
+    hub.update_bot(&json!({"id": "lead", "manageTeam": false, "computer": true})).unwrap();
+    let thread = hub.store.bot("thread-1").unwrap().unwrap().config;
+    assert_eq!((thread.manage_team, thread.computer), (false, true));
+    assert!(call(&hub, "thread-1", "list_team", &json!({})).await.is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_team_lock_refuses_a_change_whose_card_went_stale_and_names_who_changed_it() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let dev = agent_bot(&hub, "dev").unwrap();
+    let seen = writes::Seen::of(&hub, &dev);
+    let roster = writes::roster(&hub.store).unwrap();
+    {
+        let writing = hub.team_writes.lock();
+        assert!(writing.check(&hub, &dev, "dev", &seen, "dev").is_ok(), "nothing changed");
+    }
+
+    // A manager's change lands while the card waits: the later writer is told who made it.
+    let renamed = call(&hub, "lead", "update_bot", &json!({"botId": "dev", "name": "Reviewer"})).await.unwrap();
+    assert_eq!(renamed["bot"]["name"], "Reviewer");
+    let now = agent_bot(&hub, "dev").unwrap();
+    let writing = hub.team_writes.lock();
+    let stale = writing.check(&hub, &now, "dev", &seen, "dev").unwrap_err();
+    assert!(stale.to_string().starts_with("lead changed dev while your approval card waited"), "{stale}");
+    assert_eq!(stale.downcast_ref::<Refused>().map(|r| r.category), Some("stale"));
+    assert!(writing.check_fields(&now, "dev", &seen, "dev").is_err(), "and under the save's lock");
+    assert!(writing.check(&hub, &now, "dev", &seen, "lead").is_ok(), "nor its own change to the same bot");
+    assert!(writing.check_fields(&now, "dev", &seen, "lead").is_ok());
+    let now_roster = writes::roster(&hub.store).unwrap();
+    let created = writing.check_roster(&now_roster, &roster, "dev").unwrap_err();
+    assert!(created.to_string().starts_with("lead changed the team"), "{created}");
+    assert!(writing.check_roster(&now_roster, &roster, "lead").is_ok(), "a manager's own changes aren't stale to it");
+    drop(writing);
+    // A check that fails inside the save's lock writes nothing.
+    let refused = hub.update_bot_if(&json!({"id": "dev", "name": "Other"}), |_| anyhow::bail!("stale"));
+    assert!(refused.is_err());
+    assert_eq!(agent_bot(&hub, "dev").unwrap().name, "Reviewer");
+
+    // One no manager made (the user's, in a client) is the user's or another bot's.
+    hub.update_bot(&json!({"id": "dev", "description": "Reviews"})).unwrap();
+    let after = writes::Seen::of(&hub, &agent_bot(&hub, "dev").unwrap());
+    let writing = hub.team_writes.lock();
+    let stale =
+        writing.check(&hub, &agent_bot(&hub, "dev").unwrap(), "Reviewer", &writes::Seen::of(&hub, &now), "lead");
+    assert!(stale.unwrap_err().to_string().starts_with("The user or another bot changed Reviewer"));
+    assert!(writing.check(&hub, &agent_bot(&hub, "dev").unwrap(), "Reviewer", &after, "lead").is_ok());
+    drop(writing);
+
+    // The host naming a bot itself leaves no manager's card stale.
+    let roster = writes::roster(&hub.store).unwrap();
+    hub.team_writes.host_update(&hub, &json!({"id": "dev", "name": "Named"})).unwrap();
+    let writing = hub.team_writes.lock();
+    assert!(writing.check_roster(&writes::roster(&hub.store).unwrap(), &roster, "lead").is_ok());
+    assert!(writing.check(&hub, &agent_bot(&hub, "dev").unwrap(), "Named", &after, "lead").is_ok());
+    drop(writing);
+
+    // But an exempt change made after someone else's doesn't hide theirs: the card is stale to the user's edit.
+    let card = writes::Seen::of(&hub, &agent_bot(&hub, "dev").unwrap());
+    let roster = writes::roster(&hub.store).unwrap();
+    hub.update_bot(&json!({"id": "dev", "description": "Edited", "name": "Mine"})).unwrap();
+    hub.team_writes.host_update(&hub, &json!({"id": "dev", "name": "Named again"})).unwrap();
+    let now = agent_bot(&hub, "dev").unwrap();
+    let writing = hub.team_writes.lock();
+    let stale = writing.check(&hub, &now, "Named", &card, "lead").unwrap_err();
+    assert!(stale.to_string().starts_with("The user or another bot changed Named"), "{stale}");
+    assert!(writing.check_fields(&now, "Named", &card, "lead").is_err());
+    assert!(writing.check_roster(&writes::roster(&hub.store).unwrap(), &roster, "lead").is_err());
+    drop(writing);
     std::fs::remove_dir_all(&dir).unwrap();
 }

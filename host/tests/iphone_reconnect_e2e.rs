@@ -4,8 +4,9 @@
 //! files in one folder. The relay is `private-relay/`, run from this checkout (after its `npm ci`).
 //! Runs only when asked (macOS, Xcode, Node):
 //! `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: failing loudly is the point
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;
@@ -181,10 +182,12 @@ struct Phone(Child);
 
 impl Phone {
     fn start(simulator: &str, dir: &Path) -> Self {
-        let kit = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/ios/Kit");
-        let child = Command::new("xcodebuild")
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let kit = repo.join("apps/ios/Kit");
+        let child = Command::new(repo.join("tools/xcodebuild.sh"))
             .current_dir(&kit)
-            .args(["test", "-scheme", "CodyncKit-Package", "-derivedDataPath", "../../../build/dd"])
+            .args(["test", "-scheme", "CodyncKit-Package", "-derivedDataPath"])
+            .arg(repo.join("build/dd"))
             .args(["-destination", &format!("platform=iOS Simulator,id={simulator}")])
             .arg("-only-testing:CodyncUITests/aRestartedHostCatchesTheIPhoneUpOnlyOnWhatIsNew()")
             .env("TEST_RUNNER_CODYNC_RESTART_DIR", dir)

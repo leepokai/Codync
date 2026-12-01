@@ -15,17 +15,20 @@ import {
   type SharedFile,
   type Usage,
 } from '@shared/models'
+import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
+import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
@@ -63,6 +66,7 @@ export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }
 
@@ -70,6 +74,14 @@ export class BotStore extends BotSync {
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
+
+  /** A new MCP app's command, with the token shown only once: kept here, so leaving Computers while it's made never loses it. */
+  mcpCommand: string | null = null
+
+  setMcpCommand(command: string | null) {
+    this.mcpCommand = command
+    this.changed()
+  }
 
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
     const trimmed = text.trim()
@@ -91,17 +103,8 @@ export class BotStore extends BotSync {
       try {
         // Safe to repeat: the computer skips a nonce it already has.
         const e = await this.withLink(async (client) => {
-          let ids: string[] | null = null
           const pending = this.outgoingFiles.get(nonce)
-          if (pending) {
-            ids = []
-            for (const file of pending) {
-              const id = crypto.randomUUID()
-              await client.upload(botId, id, file.name, file.data)
-              cacheAttachment(id, file.data)
-              ids.push(id)
-            }
-          }
+          const ids = pending ? await uploadFiles(client, botId, pending) : null
           return client.send(botId, trimmed, nonce, ids, pasted, replyTo, call)
         }, true)
         this.outgoingFiles.delete(nonce)
@@ -239,6 +242,95 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
+  /** Whether this computer starts a thread the user asks for themselves; false before hello or on older hosts. */
+  get startsThreads() {
+    return this.hello?.startThread === true
+  }
+
+  /** Threads may start without a bot here (`startThread` without `botId`). */
+  get startsThreadsWithoutBot() {
+    return this.hello?.threadsWithoutBot === true
+  }
+
+  /** A workflow can be built by talking to a thread here (`startThread` with `setup.workflow`). */
+  get buildsWorkflowsInThreads() {
+    return this.hello?.workflowThreads === true
+  }
+
+  /** A thread can be started on a login of its agent here (`startThread` with `setup.loginProfile`). */
+  get startsThreadsOnLogins() {
+    return this.hello?.threadLogins === true
+  }
+
+  /** A thread can start with files here (`startThread` with `attachments`). */
+  get startsThreadsWithFiles() {
+    return this.hello?.threadFiles === true
+  }
+
+  /** Bots have a list of projects and a worktree mode here; their `cwd` is always their own folder. */
+  get hasProjects() {
+    return this.hello?.projects === true
+  }
+
+  /** A new thread can name its place in a git project here (`startThread` with `setup.place`). */
+  get startsThreadsInPlace() {
+    return this.hello?.threadPlace === true
+  }
+
+  /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
+  get unlimitedThreads() {
+    return this.hello?.unlimitedThreads === true
+  }
+
+  /** Bots have shared folders here, linked into each new worktree of a project. */
+  get fillsWorktrees() {
+    return this.hello?.worktreeFill === true
+  }
+
+  /** A thread without a bot sent no folder gets one of its own here (an older host: the home folder). */
+  get givesThreadsOwnFolders() {
+    return this.hello?.threadFolders === true
+  }
+
+  /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
+  get switchesThreadModels() {
+    return this.hello?.threadModel === true
+  }
+
+  /** An existing thread's agent and login can be switched here too (`setThreadModel` with `backend`). */
+  get switchesThreadAgents() {
+    return this.hello?.threadAgent === true
+  }
+
+  /** A thread can be renamed here (`renameWork`). */
+  get renamesThreads() {
+    return this.hello?.renameThreads === true
+  }
+
+  /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
+  get routinesHaveFolders() {
+    return this.hello?.routineFolder === true
+  }
+
+  /** What the last thread without a bot started on here (agent, login, model, approvals), for the next one to start
+   *  on; null when there was none or it can't run now. A host before it doesn't know the call: the app's own default. */
+  lastPlainThread(): Promise<ThreadSetup | null> {
+    return this.ready().then((c) => c.call<{ setup: ThreadSetup | null }>('lastPlainThread', {})).then((r) => r.setup, () => null)
+  }
+
+  /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
+   *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
+   *  and the task's. */
+  async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = []): Promise<{ botId: string; taskId: string }> {
+    // Its files go to the bot first (without one, to the computer's box of threads without a bot).
+    const started = await this.withLink(async (c) => {
+      const attachments = files.length ? await uploadFiles(c, botId ?? '', files) : undefined
+      return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}) })
+    })
+    noteActiveDay()
+    return started
+  }
+
   /** Whether a bot with a new message moves to the top of this computer's roster; undefined before hello or on older hosts. */
   get autoOrder() {
     return this.hello?.autoOrder
@@ -253,6 +345,50 @@ export class BotStore extends BotSync {
       this.showAutoOrder(!enabled)
       throw e
     }
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setBotThreadStatus(enabled: boolean) {
+    const before = this.botThreadStatus
+    this.showBotThreadStatus(enabled)
+    try {
+      await (await this.ready()).call('setBotThreadStatus', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showBotThreadStatus(before)
+      throw e
+    }
+  }
+
+  /** Days after a thread last ended that this computer deletes it (0: never); undefined before hello or on older hosts. */
+  get threadKeepDays() {
+    return this.hello?.threadKeepDays
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setThreadKeepDays(days: number) {
+    const before = this.hello?.threadKeepDays
+    this.showThreadKeepDays(days)
+    try {
+      const res = await (await this.ready()).call<{ days: number }>('setThreadKeepDays', { days })
+      this.showThreadKeepDays(res.days)
+    } catch (e) {
+      if (before !== undefined) this.showThreadKeepDays(before)
+      throw e
+    }
+  }
+
+  /** The Threads list's first page of older threads on this computer, once. */
+  loadFirstOlderThreads() {
+    if (!this.olderThreads.started) this.loadOlderThreads()
+  }
+
+  /** The Threads list's next page of older threads, as the list reaches its end. Only while connected to a host that
+   * lists them. */
+  loadOlderThreads() {
+    if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
+    this.olderThreads
+      .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .catch((e: unknown) => this.setError(errorText(e)))
   }
 
   /** The user's name for this computer, empty for its hostname (a cloud computer is named in Codync Cloud). */
@@ -351,22 +487,32 @@ export class BotStore extends BotSync {
    * once, and the computer's own entry replaces it (queued while the thread's turn runs; the first one to an ended
    * task reopens it). A refusal leaves it as failed and says why. `nonce` again sends the same message once more.
    */
-  sendToThread(thread: ThreadRef, threadId: string, text: string, nonce: string = crypto.randomUUID()) {
+  sendToThread(thread: ThreadRef, threadId: string, text: string, { files = [], nonce = crypto.randomUUID() }: { files?: OutgoingFile[]; nonce?: string } = {}) {
     const trimmed = text.trim()
-    if (!trimmed || this.retired) return
+    if ((!trimmed && !files.length) || this.retired) return
     const show = (e: Entry) => {
       this.mergeThread(threadId, [e])
       this.changed()
     }
+    const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
+    if (files.length) {
+      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: f.data.length }))
+      this.outgoingFiles.set(nonce, files)
+    }
     const local: Entry = {
       id: localEntryId(nonce), seq: Number.MAX_SAFE_INTEGER, botId: threadId, rev: 0, kind: 'user',
-      turn: 0, data: { text: trimmed, status: 'sending', clientNonce: nonce }, createdAt: Date.now(), updatedAt: 0,
+      turn: 0, data, createdAt: Date.now(), updatedAt: 0,
     }
     show(local)
     // Safe to repeat: the computer answers a nonce it already has with the same entry.
-    void this.withLink((c) => c.call<{ entry: Entry }>('send', { ...thread, text: trimmed, clientNonce: nonce }), true).then(
+    void this.withLink(async (c) => {
+      const pending = this.outgoingFiles.get(nonce)
+      const attachments = pending ? await uploadFiles(c, thread.botId, pending, thread.taskId) : undefined
+      return c.call<{ entry: Entry }>('send', { ...thread, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+    }, true).then(
       (res) => {
         noteActiveDay()
+        this.outgoingFiles.delete(nonce)
         show({ ...res.entry, data: res.entry.data ?? {} })
       },
       (error: unknown) => {
@@ -378,8 +524,16 @@ export class BotStore extends BotSync {
     )
   }
 
+  /** Resend on a message that never reached the thread: the same nonce, with its files while this app still holds them. */
+  resendToThread(thread: ThreadRef, entry: Entry) {
+    const files = filesToResend(entry, this.outgoingFiles)
+    if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
+    this.sendToThread(thread, entry.botId, entry.data.text ?? '', { files, nonce: entry.data.clientNonce })
+  }
+
   /** Takes a message that never reached the thread out of its transcript. */
   discardFromThread(entry: Entry) {
+    if (entry.data.clientNonce) this.outgoingFiles.delete(entry.data.clientNonce)
     this.mergeThread(entry.botId, [{ ...entry, data: { ...entry.data, removed: true } }])
     this.changed()
   }
@@ -416,7 +570,7 @@ export class BotStore extends BotSync {
   markAllRead(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot || unseen(bot) <= 0) return
-    this.bots.set(botId, { ...bot, unread: bot.waiting })
+    this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
     this.perform((c) => c.call('markRead', { botId }), true)
   }
@@ -532,19 +686,50 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
+  /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
+   *  running thread restarts its agent on it after the current turn, keeping the conversation (another agent hears a
+   *  recap of it; another login of the same one reopens its session where it can). */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
+    const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
+    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    const key = `${botId}/${taskId}`
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    this.threadSaves.set(key, saved)
+    return saved
+  }
+
+  /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
+  private threadSaves = new Map<string, Promise<boolean>>()
+
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
-  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later. */
-  workCutIn(botId: string, taskId: string, insteadOf: string) {
-    this.perform((c) => c.call('workCutIn', { botId, taskId, insteadOf }))
+  /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
+   * gives way to it. */
+  workStartAnyway(botId: string, taskId: string) {
+    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+  }
+
+  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
+   * the one that started last). */
+  workCutIn(botId: string, taskId: string, insteadOf?: string) {
+    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */
   dropWork(botId: string, taskId: string) {
-    this.perform((c) => c.call('dropWork', { botId, taskId }))
+    // An older thread leaves the list at once; it comes back if the computer refuses.
+    this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+  }
+
+  /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
+  renameWork(botId: string, taskId: string, title: string) {
+    void this.perform((c) => c.call('renameWork', { botId, taskId, title })).then((saved) => {
+      if (saved) this.olderThreads.retitle(botId, taskId, title)
+    })
   }
 
   /** Puts a stopped or failed task back in the box, last. */
@@ -583,11 +768,17 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
+  protected override setupFinished() {
+    void this.refreshBackends()
+  }
+
   async refreshBackends() {
     if (!this.client || !this.hello) return
     try {
       this.showBackends((await this.client.call<{ backends: Hello['backends'] }>('refreshBackends', {}, 60_000)).backends)
-    } catch {}
+    } catch (error) {
+      console.warn('refreshBackends failed', error)
+    }
   }
 
   /** A new login profile for agent `backend`. An `account` one is signed out (a `login` setup with it signs it in); an `apiKey` one has no key yet. */
@@ -651,7 +842,9 @@ export class BotStore extends BotSync {
     try {
       this.usage = await this.client.call<Usage>('usage', { refresh: true })
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('usage refresh failed', error)
+    }
   }
 
   async loadOlder(botId: string) {
@@ -663,7 +856,18 @@ export class BotStore extends BotSync {
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('history failed', error)
+    }
+  }
+
+  /** Asks the host to look a shown thread's pull request up again: it comes in the bot's `work[].pr` and in the
+   * answer, which an older thread (past `work`) shows. Undefined when there is no answer: offline, or a host from
+   * before pull requests, which doesn't know the call. */
+  async refreshThreadPr(botId: string, threadId: string): Promise<PullRequest | null | undefined> {
+    if (this.retired || this.isOffline) return undefined
+    const answer = await this.withLink((c) => c.call<{ pr?: unknown }>('refreshThreadPr', { botId, threadId })).catch(() => undefined)
+    return answer && normalizePullRequest(answer.pr)
   }
 
   /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded
@@ -685,6 +889,18 @@ export class BotStore extends BotSync {
 
 // ponytail: in-memory attachment cache; a disk cache (main process) if relaunches refetching hurts.
 const attachmentCache = new Map<string, Uint8Array>()
+/** Uploads `files` for one message (to the thread of `taskId` when given), each cached as sent; their upload ids. */
+async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string): Promise<string[]> {
+  const ids: string[] = []
+  for (const file of files) {
+    const id = crypto.randomUUID()
+    await client.upload(botId, id, file.name, file.data, taskId)
+    cacheAttachment(id, file.data)
+    ids.push(id)
+  }
+  return ids
+}
+
 function cacheAttachment(id: string, data: Uint8Array) {
   attachmentCache.set(id, data)
 }

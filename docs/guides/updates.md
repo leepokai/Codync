@@ -47,6 +47,9 @@ The release it finds is the one the release gate marked latest, so it always wor
 phone apps in the App Store and on Google Play
 ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 
+A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
+
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
 running. If stopping fails, installation pauses with a retry action, and an install that
@@ -126,7 +129,7 @@ be reinstalled on the Mac mini, not on the computer displaying its SSH entry.
 
 ### Desktop updater regression tests
 
-Run `cd apps/desktop && npm run typecheck && npm test`. The updater tests load the
+Run `cd apps/desktop && npm run typecheck && npm run lint && npm test`. The updater tests load the
 actual main-process modules with fake Electron, service commands, network and
 timers; they never stop a real host or replace an installed app. Coverage includes
 manual and idle installation, renderer state broadcasts, download errors, repeated
@@ -174,14 +177,17 @@ require a local connection, including an SSH tunnel.
 
 `installHostUpdate` is also open to paired devices: it's what a client's **Update now**
 calls when a computer is too old for it, and what **Update** on the computer's Codync row
-calls: in the phones' Computer management, and in the desktop's Settings > Computers for SSH
+calls: in the phones' Computer management, and on the desktop's Computers page for SSH
 computers (and this computer on Linux; on macOS and Windows this computer's Codync is the app,
 on its Updates page). That row compares `hello.version` with `hello.latestVersion`, the latest
 release `update::release_watch` looks up at start and every 6 hours (a failed lookup is tried
 again after 1, 5, 25, then every 30 minutes), and `checkHostUpdate` records too. It's null on
 development builds, until a lookup succeeds, on Windows (no host update manifests), and on a
 Homebrew host, which `brew` updates; then the row shows only the version. Otherwise it says
-*Up to date* or *Version 2.29.0 is available.* `hello.canUpdate` says whether it can work there:
+*Up to date* or *Version 2.29.0 is available.*, and next to **Update** also *Bots and threads won't be
+interrupted.* when `hello.keepsWork` is true: its bots' agents run under shims, so a turn running when the
+host restarts goes on ([agent shim](../architecture/agent-shim.md); macOS and Linux from 2.56.0). The
+desktop's own Updates page (this computer's `hello`) and the TUI's check say the same. `hello.canUpdate` says whether it can work there:
 a release host the installed service runs, or one the desktop app bundles while that app is
 open (it polls `/health?app=true` every 5 seconds; `canUpdate` needs a poll in the last 15).
 Both cases are decided in one place, `update::route`. A standalone host schedules the

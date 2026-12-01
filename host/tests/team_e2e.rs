@@ -1,14 +1,18 @@
 //! A real host and built-in MCP process, with deterministic ACP agents instead
 //! of paid providers. Exercises discovery, messages, approval and the reply's way back.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
+
+/// How long a team flow may take: a chain of 8 handoffs each way runs close to 20 s on Windows CI.
+const FLOW: Duration = Duration::from_mins(1);
 
 struct Host {
     child: Child,
@@ -51,14 +55,12 @@ impl Host {
     }
 
     async fn bot(&self, name: &str) -> String {
-        let cwd = self.home.join(name);
-        std::fs::create_dir_all(&cwd).unwrap();
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         let result = self
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "cwd": cwd, "permission": "ask", "notify": false,
+                    "name": name, "backend": "custom", "permission": "ask", "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
@@ -67,7 +69,7 @@ impl Host {
     }
 
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::time::timeout(FLOW, async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
                 if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
@@ -81,7 +83,7 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        let completed = tokio::time::timeout(Duration::from_secs(20), async {
+        let completed = tokio::time::timeout(FLOW, async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 let mut notices =
@@ -99,7 +101,7 @@ impl Host {
     }
 
     fn fixture_log(&self, bot: &str, file: &str) -> Vec<Value> {
-        std::fs::read_to_string(self.home.join(bot).join(file))
+        std::fs::read_to_string(common::folder(&self.home, bot).join(file))
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -235,7 +237,8 @@ async fn message_ping_pong_stops_at_the_hop_limit_and_a_new_user_turn_can_delega
     let first = host.bot("first").await;
     let second = host.bot("second").await;
     for (name, target) in [("first", &second), ("second", &first)] {
-        std::fs::write(host.home.join(name).join("handoff.json"), json!({"target": target}).to_string()).unwrap();
+        std::fs::write(common::folder(&host.home, name).join("handoff.json"), json!({"target": target}).to_string())
+            .unwrap();
     }
     let mut previous_rev = 0;
     // `first` passes the chain on from each reply turn and `second` hands it back, so only the hops each reply

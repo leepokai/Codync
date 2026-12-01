@@ -31,13 +31,14 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 6] = [
+const SETTINGS: [(&str, &str); 7] = [
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
     ("setHostAutomaticUpdates", "automatic_updates"),
     ("setScreenEnabled", "remote_screen"),
     ("setAssistants", "cloud_assistants"),
     ("setAutoOrder", "auto_order"),
+    ("setBotThreadStatus", "bot_thread_status"),
 ];
 
 /// `setVoiceServer`'s setting, the one switch whose failure is reported (`failed`).
@@ -53,14 +54,8 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
         if cleared {
             return None;
         }
+        // How many rules there are now is `access_rules_changed`'s.
         p.insert(key.into(), value.into());
-        // How many rules there are at each level, never whom they name.
-        if method == "setNetworkRules" {
-            for level in ["allow", "auto", "ask", "deny"] {
-                let rules = b["rules"].as_array().map_or(0, |r| r.iter().filter(|r| r["access"] == level).count());
-                p.insert(level.into(), rules.into());
-            }
-        }
         event
     } else if let Some(&(_, setting)) = SETTINGS.iter().find(|s| s.0 == method) {
         let on = if method == "setApproval" { b["approval"] == "auto" } else { b["enabled"] == true };
@@ -108,6 +103,12 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("on".into(), (b["shown"] == true).into());
             Event::SettingChanged
         }
+        "setThreadKeepDays" => {
+            p.insert("setting".into(), "thread_keep_days".into());
+            p.insert("on".into(), (b["days"].as_u64().unwrap_or(0) > 0).into());
+            p.insert("days".into(), b["days"].as_u64().unwrap_or(0).into());
+            Event::SettingChanged
+        }
         "setUsageOrder" => {
             p.insert("setting".into(), "usage_order".into());
             p.insert("on".into(), true.into());
@@ -128,7 +129,21 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "deleteBot" => Event::BotDeleted,
         // To a task's thread: what came of it is the answer's to say (`answered`). Never the text.
-        "send" if b["taskId"].is_string() => Event::WorkMessaged,
+        "send" if b["taskId"].is_string() => {
+            p.insert("attachments".into(), b["attachments"].as_array().map_or(0, Vec::len).into());
+            Event::WorkMessaged
+        }
+        // Never the model's name: whether it went back to the agent's default, and how many settings it carries.
+        "setThreadModel" => {
+            p.insert("default".into(), b["model"]["id"].as_str().is_none_or(str::is_empty).into());
+            p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
+            Event::ThreadModelSwitched
+        }
+        // Never the name: only how long it is.
+        "renameWork" => {
+            p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            Event::ThreadRenamed
+        }
         // Send now and Remove on a message that waits in a task's thread.
         "steer" | "unqueue" if b["taskId"].is_string() => {
             p.insert("how".into(), (if method == "steer" { "sendNow" } else { "remove" }).into());
@@ -165,6 +180,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("by".into(), serde_json::json!(crate::routines::Cancelled::User));
             Event::FollowUpCancelled
         }
+        "botTerminal" => Event::BotTerminalOpened,
         "devServerStop" | "devServerRestart" | "devServerRemove" | "devServerLogs" => {
             let action = method.trim_start_matches("devServer").to_ascii_lowercase();
             p.insert("action".into(), action.into());
@@ -190,6 +206,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "importConnectors" => Event::ConnectorsImported,
         "importBots" => Event::BotsImported,
+        "exportBots" => Event::BotsExported,
         "removeConnector" => Event::ConnectorRemoved,
         "updateConnector" => Event::ConnectorUpdated,
         "connectorSignIn" => Event::ConnectorSigninStarted,
@@ -302,11 +319,37 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
         }
         Event::BotUpdated => {
             if let Ok(Some(row)) = hub.store.bot(b["id"].as_str().unwrap_or_default()) {
-                let fields = changed_fields(&row.config, b);
+                let mut fields = changed_fields(&row.config, b);
+                // The worktree mode picked, an older app's `threadWorktrees` included.
+                let mode = crate::hub::patched(&row.config, b).ok().map(|after| after.worktree_mode);
+                if let Some(mode) = mode.filter(|mode| *mode != row.config.worktree_mode) {
+                    p.insert("worktreeMode".into(), serde_json::json!(mode));
+                    if !fields.iter().any(|f| f == "worktreeMode") {
+                        fields.push("worktreeMode".into());
+                        fields.sort();
+                    }
+                }
                 // Which kind of threshold the user picked, never its size.
                 if fields.iter().any(|f| f == "compaction") {
                     let picked = Threshold::deserialize(&b["compaction"]).unwrap_or_default();
                     p.insert("compaction".into(), picked.kind().into());
+                }
+                // Advisor mode turned on or off, and the agent its threads run on.
+                if fields.iter().any(|f| f == "threadAgent") {
+                    let agent = b["threadAgent"]["backend"].as_str();
+                    p.insert("advisorMode".into(), agent.is_some().into());
+                    if let Some(agent) = agent {
+                        p.insert("threadAgent".into(), agent.into());
+                    }
+                }
+                // The threads at once picked: a count, or `unlimited`.
+                if fields.iter().any(|f| f == "maxThreads") {
+                    let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
+                    p.insert("maxThreads".into(), picked);
+                }
+                // Slow down near usage limit turned on or off.
+                if let Some(on) = b["slowNearLimit"].as_bool().filter(|on| *on != row.config.slow_near_limit) {
+                    p.insert("slowNearLimit".into(), on.into());
                 }
                 p.insert("fields".into(), fields.into());
             }
@@ -340,6 +383,11 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].as_array().map_or(0, Vec::len).into());
             }
         }
+        Event::BotsExported => {
+            for key in ["bots", "groups"] {
+                p.insert(key.into(), answer[key].as_u64().unwrap_or(0).into());
+            }
+        }
         // A room or a bot request gets no card (`card` says why); a quiet update refreshes the card it has.
         Event::ArtifactPublished => {
             let quiet = answer["quiet"] == true;
@@ -349,12 +397,25 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         Event::ConnectorUpdated => {
             p.insert("outcome".into(), if answer["verify"].is_null() { "saved" } else { "ready" }.into());
         }
+        // Whether the saved routine names a folder of its own (kept or just set), never the path.
+        Event::RoutineSaved => {
+            p.insert("folder".into(), (!answer["routine"]["folder"].is_null()).into());
+        }
         // An id it couldn't quote: the message went out without the quote.
         Event::BotQuoted => {
             p.insert("outcome".into(), if answer["warning"].is_null() { "quoted" } else { "unquoted" }.into());
         }
         // A message sent before (the same `clientNonce`) is not a new one.
         Event::WorkMessaged if answer["reopened"].is_null() => return None,
+        // Whether it moved to another agent, or another login of the same one; never which.
+        Event::ThreadModelSwitched => {
+            p.insert("outcome".into(), "switched".into());
+            p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
+            p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
+        }
+        Event::ThreadRenamed => {
+            p.insert("outcome".into(), "renamed".into());
+        }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
             for key in ["reopened", "queued"] {
@@ -370,13 +431,17 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
+        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
+            p.insert("outcome".into(), "rebuilt".into());
+        }
         _ => {}
     }
     Some(p)
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a connector edit, a login profile, a voice server, a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
 /// change and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -385,7 +450,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("stage".into(), "action".into());
             Some((Event::NetworkFailed, p))
         }
-        Event::CredentialsReset | Event::ComputerRenamed => {
+        Event::CredentialsReset | Event::ComputerRenamed | Event::BotsExported => {
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), "other".into());
             Some((event, p))
@@ -399,6 +464,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("error".into(), category.into());
             Some((event, p))
         }
+        // Its own event, so `connector_installed` keeps counting only installs.
+        Event::ConnectorInstalled if p.get("connector").and_then(Value::as_str) != Some("composio") => {
+            let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
+            p.insert("error".into(), category.into());
+            Some((Event::ConnectorInstallFailed, p))
+        }
         Event::ConnectorUpdated => {
             let category =
                 error.downcast_ref::<crate::market::connector_update::EditFailed>().map_or("other", |e| e.category());
@@ -407,8 +478,10 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((event, p))
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
-        // `text_only`: files, a quote or a call.
-        Event::WorkMessaged => {
+        // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
+        // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
+        // `empty`, `too_long`: the name it was given.
+        Event::WorkMessaged | Event::ThreadModelSwitched | Event::ThreadRenamed => {
             let category = error.downcast_ref::<crate::chat::work::ThreadRefused>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), category.into());

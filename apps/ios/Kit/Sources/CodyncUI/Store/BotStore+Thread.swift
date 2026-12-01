@@ -13,22 +13,29 @@ extension BotStore {
         threadEntries[thread]?.removeAll { $0.id == id }
     }
 
-    /// A message for a task's thread, as text: in its transcript at once, then as the computer holds it (waiting
-    /// behind the thread's turn, or starting one). A refusal leaves it failed and says why.
-    func send(_ text: String, to thread: WorkThread, nonce: String = UUID().uuidString) {
+    /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer
+    /// holds it (waiting behind the thread's turn, or starting one). A refusal leaves it failed and says why.
+    func send(_ text: String, to thread: WorkThread, files: [OutgoingFile] = [], nonce: String = UUID().uuidString) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !retired else { return }
+        guard !trimmed.isEmpty || !files.isEmpty, !retired else { return }
         lastSentNonce = nonce
+        var data = EntryData(text: trimmed, status: "sending", clientNonce: nonce)
+        if !files.isEmpty {
+            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: Int64($0.data.count)) }
+            outgoingFiles[nonce] = files
+        }
         var local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
-                          data: EntryData(text: trimmed, status: "sending", clientNonce: nonce),
-                          createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
+                          data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
         putThreadEntry(local, thread: thread.threadId)
         Task {
             do {
                 // Safe to repeat: the computer answers a nonce it already has with the same entry.
-                let e = try await withLink(replay: true) {
-                    try await $0.send(botId: thread.botId, text: trimmed, clientNonce: nonce, taskId: thread.taskId)
+                let e = try await withLink(replay: true) { client in
+                    let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId, with: client)
+                    return try await client.send(botId: thread.botId, text: trimmed, clientNonce: nonce, attachments: ids,
+                                                 taskId: thread.taskId)
                 }
+                outgoingFiles[nonce] = nil
                 putThreadEntry(e, thread: thread.threadId)
             } catch {
                 // A dropped link: the message's own "Failed to send" and Resend say enough.
@@ -41,21 +48,62 @@ extension BotStore {
         }
     }
 
-    /// Resend on a message that failed here; one the computer failed (a restart) goes again as a new message.
-    func resend(_ entry: Entry, to thread: WorkThread) {
-        guard let text = entry.data.text else { return }
+    /// Resend on a message that failed here, with the `files` this app still holds for it; one the computer failed (a
+    /// restart) goes again as a new message.
+    func resend(_ entry: Entry, to thread: WorkThread, files: [OutgoingFile]) {
         let local = entry.data.clientNonce.map(Entry.localId) == entry.id
         if local { dropThreadEntry(entry.id, thread: thread.threadId) }
-        send(text, to: thread, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
+        send(entry.data.text ?? "", to: thread, files: files, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
     }
 
-    /// Has the bot's conversation open its details on `task`'s thread once it is on screen.
-    public func requestThread(of botId: String, task: WorkTask) { threadRequest = (botId, task) }
+    /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.
+    public var startsThreads: Bool { hello?.startThread == true }
 
-    /// Consumed once, including when the conversation was already on screen.
-    func takeThreadRequest(for botId: String) -> WorkTask? {
-        guard let request = threadRequest, request.botId == botId else { return nil }
-        threadRequest = nil
-        return request.task
+    /// Whether a thread may start here without a bot; false before hello or on older hosts.
+    public var startsThreadsWithoutBot: Bool { startsThreads && hello?.threadsWithoutBot == true }
+
+    /// A thread the user starts, opened by `text`: with `botId` on its settings, or with none on `setup`. The bot it went
+    /// to and its task's id. Not replayed: a retry could start two.
+    public func startThread(botId: String?, text: String, setup: ThreadSetup? = nil) async throws -> (botId: String, taskId: String) {
+        try await withLink { try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup) }
+    }
+
+    /// What the last thread without a bot started on here, for the next one to start on; nil when there was none or it
+    /// can't run now. A host before it doesn't know the call: the app's own default then.
+    public func lastPlainThread() async -> ThreadSetup? {
+        (try? await withLink { try await $0.lastPlainThread() }) ?? nil
+    }
+
+    /// Whether a thread's model can be switched here (`setThreadModel`); false before hello or on older hosts.
+    public var switchesThreadModels: Bool { hello?.threadModel == true }
+
+    /// Whether a thread's agent and login can be switched here too (`setThreadModel` with `backend`).
+    public var switchesThreadAgents: Bool { hello?.threadAgent == true }
+
+    /// Switches the model `botId`'s task `taskId` runs on, and with `login` its agent and login; sync brings its row with
+    /// it. Not replayed: the next pick sends its own.
+    public func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
+        try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model, login: login) }
+    }
+
+    /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.
+    public var renamesThreads: Bool { hello?.renameThreads == true }
+
+    /// Names `botId`'s task `taskId` `title`; sync brings a recent row with it, and an older thread's is named here.
+    public func renameWork(botId: String, taskId: String, title: String) async throws {
+        try await withLink { try await $0.renameWork(botId: botId, taskId: taskId, title: title) }
+        olderThreads.retitle(taskId, of: botId, to: title)
+    }
+
+    /// `taskId`'s task once sync brings it with a thread, or nil when it has none within `wait` (it waits behind
+    /// others, or never came). Android's `startThread` waits as long.
+    public func threadStarted(botId: String, taskId: String, wait: Duration = .seconds(10)) async -> WorkTask? {
+        let deadline = ContinuousClock.now + wait
+        while ContinuousClock.now < deadline {
+            if let task = bots[botId]?.work.first(where: { $0.id == taskId }), task.thread != nil { return task }
+            // ponytail: polls the roster; an observation stream if this ever needs to be instant.
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return nil }
+        }
+        return nil
     }
 }

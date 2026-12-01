@@ -2,13 +2,11 @@ import CodyncKit
 import Foundation
 
 /// A user-made section's heading in a computer's roster ("Work"): how many of its bots it lists,
-/// their unread messages (shown while it's folded), whether those count a card waiting on the user and whether
-/// it's folded on this device.
+/// the highest dot of their chats (shown while it's folded) and whether it's folded on this device.
 public struct RosterSection: Sendable {
     public let name: String
     public let count: Int
-    public let unread: Int
-    public let waiting: Bool
+    public let dot: NotificationDot?
     public let folded: Bool
 
     /// Section names as the roster lists them: the way the user's language sorts ("İş" in Turkish),
@@ -100,19 +98,25 @@ public struct RosterSection: Sendable {
             }
             let items = bySection[name] ?? []
             let isFolded = folded.contains(name)
-            let unread = items.reduce(0) { $0 + bot($1).unread }
-            let waiting = items.contains { bot($0).waiting > 0 }
-            let section = RosterSection(name: name, count: items.count, unread: unread, waiting: waiting, folded: isFolded)
+            let section = RosterSection(name: name, count: items.count, dot: items.highestDot { bot($0).dot }, folded: isFolded)
             lines.append(.header(section))
             if !isFolded { lines += items.map { RosterSectionLine.bot($0) } }
         }
         return lines
     }
 
+    /// `roster` sorted by status (`Bot.statusRank`), each rank keeping the roster's order: Sort by status.
+    public static func byStatus<Item>(_ roster: [Item], bot: (Item) -> Bot) -> [Item] {
+        roster.enumerated()
+            .sorted { (bot($0.element).statusRank, $0.offset) < (bot($1.element).statusRank, $1.offset) }
+            .map(\.element)
+    }
+
     /// A computer's bots in the order `lines` shows them, the ones in a folded section included: what a view of
-    /// every bot lists (all bots' work).
-    public static func onScreen<Item>(_ roster: [Item], order: [String] = [], bot: (Item) -> Bot) -> [Item] {
-        lines(roster, folded: [], order: order, bot: bot).compactMap { if case let .bot(item) = $0 { item } else { nil } }
+    /// every bot lists (all bots' work, Search, which keeps the ones whose name has `query`).
+    public static func onScreen<Item>(_ roster: [Item], order: [String] = [], matching query: String = "", bot: (Item) -> Bot) -> [Item] {
+        let items = lines(roster, folded: [], order: order, bot: bot).compactMap { if case let .bot(item) = $0 { item } else { nil } }
+        return query.isEmpty ? items : items.filter { bot($0).name.localizedStandardContains(query) }
     }
 }
 

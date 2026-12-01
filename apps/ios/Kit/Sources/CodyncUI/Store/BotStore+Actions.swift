@@ -193,8 +193,18 @@ extension BotStore {
         markRead(botId)
     }
 
-    /// The chat on screen is read; the host ignores it when nothing there is unread.
+    /// A thread on screen whose row turned white or red (it said something, it ended) is seen at once, as a chat on
+    /// screen is; amber waits for the answer.
+    func acknowledgeVisibleThreads(of bot: Bot) {
+        for task in bot.work where task.dot?.clearsOnOpen == true {
+            if let thread = task.thread { acknowledgeVisibleConversations(thread) }
+        }
+    }
+
+    /// The chat on screen is read, or the thread on screen (its thread bot's id) seen: a thread's white or red dot
+    /// goes here at once, as the host clears it on every device. The host ignores it when nothing there is new.
     public func markRead(_ botId: String) {
+        clearThreadDot(botId)
         // Entry events may arrive before the roster's unread count. The host is
         // authoritative and treats a redundant scoped acknowledgement as a no-op.
         Task {
@@ -218,7 +228,16 @@ extension BotStore {
     public func markAllRead(_ botId: String) {
         guard let bot = bots[botId], bot.unseen > 0 else { return }
         bots[botId]?.unread = bot.waiting
+        bots[botId]?.dot = .ofChat(unread: bot.waiting, waiting: bot.waiting)
         perform(replay: true) { try await $0.markRead(botId) }
+    }
+
+    /// The row of thread `thread` loses its white or red dot; an amber one stays until its card is answered.
+    private func clearThreadDot(_ thread: String) {
+        for (id, bot) in bots {
+            guard let i = bot.work.firstIndex(where: { $0.thread == thread }), bot.work[i].dot?.clearsOnOpen == true else { continue }
+            bots[id]?.work[i].dot = nil
+        }
     }
 
     public func setPinned(_ bot: Bot, _ pinned: Bool) {
@@ -328,6 +347,31 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
+    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
+    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
+    /// (the cache keeps no hello).
+    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+
+    /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
+    public func setBotThreadStatus(_ on: Bool) {
+        let before = hello?.botThreadStatus
+        hello?.botThreadStatus = on
+        Task { await attempt(replay: true, undo: { self.hello?.botThreadStatus = before }) { try await $0.setBotThreadStatus(on) } }
+    }
+
+    /// How many days after a thread last finished this computer deletes it, 0 never; the older threads listed start
+    /// over, as the computer deletes the ones past it.
+    public func setThreadKeepDays(_ days: Int) {
+        let before = hello?.threadKeepDays
+        hello?.threadKeepDays = days
+        Task {
+            await attempt(replay: true, undo: { self.hello?.threadKeepDays = before }) {
+                self.hello?.threadKeepDays = try await $0.setThreadKeepDays(days)
+            }
+            resetOlderThreads()
+        }
+    }
+
     /// Whether the user names this computer here, on a host that takes it: a cloud computer is named in Codync Cloud.
     public var canRename: Bool {
         connection == .online && supportsComputerName && hello.map { $0.device != "cloud" } == true
@@ -425,14 +469,14 @@ extension BotStore {
         try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
     }
 
-    /// Has the bot's conversation open its details once it is on screen.
-    public func requestDetails(of botId: String) { detailsRequest = botId }
+    /// Has the bot's conversation open its details on `tab` once it is on screen.
+    public func requestDetails(of botId: String, on tab: DetailsTab = .details) { detailsRequest = (botId, tab) }
 
-    /// Consumed once, including when the conversation was already on screen.
-    func takeDetailsRequest(for botId: String) -> Bool {
-        guard detailsRequest == botId else { return false }
+    /// The page to open the details on. Consumed once, including when the conversation was already on screen.
+    func takeDetailsRequest(for botId: String) -> DetailsTab? {
+        guard let request = detailsRequest, request.botId == botId else { return nil }
         detailsRequest = nil
-        return true
+        return request.tab
     }
 
     /// Has the bot's conversation show the card `task` waits on once it is on screen.
@@ -468,6 +512,7 @@ extension BotStore {
 
     /// A waiting task, or one that ended, leaves the box.
     public func dropWork(_ botId: String, task: String) {
+        olderThreads.remove(task, of: botId)
         perform(replay: true) { try await $0.work("dropWork", botId: botId, taskId: task) }
     }
 
@@ -476,8 +521,14 @@ extension BotStore {
         perform { try await $0.work("retryWork", botId: botId, taskId: task) }
     }
 
-    /// Starts a waiting task now in the place of the working task `insteadOf`.
-    public func workCutIn(_ botId: String, task: String, insteadOf: String) {
+    /// A task the usage guard holds starts now beside what runs, or waits first for a seat; nothing gives way to it.
+    public func workStartAnyway(_ botId: String, task: String) {
+        perform { try await $0.work("workStartAnyway", botId: botId, taskId: task) }
+    }
+
+    /// Starts a waiting task now in the place of the working task `insteadOf` (none: the host picks the one that
+    /// started last).
+    public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
     }
 
@@ -533,6 +584,13 @@ extension BotStore {
         usageOrderSending = nil
     }
 
+    /// Asks the computer to look a shown thread's pull request up again (it keeps to once a minute); a computer
+    /// from before pull requests doesn't know the call, and nothing changes.
+    public func refreshThreadPr(_ botId: String, thread: String) async -> ShownPull? {
+        guard !retired, let client else { return nil }
+        return try? await client.refreshThreadPr(botId: botId, threadId: thread)
+    }
+
     public func refreshUsage() async {
         guard !retired, let client else { return }
         if let u = try? await client.usage(refresh: true), !Task.isCancelled { setUsage(u) }
@@ -543,6 +601,43 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Renames one of the account's cloud assistants; the network is read again.
+    public func renameAssistant(_ clientId: String, name: String) async {
+        await attempt { client in
+            try await client.renameAssistant(clientId: clientId, name: name)
+            await refreshNetwork()
+        }
+    }
+
+    /// Forgets one of the account's cloud assistants; the network is read again.
+    public func forgetAssistant(_ clientId: String) async {
+        await attempt { client in
+            try await client.forgetAssistant(clientId: clientId)
+            await refreshNetwork()
+        }
+    }
+
+    /// Reads the apps given MCP access again (the sheet opening). A failure shows in the dialog and keeps the list.
+    public func loadMcpApps() async {
+        await attempt { try await readMcpApps($0) }
+    }
+
+    /// Its token stops working right away; the list is read again.
+    public func revokeMcpApp(_ id: String) async {
+        await attempt { client in
+            try await client.revokeMcpApp(id: id)
+            try await readMcpApps(client)
+        }
+    }
+
+    /// Only the newest read shows: one started before a revoke that answers after it never brings the app back.
+    private func readMcpApps(_ client: HostClient) async throws {
+        mcpAppsRead += 1
+        let read = mcpAppsRead
+        let apps = try await client.mcpApps().active
+        if read == mcpAppsRead { mcpApps = apps }
     }
 
     public func loadOlder(_ botId: String) async {

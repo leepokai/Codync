@@ -1,8 +1,9 @@
 //! End to end: a real `codync-host serve` driving a scripted ACP agent
 //! (`fake_agent.py`) through a full turn with an approval in the middle.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: failing loudly is the point
+#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 #[path = "e2e/wire_shape.rs"]
@@ -10,7 +11,7 @@ mod wire_shape;
 
 /// The host's wire crypto doubles as this test's device implementation.
 #[path = "../src/remote/crypto.rs"]
-#[allow(dead_code)]
+#[expect(dead_code, reason = "the test uses only the device side of the host's crypto")]
 mod crypto;
 
 use ed25519_dalek::SigningKey;
@@ -168,6 +169,23 @@ async fn turn_with_approval_reaches_a_final_reply() {
 
     let card = host.wait_for(&bot, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     assert_eq!(card["data"]["title"], "Edit a.txt");
+    // What the apps decode, field for field.
+    let shown =
+        |data: &Value, keys: &[&str]| keys.iter().map(|k| ((*k).to_owned(), data.get(*k).cloned())).collect::<Vec<_>>();
+    let card_keys = ["title", "toolKind", "command", "detail", "diffs", "options", "status", "selected"];
+    assert_eq!(
+        shown(&card["data"], &card_keys),
+        shown(
+            // The request leaves out the change; the tool call's own update named it.
+            &json!({"title": "Edit a.txt", "toolKind": "edit", "command": "sed -i s/x/y/ a.txt", "detail": "",
+                "diffs": [{"path": "a.txt", "added": 1, "removed": 1, "isNew": false, "startLine": 1,
+                    "patch": "-x\n+y\n"}], "status": "pending", "selected": null, "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}),
+            &card_keys
+        )
+    );
     let bots = common::snapshot(&host.base, &host.token).await;
     assert_eq!(common::bot(&bots, &bot)["status"], "needsInput");
 
@@ -184,6 +202,29 @@ async fn turn_with_approval_reaches_a_final_reply() {
     let tool = entries.iter().find(|e| e["kind"] == "tool").unwrap();
     assert_eq!(tool["data"]["status"], "completed");
     assert_eq!(tool["data"]["diffs"][0]["added"], 1);
+    let tool_keys = ["toolCallId", "title", "toolKind", "status", "output", "locations"];
+    assert_eq!(
+        shown(&tool["data"], &tool_keys),
+        shown(
+            &json!({"toolCallId": "t1", "title": "Edit a.txt", "toolKind": "edit", "status": "completed", "output": "",
+                "locations": null}),
+            &tool_keys
+        )
+    );
+    // A subagent's call names its launch, and the launch reports what the subagent did.
+    let data_of = |id: &str| &entries.iter().find(|e| e["data"]["toolCallId"] == id).unwrap()["data"];
+    assert_eq!((&data_of("c1")["parent"], &data_of("c1")["bookkeeping"]), (&json!("a1"), &json!(false)));
+    // Handing its report back is the subagent's plumbing, left out of the working steps.
+    assert_eq!((&data_of("h1")["parent"], &data_of("h1")["bookkeeping"]), (&json!("a1"), &json!(true)));
+    assert_eq!(
+        data_of("a1")["subagent"],
+        json!({"kind": "general-purpose", "model": "claude-opus-5-5", "background": false, "tokens": 42310,
+            "toolUses": 1, "durationMs": 6287})
+    );
+    assert_eq!((tool["data"].get("parent"), tool["data"].get("subagent")), (None, None));
+    let plan = entries.iter().find(|e| e["kind"] == "plan").unwrap();
+    assert_eq!(plan["data"]["entries"], json!([{"content": "edit", "status": "completed", "priority": "high"}]));
+    assert_eq!(plan["data"]["author"], bot.as_str());
 
     let synced = common::snapshot(&host.base, &host.token).await;
     assert_eq!(common::bot(&synced, &bot)["status"], "idle");
@@ -493,8 +534,10 @@ async fn own_folders_are_unique_persistent_and_optional() {
     assert_eq!(renamed["bot"]["cwd"], first["cwd"]);
     let project = host.home.join("project");
     std::fs::create_dir(&project).unwrap();
+    // An older app's folder picker: the folder becomes the first project, and the bot stays in its own folder.
     let explicit = host.call("updateBot", json!({"id": first["id"], "cwd": project})).await;
-    assert_eq!(explicit["bot"]["managedWorkspace"], false);
+    assert_eq!((&explicit["bot"]["cwd"], &explicit["bot"]["projects"]), (&first["cwd"], &json!([project])));
+    assert_eq!(explicit["bot"]["managedWorkspace"], true);
     let restored = host.call("updateBot", json!({"id": first["id"], "cwd": ""})).await;
     assert_eq!(restored["bot"]["cwd"], first["cwd"]);
     assert_eq!(std::fs::read_to_string(dir.join("keep.txt")).unwrap(), "persistent output");

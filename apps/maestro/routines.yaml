@@ -1,5 +1,6 @@
-# Routines on the phones in Italian: the list row's schedule line, then the editor's trigger choice, the host's sentence
-# and the next run, and the run settings' timeout and seconds label. The phone must already be signed in and paired with
+# Routines on the phones in Italian: the list row's schedule line; editing one (the Repeat and weekday chips, the host's
+# sentence and next run, the time zone picker, the timeout menu, the folder cleared, saved); creating one with + and
+# finding it in the list; then a webhook routine's URL and key rows. The phone must already be signed in and paired with
 # the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the iPhone
 # gets Italian from its launch arguments, Android from its language file, written before the run:
 #   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"appLanguage\">it</string></map>" > shared_prefs/codync-language.xml'
@@ -40,16 +41,71 @@ onFlowComplete:
     direction: DOWN
 - assertVisible: "Ogni giorno alle 09:00 · Europe/Rome"
 - takeScreenshot: routines-list
+# Editing: the trigger, the Repeat chips and the host's sentence under them.
 - tapOn: "Daily check"
+- assertVisible: "Quando eseguire"
 - assertVisible: "Pianificazione"
 - assertVisible: "Ogni giorno alle 09:00 · Europe/Rome"
 - assertVisible: "Prossima esecuzione: .*"
-- assertVisible: "Timeout 1 ora"
 - takeScreenshot: routines-editor
-- tapOn: "Impostazioni di esecuzione"
-- assertVisible: "Timeout \\(secondi\\)"
-- takeScreenshot: routines-run-settings
-# The trigger menu offers Webhook in the same language; picking it leaves the sentence for the webhook's note.
-- tapOn: "Pianificazione"
-- tapOn: "Webhook"
+# Weekly adds the weekday chips; the sentence follows.
+- tapOn: "Settimanale"
 - assertNotVisible: "Ogni giorno alle 09:00 · Europe/Rome"
+- tapOn: "mer"
+- extendedWaitUntil:
+    visible: "Prossima esecuzione: .*"
+    timeout: 10000
+# The Time zone row opens a searchable list of zones.
+- tapOn: "Fuso orario"
+- tapOn: "Cerca fusi orari"
+- inputText: "Tokyo"
+- tapOn: "Asia/Tokyo"
+- assertNotVisible: "Cerca fusi orari"
+- assertVisible: "Asia/Tokyo"
+# The run settings: the timeout is a menu of durations; the folder shows by name and its x puts back the bot's folder.
+- scrollUntilVisible:
+    element: "Impostazioni di esecuzione"
+    direction: DOWN
+    centerElement: true
+- assertVisible: "tmp"
+- tapOn: "1 ora"
+- tapOn: "30 minuti"
+- assertVisible: "30 minuti"
+- takeScreenshot: routines-run-settings
+- tapOn: "Usa la cartella del bot"
+- assertVisible: "Cartella del bot"
+- tapOn: "Salva le modifiche"
+- assertNotVisible: "Salva le modifiche"
+- runScript:
+    file: routines.js
+    env:
+      CHECK_SAVED: "true"
+# Creating one with +: a name and an instruction are all it needs (Daily at 09:00 by default).
+- tapOn: "Configura una routine"
+- tapOn: "Nome"
+- inputText: "Nightly notes"
+- tapOn: "Descrivi cosa deve fare questo bot ogni volta che viene eseguito."
+- inputText: "Write the notes"
+- extendedWaitUntil:
+    visible: "Prossima esecuzione: .*"
+    timeout: 10000
+- takeScreenshot: routines-new
+- tapOn: "Crea routine"
+- extendedWaitUntil:
+    visible: "Nightly notes"
+    timeout: 10000
+- runScript:
+    file: routines.js
+    env:
+      CHECK_CREATED: "true"
+# A webhook routine: its address and key are rows of the When to run group.
+- scrollUntilVisible:
+    element: "Webhook check"
+    direction: DOWN
+- tapOn: "Webhook check"
+- extendedWaitUntil:
+    visible: "Chiave"
+    timeout: 10000
+- assertVisible: "URL.*"
+- assertVisible: "Sostituisci chiave"
+- takeScreenshot: routines-webhook

@@ -2,7 +2,8 @@
 
 Reply threads (Slack's "reply in thread") gave way to quote replies in 2.20.1: a reply is now a
 message in the chat that quotes the one it answers ([groups and replies](../features/groups-and-replies.md)).
-The team plan may bring threads back, so this page records what they were and where their code is.
+The team plan may bring threads back, so this page records what they were and where their code is. The word
+now names something else: a [thread](../features/work.md) is where a bot does a task away from its chat.
 
 ## Getting the code back
 
@@ -36,8 +37,9 @@ Threads plugged in where quote replies live now: host `store/model.rs` `Lane` an
 - **Summaries:** the host kept `data.thread = {count, lastAt, authors, unread}` on each root, which
   clients showed under it ("3 replies · 1 new").
 - **Routines** ran in a thread of their own (`routine-<run>`, the run's notice as root); the result
-  was copied into the main chat as `routine-result-<run>`. Runs now talk in the chat from their own
-  session (`routines::session_slot`).
+  was copied into the main chat as `routine-result-<run>`. Runs are now tasks a thread of the bot takes
+  ([other sources](../features/work.md#other-sources)), or, on a bot with computer use or Manage the
+  team, turns in the chat from a session of their own (`routines::session_slot`).
 - **Wire:** `send.threadId`, `thread {botId, rootId}`, `markRead.threadId`, entry `threadId`, bot
   `workingThread`, analytics `message_sent.in_thread` and the `thread` screen.
 
@@ -46,10 +48,9 @@ each thread's first user reply got a `replyTo` quoting its root.
 
 ## Session fork, as it was implemented
 
-Threads were the first user of ACP `session/fork` (a draft RFD, "Session Fork"). Forking is in use again: a
-[thread](../features/work.md#how-a-threads-session-begins)'s first session is a fork of the
-bot's main one (`fork_owner_session` in `host/src/agent/bot/session.rs`), with the same request and the same steps
-after it. What follows is the thread fork as it was, in `host/src/agent/bot/session.rs` at `ecc955018da2`: the fork
+Threads were the first user of ACP `session/fork` (a draft RFD, "Session Fork"). Forking was in use again for a
+while: a thread's first session was a fork of the bot's main one (`fork_owner_session`), until
+[threads stopped forking](../features/work.md#how-a-threads-session-begins) the chat's session. What follows is the thread fork as it was, in `host/src/agent/bot/session.rs` at `ecc955018da2`: the fork
 branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 
 - **Capability.** At `initialize`, `launch.rs` set `SessionCaps.fork` when the agent advertised

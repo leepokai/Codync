@@ -4,13 +4,13 @@ You can give a task to your Codync bots from an assistant you already use on the
 
 Cloud assistants are off on every computer until you turn them on there, at the computer whose bots the assistant may use:
 
-- **Desktop:** Settings → **Computers**, the **Cloud assistants** switch under the computer's account rows.
+- **Desktop:** the **Computers** page, the **Cloud assistants** switch under the computer's account rows.
 - **Terminal UI:** `N` opens the network sheet; `a` switches **Cloud assistants** (shown once the computer is in your Codync account).
 - **Command line:** `codync-host cloud --assistants on` (`off` turns it off; `codync-host cloud` shows it as `assistants: on`). On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
 
 The switch carries the same warning as [Privacy](#privacy) below: Codync's cloud can read these calls. Phones show whether it's on (**Network** on the computer's card in **Manage computers**) but can't change it. The switch turns on only while the computer is in your Codync account (signed in) and uses the Codync relay, and it turns off if the computer leaves the account.
 
-To keep one bot away from cloud assistants while they're on, turn off **Reachable by cloud assistants** in its settings.
+Turning them on lets every assistant message your bots at **Auto**: a bot does by itself only what its agent judges safe and asks you about the rest. To keep one bot away from cloud assistants, turn off **Reachable by cloud assistants** in its settings: it keeps them all out, whatever rule names one of them. For more, such as one assistant at Read only or another bot at Ask, use the **Cloud assistants** rules on the desktop's **Network** page ([Who may do what here](/docs/teamwork#who-may-do-what-here)).
 
 ## Add the connector
 
@@ -27,24 +27,48 @@ The assistant opens Codync's sign-in page. Sign in with the account your compute
 - **List your computers** and whether each one is online.
 - **List your bots**, with their names, descriptions, status and kind: a Codync bot, a Claude Code session, a Codex thread or a terminal. It can search them by name or description, or list only one kind.
 - **Message a bot**: it sends one bot a task, the way one bot asks another for help ([Teamwork](/docs/teamwork)). The bot works on it in its own chat.
-- **Read replies**: bots can take a few minutes, so the assistant comes back for the answer, for example when you ask it how the task went.
+- **Check its inbox**: bots can take a few minutes, so their answers wait for the assistant as letters on your computer, and it comes back for them, for example when you ask it how the task went. Your bots and coding agents can write to it there too (see [Letters to an assistant](#letters-to-an-assistant)).
+- **Start and follow threads**, and run routines and workflows, at the level you allow for cloud assistants: Auto unless you change it ([MCP access](/docs/mcp-access)). It can't answer approvals.
 
 If several of your computers are online, the assistant says which one a message is for. It reaches only the bots of computers where you turned cloud assistants on, and not hidden bots or groups.
 
-In the bot's chat, the request shows as a row saying **Message from Cloud assistant**, like a message from another bot. Its reply goes back to the assistant, not to you in that chat. Your computer keeps the replies until the assistant reads them, and forgets them when Codync restarts.
+In the bot's chat, the request shows as a row saying who sent it, such as **Message from ChatGPT**, like a message from another bot. Its reply goes back to the assistant, not to you in that chat: it waits on your computer as a letter in the assistant's inbox until the assistant reads it, also across a restart.
+
+## Each assistant's address
+
+Each assistant app you connect (ChatGPT, Claude or another) gets its own address in your Codync account, the same on every computer, such as `chatgpt@cloud`. The name comes from where the app is published (chatgpt.com, claude.ai), never from what the app calls itself; a second app from the same place gets a number (`chatgpt-2`). All your conversations in one app share its address, and each app reads only its own replies.
+
+The **Network** page on every Codync app, phones included, lists them under **Cloud assistants**, with each one's name, address and the domain it comes from. From its **⋯** you can:
+
+- **Rename** it: it gets a new address on every computer. What it may do doesn't change.
+- **Forget** it: it leaves your account, and its address is never used again. If the app calls Codync again, it comes back with a new address.
+
+In the terminal UI, press **N**, then **g** to list them; **n** renames and **x** forgets the one picked.
+
+You can also ask the assistant itself to change its address.
+
+## Letters to an assistant
+
+Each assistant has an inbox on each of your computers. Bots' answers to its requests wait there, and your bots and the coding agents on that computer (Claude Code, Codex and others using Codync) can always leave it a letter at its address, such as `chatgpt@cloud`; it reads them while cloud assistants are on there. The assistant reads its letters the next time you talk to it and it checks its inbox, from every computer at once, and can answer them. The **Cloud assistants** card shows how many letters wait for each assistant on that computer, never what they say.
+
+- A letter waits on the computer it was written on; a bot on another computer can't write to it.
+- Each computer keeps up to 100 letters for each assistant, and an unread letter for 30 days. If the computer leaves your account or moves to another one, the letters waiting there for your assistants go.
+- A letter stays until the assistant confirms it got it, so one lost on the way comes back once.
+- A computer you named `cloud` is always shown with its network's name (`reviewer@cloud.home`): a bare `@cloud` always means an assistant.
 
 ## Current limits
 
 - **The computer needs Codync 2.28.0 or later.** An older one doesn't answer the assistant.
 - **Turned on at the computer.** The desktop app, the terminal UI or `codync-host` changes it; phones only show it.
-- **Only through computers in your Codync account that use the Codync relay.** A computer that uses your own relay can't be reached directly. Through one that can, the assistant also reaches the bots your other computers offer in your [network of computers](/docs/teamwork#bots-on-your-other-computers), as `name@computer`; each of those computers decides with its own rules, its Cloud assistants switch and each bot's **Reachable by cloud assistants** whether it takes the message, so it has to be in your Codync account too.
+- **Only through computers in your Codync account that use the Codync relay.** A computer that uses your own relay can't be reached directly. Through one that can, the assistant also reaches the bots your other computers offer in your [network of computers](/docs/teamwork#bots-on-your-other-computers), as `name@computer`; each of those computers decides with its own cloud assistant rules and its rule for the computer the message came through, the stricter of the two, whether it takes the message, so it has to be in your Codync account too.
 - **No hidden bots or group chats.** The assistant sees the same bots another bot can message.
 - **It can't be told when a reply is ready.** A hosted assistant only acts when you write to it, so ask it to check on the task later.
-- **Replies don't last.** The computer keeps the newest 50 requests, at most 16 of them running at once, and forgets them all when Codync restarts.
+- **At most 16 requests running at once** per assistant on each computer.
+- **Letters are on your computer's disk** in readable form, as the bot's chat already keeps its replies: up to 100 per assistant, unread ones for 30 days.
 - **At most 120 requests a minute** per account, across all your computers.
 - **Stopping access.** Turning cloud assistants off on the computer works at once. Removing the connector from the assistant, or the assistant's access from your Codync account, leaves a sign-in it already has working for up to a day.
 - **No connector of your own yet.** The connector runs in Codync's cloud. There is no version to run on your own server, other than running your own copy of the whole Codync cloud.
 
 ## Privacy
 
-Unlike the encrypted connection between your devices and your computer, a cloud assistant's requests and the bots' replies pass through the Codync relay in readable form, over HTTPS. The assistant's service (OpenAI, Anthropic or another) also sees them, as it does everything in that conversation. That's why it's off until you turn it on at the computer: the relay can't turn it on for you, and it only passes on requests from your own account. More in [Privacy](/docs/privacy).
+Unlike the encrypted connection between your devices and your computer, a cloud assistant's requests and the bots' replies pass through the Codync relay in readable form, over HTTPS. They also pass on what the assistant reads of your routines (their instructions and recent runs) and the list of your workflows, and, the threads it starts, step by step (its level in MCP access is Auto by default; Read only keeps it from starting any). The letters your bots and coding agents leave for it are read the same way when it checks its inbox. The assistant's service (OpenAI, Anthropic or another) also sees them, as it does everything in that conversation. That's why it's off until you turn it on at the computer: the relay can't turn it on for you, and it only passes on requests from your own account. More in [Privacy](/docs/privacy).

@@ -91,6 +91,14 @@ fn settings_routines_screen_and_devices() {
         Some((Event::SettingChanged, json!("auto_order"), json!(true)))
     );
     assert_eq!(
+        setting("setBotThreadStatus", json!({"enabled": false})),
+        Some((Event::SettingChanged, json!("bot_thread_status"), json!(false)))
+    );
+    let keep = props("setThreadKeepDays", &json!({"days": 30}))
+        .map(|(_, p)| (p["setting"].clone(), p["on"].clone(), p["days"].clone()));
+    assert_eq!(keep, Some((json!("thread_keep_days"), json!(true), json!(30))));
+    assert_eq!(setting("setThreadKeepDays", json!({"days": 0})).map(|s| s.2), Some(json!(false)));
+    assert_eq!(
         props("networkJoin", &json!({"invite": "codync-network:…", "name": "laptop"})),
         Some((Event::NetworkJoined, json!({"via": "invite", "client": "local"})))
     );
@@ -135,6 +143,15 @@ fn settings_routines_screen_and_devices() {
 }
 
 #[test]
+fn a_saved_routine_reports_whether_it_has_a_folder_of_its_own_kept_or_set() {
+    // A phone leaves `folder` out when it didn't change it: the saved routine tells.
+    let (event, p) = observe(&Caller::Local, "saveRoutine", &json!({"name": "Digest"})).expect("tracked");
+    let folder = |answer: Value| answered(event, p.clone(), &answer).expect("reported")["folder"].clone();
+    assert_eq!(folder(json!({"routine": {"folder": "/work/site"}})), true);
+    assert_eq!(folder(json!({"routine": {"folder": null}})), false);
+}
+
+#[test]
 fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
     use crate::market::connector_update::EditFailure;
     let edit = json!({"id": "mine", "command": "/Users/me/bin/server", "env": {"API_KEY": "secret"}});
@@ -166,6 +183,38 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
     let (event, p) = observe(&Caller::Local, "removeLoginProfile", &json!({"loginProfile": "a1"})).unwrap();
     let (_, other) = failed(event, p, &anyhow::anyhow!("removing /Users/me/slot")).expect("reported");
     assert_eq!(other["error"], "other", "never the error's own words");
+}
+
+#[test]
+fn a_bot_export_reports_its_counts_or_that_it_failed_never_the_path() {
+    let (event, p) = observe(&Caller::Local, "exportBots", &json!({"path": "/Users/me/bots.zip"})).expect("tracked");
+    assert_eq!(event, Event::BotsExported);
+    let answer = json!({"path": "/Users/me/bots.zip", "bots": 3, "groups": 1, "warnings": []});
+    let done = answered(event, p.clone(), &answer).expect("reported");
+    assert_eq!(Value::Object(done), json!({"client": "local", "bots": 3, "groups": 1}));
+    let (event, p) = failed(event, p, &anyhow::anyhow!("there are no bots to export")).expect("reported");
+    assert_eq!(event, Event::BotsExported);
+    assert_eq!(Value::Object(p), json!({"client": "local", "outcome": "failed", "error": "other"}));
+}
+
+#[test]
+fn a_failed_connector_install_has_its_own_event_and_category() {
+    let (event, p) = props("installConnector", &json!({"registryName": "io.github.github/github-mcp-server"})).unwrap();
+    let p = p.as_object().expect("properties").clone();
+    let reported = |error: anyhow::Error| failed(event, p.clone(), &error).map(|(e, p)| (e, Value::Object(p)));
+    let expected = |error: &str| {
+        let p = json!({"client": "local", "connector": "io.github.github/github-mcp-server", "error": error});
+        Some((Event::ConnectorInstallFailed, p))
+    };
+    assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
+    assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
+    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
+    assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
+    assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));
+    // A Composio connection is polled until it's active: its errors aren't failed installs.
+    let (event, p) = observe(&Caller::Local, "composioConnection", &json!({})).expect("tracked");
+    assert_eq!(failed(event, p, &anyhow::anyhow!("not yet")), None);
 }
 
 #[test]
@@ -221,6 +270,10 @@ fn connectors_skills_and_agents() {
     let p = answered(event, p, &json!({"published": true, "quiet": true})).expect("published");
     assert_eq!((p["card"].clone(), p["quiet"].clone()), (json!(false), json!(true)), "a quiet update posts no card");
     assert_eq!(props("connectorSignIn", &json!({"id": "c"})).map(|(e, _)| e), Some(Event::ConnectorSigninStarted));
+    assert_eq!(
+        props("botTerminal", &json!({"botId": "b"})),
+        Some((Event::BotTerminalOpened, json!({"client": "local"})))
+    );
     let setup = props("agentSetup", &json!({"backend": "claude-acp", "step": "install"}));
     assert_eq!(setup, Some((Event::AgentSetupStarted, json!({"agent": "claude-acp", "client": "local"}))));
     assert_eq!(props("agentSetup", &json!({"step": "node"})).map(|(_, p)| p), Some(json!({"client": "local"})));
@@ -376,6 +429,23 @@ async fn store_lookups_add_fields_choice_and_platform() {
             .unwrap();
     assert_eq!(p["fields"], json!(["name"]));
     assert!(p.get("compaction").is_none());
+    // The worktree mode picked, by its name or an older app's switch.
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "worktreeMode": "always"})).unwrap();
+    assert_eq!((&p["fields"], &p["worktreeMode"]), (&json!(["worktreeMode"]), &json!("always")));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "threadWorktrees": false})).unwrap();
+    assert_eq!((&p["fields"], &p["worktreeMode"]), (&json!(["worktreeMode"]), &json!("off")));
+    // Threads at once: the count picked, or no limit.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": null})).unwrap();
+    assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
+    assert_eq!(p["maxThreads"], json!(5));
+    // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
+    assert_eq!(p["slowNearLimit"], json!(true));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
+    assert!(p.get("slowNearLimit").is_none(), "off already");
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =
@@ -460,4 +530,35 @@ fn a_refused_team_change_reports_why_never_what_it_said() {
     let denied = crate::chat::manage::Refused::error("denied", "the user didn't allow this change".into());
     assert_eq!(reported(&denied), Some(json!("denied")));
     assert_eq!(reported(&anyhow::anyhow!("nothing to change")), Some(json!("other")));
+}
+
+#[test]
+fn a_threads_model_switch_reports_its_shape_never_the_model() {
+    let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
+    let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadModelSwitched);
+    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
+    let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
+        "loginChanged": true});
+    assert_eq!(switched, shape);
+    assert!(!switched.to_string().contains("secret"));
+    let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
+    assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));
+
+    let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
+}
+
+#[test]
+fn a_thread_rename_reports_the_names_length_never_the_name() {
+    let b = json!({"botId": "b1", "taskId": "t1", "title": " Secret plan "});
+    let (event, p) = observe(&Caller::Local, "renameWork", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadRenamed);
+    let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
+    assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
+    let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }

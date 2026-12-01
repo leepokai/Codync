@@ -1,0 +1,96 @@
+# A thread waiting on the user keeps its seat, on the phones: with two threads at once, "Audit the repo" working and a
+# task whose approval card is up take both, so the next task waits in the Event box and Threads reads `2 / 2`, none
+# Free. The bot passes words on to a working task (`tell_thread`): in that task's thread they read as what it was told,
+# never as the user's message waiting with Send now. The card answered, the first task reports and the next takes its
+# seat. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
+# makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: tasks.js
+      env:
+        CLEANUP: "true"
+---
+# The bot, with "Audit the repo" working; two threads at once; a task that asks for approval, then one more.
+- runScript: tasks.js
+- runScript:
+    file: tasks.js
+    env:
+      MAX: "2"
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Asks first|PERMISSION"
+- runScript:
+    file: tasks.js
+    env:
+      ADD: "Goes next|HOLD:next"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · Asks first"
+    timeout: 20000
+# The capsule opens the bot's details: the asking thread keeps its seat, so the next task waits.
+# The capsule reads as one element on iPhone; on Android its lead is a text of its own. Not the card's line.
+- tapOn: "Work · (Needs you.*)?"
+- extendedWaitUntil:
+    visible: "2 / 2"
+    timeout: 10000
+- assertVisible: ".*Asks first.*"
+- assertVisible: ".*Audit the repo.*"
+- assertNotVisible: "Free"
+- assertVisible: "Event box"
+- assertVisible: ".*Goes next.*"
+- takeScreenshot: task-seat-threads
+- tapOn: "Close details"
+# The bot passes words on to the task under way.
+- runScript:
+    file: tasks.js
+    env:
+      SAY: "TELL Audit the repo|and the tests"
+- extendedWaitUntil:
+    visible: "Told:.*"
+    timeout: 20000
+- tapOn: "Work · (Needs you.*)?"
+- tapOn: ".*Audit the repo.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- assertVisible: ".*and the tests.*"
+- assertNotVisible: "Send now"
+- takeScreenshot: task-seat-told
+- runFlow: subflows/thread-back.yaml
+- tapOn: "Close details"
+# Answered, the asking task goes on and reports, and the next task takes its seat.
+- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible: "Relayed: Report Asks first.*"
+    timeout: 20000
+# Two working now, nothing needs the user: the capsule counts them. Not the card's line.
+- tapOn: "Work · ?(\\d+ working.*)?"
+- extendedWaitUntil:
+    notVisible: "Event box"
+    timeout: 20000
+- assertVisible: "2 / 2"
+- assertVisible: ".*Goes next.*"
+- takeScreenshot: task-seat-next
+- tapOn: "Close details"

@@ -18,7 +18,9 @@ mod event;
 mod lifecycle;
 mod observe;
 pub mod reported;
+mod routines;
 mod session;
+mod side;
 mod turns;
 
 pub use event::Event;
@@ -28,9 +30,11 @@ pub use lifecycle::{
 };
 pub use observe::{answered, failed, observe_call};
 pub use reported::track;
+pub use routines::{RoutineChainDecision, RoutineChainUpstream, routine_chain_decided};
+pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
     Carried, Retired, Steer, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired,
-    context_compacted, handoff_carried, message_steered, turn_finished,
+    agent_switched_by_user, context_compacted, handoff_carried, message_steered, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -75,6 +79,167 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Migrate => "migrate",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+#[derive(Clone, Copy, Debug)]
+pub enum ApprovalsStage {
+    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
+    Stale,
+    /// A change of the bot's couldn't be saved to its threads.
+    Save,
+    /// A running turn's agent didn't switch to the new mode; it is switched again before its next turn.
+    Switch,
+}
+
+/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
+    let stage = match stage {
+        ApprovalsStage::Stale => "stale",
+        ApprovalsStage::Save => "save",
+        ApprovalsStage::Switch => "switch",
+    };
+    capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// What a coding agent's session did with its Network mailbox.
+#[derive(Clone, Copy)]
+pub enum SessionAction {
+    /// It called for the first time and got an address.
+    Registered,
+    /// `set_name`.
+    Renamed,
+    /// A letter was left for it.
+    Posted,
+    /// `check_inbox` handed it letters.
+    Read,
+    /// It answered a request one of this computer's bots sent it.
+    Answered,
+    /// One of this computer's bots left it a request (also counted as `posted`).
+    Asked,
+    /// A bot's request couldn't be left: saving its notice or the letter failed.
+    AskFailed,
+    /// A bot's request to it waited a week unanswered and ended.
+    Expired,
+    /// Its full inbox dropped a bot's request unread.
+    Dropped,
+    /// Its agent ran our hook for the first time (it has the turn tier now).
+    Hooked,
+    /// A hook told it that letters wait.
+    Told,
+    /// Its MCP server waits to tell it of letters as they come (it has the push tier now).
+    Pushes,
+    /// Its MCP server told it that letters wait (waking it when idle).
+    Pushed,
+    /// A letter came but the session was woken too often this hour: it reads it itself.
+    WakeLimited,
+    /// Its MCP server couldn't write a notice to it (its inbox socket didn't take it).
+    PushFailed,
+    /// A read it was given was acknowledged (its MCP server wrote it, or the cloud passed the cursor back).
+    Acked,
+    /// Letters a read returned without an acknowledgment came back once more.
+    Redelivered,
+    /// A bot's reply to its request couldn't become a letter: its mailbox went meanwhile (`kind` `other`), or saving
+    /// the letter failed.
+    ReplyLost,
+}
+
+/// What happened to one of the account's cloud assistant apps (`remote::assistants`).
+#[derive(Clone, Copy)]
+pub enum AssistantAction {
+    /// This computer first saw it in the account.
+    Registered,
+    /// A device renamed it here.
+    Renamed,
+    /// A device forgot it here.
+    Forgotten,
+}
+
+/// The app's family, never its address or label; a rename or forget that failed (`error`) reports its category:
+/// `taken` (the name was refused: taken, retired or without letters), `no_account`, `refused` (another cloud refusal) or `other` (the cloud
+/// off or unreachable).
+pub fn assistant_client(
+    hub: &Hub,
+    action: AssistantAction,
+    family: crate::remote::assistants::AssistantFamily,
+    error: Option<&anyhow::Error>,
+) {
+    use crate::remote::assistants::AssistantFamily;
+    let action = match action {
+        AssistantAction::Registered => "registered",
+        AssistantAction::Renamed => "renamed",
+        AssistantAction::Forgotten => "forgotten",
+    };
+    let family = match family {
+        AssistantFamily::Chatgpt => "chatgpt",
+        AssistantFamily::Claude => "claude",
+        AssistantFamily::Grok => "grok",
+        AssistantFamily::Other => "other",
+    };
+    let mut p = Map::from_iter([("action".into(), action.into()), ("client".into(), family.into())]);
+    if let Some(error) = error {
+        let category = match error.downcast_ref::<crate::remote::cloud::CloudError>().map(|e| e.code.as_str()) {
+            Some("conflict") => "taken",
+            Some("forbidden") => "no_account",
+            Some(_) => "refused",
+            None => "other",
+        };
+        p.insert("outcome".into(), "failed".into());
+        p.insert("error".into(), category.into());
+    }
+    capture(hub, Event::AssistantClient, p);
+}
+
+/// Who called a Codync tool (`assistant_tool`).
+#[derive(Clone, Copy)]
+pub enum ToolCaller {
+    Cloud,
+    Session,
+}
+
+/// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
+/// and `ok` or `failed`. Tracks `read_replies` against `check_inbox` for its removal.
+pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
+    let known =
+        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let caller = match caller {
+        ToolCaller::Cloud => "cloud",
+        ToolCaller::Session => "session",
+    };
+    let p = Map::from_iter([
+        ("tool".into(), (if known { tool } else { "unknown" }).into()),
+        ("caller".into(), caller.into()),
+        ("outcome".into(), (if ok { "ok" } else { "failed" }).into()),
+    ]);
+    capture(hub, Event::AssistantTool, p);
+}
+
+pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
+    let action = match action {
+        SessionAction::Registered => "registered",
+        SessionAction::Renamed => "renamed",
+        SessionAction::Posted => "posted",
+        SessionAction::Read => "read",
+        SessionAction::Answered => "answered",
+        SessionAction::Asked => "asked",
+        SessionAction::AskFailed => "ask_failed",
+        SessionAction::Expired => "expired",
+        SessionAction::Dropped => "dropped",
+        SessionAction::Hooked => "hooked",
+        SessionAction::Told => "told",
+        SessionAction::Pushes => "pushes",
+        SessionAction::Pushed => "pushed",
+        SessionAction::WakeLimited => "wake_limited",
+        SessionAction::PushFailed => "push_failed",
+        SessionAction::Acked => "acked",
+        SessionAction::Redelivered => "redelivered",
+        SessionAction::ReplyLost => "reply_lost",
+    };
+    capture(
+        hub,
+        Event::NetworkSession,
+        Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())]),
+    );
 }
 
 pub struct Analytics {

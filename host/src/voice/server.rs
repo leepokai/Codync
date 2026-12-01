@@ -64,7 +64,6 @@ pub(super) fn parse(raw: &str) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

@@ -59,7 +59,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     match name {
         "list_agents" => {
             let now = now_ms();
-            let agents: Vec<Value> = crate::agent::backends::list()
+            let agents: Vec<Value> = codync_agent::backends::list()
                 .into_iter()
                 .filter(|a| a["installed"] == true || a["available"] == true)
                 .map(|a| {
@@ -77,7 +77,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 "agents": agents,
             });
             if let Some(agent) = args["agent"].as_str().filter(|a| !a.is_empty()) {
-                out["models"] = crate::agent::auth::models(&hub.store, agent).await?["models"].clone();
+                out["models"] = crate::agent::auth::models(&hub.store, agent, None).await?["models"].clone();
             }
             Ok(out)
         }
@@ -142,11 +142,7 @@ pub fn describe(store: &Store, list: &[Fallback]) -> String {
     let names: Vec<String> = list
         .iter()
         .map(|f| {
-            let agent = fallback::name(&f.backend);
-            let agent = match crate::agent::login_profiles::name_of(store, &f.backend, f.login_profile.as_deref()) {
-                Some(profile) => format!("{agent} ({profile})"),
-                None => agent,
-            };
+            let agent = fallback::named(store, &f.backend, f.login_profile.as_deref());
             match &f.model {
                 Some(m) => format!("{agent} · {m}"),
                 None => agent,

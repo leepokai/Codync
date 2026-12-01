@@ -1,12 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { app, ipcMain, safeStorage, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import type { SignInFailure, SignInProvider } from '../shared/analytics'
 import type { AccountState } from '../shared/ipc'
 import { authenticate, AuthenticationEnded } from './auth'
 import { dropDeviceKey, revokeThisDevice } from './cloud'
 import { buildConfig, identity } from './environment'
+import { readSealed, writeSealed } from './sealed-file'
 
 /**
  * The Codync account through Clerk's Frontend API, the way ClerkKit drives it on the native
@@ -118,7 +119,7 @@ export class AccountService extends EventEmitter {
 
   register(windows: () => BrowserWindow[]) {
     ipcMain.handle('account:state', () => this.state)
-    ipcMain.handle('account:signIn', (_e, provider: SignInProvider) => this.signIn(provider))
+    ipcMain.handle('account:signIn', (e, provider: SignInProvider) => this.signIn(provider, BrowserWindow.fromWebContents(e.sender)))
     ipcMain.handle('account:signOut', () => this.signOut())
     ipcMain.handle('account:delete', () => this.deleteAccount())
     ipcMain.handle('account:token', () => this.sessionToken())
@@ -136,10 +137,7 @@ export class AccountService extends EventEmitter {
   /** Clerk restores the persisted session first; fresh sign-in choices wait for it. */
   private async restore() {
     if (!this.base) return
-    try {
-      const sealed = await fs.readFile(this.storePath)
-      this.deviceToken = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(sealed) : sealed.toString('utf8')
-    } catch {}
+    this.deviceToken = await readSealed(this.storePath, 'the saved account session')
     // A saved session counts until Clerk turns it down, so the app isn't shown signed out (the welcome waits
     // for `ready`) while offline, behind a captive portal or while Clerk is failing: asked again every 30 seconds.
     while (this.deviceToken) {
@@ -170,10 +168,10 @@ export class AccountService extends EventEmitter {
   private async persist() {
     try {
       if (!this.deviceToken) return await fs.rm(this.storePath, { force: true })
-      const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(this.deviceToken) : Buffer.from(this.deviceToken)
-      await fs.mkdir(app.getPath('userData'), { recursive: true })
-      await fs.writeFile(this.storePath, data, { mode: 0o600 })
-    } catch {}
+      await writeSealed(this.storePath, this.deviceToken)
+    } catch (error) {
+      console.error('account: could not save the session', error)
+    }
   }
 
   private async request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: Record<string, string | boolean>, query?: Record<string, string>, accept?: (response: T) => boolean): Promise<T> {
@@ -235,7 +233,7 @@ export class AccountService extends EventEmitter {
   }
 
   /** Only a callback verified against this sign-in may finish its browser wait. */
-  private async browserSignIn(id: string, redirect: string, attempt: number) {
+  private async browserSignIn(id: string, redirect: string, attempt: number, window: BrowserWindow | null) {
     let verified: SignInResource | null = null
     const accept = async (url: string, isCurrent: () => boolean) => {
       if (attempt !== this.signInAttempt) return false
@@ -259,7 +257,7 @@ export class AccountService extends EventEmitter {
       }
     }
     // Closing the browser does not leave the app loading; another sign-in can replace it.
-    const authentication = authenticate(redirect, SCHEME, accept)
+    const authentication = authenticate(redirect, SCHEME, accept, window)
     this.set({ busy: false })
     const callback = new URL(await authentication)
     if (attempt !== this.signInAttempt || !verified) return null
@@ -267,7 +265,7 @@ export class AccountService extends EventEmitter {
   }
 
   /** Why it ended without an account (`sign_in_failed`); null once signed in. */
-  async signIn(provider: SignInProvider): Promise<SignInFailure | null> {
+  async signIn(provider: SignInProvider, window: BrowserWindow | null = null): Promise<SignInFailure | null> {
     if (this.state.busy) return null
     if (!this.base) {
       this.set({ error: "Sign-in setup isn't finished yet. You can continue using local pairing." })
@@ -283,7 +281,7 @@ export class AccountService extends EventEmitter {
       const prepared = await this.request<SignInResource>('POST', `/v1/client/sign_ins/${created.id}/prepare_first_factor`, { strategy, redirect_url: REDIRECT })
       const redirect = prepared.first_factor_verification?.external_verification_redirect_url
       if (!redirect) throw new ClerkError(0, 'Redirect URL is missing. Unable to start the sign-in.')
-      const authenticated = await this.browserSignIn(created.id, redirect, attempt)
+      const authenticated = await this.browserSignIn(created.id, redirect, attempt, window)
       if (!authenticated) return 'cancelled'
       const { callback, signIn } = authenticated
       const nonce = callback.searchParams.get('rotating_token_nonce')
@@ -326,7 +324,7 @@ export class AccountService extends EventEmitter {
       await this.request('POST', `/v1/client/sessions/${session.id}/remove`)
       this.cachedToken = null
       if (session.user) {
-        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch(() => {})
+        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch((error: unknown) => console.error('account: could not revoke this device', error))
         await dropDeviceKey(session.user.id)
       }
       await this.refreshClient()
@@ -365,7 +363,9 @@ export class AccountService extends EventEmitter {
   async signOutAll() {
     try {
       await this.request('DELETE', '/v1/client/sessions')
-    } catch {}
+    } catch (error) {
+      console.error('account: could not sign out on the server', error)
+    }
     this.deviceToken = null
     this.cachedToken = null
     await this.persist()

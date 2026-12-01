@@ -77,7 +77,7 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `POSTHOG_CLI_API_KEY` | `ios-dsyms` | Uploads iPhone dSYMs to PostHog | Make a new personal API key |
 | `DISCORD_RELEASES_WEBHOOK` | `auto-tag` | Posts release notes to Discord | Delete the webhook, make a new one |
 | `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
-| `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_ACCOUNTS_DEPLOY_KEY` | `memory-crate`, `network-crate`, `accounts-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
+| `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_AGENT_DEPLOY_KEY` | `memory-crate`, `network-crate`, `agent-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `issue-triage` | Labels new issues and pull requests | `claude setup-token`, then set it again |
 
 ## Sign-in providers (in Clerk)
@@ -94,7 +94,7 @@ Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](
 
 | Where | What | Template |
 |---|---|---|
-| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
+| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, and `--prune` lists and deletes those `sandbox-*+clerk_test` accounts with it: without the key a prune fails, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
 | `.env.production` (same place) | The production copies of `CODYNC_DEVICE_CERT_KEY`, `CODYNC_CLOUD_SECRET_KEYS` and `CODYNC_HOST_UPDATE_SIGNING_KEY` | `.env.production.example` |
 | `~/.codync-e2e/` | The provider keys cloud computer tests use: a Boat key limited to its `codync` environment and 7 days, and an InstaBox key ([cloud computer testing](../guides/cloud-computer-testing.md)) | none |
 

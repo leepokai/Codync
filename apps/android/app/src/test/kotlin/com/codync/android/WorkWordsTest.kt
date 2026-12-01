@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.BackgroundTask
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
@@ -7,6 +8,7 @@ import com.codync.android.core.MirrorEvent
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.SourceKind
+import com.codync.android.core.StartedBy
 import com.codync.android.core.WaitKind
 import com.codync.android.core.WorkTask
 import com.codync.android.core.WorkSource
@@ -34,7 +36,7 @@ class WorkWordsTest {
     private val english = { text: String -> text }
     private val chinese = mapOf("Needs you" to "需要你", "{count} working" to "{count} 進行中", "{count} waiting" to "{count} 等待中", "Thinking…" to "思考中…",
         "Next up" to "下一個", "{count} ahead" to "前面還有 {count} 件", "Follows what it works on" to "接在進行中的事後面",
-        "Near the usage limit: one at a time" to "用量接近上限，一次只跑一個",
+        "Waiting: {agent} usage near limit" to "等待中：{agent} 用量接近上限", "Waiting: usage near limit" to "等待中：用量接近上限",
         "Was cut in on; starts again" to "被插隊，會重新開始", "Waiting" to "等待中", "Stopped" to "已停止")
     private val traditional = { text: String -> chinese[text] ?: text }
     private fun bot(status: String = "idle", activity: String = "", work: List<WorkTask> = emptyList()) =
@@ -113,11 +115,13 @@ class WorkWordsTest {
         assertEquals("Next up", text(WorkWait(WaitKind.Next)))
         assertEquals("2 ahead", text(WorkWait(WaitKind.Behind, 2)))
         assertEquals("Follows what it works on", text(WorkWait(WaitKind.After)))
-        assertEquals("Near the usage limit: one at a time", text(WorkWait(WaitKind.Usage)))
+        assertEquals("Waiting: Claude Code usage near limit", text(WorkWait(WaitKind.Usage, agent = "Claude Code")))
+        assertEquals("Waiting: usage near limit", text(WorkWait(WaitKind.Usage)))
+        assertEquals("等待中：Codex 用量接近上限", text(WorkWait(WaitKind.Usage, agent = "Codex"), tr = traditional))
         assertEquals("Waiting", text(null))
         // One that gave way says so, whatever it waits for now.
         assertEquals("Was cut in on; starts again", text(WorkWait(WaitKind.Next), cutIn = true))
-        assertEquals(listOf("下一個", "前面還有 3 件", "接在進行中的事後面", "用量接近上限，一次只跑一個", "等待中", "被插隊，會重新開始"),
+        assertEquals(listOf("下一個", "前面還有 3 件", "接在進行中的事後面", "等待中：用量接近上限", "等待中", "被插隊，會重新開始"),
             listOf(text(WorkWait(WaitKind.Next), tr = traditional), text(WorkWait(WaitKind.Behind, 3), tr = traditional), text(WorkWait(WaitKind.After), tr = traditional),
                 text(WorkWait(WaitKind.Usage), tr = traditional), text(null, tr = traditional), text(null, cutIn = true, tr = traditional)))
     }
@@ -127,6 +131,8 @@ class WorkWordsTest {
         assertEquals("Read only: a routine's run", readOnlyLine(own.copy(source = WorkSource(SourceKind.Routine, "r1"))))
         assertEquals("Read only: another bot's request", readOnlyLine(own.copy(source = WorkSource(SourceKind.Request))))
         assertNull(readOnlyLine(own))
+        assertEquals("Started by Cursor (MCP)", startedByLine(own.copy(startedBy = StartedBy("Cursor")), english))
+        assertNull("the user's own thread says nothing", startedByLine(own, english))
     }
 
     @Test fun `a message to a thread shows until its transcript has it, and a refused one keeps its place and why`() {
@@ -227,9 +233,9 @@ class WorkWordsTest {
         assertEquals(DetailsTab.Details, DetailsRequest().tab)
     }
 
-    @Test fun `a thread's entry never makes a chat unread`() {
+    @Test fun `a thread's entry is read in the thread on screen, never in a chat`() {
         val entry = Entry("e", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "hi") })
-        assertEquals(emptyList<String>(), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
+        assertEquals(listOf("thread-1"), readAfter(listOf(MirrorEvent.ThreadEntryChanged("thread-1", entry)), listOf("thread-1", "bot")))
     }
 
     @Test fun `the timer counts minutes, then hours`() {
@@ -275,5 +281,25 @@ class WorkWordsTest {
         // An older host names no outside: the chat's own status.
         assertEquals("working" to false, watch.after(at(2, "working"), "Thinking…")!!.let { it.status to it.finished })
         assertEquals(true, going.after(at(3, "idle"), "")!!.finished)
+    }
+
+    @Test fun `a status sort puts needs you, working and waiting work first and keeps the order within each`() {
+        val idle = bot().copy(id = "idle")
+        val busy = bot(status = "working").copy(id = "busy")
+        val asks = bot(status = "needsInput").copy(id = "asks")
+        val queued = bot(work = listOf(waiting)).copy(id = "queued")
+        val idle2 = bot().copy(id = "idle2")
+        assertEquals(listOf("asks", "busy", "queued", "idle", "idle2"), sortedByStatus(listOf(idle, busy, idle2, queued, asks)).map { it.id })
+        // A working chat comes before a quiet chat whose background task works (desktop `rosterRank`, iOS `rosterLine`).
+        val background = bot(work = listOf(working)).copy(id = "background")
+        assertEquals(listOf("busy", "background"), sortedByStatus(listOf(background, busy)).map { it.id })
+    }
+
+    @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {
+        val one = BackgroundTask("a", "probe", "Count: two", 7)
+        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)))
+        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))))
+        val two = listOf(one, BackgroundTask("b", "Sleep", startedAt = 9))
+        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)))
     }
 }

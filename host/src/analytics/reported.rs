@@ -25,6 +25,8 @@ pub enum App {
     #[default]
     Desktop,
     Tui,
+    /// A `codync-host` command at a terminal (`network setup`).
+    Cli,
     #[serde(other)]
     Other,
 }
@@ -42,6 +44,8 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
+    ComposerPageupScrolledChat,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -50,6 +54,11 @@ pub enum Reported {
         /// Screen recording and control granted.
         ready: bool,
         onboarding: bool,
+    },
+    ComputerAccessResumed {
+        page: AccessPage,
+        /// Its permission was granted meanwhile, so setup moved on to the next page.
+        advanced: bool,
     },
     SignInStarted {
         provider: Provider,
@@ -121,6 +130,7 @@ pub enum Reported {
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
     },
+    SshStepAfterDisconnect,
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -175,6 +185,38 @@ pub enum Reported {
         opened: bool,
     },
     WhatsNewShown,
+    /// `codync-host network setup` for one agent: what it did to that agent's config.
+    NetworkSetup {
+        agent: codync_network::AgentKind,
+        outcome: SetupOutcome,
+        /// What refused, when it failed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SetupFailure>,
+    },
+    /// The desktop's details panel: split into two panes (`on`) or joined.
+    PanelSplit {
+        on: bool,
+    },
+    /// The desktop's details panel: over the conversation (`on`) or restored.
+    PanelMaximized {
+        on: bool,
+    },
+    /// A page opened in the details panel's Browser tab.
+    PreviewOpened {
+        from: PreviewFrom,
+    },
+    /// Group by computer or Sort by status switched on a desktop list.
+    ListLayoutChanged {
+        list: ListName,
+        option: ListOption,
+        on: bool,
+    },
+    /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it (`user` | `bot`)
+    /// and whether *Show bot threads' status* was on. `bot` with it off is the folded-heading bug fixed in 2.56.2 (always 0).
+    ThreadsHeadingMark {
+        source: ThreadSource,
+        bot_status: bool,
+    },
     DesktopNotificationsSet {
         on: bool,
     },
@@ -228,6 +270,20 @@ pub enum SignInFailure {
     Other,
 }
 
+/// A page of the desktop's computer access setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessPage {
+    Helper,
+    Capture,
+    Input,
+    Portal,
+    Control,
+    Star,
+    #[serde(other)]
+    Other,
+}
+
 /// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -252,6 +308,8 @@ pub enum Link {
     Support,
     InstallCommand,
     WhatsNewFilm,
+    /// A thread's pull request, from its header or its row's menu.
+    PullRequest,
     #[serde(other)]
     Other,
 }
@@ -311,6 +369,8 @@ pub enum Screen {
     Trace,
     BotDetails,
     BotComputer,
+    /// The details panel's Browser tab (desktop).
+    BotBrowser,
     Memory,
     Routines,
     Marketplace,
@@ -330,6 +390,48 @@ pub enum Screen {
     Thread,
     /// Every bot's work on one page.
     AllWork,
+    #[serde(other)]
+    Other,
+}
+
+/// Where the Browser tab's page came from: an address typed, or one of the bot's dev servers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewFrom {
+    Address,
+    DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// Who started the thread behind a folded heading's mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadSource {
+    User,
+    Bot,
+    #[serde(other)]
+    Other,
+}
+
+/// The desktop list whose layout changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListName {
+    Bots,
+    Threads,
+    #[serde(other)]
+    Other,
+}
+
+/// Which of a list's layout choices changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListOption {
+    Bot,
+    Computer,
+    Status,
+    Activity,
     #[serde(other)]
     Other,
 }
@@ -460,6 +562,34 @@ pub enum CloudProvider {
     Other,
 }
 
+/// What `network setup` did for an agent: wrote its MCP server or hooks (`added`), found them as
+/// they should be (`current`), left a `codync` server that isn't this host's (`foreign`), took
+/// them out (`removed`), or couldn't (`failed`: the agent's CLI or file refused).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupOutcome {
+    Added,
+    Current,
+    Foreign,
+    Removed,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why `network setup` failed for an agent: a config file it can't read or edit (one with comments,
+/// say), the agent's CLI refusing or not starting, or a file it couldn't write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupFailure {
+    UnreadableConfig,
+    CliRefused,
+    CliMissing,
+    Write,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -575,6 +705,7 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -582,6 +713,10 @@ mod tests {
             (
                 json!({"event": "computer_access_finished", "app": "desktop", "ready": true, "onboarding": false}),
                 Event::ComputerAccessFinished,
+            ),
+            (
+                json!({"event": "computer_access_resumed", "app": "desktop", "page": "input", "advanced": true}),
+                Event::ComputerAccessResumed,
             ),
             (json!({"event": "sign_in_started", "app": "desktop", "provider": "apple"}), Event::SignInStarted),
             (
@@ -636,6 +771,7 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded"}), Event::WindowRecovery),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
+            (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),
             (json!({"event": "kofi_invite_shown", "app": "tui", "ask": 2}), Event::KofiInviteShown),
@@ -645,6 +781,26 @@ mod tests {
                 Event::KofiInviteAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (
+                json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
+                Event::NetworkSetup,
+            ),
+            (
+                json!({"event": "network_setup", "app": "cli", "agent": "opencode", "outcome": "failed",
+                    "error": "unreadable_config"}),
+                Event::NetworkSetup,
+            ),
+            (json!({"event": "panel_split", "app": "desktop", "on": true}), Event::PanelSplit),
+            (json!({"event": "panel_maximized", "app": "desktop", "on": false}), Event::PanelMaximized),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "dev_server"}), Event::PreviewOpened),
+            (
+                json!({"event": "list_layout_changed", "app": "desktop", "list": "threads", "option": "computer", "on": true}),
+                Event::ListLayoutChanged,
+            ),
+            (
+                json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
+                Event::ThreadsHeadingMark,
+            ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

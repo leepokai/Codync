@@ -28,7 +28,7 @@ To change it, use the menu bar or tray menu on the computer: **Remote screen →
 Open the screen in either of two ways:
 
 - In a chat, tap the **Computer** button at the top right.
-- Tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and tap **Screen** on the computer.
+- Tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Screen** on the computer.
 
 You have control right away, unless that chat's bot is using the computer at that moment (then you watch first, as described under "Watch a bot work" below). While you have control, bots can still look at the screen, but they can't act until you hand it back.
 
@@ -50,7 +50,7 @@ If the computer allows viewing but not control, the screen says "View only" and 
 ## View and control another computer from the desktop app
 
 The desktop app shows the screen of your other computers too: a cloud computer, or one you reach over SSH. Choose
-**Screen** on that computer's heading in the sidebar, or on its card in Settings → **Computers**. (Your own
+**Screen** on that computer's heading in the sidebar, or on its card on the **Computers** page. (Your own
 computer's screen is the one in front of you, so it has no Screen button.)
 
 You have control as soon as it opens, and bots can still look. The mouse and keyboard work as they do on that
@@ -109,7 +109,7 @@ Bots don't get tools to bring an app to the front, quit apps, read your clipboar
 
 ### The rules
 
-- **One bot at a time.** Another bot that tries is told the computer is in use.
+- **One at a time.** A bot's [threads](/docs/conversations#work) can use the computer too, but only one bot or thread drives it at once. The first to use it keeps it until it finishes what it's doing or is stopped, or until it stops to ask you something (an approval, a choice, a sign-in): while it waits for you, another one waiting can use the computer, and the first takes it back when it next needs it, waiting its turn if it's taken. Another one that tries waits up to two minutes, its chat showing who has the computer ("Waiting: Mika is using this computer"), then is told so and does something else first. Bots on your other computers that ask a bot here follow the same rule.
 - **You come first.** While you've taken over from your phone, bots can only look until you hand back control.
 - **Approvals still apply.** The bot's Permissions setting and your agent's own approval rules cover each action.
 

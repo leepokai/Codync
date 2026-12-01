@@ -26,10 +26,12 @@ pub enum TurnSource {
     Routine,
     Group,
     Bot,
-    /// The host's own turn, with no message of the user's (the lead opening a call).
+    /// The host's own turn, with no message of the user's: the lead opening a call, the reports of the bot's tasks.
     Host,
     /// A follow-up the bot set for itself came due.
     FollowUp,
+    /// The watchdog's look at one of the bot's tasks that seems stuck.
+    Watchdog,
 }
 
 /// A turn that ended, as its actor knows it (`turn_finished`).
@@ -65,6 +67,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::Bot => "bot",
         TurnSource::Host => "host",
         TurnSource::FollowUp => "follow_up",
+        TurnSource::Watchdog => "watchdog",
     };
     let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000});
     let access = hub.ceilings.access(&bot.id);
@@ -72,7 +75,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["ceiling"] = access.word().into();
     }
     // A thread's turn: where the task it works came from, so the work a bot gave away is told from its chat.
-    if bot.is_thread() {
+    if bot.in_box() {
         p["work"] = work.into();
     }
     if let Some((kind, rpc)) = failure {
@@ -104,6 +107,13 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
+/// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
+pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
+    let p = on_login_profile(json!({"agent": agent}), login_profile);
+    capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `p` with `loginProfile: true` when a login profile is involved, as the sign-in events mark it (`observe`).
 fn on_login_profile(mut p: Value, login_profile: bool) -> Value {
     if login_profile {
@@ -118,6 +128,10 @@ fn on_login_profile(mut p: Value, login_profile: bool) -> Value {
 pub enum Carried {
     /// A new session: the conversation so far.
     Recap,
+    /// A new session after the user moved the bot to another folder: the conversation so far, told as its own.
+    Move,
+    /// A new session after the user switched the bot's model: the conversation so far, told as its own.
+    Model,
     /// A session it had before: what happened since it left.
     CatchUp,
 }
@@ -191,21 +205,23 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
 
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
-fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&crate::agent::acp::RpcError>) {
-    use crate::agent::acp::{Failure, FailureKind, RpcError};
+fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
     use crate::agent::fallback::{Reason, reason};
-    if let Some(f) = e.chain().find_map(|c| c.downcast_ref::<Failure>()) {
+    use codync_agent::acp::{Failure, FailureKind, RpcError};
+    // `downcast_ref` rather than the chain: it finds a `Failure` added as context too (`FailureKind::StartRace`).
+    if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
+            FailureKind::StartRace => "start_race",
         };
         return (kind, None);
     }
     // The same two tests that put a sign-in card in the chat (`invite_sign_in`, `fall_back`).
-    if crate::agent::acp::needs_sign_in(e) || reason::of(e) == Some(Reason::SignedOut) {
+    if codync_agent::acp::needs_sign_in(e) || reason::of(e) == Some(Reason::SignedOut) {
         return ("sign_in", None);
     }
     for cause in e.chain() {
@@ -231,6 +247,9 @@ fn reason_of(message: &str) -> &'static str {
         ("quota", &["quota", "usage limit", "credit balance", "billing", "insufficient", "402"]),
         ("overloaded", &["overloaded", "529", "503", "unavailable", "capacity"]),
         ("context", &["context length", "context window", "maximum context", "too long", "token limit"]),
+        // Before `network`: an agent whose own connection went to the user's proxy ("connecting through a SOCKS
+        // proxy requires python-socks").
+        ("proxy", &["proxy"]),
         (
             "network",
             &[
@@ -262,8 +281,8 @@ mod tests {
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
-        use crate::agent::acp::{Failure, FailureKind, RpcError};
         use anyhow::Context as _;
+        use codync_agent::acp::{Failure, FailureKind, RpcError};
         let code = |e: &anyhow::Error| {
             let (kind, rpc) = failure_kind(e);
             (kind, rpc.map(|r| r.code))
@@ -272,6 +291,10 @@ mod tests {
         assert_eq!(code(&setup), ("not_installed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
+        let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))
+            .context(Failure::new(FailureKind::StartRace, "table settings already exists"))
+            .context("starting");
+        assert_eq!(code(&raced.expect_err("failed")), ("start_race", None));
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "/Users/me/bin/agent");
         let spawn = Err::<(), _>(missing).context("starting `/Users/me/bin/agent`");
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
@@ -316,7 +339,7 @@ mod tests {
 
     #[test]
     fn a_turn_the_user_must_set_up_is_not_a_failure() {
-        use crate::agent::acp::{AUTH_REQUIRED, Failure, FailureKind, RpcError};
+        use codync_agent::acp::{AUTH_REQUIRED, Failure, FailureKind, RpcError};
         let failed = |e: anyhow::Error| outcome_name(TurnOutcome::Failed, Some(failure_kind(&e).0));
         assert_eq!(failed(Failure::error(FailureKind::NotSetUp, "Codex isn't set up")), "needs_setup");
         assert_eq!(failed(RpcError { code: AUTH_REQUIRED, message: "x".into(), kind: None }.into()), "needs_setup");
@@ -330,6 +353,7 @@ mod tests {
         assert_eq!(reason_of("429 Too Many Requests: rate limit reached for model x"), "rate_limit");
         assert_eq!(reason_of("Your credit balance is too low"), "quota");
         assert_eq!(reason_of("Overloaded"), "overloaded");
+        assert_eq!(reason_of("Internal error (connecting through a SOCKS proxy requires python-socks)"), "proxy");
         assert_eq!(reason_of("prompt is too long: 210000 tokens"), "context");
         assert_eq!(reason_of("prompt is too long: 205290 tokens > 200000 maximum"), "context", "529 inside a count");
         assert_eq!(reason_of("Error 503 Service Unavailable"), "overloaded");

@@ -5,6 +5,15 @@ import kotlinx.serialization.Serializable
 /** A model setting (effort, fast…) and the values the agent accepts. */
 @Serializable data class ModelOption(val id: String, val name: String, val values: List<ModelOptionValue> = emptyList(), val default: String? = null, val kind: String? = null) {
     val isReasoning: Boolean get() = kind == "reasoning" || id in listOf("effort", "reasoning_effort", "reasoning-effort", "thought_level")
+    /** The level [selection] names, when this option lists it: a saved value it no longer lists counts as no override. */
+    fun level(selection: String?): Int? = values.indexOfFirst { it.id == selection }.takeIf { it >= 0 }
+    /** The agent's own level, when it names one of these. */
+    val defaultLevel: Int? get() = level(default)
+    /** The level a slider shows: the chosen one, else the agent's own, else the middle one. */
+    fun restingLevel(selection: String?): Int = level(selection) ?: defaultLevel ?: ((values.size - 1).coerceAtLeast(0) / 2)
+    /** What picking the listed level at [index] saves: no override on the agent's own level (so it keeps following the
+     *  agent), else that level. */
+    fun selection(index: Int): String? = values[index].id.takeIf { index != defaultLevel }
 }
 @Serializable data class ModelOptionValue(val id: String, val name: String)
 @Serializable data class AgentModel(val id: String, val name: String, val description: String? = null, val options: List<ModelOption>? = null, val optionsError: String? = null)
@@ -25,6 +34,21 @@ import kotlinx.serialization.Serializable
     fun normalize(selected: String?): String? = selected?.takeIf { it.isNotBlank() && it != agentDefault?.id }
 }
 data class ModelChoice(val id: String?, val name: String, val description: String? = null)
+
+/** [model] as a picker's list has it (iOS `AgentModels.listValue`): "" for Default (unset, or the agent's own default). */
+fun AgentModels?.listValue(model: String?): String = if (model == this?.agentDefault?.id) "" else model.orEmpty()
+
+/** The listed model [model] runs on: the agent's default (or current) one when unset. */
+fun AgentModels?.selected(model: String?): AgentModel? =
+    this?.let { catalog -> catalog.models.firstOrNull { it.id == (model ?: catalog.agentDefault?.id ?: catalog.currentModelId) } }
+
+/** The settings shown for [model]: none on Default unless the agent gives its default model settings. */
+fun AgentModels?.settings(model: String?): List<ModelOption> =
+    if (listValue(model).isNotEmpty() || this?.defaultModelOptions == true) selected(model)?.options.orEmpty() else emptyList()
+
+/** Whether Standard / Fast shows for [backend]: the agent offers it, it is [on], or [bot]'s sessions on that agent do. */
+fun AgentModels?.showsFast(backend: String, on: Boolean, bot: Bot?): Boolean =
+    (backend != "custom" && this?.fastMode == true) || on || (bot?.backend == backend && bot.fastModeShown)
 
 @Serializable data class RecentWorkspace(val path: String, val usedAt: Long)
 @Serializable data class DirListing(val path: String, val parent: String? = null, val isGit: Boolean = false, val dirs: List<DirItem>,

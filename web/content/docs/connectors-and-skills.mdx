@@ -4,15 +4,15 @@ You add both in **Extensions**. They install on the computer, so every bot on th
 
 ## Open Extensions
 
-- **Desktop app:** click **Extensions** at the bottom of the sidebar. With several computers, click the Extensions button on that computer's heading in the sidebar; each computer has its own.
-- **iPhone and Android:** tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and tap **Extensions** on the computer. With several computers, the Extensions button on a computer's heading in the Bots tab opens it too.
+- **Desktop app:** click **Extensions** (four squares) in the bar of icons at the left of the window. With several computers, choose the computer at the top of the page, or click the Extensions button on that computer's heading in the bot list; each computer has its own.
+- **iPhone and Android:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Extensions** on the computer. With several computers, the Extensions button on a computer's heading in the Bots tab opens it too.
 - **Terminal UI:** press `A`, or pick "Extensions: agents, connectors, skills…" from the action list. Tab switches between Agents, Connectors and Skills.
 
 The header names the computer everything installs on. **Credentials** sits on that same row, beside the name. Under the open section, one line says where those items come from and that they install on this computer. Once you've added something, a count under it ("3 installed", **Connectors & skills**) opens your library, where you can sign in to a connector or remove one.
 
 ## Add a connector from the registry
 
-Extensions opens on one section at a time: **Agents**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
 1. Pick a connector. The **Add connector** sheet opens.
 2. If it can run more than one way, choose under **Runs**: hosted by the service, or on your computer as a package.
@@ -46,7 +46,7 @@ A few services don't offer any sign-in Codync can use. For those, add the server
 
 In the **Connectors** section, choose **Custom connector**, above the registry list, then one of:
 
-- **Command:** a command line that starts an MCP server. It runs on the computer in the bot's project folder, and quotes work like in a shell. Put keys under **Environment**, one `KEY=value` per line.
+- **Command:** a command line that starts an MCP server. It runs on the computer in the folder the session works in (the chat in the bot's own folder, a thread in its project or worktree), so give paths in it in full; quotes work like in a shell. Put keys under **Environment**, one `KEY=value` per line.
 - **URL:** a hosted MCP server. Add headers under **Headers**, one `Name: value` per line, or leave them empty if the service has you sign in.
 - **Config:** paste an MCP config from a README or another app (Claude, Cursor, VS Code), such as an `mcpServers` block. Every server in it is added. If one isn't valid, for example its `args` aren't all text, none are, and the error names that server.
 
@@ -75,7 +75,7 @@ The cards themselves hold no credentials. You can answer them in the iPhone app,
 - Your phone sends values to the computer over its end-to-end encrypted connection. Lists in the apps show only whether a value is set.
 - Bots reach connectors through Codync on the computer, which adds the saved values when the connector runs, so the values aren't handed to the agent. This isn't a sandbox: programs running as your user on that computer, including the agent's own shell commands, aren't kept away from them.
 - Credentials don't sync between computers. A copy of Codync's data moved to another machine can't decrypt them, so back up the system keychain along with it.
-- If they can't be read anymore (bots say *the key to this computer's saved credentials is missing*, as after moving to a new computer without the old keychain), open Codync's **Settings → Computers** on that computer and, under **Reset** at the bottom, choose **Reset** next to **Saved credentials** and confirm twice, or run **Reset saved credentials…** from the terminal app's command palette. It deletes the keys, connectors, connected apps, voice keys and saved logins Codync kept there; enter them again afterwards. Agents signed in on their own stay signed in.
+- If they can't be read anymore (bots say *the key to this computer's saved credentials is missing*, as after moving to a new computer without the old keychain), open Codync's the **Computers** page on that computer and, under **Reset** at the bottom, choose **Reset** next to **Saved credentials** and confirm twice, or run **Reset saved credentials…** from the terminal app's command palette. It deletes the keys, connectors, connected apps, voice keys and saved logins Codync kept there; enter them again afterwards. Agents signed in on their own stay signed in.
 
 **Extensions → Credentials** shows where values are stored, lets you replace a connection's saved values (they stay hidden; bots that use the connection switch to the new values on their next turn and carry on with the conversation), and connects 1Password: paste a service account token and use `op://vault/item/field` references in any credential field. Give that service account access to one dedicated vault only. The 1Password CLI must be installed on the computer.
 
@@ -91,7 +91,7 @@ The bot picks up the change on its next turn, in the same conversation.
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 
-What that agent already brings is on its own page, not the bot's. Open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
+What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Extensions → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
 
 ## Skills
 

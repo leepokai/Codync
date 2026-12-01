@@ -40,16 +40,20 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         public var kind: Kind
         public var ahead: Int
+        /// For `usage`: the agent near its limit, by name (`Claude Code`). Nil from an older host.
+        public var agent: String?
 
-        public init(_ kind: Kind, ahead: Int = 0) {
+        public init(_ kind: Kind, ahead: Int = 0, agent: String? = nil) {
             self.kind = kind
             self.ahead = ahead
+            self.agent = agent
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = try c.decode(Kind.self, forKey: .kind)
             ahead = (try? c.decodeIfPresent(Int.self, forKey: .ahead)) ?? 0
+            agent = (try? c.decodeIfPresent(String.self, forKey: .agent)).flatMap { $0.isEmpty ? nil : $0 }
         }
     }
 
@@ -74,6 +78,17 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The outside app that started a thread over MCP, as the host names it (its `client` and `level` aren't shown).
+    public struct StartedBy: Codable, Hashable, Sendable {
+        public var label: String
+
+        public init(label: String) { self.label = label }
+    }
+
+    /// Who started it: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
+    /// run, another bot's request). Only the user's notify.
+    public enum ThreadOrigin: String, Codable, Sendable { case user, bot }
+
     /// A git worktree of the task's own: its branch, and its folder on the computer.
     public struct Worktree: Codable, Hashable, Sendable {
         public var branch: String
@@ -89,6 +104,59 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             branch = try c.decode(String.self, forKey: .branch)
             path = (try? c.decodeIfPresent(String.self, forKey: .path)) ?? ""
+        }
+    }
+
+    /// A piece of work its thread's agent reports running in the background: a command, a workflow, a monitor.
+    public struct BackgroundTask: Codable, Hashable, Sendable, Identifiable {
+        public var id: String
+        /// What the agent calls it: a workflow's name, a command's description.
+        public var name: String
+        /// What it does now, when the agent says (a workflow's phase and agent).
+        public var activity: String?
+        public var startedAt: Int64
+
+        public init(id: String, name: String, activity: String? = nil, startedAt: Int64 = 0) {
+            self.id = id
+            self.name = name
+            self.activity = activity
+            self.startedAt = startedAt
+        }
+
+        /// Only one without an id is unreadable.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            activity = (try? c.decodeIfPresent(String.self, forKey: .activity)).flatMap { $0.isEmpty ? nil : $0 }
+            startedAt = (try? c.decodeIfPresent(Int64.self, forKey: .startedAt)) ?? 0
+        }
+    }
+
+    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): the ring in the thread's
+    /// header. The host sends only a reading with a window.
+    public struct Context: Codable, Hashable, Sendable {
+        /// Tokens in the context, and the window's size.
+        public var used: Int64
+        public var size: Int64
+
+        public init(used: Int64, size: Int64) {
+            self.used = used
+            self.size = size
+        }
+
+        /// The share of the window in use, 0 to 100.
+        public var percent: Int { Int(min(100, max(0, used * 100 / max(size, 1)))) }
+
+        /// Close enough to the window's end that the ring turns amber.
+        public var isNearFull: Bool { percent >= Self.nearFull }
+
+        /// Where the ring turns amber.
+        public static let nearFull = 80
+
+        /// `176k of 200k tokens`.
+        public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
+            L10n.fill(tr("{used} of {size} tokens"), ["used": compactCount(used), "size": compactCount(size)])
         }
     }
 
@@ -113,12 +181,58 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var worktree: Worktree?
     /// Its thread takes the user's messages (`WorkThread.swift`). False from an older host.
     public var talk: Bool
+    /// Its thread takes files with the user's messages too. False from a host before them, where the composer has no +.
+    public var talkFiles: Bool
     /// The folder its thread works in on the computer; nil before a thread took it, and from an older host.
     public var folder: String?
+    /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
+    public var ownFolder: Bool
+    /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
+    /// older host, where every live task takes one (`takesSeat`).
+    public var seat: Bool?
+    /// The agent a thread the user started runs on, where it isn't its bot's (always without a bot); nil for the bot's.
+    public var agent: String?
+    /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
+    public var runsOn: String?
+    /// The login profile of the fallback its thread runs on; nil on its own agent (whose login is `loginProfile`), on a
+    /// fallback on the default login, and from an older host.
+    public var runsOnLogin: String?
+    /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
+    public var startedBy: StartedBy?
+    /// The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); nil
+    /// from a host before `threadModel`.
+    public var model: ThreadSetup.Model?
+    /// The login of the agent its thread runs on; nil for that agent's default login.
+    public var loginProfile: String?
+    /// What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host,
+    /// and for an agent that doesn't say.
+    public var background: [BackgroundTask]
+    /// The pull request its thread is tied to, as its host last looked it up; nil for none, and from an older host.
+    public var pr: PullRequest?
+    /// How full its thread's conversation is; nil until its agent says (and for an agent that never does), and from an
+    /// older host.
+    public var context: Context?
+    /// Who started it; nil from a host before dots, where no thread notifies.
+    public var origin: ThreadOrigin?
+    /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
+    /// thread a bot started.
+    public var dot: NotificationDot?
+
+    /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
+    /// of threads without a bot).
+    public func agent(of bot: Bot) -> String? { runsOn ?? agent ?? (bot.plain ? nil : bot.backend) }
+
+    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own.
+    public var runningLogin: String? { runsOnLogin ?? loginProfile }
+
+    /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
+    public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
-                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, folder: String? = nil) {
+                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
+                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
+                context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -133,7 +247,20 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.source = source
         self.worktree = worktree
         self.talk = talk
+        self.talkFiles = talkFiles
         self.folder = folder
+        self.ownFolder = ownFolder
+        self.seat = seat
+        self.agent = agent
+        self.runsOn = runsOn
+        self.startedBy = startedBy
+        self.model = model
+        self.loginProfile = loginProfile
+        self.background = background
+        self.pr = pr
+        self.context = context
+        self.origin = origin
+        self.dot = origin == .user ? dot : nil
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -155,29 +282,62 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         source = try? c.decodeIfPresent(Source.self, forKey: .source)
         worktree = try? c.decodeIfPresent(Worktree.self, forKey: .worktree)
         talk = (try? c.decodeIfPresent(Bool.self, forKey: .talk)) ?? false
+        talkFiles = (try? c.decodeIfPresent(Bool.self, forKey: .talkFiles)) ?? false
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
+        ownFolder = (try? c.decodeIfPresent(Bool.self, forKey: .ownFolder)) ?? false
+        seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
+        agent = try? c.decodeIfPresent(String.self, forKey: .agent)
+        runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
+        runsOnLogin = (try? c.decodeIfPresent(String.self, forKey: .runsOnLogin)).flatMap { $0.isEmpty ? nil : $0 }
+        startedBy = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy)).flatMap { $0?.label.isEmpty == false ? $0 : nil }
+        model = try? c.decodeIfPresent(ThreadSetup.Model.self, forKey: .model)
+        loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }
+        background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
+        pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
+        context = (try? c.decodeIfPresent(Context.self, forKey: .context)).flatMap { $0 }.flatMap { $0.size > 0 ? $0 : nil }
+        origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
+        dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
     }
+
+    /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
+    /// or the names of several, since the oldest began. Nil while nothing runs there.
+    public var backgroundLabel: (text: String, since: Int64)? {
+        guard let first = background.first else { return nil }
+        let text = background.count == 1
+            ? [first.name, first.activity].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+            : background.map(\.name).joined(separator: ", ")
+        return (text, first.startedAt)
+    }
+
+    /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
+    /// bot's request, whose owner named it.
+    public var canRename: Bool { source == nil }
+
+    /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
+    public var takesSeat: Bool { seat ?? status.isLive }
 
     /// Try again is offered on a task that failed or was stopped, unless another bot asked for it: that bot has
     /// its answer already. A routine's task runs the routine again.
     public var canRetry: Bool { (status == .failed || status == .stopped) && source?.kind != .request }
 
-    /// A thread has it and it may give way to a task that cuts in: only work the bot added. A routine's run or
-    /// another bot's request is stopped, never set aside.
-    public var givesWay: Bool { status.isLive && source == nil }
+    /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
+    /// routine's run or another bot's request is stopped, never set aside, and a thread the user started never holds
+    /// a seat (`seat`).
+    public var givesWay: Bool { status.isLive && takesSeat && source == nil }
+}
+
+/// One item of a list that is left out when it doesn't read.
+struct Lenient<Value: Decodable>: Decodable {
+    var value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }
 
 /// A bot's `work` as the host sent it, each task that doesn't read left out.
 struct WorkList: Decodable {
     var tasks: [WorkTask]
 
-    private struct Slot: Decodable {
-        var task: WorkTask?
-        init(from decoder: Decoder) throws { task = try? WorkTask(from: decoder) }
-    }
-
     init(from decoder: Decoder) throws {
-        tasks = try decoder.singleValueContainer().decode([Slot].self).compactMap(\.task)
+        tasks = try decoder.singleValueContainer().decode([Lenient<WorkTask>].self).compactMap(\.value)
     }
 }
 
@@ -188,6 +348,11 @@ public extension WorkTask {
         return activity.isEmpty ? title : tr(activity)
     }
 
+    /// Which outside app started it, under the thread's title; nil for the user's own.
+    func startedByLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        startedBy.map { L10n.fill(tr("Started by {name} (MCP)"), ["name": $0.label]) }
+    }
+
     /// Why a waiting task waits.
     func waitLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         if cutIn { return tr("Was cut in on; starts again") }
@@ -195,7 +360,7 @@ public extension WorkTask {
         case .behind where (wait?.ahead ?? 0) > 0: return L10n.fill(tr("{count} ahead"), ["count": String(wait?.ahead ?? 0)])
         case .next, .behind: return tr("Next up")
         case .after: return tr("Follows what it works on")
-        case .usage: return tr("Near the usage limit: one at a time")
+        case .usage: return wait?.agent.map { L10n.fill(tr("Waiting: {agent} usage near limit"), ["agent": $0]) } ?? tr("Waiting: usage near limit")
         case nil: return tr("Waiting")
         }
     }
@@ -224,7 +389,9 @@ public extension WorkTask {
 
 /// What the user can do to a task from its row.
 public enum WorkAction: String, Sendable {
-    case stop, first, cutIn, drop, retry
+    /// `startAnyway` starts a task that waits for usage now, past one at a time; `settings` opens the bot's settings,
+    /// where that slowing down is turned off.
+    case stop, first, cutIn, startAnyway, settings, drop, retry
 
     /// A phrase to look up.
     public var title: String {
@@ -232,6 +399,8 @@ public enum WorkAction: String, Sendable {
         case .stop: "Stop"
         case .first: "First"
         case .cutIn: "Cut in"
+        case .startAnyway: "Start anyway"
+        case .settings: "Slow down near usage limit"
         case .drop: "Drop"
         case .retry: "Try again"
         }
@@ -242,10 +411,15 @@ public enum WorkAction: String, Sendable {
         case .stop: "stop.fill"
         case .first: "arrow.up.to.line"
         case .cutIn: "arrow.turn.right.up"
+        case .startAnyway: "play.fill"
+        case .settings: "gearshape"
         case .drop: "xmark"
         case .retry: "arrow.clockwise"
         }
     }
+
+    /// It ends or takes away what the task did so far: shown in red.
+    public var destructive: Bool { self == .stop || self == .drop }
 }
 
 /// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on), the event box
@@ -273,14 +447,18 @@ public struct WorkSections: Equatable, Sendable {
     /// The one live task: the capsule's Stop is for it.
     public var stoppable: WorkTask? { live.count == 1 ? live[0] : nil }
 
-    /// How many more threads the bot may run. A host that doesn't say how many it runs at once: three.
-    public func free(maxThreads: Int?) -> Int {
-        max(0, (maxThreads ?? Bot.defaultMaxThreads) - live.count)
+    /// How many more threads the bot may run (none to show with no ceiling). A host that doesn't say how many it
+    /// runs at once: three.
+    public func free(maxThreads: ThreadLimit?) -> Int {
+        ThreadLimit.atOnce(maxThreads).map { max(0, $0 - inUse) } ?? 0
     }
 
+    /// The seats taken, as the host says: a thread the user started takes none.
+    public var inUse: Int { live.filter(\.takesSeat).count }
+
     /// Every thread is busy: a task starts now only when a live one gives way.
-    public func isFull(maxThreads: Int?) -> Bool {
-        !live.isEmpty && free(maxThreads: maxThreads) == 0
+    public func isFull(maxThreads: ThreadLimit?) -> Bool {
+        maxThreads != .unlimited && !live.isEmpty && free(maxThreads: maxThreads) == 0
     }
 
     /// The live tasks that may give way to one that cuts in: what the cut-in dialog lists.
@@ -288,25 +466,34 @@ public struct WorkSections: Equatable, Sendable {
 
     /// Whether the first waiting task may cut in: every thread is busy, a task may give way, and a freed thread
     /// would start it (not one that follows unfinished work, or waits for usage).
-    public func canCutIn(maxThreads: Int?) -> Bool {
+    public func canCutIn(maxThreads: ThreadLimit?) -> Bool {
         guard let first = waiting.first else { return false }
         return isFull(maxThreads: maxThreads) && !givingWay.isEmpty && first.wait?.kind != .after && first.wait?.kind != .usage
     }
 
-    /// The Threads heading's `2 / 3`: how many run, of the most allowed.
-    public func threadsCount(maxThreads: Int?) -> String {
-        "\(live.count) / \(maxThreads ?? Bot.defaultMaxThreads)"
+    /// The Threads heading's `2 / 3`: the seats taken, of the most allowed (`2 / ∞` with no ceiling).
+    public func threadsCount(maxThreads: ThreadLimit?) -> String {
+        "\(inUse) / \(ThreadLimit.atOnce(maxThreads).map(String.init) ?? "∞")"
     }
 
-    /// What a task's row offers, the one that shows on the row first.
-    public func actions(for task: WorkTask, maxThreads: Int?) -> [WorkAction] {
+    /// What a task's row offers, the one that shows on the row first. `slowNearLimit`: the bot's setting, nil from a
+    /// host without it, which has no Start anyway.
+    public func actions(for task: WorkTask, maxThreads: ThreadLimit?, slowNearLimit: Bool? = nil) -> [WorkAction] {
         switch task.status {
         case .working, .needsYou: [.stop]
+        case .waiting where task.wait?.kind == .usage && slowNearLimit != nil:
+            [.startAnyway, .settings] + (task.id == waiting.first?.id ? [] : [.first]) + [.drop]
         case .waiting where task.id == waiting.first?.id: canCutIn(maxThreads: maxThreads) ? [.cutIn, .drop] : [.drop]
         case .waiting: [.first, .drop]
         case .failed, .stopped: task.canRetry ? [.retry, .drop] : [.drop]
         case .done: [.drop]
         }
+    }
+
+    /// The one action a thread's header keeps a tap away beside its ⋯, by how it stands: Try again once it failed or
+    /// was stopped. Stop is the composer's, and the rest wait in the menu (Android `quickAction`).
+    public func quickAction(for task: WorkTask, maxThreads: ThreadLimit?) -> WorkAction? {
+        actions(for: task, maxThreads: maxThreads).contains(.retry) ? .retry : nil
     }
 
     /// `2 working · 3 waiting`, a part with none left out.
@@ -324,16 +511,9 @@ public struct WorkSections: Equatable, Sendable {
     }
 }
 
-/// All bots' work in one view: the roster's rows whose bot has a live or waiting task, in roster order, and how
-/// many tasks are worked on in all (the count on the view's button).
-public struct AllWork<Row> {
-    public var bots: [Row]
-    public var working: Int
-
-    public init(_ roster: [Row], work: (Row) -> [WorkTask]) {
-        bots = roster.filter { !WorkSections(work($0)).isIdle }
-        working = bots.reduce(0) { $0 + work($1).count { $0.status == .working } }
-    }
+public extension [WorkTask] {
+    /// The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that.
+    var heldByUsage: Bool { contains { $0.status == .waiting && $0.wait?.kind == .usage } }
 }
 
 public extension Bot {
@@ -405,6 +585,17 @@ public extension Bot {
         if isWorking { return .activity }
         return work.isIdle ? .lastMessage : .work
     }
+
+    /// Where the bot stands in a list sorted by status (the desktop's `rosterRank`): it needs the user, it works, it
+    /// has work going on, the rest.
+    var statusRank: Int {
+        switch rosterLine {
+        case .needsYou: 0
+        case .activity: 1
+        case .work: 2
+        case .lastMessage: 3
+        }
+    }
 }
 
 /// The thread a permission card is for (`data.thread`). Anything else in its place reads as no thread.
@@ -475,5 +666,46 @@ public extension Array where Element == Entry {
         }
         guard let newest = cards.last else { return nil }
         return newest.data.connectionRequest == nil ? newest : cards.last(where: \.holdsMessages) ?? newest
+    }
+}
+
+/// How many threads a bot runs at once (`maxThreads`): 1 to 6, or no ceiling, `null` on the wire
+/// (`hello.unlimitedThreads`).
+public enum ThreadLimit: Codable, Hashable, Sendable, ExpressibleByIntegerLiteral {
+    case count(Int)
+    case unlimited
+
+    public init(integerLiteral count: Int) { self = .count(count) }
+
+    /// What a step of the settings' stepper stands for: 1 to 6, then Unlimited one step past on a host that has it.
+    public init(step: Int) { self = step > Bot.maxThreadsRange.upperBound ? .unlimited : .count(step) }
+
+    /// Where it sits on the settings' stepper.
+    public var step: Int {
+        switch self {
+        case .count(let count): count
+        case .unlimited: Bot.maxThreadsRange.upperBound + 1
+        }
+    }
+
+    /// How many may run at once (a host that doesn't say: three); nil with no ceiling.
+    public static func atOnce(_ limit: ThreadLimit?) -> Int? {
+        switch limit ?? .count(Bot.defaultMaxThreads) {
+        case .count(let count): count
+        case .unlimited: nil
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        self = c.decodeNil() ? .unlimited : .count(try c.decode(Int.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .count(let count): try c.encode(count)
+        case .unlimited: try c.encodeNil()
+        }
     }
 }

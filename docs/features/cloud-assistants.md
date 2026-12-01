@@ -24,30 +24,110 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
   audience, so a token Clerk issued for something else never works here.
 - **Protocol**: Streamable HTTP with JSON answers and no sessions. Stateless clients (2026-07-28: version in each
   request's `_meta`, `server/discover`) and `initialize` clients (2025-03-26 to 2025-11-25) both work.
-- **Tools**: `list_computers` (from the account, answered by the Worker), and `list_bots`, `message_bot`,
-  `read_replies`, answered by the host (`list_bots` narrows by `query` and `kind`: `codync`, `claude-code`, `codex`,
-  `terminal`, `other`). With several computers online, a listing asks each; a message needs
-  `computer` then. `message_bot` returns at once; the bot's reply waits on the host for `read_replies`, since
-  nothing can wake a hosted assistant.
+- **Tools**: `list_computers`, `whoami` and `set_name` (from the account, answered by the Worker), and `list_bots`,
+  `message_bot`, `check_inbox` and the deprecated `read_replies`, answered by the host (`list_bots` narrows by `query`
+  and `kind`: `codync`, `claude-code`, `codex`, `terminal`, `other`). With several computers online, a listing asks
+  each; a message needs `computer` then (also an answer, `replyTo`: it starts on the host that holds the letter).
+  `message_bot` returns at once; the bot's reply becomes a letter in the assistant's mailbox on that computer, read with
+  `check_inbox` ([mailboxes](#mailboxes)), since nothing can wake a hosted assistant. `set_name` changes its address,
+  only when the user asks (the same rename as the apps').
+- **Worker tools**: the thread, routine and workflow tools of [MCP access](mcp-access.md) (`thread_launch`,
+  `thread_wait`, …), as the app's row in the computer's [access rules](codync-network.md#access-rules) (`cloud:<clientId>`, else
+  `cloud:*`; Auto once cloud assistants are on), only on bots that row opens. `assistant.call` carries the OAuth `client` id, kept in the host's audit log. `thread_wait` waits
+  at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Worker turns into "update
+  Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
+  ask every online computer when none is named; the rest need `computer`.
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
-  (`Back::Assistant`): the bot's chat shows "Message from Cloud assistant" and the reply is kept in memory (the
-  newest 50 requests, at most 16 running) until read. A bot with **Reachable by cloud assistants** off
-  (`reachableByAssistants`) is left out of `list_bots` and refused by `message_bot`; agents on this computer using
-  `codync-host mcp network` aren't held to it. `list_bots` also lists the bots the user's other
+  (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label; a call from a cloud too old to say
+  which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
+  per app, kept in memory only while they run). Which bots an app reaches and how far is its `cloud:` rows in the
+  [access rules](codync-network.md#access-rules): a bot at `deny` (**Reachable by cloud assistants** off is
+  `cloud:* → <bot> deny`) is left out of `list_bots` and refused by `message_bot`, `read` lists it and refuses the
+  message, and `ask`, `auto` or `allow` runs the bot's turn under that ceiling. Sessions on this computer have their own
+  `session:` rows. `list_bots` also lists the bots the user's other
   computers in this one's network offer (`reviewer@laptop`), and `message_bot` sends those a letter from
   `cloud-assistant@<this computer>` (`Node::set_senders`: it may send but isn't offered, so nothing elsewhere can
-  ask it). That computer decides whether it takes it with its own rules, its Cloud assistants switch and the bot's
-  `reachableByAssistants` (`remote::take`); the outcome comes back into the same replies, and a refusal ends the
-  request as failed with that computer's reason. The receiving bot's chat shows "Message from Cloud assistant on
+  ask it). The letter carries `meta.cloud` (the app's client id and address), and that computer holds it to the stricter of
+  its `cloud:` rows and its row for this computer (`remote::take`); the outcome comes back as a letter in the same mailbox, and a refusal ends
+  the request as failed with that computer's reason. The receiving bot's chat shows "Message from Cloud assistant on
   desk". The relay session answers each call in a task of its own, so a listing that waits for the other
   computers doesn't hold up the phones on the same connection.
+
+## One address per assistant app
+
+Each OAuth client of the account (ChatGPT, Claude, Grok, …) is one assistant with its own address on the account,
+never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
+
+- **Key**: the client id Clerk puts in the token, which for a CIMD client is its metadata document's URL (checked
+  2026-11-29 with Claude Code's document: `https://claude.ai/oauth/claude-code-client-metadata`, the same for every
+  user). The Worker keys `assistant_clients` (D1) by account and that id.
+- **Name**: from the URL's domain, never from what the client calls itself: `chatgpt.com`/`openai.com` →
+  `chatgpt` ("ChatGPT"), `claude.ai`/`anthropic.com` → `claude`, `grok.com`/`x.ai` → `grok`, any other domain its first
+  label (label: the domain; never a known app's bare name, so `chatgpt.example.dev` is `chatgpt-2`), a client registered
+  in Clerk itself `assistant`. A second client from the same domain is
+  numbered (`chatgpt-2`); an address once given is never given again (`assistant_retired`).
+- **Where it shows**: `whoami` tells the assistant its address (`chatgpt@cloud`) and label. Every call carries
+  `client`, `address` and `label` to the host, and `/v1/host/state` lists the account's assistants, which the host
+  keeps (kv `cloud_assistant_list`) and shows as `cloudAssistants` in `networkView`. Every client's Network page shows
+  them in a **Cloud assistants** card (name, `address@cloud`, domain), only while the account's cloud can be reached
+  (not with the Codync cloud off or a private relay).
+- **Rename and Forget**: from the card's `⋯` on any client (phones too: a name is the account's, not access; the
+  terminal UI: `N`, then `g` lists them, `n` renames and `x` forgets the one picked), through
+  the host's `renameAssistant` / `forgetAssistant`, which call `POST /v1/host/assistants/rename|forget`; the cloud
+  tells every computer of the account (`cloud.changed`). A rename retires the old address; Forget deletes the row,
+  and the app's next call registers it again under a new address.
+- **A client id that changes** (if an app's id ever differs per install) shows as a second assistant
+  (`chatgpt-2`), which the user can rename or forget.
+
+## Mailboxes
+
+Each assistant app has a mailbox on every computer of the account ([plan](../plans/cloud-assistant-addresses.md) §2):
+a session-like record of kind `cloud` (`AgentKind::Cloud`) keyed `cloud:<clientId>` in `network_sessions`, under
+its account address, with its letters in `network_mail` beside the sessions' (`host/src/network/sessions/cloud.rs`).
+It is made from the pulled list and from each call (which may come before the pull), follows a rename and goes, with
+its letters, when the account forgets the assistant. Never offered to a network, listed as a session or forgotten
+for being unseen.
+
+- **Address**: `chatgpt@cloud`. `x@cloud` (no `.network`) always means the assistant; a computer called `cloud` is
+  `x@cloud.<network>`, which listings always show for it. The host keeps the address in `network_handles` (owner
+  `cloud:<clientId>`, `Network::claim`) unless a bot or session here already has it: a bare name then means that one
+  (bots, then sessions, then cloud assistants, all here, before a bot of that name on another computer, which
+  `name@computer` reaches), and `x@cloud` still the assistant.
+- **Who writes**: this computer's bots and sessions, with `message_bot` to `chatgpt@cloud` (or the bare name when
+  nothing else here has it); `list_bots` lists the assistants as `kind: cloud` rows ("reads its mail when the user
+  next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
+  (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it
+  reads it. Nothing crosses to other computers: a letter waits on the computer it was written on. The assistant's
+  answer (`replyTo`) reaches a bot as its reply turn (as a session's answer does) and a session in its inbox (only
+  to a session that wrote to it; that link is kept in memory, the newest 256).
+- **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
+  `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
+  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s.
+- **Reading** (`check_inbox`): the Worker asks every online computer at once and merges
+  `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync
+  doesn't know the tool says "update Codync on <computer>" in its slot. At most 20 letters and 128 KiB per
+  computer (`more` for the rest), `waitSecs` at most 8 (the relay's call allows 10).
+- **No lost mail** (`network/sessions/inbox.rs`): a read returns a `cursor`, and its letters stay until a later read
+  passes it back (the Worker joins every computer's into one; each host ignores the others'), or, for a read made
+  without a cursor, until the next read (so a lost cursor-less read isn't recovered). Letters returned and never
+  acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
+  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
+- **Kept** on the host's disk in plain text, like session mail: 100 letters per assistant per computer (the oldest
+  dropped first), unread ones for 30 days. The limits hold without a read: every read, new letter and count first lets
+  go of what is past its time (`inbox::expire`), so an assistant that never reads again keeps no older mail. A
+  mailbox lasts while the account lists its assistant: a state pull drops the ones its list lacks, except one made
+  after that pull started (a new assistant's first call can beat the list), and a change of account drops them all,
+  with the requests whose replies would go there, so the next account's same app starts empty.
+- **Unread**: every host result says `you` (`chatgpt@cloud`) and `unread` on this computer; a fan-out sums them over
+  the computers that answered. The Cloud assistants card shows the count per assistant (`unread` in
+  `cloudAssistants`), never the letters.
 
 ## Who can get in
 
 The cloud sees these calls in plain text, and a bot can run anything on its computer, so the computer decides:
 
 - **Off by default.** The **Cloud assistants** switch on the computer turns it on for that computer: the desktop
-  app (Settings → Computers, beside the account rows, shown while the computer is in the account) and the terminal
+  app (the Computers page, beside the account rows, shown while the computer is in the account) and the terminal
   UI's network sheet (`N`, then `a`), or `codync-host cloud --assistants on`. It turns on only while the computer
   is in a Codync account (`setAssistants` refuses otherwise, or says the account isn't known yet when no state pull
   worked on this connection; off always works), and a state pull with no owner turns it off, so the account the
@@ -78,7 +158,13 @@ pass on both instances. A local check of a deployment:
 
 - `cloud/test/assistant.test.ts`: discovery, token checks (missing, app session, other audience), both protocol
   eras, routing to one or several computers, refusals, a host going away; `HostCalls` timing out.
-- `host/src/chat/team/assistant/tests.rs`: the switch, the account check, a real bot turn and `read_replies`.
+- `cloud/test/assistant.test.ts`: `check_inbox` across a new and an old host, the `waitSecs` cap, the cursor passed
+  on, summed unread hints, `set_name`.
+- `host/src/chat/team/assistant/tests.rs`: the switch, the account check, a real bot turn and its reply letter,
+  `read_replies` over it, each app's replies in its own mailbox, a bot and a session writing to `chatgpt@cloud` and
+  getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
+  `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
+  called `cloud`.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`
   (code `424242`), assistants on; an OAuth client run with the dev test client "Codync MCP e2e" (public, redirect
   `http://127.0.0.1:8976/callback`) signed in on Clerk's page, got an `at+jwt` for `https://dev-mcp.codync.dev/mcp`,
@@ -86,16 +172,20 @@ pass on both instances. A local check of a deployment:
 
 ## Current limits
 
-What lifts them, and in what order: [what's left](../plans/codync-network-next.md).
+What lifts them, and in what order: [what's left](../plans/codync-network-next.md); an address and mailbox per
+assistant: [plan](../plans/cloud-assistant-addresses.md).
 
 | Limit | Why, and what lifts it |
 |---|---|
 | Hosts before 2.28.0 don't answer (`assistant.call` is ignored, the call times out after 10 s) | the host side ships in 2.28.0 |
 | Only computers in the account that use the Codync relay; a private relay has no accounts | by design: the account is how the cloud knows whose computer it is |
 | No hidden bots or groups | the same visibility rule as `list_bots` for bots |
-| No callback when a reply is ready | MCP can't wake a hosted assistant; it calls `read_replies` |
-| Replies in host memory: newest 50, at most 16 running, gone on restart | kept small and unencrypted data off disk; persist if users need it |
+| No callback when a reply is ready | MCP can't wake a hosted assistant; it calls `check_inbox` |
+| Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([plan](../plans/cloud-assistant-addresses.md) §2) |
+| A bot on another computer can't write to an assistant | by design: a letter waits where it was written |
+| A session's letter to an assistant can be answered only until the host restarts | the link is kept in memory; persist it if that loses answers in practice |
 | 120 requests per account per minute (`ASSISTANT_LIMITER`) | Worker rate limit |
 | Revoking: off on the computer is immediate; removing the connector or its grant in Clerk leaves an issued JWT valid until it expires (Clerk's `expires_in`, a day) | JWT access tokens are checked locally; opaque tokens (Clerk setting) would revoke at once at the cost of a Clerk call per request |
 | No self-hosted connector: it lives in Codync's cloud Worker | the only self-hosted path is running the whole `cloud/` Worker with your own Clerk and pointing the host at it with `CODYNC_CLOUD_URL` (no relay token); a lighter self-hosted connector needs its own OAuth server |
 | Not end-to-end encrypted | a hosted assistant can't hold a device key; documented in Privacy |
+| Worker tools act at most at the computer's cloud level (Auto by default) and never answer approvals | [MCP access](mcp-access.md#levels) |

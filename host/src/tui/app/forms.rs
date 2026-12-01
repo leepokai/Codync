@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Toggle, cycle,
-    merge_toggles,
+    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads, Toggle,
+    cycle, merge_toggles,
 };
 use crate::tui::manage::Page;
 
@@ -45,10 +45,19 @@ impl App {
             fast: b.fast_mode,
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
+            advisor: b.thread_fallbacks.is_some(),
+            thread_agent: b.thread_agent.clone(),
+            thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
             max_threads: b.max_threads,
-            // A bot's own folder keeps all its work in one place: no switch there.
-            thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace),
+            // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
+            thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
+            slow_near_limit: b.slow_near_limit,
+            projects: self.projects.then(|| b.projects.clone()),
+            worktree_mode: b.worktree_mode.unwrap_or_default(),
+            shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
+            project: 0,
+            shared_name: Editor::default(),
             auto: b.auto,
             mode: b.mode.clone(),
             notify: b.notify,
@@ -72,7 +81,7 @@ impl App {
         merge_toggles(&mut f.connectors, &self.market.0);
         merge_toggles(&mut f.skills, &self.market.1);
         f.opened = f.body();
-        self.want_models(&b.backend);
+        self.want_models(&b.backend, b.login_profile.as_deref());
         self.overlays.push(Overlay::Form(Box::new(f)));
         self.call("connectors", json!({}), After::Connectors);
         self.call("skills", json!({}), After::Skills);
@@ -95,7 +104,16 @@ impl App {
             return None;
         }
         let field = f.current();
-        if field == Field::Fallbacks && self.fallback_key(&mut f, k) {
+        if matches!(field, Field::Fallbacks | Field::ThreadFallbacks) && self.fallback_key(&mut f, k) {
+            return Some(Overlay::Form(f));
+        }
+        if field == Field::Projects && f.project_key(k) {
+            return Some(Overlay::Form(f));
+        }
+        if field == Field::SharedFolders
+            && let Some(project) = self.shared_project(&f).map(str::to_owned)
+            && f.shared_key(&project, k)
+        {
             return Some(Overlay::Form(f));
         }
         match k.code {
@@ -117,8 +135,21 @@ impl App {
                 f.instructions.insert("\n");
             }
             KeyCode::Char('j') if ctrl && field == Field::Instructions => f.instructions.insert("\n"),
-            KeyCode::Backspace | KeyCode::Delete if field == Field::Folder => f.cwd.clear(),
-            KeyCode::Enter if field == Field::Folder => {
+            // On a host with projects the field is the bot's home: copied, never changed.
+            KeyCode::Char('c') if field == Field::Folder && f.projects.is_some() => {
+                if let Some(b) = self.bots.get(&f.bot_id) {
+                    super::copy(&b.cwd);
+                    self.flash("Copied");
+                }
+            }
+            KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
+            // A project is added with the folder picker (recent, browse, or ^L a path).
+            KeyCode::Enter if field == Field::Projects => {
+                self.overlays.push(Overlay::Form(f));
+                self.open_folder("");
+                return None;
+            }
+            KeyCode::Enter if field == Field::Folder && f.projects.is_none() => {
                 let start = f.cwd.clone();
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder(&start);
@@ -146,11 +177,12 @@ impl App {
             }
             KeyCode::Left | KeyCode::Right if field == Field::Model => {
                 let d: isize = if k.code == KeyCode::Left { -1 } else { 1 };
-                self.want_models(&f.backend);
-                if let Some(m) = self.cycle_model(&f.backend, f.model.text.trim(), d) {
+                self.want_models(&f.backend, f.login_profile.as_deref());
+                if let Some(m) = self.cycle_model(&f.backend, f.login_profile.as_deref(), f.model.text.trim(), d) {
                     f.model = Editor::with(&m);
                 }
             }
+            KeyCode::Char('c') if field == Field::ThreadAgent => self.cycle_thread_login(&mut f),
             KeyCode::Char(c) if field == Field::Compaction && c.is_ascii_digit() => f.type_compaction(Some(c)),
             KeyCode::Backspace if field == Field::Compaction => f.type_compaction(None),
             KeyCode::Enter => self.save_form(&mut f),
@@ -161,8 +193,12 @@ impl App {
                         | Field::LoginProfile
                         | Field::Fast
                         | Field::SelfFallbacks
+                        | Field::Advisor
+                        | Field::ThreadAgent
                         | Field::MaxThreads
+                        | Field::SlowNearLimit
                         | Field::ThreadWorktrees
+                        | Field::WorktreeMode
                         | Field::Approvals
                         | Field::Compaction
                         | Field::Notify
@@ -192,17 +228,31 @@ impl App {
                             let own = f.backend.clone();
                             f.fallbacks.retain(|x| x.backend != own || x.login_profile.is_some());
                             // Nor its mode ids: a picked mode becomes the new agent's Auto mode (or, without one, asking).
-                            f.mode = f.mode.take().map(|_| crate::agent::modes::AUTO.to_owned());
-                            self.want_models(&f.backend);
+                            f.mode = codync_agent::modes::on_other_agent(f.mode.as_deref());
+                            self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }
-                    Field::LoginProfile if !space => self.cycle_login_profile(&mut f, d),
+                    Field::LoginProfile if !space => {
+                        self.cycle_login_profile(&mut f, d);
+                        self.want_models(&f.backend, f.login_profile.as_deref());
+                    }
                     Field::Fast => f.fast = !f.fast,
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
+                    Field::Advisor => self.toggle_advisor(&mut f),
+                    Field::ThreadAgent if space => {
+                        if let Some(agent) = f.thread_agent.as_mut() {
+                            self.cycle_step_model(agent);
+                        }
+                    }
+                    Field::ThreadAgent => self.cycle_thread_agent(&mut f, d),
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
+                    Field::SlowNearLimit => f.slow_near_limit = f.slow_near_limit.map(|on| !on),
+                    Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::MaxThreads if !space => {
-                        let step = |n: u8| if d < 0 { n.saturating_sub(1) } else { n + 1 };
-                        f.max_threads = f.max_threads.map(|n| step(n).clamp(1, MAX_THREADS));
+                        // Unlimited is the step past six, on a host that has it.
+                        let top = MAX_THREADS + u8::from(self.unlimited_threads);
+                        let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
+                        f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
                     Field::Approvals => self.cycle_approval(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
@@ -215,23 +265,28 @@ impl App {
                     Field::Shape if !space => f.shape = cycle(f.shape, d, SHAPES.len()),
                     Field::ModelOptions => {
                         let model = f.model.text.trim().to_owned();
-                        let offered = self.model_settings(&f.backend, &model);
+                        let offered = self.model_settings(&f.backend, f.login_profile.as_deref(), &model);
                         if !space {
                             f.sub = cycle(f.sub, d, offered.len().max(1));
                         } else if let Some(o) = offered.get(f.sub) {
                             if f.model_options.0 != model {
                                 f.model_options = (model, BTreeMap::new());
                             }
-                            // Default, then each value.
-                            let ids: Vec<&str> =
-                                std::iter::once("").chain(o.values.iter().map(|(id, _)| id.as_str())).collect();
-                            let now = f.model_options.1.get(&o.id).map_or("", String::as_str);
-                            let next = ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())];
-                            if next.is_empty() {
-                                f.model_options.1.remove(&o.id);
+                            let now = f.model_options.1.get(&o.id).map(String::as_str);
+                            let next = if o.reasoning && !o.values.is_empty() {
+                                // The effort's next level; the agent's own one removes the override.
+                                o.selection(cycle(o.shown_level(now), 1, o.values.len()))
                             } else {
-                                f.model_options.1.insert(o.id.clone(), next.to_owned());
-                            }
+                                // Default, then each value.
+                                let ids: Vec<Option<&str>> = std::iter::once(None)
+                                    .chain(o.values.iter().map(|(id, _)| Some(id.as_str())))
+                                    .collect();
+                                ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())]
+                            };
+                            match next.map(str::to_owned) {
+                                Some(next) => f.model_options.1.insert(o.id.clone(), next),
+                                None => f.model_options.1.remove(&o.id),
+                            };
                         }
                     }
                     Field::Connectors | Field::Skills => {
@@ -298,14 +353,15 @@ impl Form {
     /// The bot as this form would save it.
     fn body(&self) -> Value {
         let model = self.model.text.trim();
-        json!({
+        let mut body = json!({
             "name": self.name.text.trim(),
             "description": self.instructions.text.trim(),
             "backend": self.backend,
             "loginProfile": self.login_profile,
             "cwd": self.cwd,
-            "maxThreads": self.max_threads,
+            "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
+            "slowNearLimit": self.slow_near_limit,
             "permission": if self.auto { "auto" } else { "ask" },
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
@@ -326,7 +382,24 @@ impl Form {
             "avatarShape": SHAPES[self.shape],
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
             "skills": self.skills.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
-        })
+        });
+        // Only to a host with projects; it never gets a folder or the old switch, which it would read as a project and
+        // as a mode.
+        if let (Some(projects), Some(fields)) = (&self.projects, body.as_object_mut()) {
+            fields.remove("cwd");
+            fields.remove("threadWorktrees");
+            fields.insert("projects".into(), json!(projects));
+            fields.insert("worktreeMode".into(), json!(self.worktree_mode));
+            if let Some(shared) = &self.shared_folders {
+                fields.insert("sharedFolders".into(), json!(shared));
+            }
+        }
+        // Only to a host that has Advisor mode.
+        if self.advisor {
+            body["threadAgent"] = json!(self.thread_agent);
+            body["threadFallbacks"] = json!(self.thread_fallbacks);
+        }
+        body
     }
 
     /// When Codync summarizes the chat, in the order ← → steps through: the three choices, then the sizes a menu lists.
@@ -407,7 +480,7 @@ mod tests {
         let mut app = test_app();
         let grok = json!({"id": "grok", "name": "Grok", "options": [
             {"id": "fast", "name": "Fast", "values": [{"id": "false", "name": "Off"}, {"id": "true", "name": "On"}]}]});
-        app.models.insert("cursor".into(), Some(AgentModel::parse(&grok).into_iter().collect()));
+        app.models.insert(("cursor".into(), None), Some(AgentModel::parse(&grok).into_iter().collect()));
         let bot = json!({"id": "b", "backend": "cursor", "model": "grok", "modelOptions": {"fast": "false"}});
         app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
         app.selected = Some("b".into());
@@ -421,6 +494,28 @@ mod tests {
         assert!(f.model_options().is_some_and(BTreeMap::is_empty), "back to the agent's default");
         f.model = Editor::with("other");
         assert!(f.model_options().is_none(), "another model starts without settings");
+    }
+
+    #[tokio::test]
+    async fn effort_cycles_its_levels_and_the_agents_own_removes_the_override() {
+        let mut app = test_app();
+        let opus = json!({"id": "opus", "name": "Opus", "options": [{"id": "effort", "name": "Effort", "kind": "reasoning",
+            "default": "medium", "values": [{"id": "low", "name": "Low"}, {"id": "medium", "name": "Medium"}, {"id": "high", "name": "High"}]}]});
+        app.models.insert(("claude".into(), None), Some(AgentModel::parse(&opus).into_iter().collect()));
+        let bot = json!({"id": "b", "backend": "claude", "model": "opus", "modelOptions": {"effort": "high"}});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::ModelOptions).expect("an options field");
+        let space = KeyEvent::from(KeyCode::Char(' '));
+        let effort = |f: &Form| f.model_options().and_then(|o| o.get("effort")).cloned();
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("low"), "from High round to Low, no Default stop");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f), None, "the agent's own level removes the override");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("high"));
     }
 
     #[tokio::test]
@@ -513,6 +608,20 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Left; 9]);
         assert_eq!(f.changes(), json!({"maxThreads": 1}), "one at least");
 
+        // A host that has Unlimited: the step past six, sent as null, and back down to six.
+        app.unlimited_threads = true;
+        let f = press(&mut app, f, [KeyCode::Right; 9]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}), "unlimited at most");
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 60)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
+        let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(drawn.contains("‹ Unlimited ›"), "{drawn}");
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor is open") };
+        let f = press(&mut app, f, [KeyCode::Left]);
+        assert_eq!(f.changes(), json!({"maxThreads": 6}));
+        app.unlimited_threads = false;
+
         // A host from before the box: no field to step to, and nothing sent.
         let old = json!({"id": "o", "name": "Old", "backend": "claude"});
         app.bots.insert("o".into(), Bot::parse(&old).expect("a bot"));
@@ -521,7 +630,11 @@ mod tests {
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         f.field = at - 1;
         let f = press(&mut app, f, [KeyCode::Tab]);
-        assert_eq!(f.field, at + 2, "past the fields it doesn't have: this one and Worktree per thread");
+        assert_eq!(
+            f.field,
+            at + 3,
+            "past the fields it doesn't have: this one, Slow down near usage limit and Worktree per thread"
+        );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
     }
@@ -601,5 +714,25 @@ mod tests {
             let changed = f.changes();
             assert_eq!(changed.get("offeredToNetwork").cloned(), offered.map(Value::from), "{changed}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_bot_on_another_login_asks_for_that_logins_models() {
+        let (base, mut requests) = super::super::recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let bot = json!({"id": "b", "backend": "claude", "loginProfile": "pro-7"});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let request = loop {
+            let request = super::super::next_request(&mut requests).await;
+            if request.starts_with("POST /api/agentModels") {
+                break request;
+            }
+        };
+        assert!(request.contains(r#""loginProfile":"pro-7""#), "{request}");
+        assert!(matches!(app.models_for("claude", Some("pro-7")), Some(None)), "its list is loading");
+        assert!(app.models_for("claude", None).is_none(), "the default login's list is another one");
     }
 }

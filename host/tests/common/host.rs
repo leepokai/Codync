@@ -1,8 +1,5 @@
 //! A real host on disposable data, and what the end-to-end tests ask of it.
 
-// Each test binary compiles `common` and uses only part of this.
-#![allow(dead_code)]
-
 use serde_json::{Value, json};
 use std::{
     ffi::{OsStr, OsString},
@@ -41,6 +38,11 @@ impl Host {
         let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         Self { child, home, base, token, env }
+    }
+
+    /// How the host process ended, if it has.
+    pub fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.child.try_wait().ok().flatten()
     }
 
     /// Kills the host outright, as a crash would. `restart` starts it again.

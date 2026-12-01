@@ -23,7 +23,7 @@ The host on your computer runs every bot. A bot's agent starts when you send it 
 ## Where to change a bot's settings
 
 - **iPhone:** open the bot's chat and tap its name at the top. The tabs are **Details**, **Computer**, **Library**, **Memory** and **Settings**. **Details** shows what the bot does: its [work](/docs/conversations#work) away from the chat, follow-ups, routines and [dev servers](/docs/dev-servers); **Computer** shows the computer it runs on, a picture of that computer's screen once you tap **Tap to see the screen**, and [Use the computer](/docs/computer-use#let-a-bot-use-the-computer); **Settings** shows how it is set up: its instructions, agent and model first, then its profile, workspace, activity, and the Codync skills and connectors it passes on. Changes save as you edit. You can also touch and hold the bot in the list and choose **Edit profile**.
-- **Desktop:** click the bot's name at the top of the chat to open the details panel, with the same tabs. Changes save as you edit. You can also right-click the bot in the sidebar and choose **Edit Profile…**
+- **Desktop:** click the bot's name at the top of the window to open the details panel. It starts as a list of views to open: the same ones as on the phone, **Browser**, which previews a web page such as one of the bot's dev servers, and **Terminal**, a shell on the bot's computer that opens in the bot's folder and keeps running while you look at other tabs (closing its tab ends it). Each view you open becomes a tab with a close button; picking **Browser** or **Terminal** again opens another one beside the first, so you can keep several pages and shells open, and the **+** after the tabs shows the list again; tabs share the panel's width like a browser's, and when they get narrow a tab shows its close button only while you point at it or it is the one shown; the layout is the same for every bot on that computer's app. While the panel is open, **Split panel** at the top right of the window adds a second set of tabs under the first, and **Maximize panel** lets the panel fill the chat's place. Changes save as you edit. You can also right-click the bot in the sidebar and choose **Edit Profile…**
 - **Android:** the same sheet and tabs as the iPhone.
 - **Terminal UI:** select the bot and press `e` for settings. Shift+Left and Shift+Right move between **Details**, **Computer**, **Library**, **Memory** and **Settings**. Press Ctrl+S to save, or Esc to drop your changes.
 
@@ -33,32 +33,72 @@ The host on your computer runs every bot. A bot's agent starts when you send it 
 - **Name:** shown in the bot list, the chat and notifications. If you create a bot without a name, it's called "New Bot" until Codync names it after its first few conversations.
 - **Standing instructions:** rules that always apply, such as "Reviews PRs. Never pushes without asking." Put one-off requests in the chat instead. The bot gets your changes with its next message, and the conversation continues.
 
+What Codync tells the bot is a default: where your own instructions and agent settings (a project's `CLAUDE.md` or `AGENTS.md`, your agent's own settings, skills, hooks and memory rules) say nothing, the bot follows Codync's; where they disagree, yours win, and the steps they ask for (a check to run after a change, how to commit and merge) are part of the work. This covers how the bot works, not where it may work or what it's allowed to do. Its threads say in their report which of those steps ran and which couldn't.
+
 You can also ask a bot in its chat to rename itself or change its own instructions. It makes the same change as an edit in its settings, and the chat shows a notice such as "Instructions updated". A name you set, by hand or by asking, ends automatic naming.
 
 ## Agent and model
 
-- **Agent:** the coding agent this bot runs, picked from the agents Codync finds on the computer. Choose **Custom command** to run any agent that speaks the Agent Client Protocol (ACP) by its command line. See [Agents](/docs/agents).
-- **Login profile:** which of the agent's logins the bot runs on: the default one (the login the computer already has), or another account or API key you added in the agent's setup. See [Login profiles](/docs/agents#login-profiles).
+- **Agent and login profile:** the coding agent this bot runs and which of its logins, picked together: each agent Codync finds on the computer is listed once per login, its default one (the login the computer already has) first, then each account or API key you added as a [login profile](/docs/agents#login-profiles). On the desktop they are the icons down the left of the model panel, a login profile's with its initials; on the phones, the agent list. Choose **Custom command** to run any agent that speaks the Agent Client Protocol (ACP) by its command line. See [Agents](/docs/agents). Changing either on a bot with a conversation carries a summary of it with your next message ([what the chat shows](/docs/agent-fallbacks#what-the-chat-shows)).
 - **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
+- **Advisor mode:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
 When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
 
-## Workspace: its own folder or a project
+## Workspace: its own folder and its projects
 
-The **Workspace** setting is the folder the bot starts in.
+Every bot lives in a folder of its own, and sends work to your folders, its projects. Both are under **Workspace** in the bot's **Settings**.
 
-- **Own folder** (the default): a folder of its own inside Codync's data folder, `~/.codync/bots/`. It stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder).
-- **Choose project folder…**: an existing folder on the computer, such as a Git repository. The folder picker browses the computer's folders, wherever you are. Start with **Recent workspaces**, or choose **Browse other folders**. In the browser, use the path breadcrumbs and **Parent folder** to move through folders or Windows drives, or **Enter folder path** to paste an absolute path (including `~/`). Search filters the visible recent list or the current folder, not the whole computer. Confirm with **Use this folder** at the bottom. Recent selections are stored on that computer and shared across its connected clients; older hosts support browsing without recent history. Linked folders (symlinks, junctions, mounted drives) show up like any other folder.
+### The bot's own folder
 
-Either way, the bot can work in other folders when you ask it to. A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow. Several bots working in the same project folder can get in each other's way, and Codync doesn't create separate Git worktrees for them. One bot's own [threads](/docs/conversations#work) do get a worktree each when they run side by side in a project folder: when that folder is in a Git repository, the bot's **Settings** show **Worktree per thread** under **Workspace**, on unless you turn it off. In its own folder they all work in that one folder. Codync never merges or deletes a branch that has work on it. Under the folder, **Settings** say whether it is a Git repository; what that changes, and what to do without one, is in [Working folders and git](/docs/working-folders).
+**Bot's folder** shows where the bot lives: a folder Codync makes for it inside its data folder, `~/.codync/bots/`. Its chat, routines and files live there. You can't change it; the button beside it copies its path (**Copy path**). It stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder). Terminal UI: the field is **Own folder**; press `c` to copy its path.
 
-Changing the folder starts a new agent session.
+The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and other bots' requests. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
 
-When there are no recent workspaces, **Browse other folders** appears first. After you choose a folder, recent workspaces and their search appear on your next visit.
+### Projects
+
+**Projects** lists your folders the bot works on, such as a project's Git repository. The first one is its default: [threads](/docs/conversations#work) start there, the ones the bot starts for its own work and the ones you start with it. The bot can still work in other folders when you ask, and it reads a project's files from the chat by their full path.
+
+- **Add a project:** **Add project** (**+**) opens the folder picker, and the folder goes at the end of the list. A bot with no projects gets it as its default.
+- **Make another the default:** **Make default** (the star) on its row moves it first. The first row reads **Default**.
+- **Remove one:** **Remove project** on its row. Nothing in the folder changes.
+- **Terminal UI:** on the **Projects** field, ←/→ picks a project, Enter adds one with the folder picker, `d` makes the picked one the default and `x` removes it.
+
+The folder picker browses the computer's folders, wherever you are. Start with **Recent workspaces**, or choose **Browse other folders**. In the browser, use the path breadcrumbs and **Parent folder** to move through folders or Windows drives, or **Enter folder path** to paste an absolute path (including `~/`). On iPhone each folder opens as its own page (**Back** returns), and **Parent folder**, **Enter folder path** and the folders above it are in the menu under the page's title. Search filters the visible recent list or the current folder, not the whole computer. Confirm with **Use this folder**: at the bottom on the desktop and Android, at the top right on iPhone, beside **Cancel**. Recent selections are stored on that computer and shared across its connected clients. Linked folders (symlinks, junctions, mounted drives) show up like any other folder. When there are no recent workspaces, **Browse other folders** appears first; after you choose a folder, recent workspaces and their search appear on your next visit.
+
+Adding, removing or reordering projects doesn't restart the bot's session.
+
+A project in a Git repository shows a branch icon on its row, others a folder icon.
+
+### Worktree mode
+
+**Worktree mode** shows under the projects once one of them is in a Git repository. It decides when a thread gets a Git worktree of its own, a separate checkout on a branch of its own, so threads and you don't change the same files:
+
+- **Off:** threads work in the project itself.
+- **Side by side** (the default): a thread gets its own worktree when another thread works in the same repository. The first one works in the project itself.
+- **Always:** every thread works in a worktree of its own, the first one included, so your checkout is never touched.
+
+A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs, other bots' requests and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
+
+### What the chat no longer loads
+
+Because the chat works in the bot's own folder, its agent doesn't load what a project folder gives an agent that starts there: the project's `CLAUDE.md` or `AGENTS.md`, its `.mcp.json` connectors, its project skills, and the agent's own memory for that folder. Threads in the project still load all of these. Ask about the code in the chat and the bot reads the files it needs; for real work in the code, it starts a thread in the project, or you start one.
+
+A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
+
+### Bots that worked in a project
+
+Before this version a bot could live in a project folder. The first time Codync starts on a computer after the update, each such bot moves to its own folder:
+
+- The project becomes its first project, its default, so threads still work there.
+- Its routines keep running in the project, each run in a thread of its own. A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat instead, in its own folder.
+- Your next message carries a summary of the conversation, so the bot picks up where you left off in its new folder.
+- **Use what your bots share** stays off for it, as it was in the project (see [Memory](/docs/memory#two-layers)). The files you had sent it move into its own folder.
+- Nothing in the project changes, and a thread that was already working there finishes in it.
 
 ## Permissions
 
@@ -71,6 +111,7 @@ The **Permissions** setting decides how much the agent does on its own before it
 | **Ask me** | For an agent without modes, or a bot that keeps the agent's default mode: every request it makes appears as an approval card. |
 | **Approve automatically** | Codync allows each request for you, choosing the agent's "allow once" option when it offers one. |
 
+- **While the bot replies:** a change applies to the reply in progress too, from the agent's next action (an agent that can't switch mid-reply does so before its next one).
 - **An agent without an Auto mode:** a new bot asks you about every request (**Ask me**).
 - **A model without Claude Code's Auto mode:** Claude Code works in **Accept edits** instead and says so in the chat.
 - **Another agent:** when you change the bot's agent, a mode you picked becomes the new agent's Auto mode.
@@ -93,7 +134,7 @@ For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes 
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 
-With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits under the fallbacks: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits under the fallbacks and Advisor mode: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
 
 ## Activity
 
@@ -117,14 +158,16 @@ Each bot keeps a long-term memory across sessions, which you can read on its **M
 
 - **Pin:** pinned bots stay at the top of the list. iPhone: touch and hold the bot. Desktop: right-click it. Terminal UI: `p`.
 - **Order:** drag bots into the order you want. The computer keeps the order, so it's the same on every device. iPhone: touch and hold a bot, then drag it. Desktop: drag it, or select it and press Alt+Up or Alt+Down. Terminal UI: `J` and `K`.
-- **Move active bots to the top:** turn this on for a computer and a bot moves to the top of its list whenever it has a new message, from you, its reply, or a routine run. You can still drag; the bot's next message moves it again. iPhone and Android: tap the connection status at the top of the Bots tab, choose **Manage computers**, then the switch on the computer's card. Desktop: the computer in Settings › Computers. Terminal UI: the command palette.
-- **Name a computer:** every app shows a computer by its hostname until you name it, which helps when two computers share one. iPhone and Android: in **Manage computers**, touch and hold the computer's card, then **Rename…**. Desktop: the pencil on the computer in Settings › Computers. Terminal UI: **Computer name** in the command palette. Leave the name empty to go back to the hostname. A Codync Cloud computer is renamed from its **⋯** menu instead.
-- **Computers:** with more than one computer, each has a heading above its bots. Drag a heading (iPhone and Android: touch and hold it first) to move that computer and its bots up or down; this order stays on the device. Click or tap a heading to fold its bots away.
+- **Move active bots to the top:** turn this on for a computer and a bot moves to the top of its list whenever it has a new message, from you, its reply, or a routine run. You can still drag; the bot's next message moves it again. The computer keeps this choice, so it's the same on every device. iPhone, Android and Desktop: the filter button at the top of the Bots list (top right of the Bots tab on the phone), then **Sort by last active** (it sets the computers the list shows, and shows while one of them is connected and has it). Terminal UI: the command palette.
+- **Group and sort:** the same filter button holds **Group by computer** and **Sort by status**, kept on each device. **Group by computer** is on until you turn it off: with more than one computer, each gets a heading above its bots; off, their bots show as one list. **Sort by status** is off until you turn it on: bots that need you come first, then those working, then those with work waiting, then the rest. While it's on you can't drag bots.
+- **Search:** iPhone and Android: tap the magnifying glass at the top right of the Bots tab and type part of a name. The list shows the matching bots of every computer it shows, without headings, folded ones included; **Cancel** brings the list back. Desktop: ⌘K (Ctrl+K on Linux and Windows).
+- **Name a computer:** every app shows a computer by its hostname until you name it, which helps when two computers share one. iPhone and Android: in **Manage computers**, touch and hold the computer's card, then **Rename…**. Desktop: the pencil on the computer on the Computers page. Terminal UI: **Computer name** in the command palette. Leave the name empty to go back to the hostname. A Codync Cloud computer is renamed from its **⋯** menu instead.
+- **Computers:** with more than one computer, each has a heading above its bots (unless **Group by computer** is off). Drag a heading (iPhone and Android: touch and hold it first) to move that computer and its bots up or down; this order stays on the device. Click or tap a heading to fold its bots away.
 - **Hide:** iPhone: touch and hold the bot, then **Hide from list**. Desktop: right-click it, then **Hide from sidebar**. A hidden bot sends no notifications. To bring it back:
-  - **iPhone:** tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and tap the eye button (**Unhide**) beside the bot under **Hidden bots**.
+  - **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap the eye button (**Unhide**) beside the bot under **Hidden bots**.
   - **Desktop:** open **Settings → General** and click the eye button (**Unhide**) beside the bot under **Hidden bots**.
   - **Terminal UI:** press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
-- **Mark as read:** clears a bot's unread badge, from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting stays counted until you answer it.
+- **Mark as read:** clears a bot's [dot](/docs/conversations#dots), from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting keeps it amber until you answer it.
 
 ### Sections
 
@@ -132,7 +175,7 @@ Sections group a computer's bots under headings you name, such as Work and Perso
 
 - **Move a bot into a section:** open the bot's menu (iPhone: touch and hold it; Desktop: right-click it) and choose **Move to section**, then a section, **New section…** or **Remove from section**. On Desktop, hover over **Move to section** to open its submenu; clicking it or pressing `→` also opens it. Terminal UI: `w`, then type the section's name, or leave it empty to take the bot out.
 - **Reorder sections:** drag a heading up or down (iPhone: touch and hold, then drag). Move custom sections above or below **Bots**; pinned bots stay on top. Each device remembers its own order. On Desktop, focus a heading and press `Alt+↑` or `Alt+↓`. Terminal UI: select a bot in the section and press `Alt+↑` or `Alt+↓`; its order lasts until you quit.
-- **Fold a section:** tap or click its heading to fold its bots away. A folded heading shows their unread count, in amber while one of them waits on an approval card. Each device keeps its own folds. Terminal UI: `z`, or click the section's label; its folds last until you quit.
+- **Fold a section:** tap or click its heading to fold its bots away. A folded heading shows their highest [dot](/docs/conversations#dots): amber while one of them waits on an approval card, else the ink while one has unread messages. Each device keeps its own folds. Terminal UI: `z`, or click the section's label; its folds last until you quit.
 - **Rename or remove a section:** touch and hold its heading (Desktop: right-click it) and choose **Rename section…** or **Remove section**. Its bots stay, without a section. Renaming it to another section's name merges the two. Terminal UI: `W`; an empty name removes the section.
 - Pinned bots stay on top, outside sections. A pinned bot goes back to its section when you unpin it. Bots in no section sit under a **Bots** label, and dragging moves a bot only within its section.
 
@@ -167,13 +210,17 @@ On the iPhone details sheet or the desktop details panel, **Create template** sh
 
 Bring your Grok Bot agents over without setting each one up again. Each agent becomes a bot with its instructions, avatar, skills, scheduled tasks (as routines), memories and, if you choose, its workspace files; group chats become groups.
 
-1. In the desktop app, click **+** and choose **Import bots…**, then **Copy export skill**.
+1. In the desktop app, click **+** and choose **Import bots…** (or **Settings → General → Bots → Import…**), then **Copy export skill**.
 2. In Grok Bot, paste it as a skill of one agent (or into its instructions) and send that agent: *Export my agents for Codync*. It asks which agents to include and whether to add workspace files, then saves `codync-export-<date>.zip` to Downloads.
 3. Back in Codync, click **Choose file…**, pick that file, turn off any bot or group chat you don't want, and click **Import**.
 
 Chats aren't copied: the export keeps what matters in them as memories. The file is read on your computer and isn't uploaded. Codync leaves out secrets it finds in the file (`.env` files, private keys) and anything it can't read, and lists what it left out. An avatar picture needs the computer signed in, like any [custom icon](#custom-icons); otherwise the bot keeps a Codync character. A group chat's routines and memories go to its lead bot.
 
 Exports other apps make from Grok Bot, and their own transfer files, import the same way. From a terminal: `codync-host import <file>` (`--dry-run` lists what the file holds, `--skill` prints the export skill).
+
+## Move bots to another computer
+
+In the desktop app, open **Settings → General → Bots** and click **Export…**, then choose where to save the `.zip`. It holds every bot and group chat on this computer with its instructions, agent, look and avatar picture, section, skills, routines and memories. On the other computer, import it with **Import…** in the same place (or **+ → Import bots…**). Chats, connectors, keys, workspace files and memory notes other than the bot's main memory stay behind, and so do webhook and event routines and one-time runs already past. From a terminal: `codync-host export <file>`.
 
 ## Custom icons
 

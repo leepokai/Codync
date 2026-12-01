@@ -39,7 +39,7 @@ mod updates;
 
 pub use connector_update::update_connector;
 pub use custom::add_custom_connector;
-pub use install::{import_connectors, install_connector, list_connectors, remove_connector};
+pub use install::{InstallRefused, import_connectors, install_connector, list_connectors, remove_connector};
 pub use registry::{browse_connectors, connector_info, refresh_first_page};
 pub use skills::{
     add_custom_skill, browse_skills, expand_command, install_skill, list_skills, remove_skill, skill_details,
@@ -346,7 +346,7 @@ fn ensure_name_available(name: &str, all: &[Connector], except_id: Option<&str>)
     Ok(())
 }
 
-fn unique_id(base: &str, taken: &[String]) -> String {
+pub(crate) fn unique_id(base: &str, taken: &[String]) -> String {
     let base = slug(base);
     let mut id = base.clone();
     let mut n = 2;

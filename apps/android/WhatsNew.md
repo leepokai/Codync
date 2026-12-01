@@ -7,84 +7,67 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.52.0
+## 2.56.2
 ### zh-Hant
-- 有些 agent（例如 Hermes）會在回覆中途問你問題，現在這些問題會顯示在聊天的選擇卡片上，等你回答，不會再被「自動核准」替你選第一個選項。有選項的問題只能選其中一個，卡片上不再顯示「其他答案」那一列。
+- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
+- Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。
+- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
+- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
+- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
+- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
+- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
+### en-US
+- Bot threads show no status by default (no stuck coral dot); Show bot threads' status brings it back.
+- Threads: context ring, Try again, … menu with Rename.
+- Tasks waiting near a limit say so, with Start anyway.
+- New bot setting, off by default: Slow down near usage limit.
+- Work no longer waits on an unreadable or reset limit.
+- Effort slider: a visible track and haptic ticks.
+- Artifacts no longer crash Android 12 and earlier.
+- Mac and Linux updates say bots and threads keep working.
+
+## 2.56.0
+### zh-Hant
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是 thread 失敗；只有你開的 thread 會通知。
+- Thread 可中途換 agent 或登入；無 bot 的新 thread 沿用上次的選擇。
+- Thread 右上角：上下文圓環、「再試一次」和含「重新命名」的「…」選單。
+- 接近 agent 用量上限而等待的工作會寫出原因，並有「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，可關閉。
+- 讀不到用量或用量已重置時，工作不再卡住。
+- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
+### en-US
+- One dot, no numbers: white new, amber waits on you, coral failed; only your threads notify.
+- Switch a thread's agent or login; bot-less threads reuse your last choice.
+- Threads: context ring, Try again, … menu with Rename.
+- Tasks waiting near a usage limit say so, with Start anyway.
+- New bot setting: Slow down near usage limit.
+- No more waiting on an unread or reset usage limit.
+- Effort slider: visible track, haptic ticks.
+- Artifacts open on Android 12 and earlier.
+
+## 2.55.0
+### zh-Hant
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。
+- Thread 的 GitHub PR 依狀態上色顯示，點一下打開。
+- 新 thread 可選資料夾，也能換模型、agent、登入；無 bot 的 thread 沿用上次的 agent 和模型。
+- 背景工作顯示在輸入框上方。
+- 資料夾選擇器有最近資料夾和「取消」；「快速模式」改成開關。
+- 無 bot 的 thread 歸在「No bot」；新訊息不再和輸入框重疊。
+- 擴充套件多了「登入設定」；`/side` 可問忙碌 bot 的進度。
+- 安裝在背景繼續，失敗可重試；Routine 設定更簡單；「同時幾個 thread」可設「不限」。
+- MCP 開始的 thread 標示來源 App，手機可撤銷 MCP App。
+- 「網路」頁列出雲端助理、它的信與存取規則。
 
 ### en-US
-- Some agents, such as Hermes, ask you questions mid-reply. These now wait for you on the chat's choice card, and Approve automatically no longer picks their first option for you. A question with options takes one of them, so its card has no Something else row.
-
-## 2.51.0
-### zh-Hant
-- Bot 離開聊天做的事現在有兩個清楚的名稱：一件工作叫 task，Bot 做 task 的地方叫 thread，有自己的工作階段。一個 thread 一次做一件 task，做完可以接下一件。
-- 聊天上方的「背景」那一行改名為「工作」，和「工作」頁同名。
-- thread 都在忙、要選一件讓位時，提示改成「所有 thread 都在忙」；停止一件工作時問的是「停止這個 task？」。
-- 配對說明改成「配對手機」，和電腦選單上的名稱一致：Mac 選單列原本的「配對 iPhone…」現在叫「配對手機…」。
-- 第一次設定時可以直接建立 Codync Cloud 雲端電腦，不用先在電腦上安裝 Codync。
-
-### en-US
-- A bot's work away from the chat has two names: a task is one piece of work, a thread where the bot does tasks, one at a time, with its own session.
-- The "In the background" line above the chat is now "Work".
-- Prompts say "Every thread is busy" and "Stop this task?".
-- Pairing instructions now say Pair phone, as the computer's menu does.
-- First-time setup can start a Codync Cloud computer instead of installing Codync on yours.
-
-## 2.50.0
-### zh-Hant
-- 建立 Codync Cloud 雲端電腦改成在同一個畫面一步一步來：先選供應商（看得到在哪裡執行、要多少錢），再照著步驟到供應商網站建立金鑰並貼上，最後取名、建立。
-- 可以替自己的電腦取名：在「管理電腦」長按電腦的卡片，選「重新命名…」；留空就改回主機名稱。
-- Bot 之間互相交接到上限（連續 8 次）而停下時，聊天裡會出現一則附「繼續」按鈕的提示：點一下就會替你傳「Continue」給 Bot，讓它重新開始。
-- 用量檢查失敗時，「用量」會保留上次讀到的數字，並標示為「已過時」。
-
-### en-US
-- Set up a Codync Cloud computer step by step in one sheet: pick a provider, make and paste its key, then name it.
-- Name your computers: in Manage computers, touch and hold a card, then Rename…
-- When bots stop after 8 handoffs in a row, a Continue button in the chat gets them going again.
-- When a usage check fails, Usage keeps the last numbers and marks them Out of date.
-
-## 2.49.3
-### zh-Hant
-- Bot 預設的工作區改名為「專屬資料夾」。
-- 電腦有安裝 Git 時，Codync 會在每一輪對話前後替 Bot 的專屬資料夾留一個版本：可以請 Bot 說明某一輪改了什麼，或把檔案還原。「設定」的「工作區」下方會顯示 Git repository。
-- 在專屬資料夾裡，Bot 的背景工作都在同一個資料夾進行，所以那裡不再顯示「每個 thread 一個 worktree」開關。
-- Bot 的背景工作現在一律叫 thread：「設定」裡改為「同時幾個 thread」和「每個 thread 一個 worktree」。
-- 需要更新時，更新卡片上的「立即更新」「更新 Codync」按鈕會跟著 App 語言顯示。
-- 讀完聊天後，它的通知會自動消失，桌面圖示上的標記也會跟著消失。
-- Bot 在做事時旁邊的小圖示換成跟頭像同一種點陣，每種狀態各有自己的動作。
-- 從睡眠中醒來的 Codync Cloud 雲端電腦會顯示「正在喚醒電腦…」，不再顯示離線。
-- 傳出第五則訊息後，Codync 可能會邀請你在 Google Play 評分；之後至少相隔 120 天。
-
-### en-US
-- A bot's default workspace is now Own folder.
-- With Git, Codync versions a bot's own folder each turn: ask what changed, or bring a file back.
-- Background work is now called a thread: Threads at once, Worktree per thread.
-- Update card buttons follow the app's language.
-- Reading a chat clears its notification and badge.
-- A busy bot's small icon uses the avatars' dot grid.
-- A waking Codync Cloud computer shows Waking the computer…
-- Codync may ask for a rating after your fifth message.
-
-## 2.49.1
-### zh-Hant
-- Bot、例行任務和其他 Bot 的請求在背景工作，聊天照常回你。
-- 「工作」按鈕列出每個 Bot 的背景工作。
-- Bot 的「詳情」有 Threads 和 Event Box。
-- 點一個 thread 會開成一頁，可以像聊天一樣傳訊息；等待中的訊息可以「現在送」或「移除」。
-- 做完的 thread 也能再接著傳訊息。
-- 每個 thread 會顯示它的資料夾或分支。
-- 「設定」會說明資料夾是不是 git repository。
-- 背景工作可以問你問題或傳檔案。
-- 背景工作也會用備援；需要登入時會在聊天裡請你登入。
-- 轉寫中、雲端電腦更新等幾段介面文字，現在會以你選的語言顯示。
-
-### en-US
-- Bots, routines and bot requests work in the background.
-- The Work button lists background work.
-- Details: Threads, Event box.
-- Open a thread as a page and chat in it; Send now or Remove what waits.
-- A finished thread takes messages again.
-- Each thread shows its folder or branch.
-- Settings says whether the folder is a git repository.
-- Background work can ask or send files.
-- Background work uses fallbacks; sign-ins show in the chat.
-- More interface text shows in your language.
+- Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.
+- Threads show their PR by state; tap to open.
+- Threads: pick folder, model, agent, login.
+- Background work shows above the box.
+- Folder recents, Cancel; Fast mode switch.
+- No bot threads: one group, last agent/model.
+- Login profiles; `/side` for busy bots.
+- Background installs; simple routines; no thread cap.
+- MCP threads name their app.
+- Network: assistants, mail, access.

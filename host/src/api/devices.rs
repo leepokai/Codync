@@ -47,15 +47,18 @@ const LOCAL_ONLY: &[&str] = &[
     // An export file is a path on this computer.
     "previewImport",
     "importBots",
+    "exportBots",
     "pairing",
     "computerCall",
     "computerTools",
     "chatCall",
     "teamCall",
     "agentCall",
+    "networkHook",
     "manageCall",
     "memoryCall",
     "routineCall",
+    "workflowCall",
     "composioCall",
     "connectorTarget",
     "connectorRuntime",
@@ -80,6 +83,10 @@ const LOCAL_ONLY: &[&str] = &[
     "setApproval",
     // Letting the cloud assistant in is decided at the computer, never through the cloud.
     "setAssistants",
+    // So is letting an outside app drive this computer's work over MCP, and how far: phones may only list the apps and
+    // take one's access away (`mcpClients`, `mcpClientRevoke`).
+    "mcpClientCreate",
+    "mcpClientUpdate",
     // Who is in the user's network of computers is decided at a computer.
     "networkStatus",
     "networkCreate",
@@ -90,8 +97,10 @@ const LOCAL_ONLY: &[&str] = &[
     "networkRemove",
     "networkPromote",
     "networkRecover",
-    // Who may write to this computer's bots is decided at the computer, like who is in.
+    // Who may write to this computer's bots is decided at the computer, like who is in: phones see the access rules
+    // read-only, and change only a bot's own Reachable by cloud assistants row (`updateBot`).
     "setNetworkRules",
+    "setAccessRules",
 ];
 const SCREEN: &[&str] =
     &["screenPrepare", "screenOffer", "screenClose", "screenTakeover", "screenCandidate", "screenCandidates"];
@@ -269,7 +278,6 @@ impl Pairing {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -284,6 +292,11 @@ mod tests {
         assert!(permit(&control, "joinWouldRemove").is_err(), "a phone doesn't learn the other phones' names");
         assert!(permit(&control, "joinAccount").is_ok(), "a paired phone can ask to add the computer");
         assert!(permit(&both, "networkView").is_ok(), "phones read the network");
+        // An outside app's MCP access is given and widened at the computer; a phone lists the apps and revokes one.
+        for m in ["mcpClientCreate", "mcpClientUpdate", "setAccessRules", "agentCall"] {
+            assert!(permit(&control, m).is_err(), "{m} is decided at the computer");
+        }
+        assert!(permit(&control, "mcpClients").is_ok() && permit(&control, "mcpClientRevoke").is_ok());
         assert!(permit(&both, "screenOffer").is_ok());
         assert!(permit(&both, "screenPrepare").is_ok());
         assert!(permit(&control, "screenPrepare").is_err());

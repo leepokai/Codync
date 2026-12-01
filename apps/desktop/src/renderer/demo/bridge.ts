@@ -129,10 +129,12 @@ const bridge: CodyncBridge = {
     onAttended: none,
     reportError() {},
     openExternal: (url) => void window.open(url, '_blank', 'noopener'),
+    // eslint-disable-next-line no-restricted-syntax -- the demo has nothing to report a refused copy to
     copy: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
     remoteKeyboard: none,
     pickFiles: async () => [],
     pickExport: async () => null,
+    saveExport: async () => null,
     readClipboardFiles: async () => [],
     setTraySummary() {},
     showWindow() {},
@@ -153,7 +155,7 @@ const bridge: CodyncBridge = {
 }
 
 // Every visit starts from the story: no mirror cache, drafts or computer filter, order or folding from a
-// previous visit, onboarding done, no GitHub star ask, Ko-fi invitation, What's new or tip about Extensions over the demo.
+// previous visit, onboarding done, no GitHub star ask, Ko-fi invitation or What's new over the demo.
 try {
   for (const key of Object.keys(localStorage)) if (key.startsWith('codync-')) localStorage.removeItem(key)
   for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections']) localStorage.removeItem(key)
@@ -161,8 +163,8 @@ try {
   localStorage.setItem('computerAccessSetup', JSON.stringify('later'))
   localStorage.setItem('githubStarAsk', JSON.stringify({ kind: 'done' }))
   localStorage.setItem('kofiAsk', JSON.stringify({ asked: 3, day: 0 }))
-  localStorage.setItem('extensionsMovedTipSeen', 'true')
   localStorage.setItem('whatsNewSeen', JSON.stringify(version))
+// eslint-disable-next-line no-restricted-syntax -- the demo runs without storage too
 } catch {}
 
 // The dark palette everywhere (vite.demo.config.ts does the same for the CSS).

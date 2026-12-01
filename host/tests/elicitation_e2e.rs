@@ -2,8 +2,9 @@
 //! fixture agent: it waits on a choice card even when the bot approves tool requests automatically, the user's answer
 //! goes back as `accept`, Stop as `cancel`, and a form no card can show faithfully is declined.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

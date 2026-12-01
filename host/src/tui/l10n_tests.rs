@@ -263,7 +263,9 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Next up", "下一個"),
         ("{count} ahead", "前面還有 {count} 件"),
         ("Follows what it works on", "接在進行中的事後面"),
-        ("Near the usage limit: one at a time", "用量接近上限，一次只跑一個"),
+        ("Waiting: {agent} usage near limit", "等待中：{agent} 用量接近上限"),
+        ("Start anyway", "仍然開始"),
+        ("Slow down near usage limit", "接近用量上限時放慢"),
         ("Read only: a routine's run", "唯讀：例行任務的執行"),
         ("Read only: another bot's request", "唯讀：另一個 bot 的請求"),
         ("Was cut in on; starts again", "被插隊，會重新開始"),
@@ -273,6 +275,11 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Threads at once", "同時幾個 thread"),
         ("Work", "工作"),
         ("Worktree per thread", "每個 thread 一個 worktree"),
+        ("Projects", "專案"),
+        ("Worktree mode", "worktree 模式"),
+        ("Side by side", "並行時"),
+        ("Always", "一律"),
+        ("Threads work in the project itself", "thread 直接在專案裡工作"),
         ("Git repository", "Git repository"),
         ("Not a git repository", "不是 git repository"),
         ("Git isn't installed on this computer", "這台電腦沒有安裝 git"),
@@ -294,7 +301,6 @@ fn event_box_words_read_in_traditional_chinese() {
         ("B opens", "B 開啟"),
         ("X stops", "X 停止"),
         ("↵ opens", "↵ 開啟"),
-        ("Picking up from the chat…", "正在從聊天接著做…"),
     ] {
         assert_eq!(translate_with(english, &super::HANT), chinese);
     }
@@ -343,5 +349,16 @@ fn pairing_reads_pair_phone_like_the_other_apps() {
     assert_eq!(
         translate_with("Scan with the Codync app, or open on the phone:", &super::HANT),
         "用 Codync App 掃描，或在手機上打開："
+    );
+}
+
+#[test]
+fn the_update_check_that_keeps_work_reads_translated() {
+    assert_eq!(
+        translate_with(
+            "Version 2.57.0 is available: run codync-host update. Bots and threads won't be interrupted.",
+            &HANS
+        ),
+        "已有 2.57.0：请运行 codync-host update。机器人和 thread 不会中断。"
     );
 }

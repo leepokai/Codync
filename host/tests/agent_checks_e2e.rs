@@ -2,8 +2,9 @@
 //! running.
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use std::ffi::OsString;
@@ -33,10 +34,6 @@ fn call(base: &str, home: &Path, method: &str) -> reqwest::RequestBuilder {
         .post(format!("{base}/api/{method}"))
         .bearer_auth(token.trim())
         .json(&serde_json::json!({"refresh": true, "backend": "cursor", "id": "claude", "shown": true}))
-}
-
-fn alive(pid: &str) -> bool {
-    std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
 }
 
 #[tokio::test]
@@ -69,7 +66,7 @@ async fn a_stopped_host_ends_the_checks_it_was_running() {
     let lines = read();
     let pids: Vec<&str> = lines.lines().filter_map(|line| line.split_whitespace().next()).collect();
     common::eventually("the checks ended with the host", Duration::from_secs(5), async || {
-        !pids.iter().any(|pid| alive(pid))
+        !pids.iter().any(|pid| common::alive(pid))
     })
     .await;
     let _ = std::fs::remove_dir_all(&home);
@@ -84,7 +81,7 @@ async fn a_usage_reading_starts_the_agent_with_no_browser_to_open() {
     let home = std::env::temp_dir().join(format!("codync-agent-checks-{}", uuid::Uuid::new_v4()));
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/agent/tests/fixtures/usage_command_agent.py");
     // Each start logs to a file named for the `BROWSER` it got: the host's sign-in checks start the agent too.
     let script = format!(
         "#!/bin/sh\nUSAGE_AGENT_LOG=\"{home}/calls-${{BROWSER:-none}}.log\" USAGE_AGENT_COMMAND=usage PATH='{path}' exec {python} '{fixture}'\n",

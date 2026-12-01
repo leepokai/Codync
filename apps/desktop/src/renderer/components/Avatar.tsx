@@ -294,7 +294,7 @@ export function BotOrGroupAvatar({ bot, members = [], size = 44, animated = true
   return isGroup(bot) && !bot.customIcon ? <GroupAvatar members={members} size={size} animated={animated} /> : <BotAvatar bot={bot} size={size} animated={animated} />
 }
 
-/** Avatar with the roster status dot: filled = unread, amber = needs you. A group shows its members; `agent`
+/** Avatar with the needs-you badge (the row's notification dot says what is unread). A group shows its members; `agent`
  * (a registry id) puts the agent's logo in the bottom-left corner. */
 export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }: { bot: Bot; members?: Bot[]; size?: number; agent?: string | null }) {
   return (
@@ -310,9 +310,17 @@ export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }:
         <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
-      ) : bot.unread > 0 ? (
-        <div className="avatar-badge unread" style={{ width: size * 0.28, height: size * 0.28 }} />
       ) : null}
     </div>
+  )
+}
+
+/** Where a bot's face would be, for a thread without a bot: an empty dashed ring the size of an avatar. */
+export function NoBotAvatar({ size = 40 }: { size?: number }) {
+  // The system's empty-person mark: a conversation with no one's bot in it, only the agent.
+  return (
+    <span aria-hidden className="no-bot-avatar" style={{ width: size, height: size }}>
+      <Icon name="app.dashed" size={size} color="var(--secondary)" />
+    </span>
   )
 }

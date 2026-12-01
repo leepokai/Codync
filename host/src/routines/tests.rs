@@ -15,6 +15,7 @@ pub(super) fn routine() -> Routine {
         timeout_seconds: default_timeout(),
         last_error: None,
         progress: None,
+        folder: None,
     }
 }
 /// An in-memory store and `Routines` holding `routine()`.
@@ -110,7 +111,7 @@ fn a_delivery_while_the_first_waits_for_its_busy_bot_is_queued() {
 }
 
 #[test]
-fn a_delivery_waits_while_a_run_has_started_or_the_queue_is_full() {
+fn a_delivery_is_refused_only_while_the_queue_is_full() {
     let (store, routines) = seeded();
     let deliver = |n: usize| routines.enqueue(&store, "bot", "routine", json!({"n": n}), Some(format!("d{n}")), false);
     for n in 0..MAX_QUEUED {
@@ -119,9 +120,55 @@ fn a_delivery_waits_while_a_run_has_started_or_the_queue_is_full() {
     let refusal = |e: anyhow::Error| e.downcast::<Refused>().unwrap();
     assert_eq!(refusal(deliver(99).unwrap_err()), Refused::Busy, "the queue is full");
     assert!(deliver(0).is_ok(), "a retried delivery still finds its run");
-    routines.state.locked().runs.truncate(1);
+}
+
+#[test]
+fn a_delivery_while_a_run_is_under_way_is_queued_behind_it() {
+    // Issue #702: refusing it left the delivery to cloud retries backing off up to 15 min, out of order.
+    let (store, routines) = seeded();
+    routines.enqueue(&store, "bot", "routine", json!({"n": 1}), Some("d1".into()), false).unwrap();
     routines.state.locked().runs[0].status = Status::Running;
-    assert_eq!(refusal(deliver(99).unwrap_err()), Refused::Busy, "a run has started");
+    for n in 2..=3 {
+        let queued = routines.enqueue(&store, "bot", "routine", json!({"n": n}), Some(format!("d{n}")), false);
+        assert!(queued.is_ok(), "delivery d{n} refused while d1 runs: {:?}", queued.err().map(|e| e.to_string()));
+    }
+    let runs: Vec<_> = routines.state.locked().runs.iter().map(|r| r.delivery_id.clone().unwrap()).collect();
+    assert_eq!(runs, ["d1", "d2", "d3"], "queued in arrival order");
+    let d2 = routines.state.locked().runs[1].id.clone();
+    assert!(routines.waits_its_turn(&d2), "d2 waits for d1 to end");
+}
+
+#[test]
+fn a_webhook_queues_behind_a_run_under_way_and_is_retried_once_the_queue_is_full() {
+    let dir = std::env::temp_dir().join(format!("codync-receive-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
+    let mut r = routine();
+    r.triggers = vec![Trigger::Webhook];
+    let mut running = new_run(&r, Value::Null, None);
+    running.status = Status::Running;
+    let seeded = hub.routines.change(&hub.store, |s| {
+        s.routines.push(r);
+        s.runs.push(running);
+        Ok(())
+    });
+    seeded.unwrap();
+    let deliver = |n: usize| {
+        let headers = hooks::Headers::from([
+            ("authorization".to_owned(), "Bearer secret".to_owned()),
+            ("x-delivery-id".to_owned(), format!("d{n}")),
+        ]);
+        hub.routines.receive(&hub, "routine", &headers, br#"{"n":1}"#)
+    };
+    for n in 0..MAX_QUEUED {
+        assert!(deliver(n).is_ok(), "delivery d{n} queued behind the run under way");
+    }
+    let refused = deliver(MAX_QUEUED).unwrap_err();
+    assert_eq!(refused, Refused::Busy);
+    assert!(refused.retry(), "the cloud retries it later");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -143,12 +190,15 @@ async fn a_routine_run_cannot_add_task_to_the_bots_box() {
     let dir = std::env::temp_dir().join(format!("codync-routine-work-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open(&dir.join("t.db")).unwrap();
-    store.save_bot(&serde_json::from_value(json!({"id": "bot", "name": "B", "backend": "claude"})).unwrap()).unwrap();
+    store
+        .save_bot(&serde_json::from_value(json!({"id": "bot", "name": "B", "backend": "claude", "cwd": dir})).unwrap())
+        .unwrap();
     let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
     let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
-    let add = || crate::chat::work::call(&hub, "bot", "add_task", &json!({"title": "Dig", "brief": "Look into it"}));
+    let args = json!({"title": "Dig", "brief": "Look into it"});
+    let add = || crate::chat::work::call(&hub, "bot", "add_task", &args);
     let refusal = "add_task works only in your own chat with the user: its report comes back there";
-    assert_eq!(add().unwrap_err().to_string(), refusal, "no turn runs in its chat");
+    assert_eq!(add().await.unwrap_err().to_string(), refusal, "no turn runs in its chat");
 
     // A turn runs in its own chat (so nothing starts before it ends).
     hub.set_runtime("bot", |r| {
@@ -156,7 +206,7 @@ async fn a_routine_run_cannot_add_task_to_the_bots_box() {
         r.lane = Some(Lane::main("bot"));
     });
     assert!(!hub.routines.running("bot"));
-    assert_eq!(add().unwrap()["status"], "waiting");
+    assert_eq!(add().await.unwrap()["status"], "waiting");
 
     // The same lane, but the turn is a run's: its reply is the run's result, not a message to the user.
     let r = routine();
@@ -168,7 +218,7 @@ async fn a_routine_run_cannot_add_task_to_the_bots_box() {
     });
     started.unwrap();
     assert!(hub.routines.running("bot"));
-    assert_eq!(add().unwrap_err().to_string(), refusal);
+    assert_eq!(add().await.unwrap_err().to_string(), refusal);
     let _ = std::fs::remove_dir_all(dir);
 }
 fn after(id: &str, upstream: &str, event: &str, filters: &[(&str, &str)]) -> Routine {
@@ -187,7 +237,7 @@ fn after(id: &str, upstream: &str, event: &str, filters: &[(&str, &str)]) -> Rou
 fn finish(s: &mut State, i: usize, status: Status, reply: Option<&str>) {
     s.runs[i].status = status;
     s.runs[i].finished_at = Some(now_ms());
-    chain::emit(s, i, reply);
+    let _ = chain::emit(s, i, reply);
 }
 fn queued(s: &State, routine: &str) -> Vec<Value> {
     s.runs.iter().filter(|r| r.routine_id == routine && r.status == Status::Pending).map(|r| r.event.clone()).collect()
@@ -329,4 +379,41 @@ fn another_bots_routines_list_without_instructions_or_history() {
     );
     assert!(listed["routines"][0]["instruction"].is_null() && listed["runs"].is_null());
     assert_eq!(routines.list_followable("other")["routines"], json!([]));
+}
+
+#[test]
+fn chaining_summarizes_persistable_decisions_without_user_content() {
+    use crate::analytics::RoutineChainUpstream;
+    for (status, depth, queued, busy, limited) in
+        [(Status::Succeeded, 0, 1, 1, 0), (Status::Failed, 0, 1, 1, 0), (Status::Succeeded, 4, 0, 0, 2)]
+    {
+        let mut s = State {
+            routines: vec![routine(), after("next", "routine", "*", &[]), after("busy", "routine", "*", &[])],
+            runs: vec![],
+            follow_ups: vec![],
+        };
+        s.routines[0].name = "private routine name".into();
+        s.runs.push(new_run(&s.routines[0], json!({"source":"routine","depth":depth}), None));
+        s.runs[0].status = status;
+        s.runs[0].detail = Some("private error detail".into());
+        s.runs.push(new_run(&s.routines[2], Value::Null, None));
+        let actual = chain::emit(&mut s, 0, Some("private agent text")).unwrap();
+        assert_eq!((actual.queued, actual.busy, actual.depth), (queued, busy, limited));
+        assert_eq!(
+            actual.upstream,
+            if status == Status::Failed { RoutineChainUpstream::Failed } else { RoutineChainUpstream::Succeeded }
+        );
+        assert_eq!(s.runs.len(), 2 + usize::try_from(queued).unwrap());
+    }
+    for status in [Status::Pending, Status::Running, Status::Cancelled] {
+        let mut s = State { routines: vec![routine()], runs: vec![], follow_ups: vec![] };
+        s.runs.push(new_run(&s.routines[0], Value::Null, None));
+        s.runs[0].status = status;
+        assert!(chain::emit(&mut s, 0, None).is_none());
+    }
+    let mut s = State { routines: vec![routine()], runs: vec![], follow_ups: vec![] };
+    s.runs.push(new_run(&s.routines[0], Value::Null, None));
+    s.runs[0].status = Status::Failed;
+    s.runs[0].retry_at = Some(now_ms() + 60_000);
+    assert!(chain::emit(&mut s, 0, None).is_none(), "a retry is not a final chain decision");
 }

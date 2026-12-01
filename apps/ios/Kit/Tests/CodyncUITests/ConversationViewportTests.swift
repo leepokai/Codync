@@ -63,6 +63,36 @@ import UIKit
     #expect(list.frame == placed)
 }
 
+/// At the end, a row going in or growing is laid out under the composer before the list moves up to it: only the
+/// part above the composer shows. Dragged or scrolled away, rows show under the composer again; a jump back clips once
+/// it lands.
+@MainActor @Test func theListShowsUnderTheComposerOnlyWhenScrolledAway() {
+    let list = ViewportConversationView(frame: .zero, collectionViewLayout: ViewportConversationLayout())
+    let container = ConversationContainer(list: list)
+    container.frame = CGRect(x: 0, y: 100, width: 390, height: 600)
+    container.size = CGSize(width: 390, height: 600)
+    container.outsets = UIEdgeInsets(top: 100, left: 0, bottom: 144, right: 0)
+    container.layoutIfNeeded()
+    #expect(container.mask?.frame == CGRect(x: 0, y: -100, width: 390, height: 700))
+
+    list.beginDragging()
+    #expect(list.following)
+    #expect(container.mask?.frame == list.frame)
+    list.pinToEnd()
+    #expect(container.mask?.frame == CGRect(x: 0, y: -100, width: 390, height: 700))
+
+    list.following = false
+    #expect(container.mask?.frame == list.frame)
+
+    list.following = true
+    list.prepareToScrollToEnd(animated: true)
+    list.pinToEnd()
+    #expect(container.mask?.frame == list.frame)
+    list.cancelScrollingToEnd()
+    list.pinToEnd()
+    #expect(container.mask?.frame == CGRect(x: 0, y: -100, width: 390, height: 700))
+}
+
 @MainActor @Test func aRowByTheEndCannotBeBroughtToTheMiddle() {
     let list = ViewportConversationView(frame: CGRect(x: 0, y: 0, width: 390, height: 700),
                                         collectionViewLayout: ViewportConversationLayout())

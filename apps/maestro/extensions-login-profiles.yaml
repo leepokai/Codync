@@ -1,0 +1,53 @@
+# Extensions on the phones keeps login profiles apart from agent setup, like the desktop: the Login profiles section
+# lists a card per agent, an agent's own sheet shows no profile list but a Login profiles row, which opens them as a page
+# (what the agent brings by default under it), and Back returns to the sheet. Nothing signs in and nothing is added.
+# The phone must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes),
+# so run it apart from `welcome`; without an installed agent that takes login profiles the flow does nothing.
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runScript: extensions-login-profiles.js
+- runFlow:
+    when:
+      true: ${output.agent != null}
+    commands:
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.ios.dev
+                arguments:
+                  "-reviewInvitationOff": true
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.android.dev
+      - openLink: codync-dev://plugins
+      - extendedWaitUntil:
+          visible: "Extensions"
+          timeout: 20000
+      - tapOn: "Login profiles"
+      - assertVisible: "A bot picks its login profile under Agent in its settings.*"
+      - assertVisible: ${output.agent}
+      - tapOn: "Agents"
+      - scrollUntilVisible:
+          element: ${output.agent}
+          centerElement: true
+      - tapOn: ${output.agent}
+      # The sheet has no profile list and no default brings: both are on the page its row opens.
+      - extendedWaitUntil:
+          visible: ".*besides the default one.*"
+          timeout: 10000
+      - assertNotVisible: "Brought in by default"
+      - tapOn: ".*besides the default one.*"
+      - scrollUntilVisible:
+          element: "Brought in by default"
+      - tapOn: "Back"
+      - assertVisible: ".*besides the default one.*"
+      - assertNotVisible: "Brought in by default"

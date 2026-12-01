@@ -22,6 +22,13 @@ struct SettingsView: View {
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
 
+            CardSection {
+                Button { app.showStatus = true } label: {
+                    RowLabel("Show status", systemImage: "rectangle.stack.fill", chevron: true)
+                }
+                .buttonStyle(.plain)
+            }
+
             AppearanceSettings()
 
             LanguageSettings()
@@ -32,7 +39,7 @@ struct SettingsView: View {
 
             CardSection("Notifications", footer: "Get a result summary, a request for input, or a failure notice. Notification previews follow your iOS settings.") {
                 notificationsRow
-                Toggle(isOn: Binding(get: { iconBadge }, set: { app.setIconBadge($0) })) { Text(L10n.tr("Unread count on app icon")).foregroundStyle(Palette.text) }
+                Toggle(isOn: Binding(get: { iconBadge }, set: { app.setIconBadge($0) })) { Text(L10n.tr("Needs-you count on app icon")).foregroundStyle(Palette.text) }
                     .toggleStyle(.codync)
             }
 

@@ -2,8 +2,9 @@
 //! that a newer group message replaced, a reaction as the whole reply, Fast mode across session resumes, and the
 //! agent mode a bot works in.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use serde_json::{Value, json};
@@ -34,6 +35,13 @@ impl Host {
         Self { child, base, token, home }
     }
 
+    /// Stops the host, lets `between` change its files, and starts it again on the same data.
+    async fn restart(&mut self, between: impl FnOnce()) {
+        common::stop(&mut self.child);
+        between();
+        (self.child, self.base) = common::serve(&self.home).await;
+    }
+
     async fn call(&self, method: &str, body: Value) -> Value {
         let res = reqwest::Client::new()
             .post(format!("{}/api/{method}", self.base))
@@ -48,14 +56,12 @@ impl Host {
         v
     }
 
-    /// A bot running `fixture` in its own folder (`home/<name>`).
+    /// A bot running `fixture` in its own folder (`common::folder`).
     async fn bot(&self, name: &str, fixture: &str) -> String {
-        let cwd = self.home.join(name);
-        std::fs::create_dir_all(&cwd).unwrap();
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(fixture);
         let bot = json!({
             "name": name, "backend": "custom", "command": common::python_agent(&agent),
-            "cwd": cwd, "permission": "ask", "notify": false,
+            "permission": "ask", "notify": false,
         });
         self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
     }
@@ -134,7 +140,7 @@ async fn stop_ends_a_turn_whose_agent_left_a_process_holding_its_output() {
     }
     let host = Host::start().await;
     let bot = host.bot("Escaped", "tests/fixtures/escaped_child_agent.py").await;
-    let _escaped = Escaped(host.home.join("Escaped").join("escaped.pid"));
+    let _escaped = Escaped(common::folder(&host.home, "Escaped").join("escaped.pid"));
     assert_stop_ends_the_turn(&host, &bot).await;
 }
 
@@ -147,7 +153,7 @@ async fn a_turn_ends_when_its_agent_exits_leaving_a_process_holding_its_output()
     }
     let host = Host::start().await;
     let bot = host.bot("Escaped", "tests/fixtures/escaped_child_agent.py").await;
-    let _escaped = Escaped(host.home.join("Escaped").join("escaped.pid"));
+    let _escaped = Escaped(common::folder(&host.home, "Escaped").join("escaped.pid"));
     host.call("send", json!({"botId": bot, "text": "leave"})).await;
     host.wait_for(&bot, Duration::from_secs(20), |e| {
         e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The agent failed"))
@@ -158,42 +164,113 @@ async fn a_turn_ends_when_its_agent_exits_leaving_a_process_holding_its_output()
 }
 
 #[tokio::test]
-async fn a_member_busy_elsewhere_answers_only_the_latest_room_turn() {
+async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() {
     if common::python_missing() {
         return;
     }
     let host = Host::start().await;
     let member = host.bot("Member", "tests/fixtures/team_agent.py").await;
-    let folder = host.home.join("Member");
+    let folder = common::folder(&host.home, "Member");
     let group =
         host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
             .as_str()
             .unwrap()
             .to_owned();
-    // Busy in its own chat until `release` exists.
-    host.call("send", json!({"botId": member, "text": "BLOCK"})).await;
+    // Busy in its own chat until `release` exists. The room's prompt quotes the chat clipped, past the word.
+    let busy = format!("{} BLOCK", "long work ".repeat(40));
+    host.call("send", json!({"botId": member, "text": busy})).await;
     let started = Instant::now();
     while !std::fs::read_to_string(folder.join("prompts.jsonl")).is_ok_and(|p| p.contains("BLOCK")) {
         assert!(started.elapsed() < Duration::from_mins(1), "the member never started");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     host.call("send", json!({"botId": group, "text": "first"})).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    host.call("send", json!({"botId": group, "text": "second"})).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    std::fs::write(folder.join("release"), "").unwrap();
-
     let reply =
         host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "reply: group");
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    // The room turn "second" replaced was skipped: no room prompt saw "first" without "second".
+    // Its own chat's turn still runs: the room didn't wait for it.
+    let own = host.entries(&member).await;
+    assert!(!own.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true), "{own:?}");
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
-    let rooms: Vec<&str> = prompts.lines().filter(|p| p.contains("[Group chat")).collect();
-    assert!(rooms.iter().any(|p| p.contains("User: second")), "{rooms:?}");
-    assert!(!rooms.iter().any(|p| p.contains("User: first") && !p.contains("User: second")), "{rooms:?}");
-    let finals = host.entries(&group).await.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
-    assert_eq!(finals.count(), 1);
+    let room = prompts.lines().find(|p| p.contains("[Group chat")).unwrap();
+    assert!(room.contains("Your own chat with the user lately") && room.contains("User: first"), "{room}");
+    std::fs::write(folder.join("release"), "").unwrap();
+}
+
+/// A group of `Alpha` and `Beta`: its id, and Alpha's folder.
+async fn room_of_two(host: &Host) -> (String, PathBuf) {
+    let alpha = host.bot("Alpha", "tests/fixtures/team_agent.py").await;
+    let beta = host.bot("Beta", "tests/fixtures/team_agent.py").await;
+    let group = host.call("createBot", json!({"name": "Room", "kind": "group", "members": [alpha, beta]})).await;
+    (group["bot"]["id"].as_str().unwrap().to_owned(), common::folder(&host.home, "Alpha"))
+}
+
+/// The ACP calls named `method` Alpha's agent got (the fixture names every session alike).
+fn session_calls(folder: &std::path::Path, method: &str) -> usize {
+    let log = std::fs::read_to_string(folder.join("sessions.jsonl")).unwrap_or_default();
+    log.lines().filter(|l| serde_json::from_str::<Value>(l).unwrap()["method"] == method).count()
+}
+
+#[tokio::test]
+async fn a_reply_thread_keeps_its_row_and_session_across_a_host_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = Host::start().await;
+    let (group, alpha) = room_of_two(&host).await;
+    let answers =
+        |entries: Vec<Value>| entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true).count();
+    host.call("send", json!({"botId": group, "text": "@Alpha first"})).await;
+    host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    host.wait_idle().await;
+    host.restart(|| {}).await;
+
+    host.call("send", json!({"botId": group, "text": "@Alpha second"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while answers(host.entries(&group).await) < 2 {
+        assert!(Instant::now() < deadline, "no second answer: {:?}", host.entries(&group).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // The same session, loaded again, which knows the room up to its last answer.
+    assert_eq!(session_calls(&alpha, "session/new"), 1);
+    assert_eq!(session_calls(&alpha, "session/load"), 1);
+    let prompts = std::fs::read_to_string(alpha.join("prompts.jsonl")).unwrap();
+    let last = prompts.lines().last().unwrap();
+    assert!(last.contains("User: @Alpha second") && !last.contains("@Alpha first"), "{last}");
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    let rooms: i64 = db
+        .query_row("SELECT count(*) FROM bots WHERE id GLOB 'thread-room-*' AND deleted = 0", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rooms, 1, "one reply thread, Alpha's");
+}
+
+#[tokio::test]
+async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = Host::start().await;
+    let (group, alpha) = room_of_two(&host).await;
+    host.call("send", json!({"botId": group, "text": "@Alpha BLOCK hold the room"})).await;
+    let started = Instant::now();
+    while !std::fs::read_to_string(alpha.join("prompts.jsonl")).is_ok_and(|p| p.contains("BLOCK")) {
+        assert!(started.elapsed() < Duration::from_mins(1), "Alpha never started");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Released while the host is down: a turn taken up again would answer at once.
+    host.restart(|| std::fs::write(alpha.join("release"), "").unwrap()).await;
+    // The next room turn starts Alpha's reply thread again: it answers that one alone.
+    host.call("send", json!({"botId": group, "text": "@Alpha next"})).await;
+    host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    host.wait_idle().await;
+    let entries = host.entries(&group).await;
+    let finals = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true).count();
+    assert_eq!(finals, 1, "{entries:?}");
+    let prompts = std::fs::read_to_string(alpha.join("prompts.jsonl")).unwrap();
+    let prompts: Vec<&str> = prompts.lines().collect();
+    assert_eq!(prompts.len(), 2, "the cut-off turn isn't asked again: {prompts:?}");
+    assert!(prompts[1].contains("User: @Alpha next"), "{prompts:?}");
 }
 
 #[tokio::test]
@@ -268,7 +345,7 @@ async fn fast_mode_switches_live_sessions_without_a_restart() {
     }
     let host = Host::start().await;
     let bot = host.bot("Quick", "tests/fixtures/fast_mode_agent.py").await;
-    let calls = host.home.join("Quick").join("calls.jsonl");
+    let calls = common::folder(&host.home, "Quick").join("calls.jsonl");
     let log = || std::fs::read_to_string(&calls).unwrap();
 
     host.call("updateBot", json!({"id": bot, "fastMode": true})).await;
@@ -297,7 +374,7 @@ async fn an_agent_without_config_options_has_no_fast_mode() {
     }
     let host = Host::start().await;
     let bot = host.bot("Plain", "tests/fixtures/fast_mode_agent.py").await;
-    std::fs::write(host.home.join("Plain").join("plain"), "").unwrap();
+    std::fs::write(common::folder(&host.home, "Plain").join("plain"), "").unwrap();
     let support =
         || async { common::bot(&common::snapshot(&host.base, &host.token).await, &bot)["fastModeSupport"].clone() };
     assert_eq!(support().await, "unknown", "clients offer /fast until a session says");
@@ -314,7 +391,7 @@ async fn a_refused_fast_mode_is_reported_and_not_asked_for_again() {
     }
     let host = Host::start().await;
     let bot = host.bot("Refused", "tests/fixtures/fast_mode_agent.py").await;
-    let folder = host.home.join("Refused");
+    let folder = common::folder(&host.home, "Refused");
     std::fs::write(folder.join("refuse"), "").unwrap();
     let log = || std::fs::read_to_string(folder.join("calls.jsonl")).unwrap();
 
@@ -345,13 +422,12 @@ async fn a_new_bot_works_in_its_agents_auto_mode_until_the_user_picks_another() 
         return;
     }
     let host = Host::start().await;
-    let cwd = host.home.join("Moded");
-    std::fs::create_dir_all(&cwd).unwrap();
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mode_agent.py");
+    let bot = json!({"name": "Moded", "backend": "custom", "command": common::python_agent(&agent), "notify": false});
+    let created = host.call("createBot", bot).await["bot"].clone();
+    let cwd = common::folder(&host.home, "Moded");
     // The agent leaves the mode by itself during a turn, as Claude leaves Plan.
     std::fs::write(cwd.join("planless"), "").unwrap();
-    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mode_agent.py");
-    let bot = json!({"name": "Moded", "backend": "custom", "command": common::python_agent(&agent), "cwd": cwd, "notify": false});
-    let created = host.call("createBot", bot).await["bot"].clone();
     assert_eq!(
         (&created["permission"], &created["mode"]),
         (&json!("ask"), &json!("auto")),
@@ -388,7 +464,7 @@ async fn a_mode_switch_leaves_fast_mode_to_its_own() {
     }
     let host = Host::start().await;
     let bot = host.bot("Both", "tests/fixtures/fast_mode_agent.py").await;
-    let folder = host.home.join("Both");
+    let folder = common::folder(&host.home, "Both");
     std::fs::write(folder.join("moded"), "").unwrap();
     host.call("updateBot", json!({"id": bot, "fastMode": true, "mode": "auto"})).await;
     host.call("send", json!({"botId": bot, "text": "one"})).await;
@@ -406,7 +482,7 @@ async fn a_bot_never_works_in_a_mode_its_agent_refused_to_switch_to() {
     }
     let host = Host::start().await;
     let bot = host.bot("Stuck", "tests/fixtures/mode_agent.py").await;
-    let folder = host.home.join("Stuck");
+    let folder = common::folder(&host.home, "Stuck");
     std::fs::write(folder.join("stuck"), "").unwrap();
     host.call("updateBot", json!({"id": bot, "mode": "auto"})).await;
 

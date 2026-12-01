@@ -2,8 +2,9 @@
 //! can't steer, first in line behind other work, left for the next turn when the agent says so or refuses, or taken
 //! back. A turn that ends before the agent answers: `steer_turn_end_e2e`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;
@@ -38,6 +39,27 @@ async fn a_steered_message_joins_the_running_turn() {
     let reply = entries(&host, &bot).await.into_iter().rev().find(|e| e["data"]["final"] == true).unwrap();
     assert!(reply["data"]["text"].as_str().unwrap().contains("Got: "), "{reply}");
     assert!(reply["seq"].as_i64() > second["seq"].as_i64(), "the reply comes after the message it answers");
+}
+
+#[tokio::test]
+async fn a_steered_message_goes_out_again_when_its_agent_cancels_the_turn_before_a_word() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Drops", "steer_agent.py", "drops 30").await;
+    let (_, second) = queue_behind_a_turn(&host, &bot).await;
+    host.call("steer", json!({"botId": bot, "entryId": second})).await;
+    eventually("the message got a turn of its own", Duration::from_secs(20), async || {
+        host.requests(&bot, "session/prompt").len() == 2 && idle(&host, &bot).await
+    })
+    .await;
+
+    let prompts = host.requests(&bot, "session/prompt");
+    assert!(prompts[1]["params"]["prompt"].to_string().contains("second"), "{}", prompts[1]);
+    assert_eq!(status(&host, &bot, &second).await, "sent");
+    let reply = entries(&host, &bot).await.into_iter().rev().find(|e| e["data"]["final"] == true).unwrap();
+    assert!(reply["data"]["text"].as_str().unwrap().contains("second"), "{reply}");
 }
 
 #[tokio::test]
@@ -290,14 +312,19 @@ async fn a_message_the_agent_leaves_for_later_goes_before_other_work() {
         return;
     }
     let host = Host::start().await;
-    let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 3").await;
+    // The first turn outlasts the setup below even on a slow CI runner: a steer that only arrives after it ended
+    // finds the routine's turn running, and the message rightly waits behind it.
+    let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 15").await;
+    // Its routine runs as a turn of its chat, behind the message (a bot that manages the team): a run in a thread of
+    // its own starts beside the chat when the first turn ends, and which prompt went out first would be a race.
+    host.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
     turn_running(&host, &bot).await;
     let body = json!({"botId": bot, "name": "Other work", "instruction": "Other work", "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
     let routine = host.call("saveRoutine", body).await["routine"]["id"].clone();
     host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
     let second = host.call("send", json!({"botId": bot, "text": "second"})).await["entry"]["id"].clone();
     host.call("steer", json!({"botId": bot, "entryId": second})).await;
-    eventually("all three had their turns", Duration::from_secs(30), async || {
+    eventually("all three had their turns", Duration::from_mins(1), async || {
         host.requests(&bot, "session/prompt").len() == 3
     })
     .await;

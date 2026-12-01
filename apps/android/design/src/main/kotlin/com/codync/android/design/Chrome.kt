@@ -37,6 +37,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -102,21 +106,33 @@ import kotlin.math.roundToInt
     else ModalHeader({ heading() }, trailing)
 }
 
-/** One tab of the system tab bar. */
-class TabItem<T>(val value: T, val title: String, val systemImage: String, val iconSize: Dp = 28.dp)
+/** A tab's dot at its icon's corner, no number (iOS `.badge` with empty text): its [color], what TalkBack says
+ *  ([label], translated) and what UI tests find it by ([tag]). */
+class TabDot(val color: Color, val label: String, val tag: String)
+
+/** One tab of the system tab bar; [dot] shows at its icon's corner, none when all is seen. */
+class TabItem<T>(val value: T, val title: String, val systemImage: String, val dot: TabDot? = null)
 
 /** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
 @Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     val index = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
-    val pill by animateDpAsState(TAB_WIDTH * index, Motion.layout(), label = "Tab selection")
-    Box(modifier.glass(Capsule()).padding(4.dp)) {
-        Box(Modifier.offset(x = pill).size(TAB_WIDTH, 54.dp).clip(Capsule()).background(Palette.text.copy(alpha = 0.07f)))
+    BoxWithConstraints(modifier.glass(Capsule()).padding(4.dp)) {
+        // A narrow window shares its width among the tabs.
+        val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
+        val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")
+        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.text.copy(alpha = 0.07f)))
         Row {
             for (tab in tabs) {
                 val on = tab.value == selection
-                Column(Modifier.size(TAB_WIDTH, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
+                Column(Modifier.size(width, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Symbol(tab.systemImage, size = tab.iconSize, height = 28.dp, tint = Palette.text)
+                    Box {
+                        Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
+                        tab.dot?.let { dot ->
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 2.dp).size(10.dp).clip(CircleShape).background(dot.color)
+                                .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
+                        }
+                    }
                     Text(tr(tab.title), style = Type.system(10f).medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -124,7 +140,7 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val i
     }
 }
 
-private val TAB_WIDTH = 90.dp
+private val TAB_WIDTH = 82.dp
 
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts

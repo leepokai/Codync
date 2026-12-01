@@ -5,6 +5,7 @@ import android.os.Build
 import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
+import com.codync.android.core.ThreadOrigin
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -84,6 +85,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** Signing in took the signed-out pairings ([MovedKeys]). */
     data class SignedOutPairingsMoved(val computers: Int, val keys: MovedKeys) : AnalyticsEvent("signed_out_pairings_moved") {
         override val properties get() = mapOf("computers" to JsonPrimitive(computers), "keys" to keys.json)
+    }
+    /** A tap on an agent setup terminal's sign-in keys (iOS `setupTerminalUsed`): [action] `copy_link` or `paste`. */
+    data class SetupTerminalUsed(val action: String) : AnalyticsEvent("setup_terminal_used") {
+        override val properties get() = mapOf("action" to JsonPrimitive(action))
+    }
+    /** An agent setup terminal gave up (iOS `setupTerminalFailed`). */
+    data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
     data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
         override val properties get() = mapOf("reason" to reason.json)
@@ -169,20 +178,45 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("outcome" to outcome.json) + listOfNotNull(error?.let { "error" to it.json }) +
             mapOf("files" to JsonPrimitive(files), "text" to JsonPrimitive(text), "recent" to JsonPrimitive(recent))
     }
+    /**
+     * Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none could
+     * be read ([failure]). Never names or content (iOS `composerFilesPasted`).
+     */
+    data class ComposerFilesPasted(val from: PasteFrom, val files: Int, val failure: PasteFailure? = null) :
+        AnalyticsEvent("composer_files_pasted") {
+        override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
+            "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
+    }
     /** Find in a conversation opened (iOS `conversationFindOpened`). */
     data object ConversationFindOpened : AnalyticsEvent("conversation_find_opened")
     /** A search in the find bar settled: whether it found anything, never the text (iOS `conversationFindSearched`). */
     data class ConversationFindSearched(val found: Boolean) : AnalyticsEvent("conversation_find_searched") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A list's grouping or sort was switched (desktop `list_layout_changed`). */
+    data class ListLayoutChanged(val list: LayoutList, val option: LayoutOption, val on: Boolean) : AnalyticsEvent("list_layout_changed") {
+        override val properties get() = mapOf("list" to list.json, "option" to option.json, "on" to JsonPrimitive(on))
+    }
+    /** A folded Threads heading showed a coral mark, once per app session (iOS `threadsHeadingMark`): whose thread gave it and whether
+     *  its computer shows bot threads' status. `bot` with it off is the folded-heading bug: 0 since its fix. */
+    data class ThreadsHeadingMark(val source: ThreadOrigin, val botStatus: Boolean) : AnalyticsEvent("threads_heading_mark") {
+        override val properties get() = mapOf("source" to JsonPrimitive(source.wire), "bot_status" to JsonPrimitive(botStatus))
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A tap on a computer's heading in the bot list: what it did (iOS `computerHeadingTapped`). */
+    data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
+        override val properties get() = mapOf("target" to target.json)
     }
 }
 
 /** One of a property's catalog values, as sent. */
 internal interface CatalogValue { val wire: String }
+
+/** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 
@@ -337,11 +371,20 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"),
+}
+
+internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }
+
+internal enum class LayoutOption(override val wire: String) : CatalogValue {
+    Folder("folder"), Bot("bot"), Computer("computer"), Status("status"), Activity("activity")
 }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
+
+internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
+internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
 
 internal enum class ShareOutcome(override val wire: String) : CatalogValue { Sent("sent"), Queued("queued"), Failed("failed") }
 
@@ -374,5 +417,6 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Bots("bots"), State("state"), Chat("chat"), Trace("trace"), BotDetails("bot_details"), Memory("memory"),
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"),
-    Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"),
+    Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"),
 }

@@ -6,7 +6,6 @@ use super::requests::{MAX_AGE, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::{
-        backends,
         bot::Cmd,
         login_profiles::{self, Login},
     },
@@ -15,6 +14,7 @@ use crate::{
     store::{BotConfig, EntryKind, Lane, now_ms},
 };
 use anyhow::{Result, anyhow};
+use codync_agent::backends;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -221,6 +221,7 @@ fn settled(hub: &Hub, profile: &login_profiles::Profile) -> Result<Value> {
 /// login complete.
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<()> {
     crate::agent::fallback::signed_in(hub, backend, login_profile);
+    crate::agent::auth::model_list_signed_in(&hub.store, backend, login_profile);
     if login_profile.is_some() {
         // Its limits are read and listed from now on.
         crate::usage::login_profiles_changed(hub);
@@ -287,7 +288,6 @@ mod tests {
     /// Sign-in checks the tests answer themselves (no real agent starts): `(backend, signed in)`.
     static CHECKS: std::sync::Mutex<Vec<(&str, bool)>> = std::sync::Mutex::new(Vec::new());
 
-    #[allow(clippy::unused_async)] // the real check's signature
     pub(super) async fn check(_: &Hub, backend: &str, _login_profile: Option<&str>) -> Result<Option<bool>> {
         Ok(CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok))
     }
@@ -500,7 +500,7 @@ mod tests {
         // A bot of its own on a fixture agent that answers, under a harness id no other test uses.
         let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         let cfg = json!({"id": "", "name": "elsewhere", "backend": "junie", "cwd": dir,
-            "command": crate::shell::python(&agent)});
+            "command": codync_agent::shell::python(&agent)});
         let bot = hub.create_bot(serde_json::from_value(cfg).unwrap()).unwrap()["id"].as_str().unwrap().to_owned();
         // After a host restart nothing says signed out any more.
         backends::set_signed_in("junie", None);

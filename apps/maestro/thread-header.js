@@ -1,0 +1,31 @@
+// Makes the bot `thread-header.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
+// `-e`), on host/tests/fixtures/work_agent.py (TASK_AGENT, its full path): one task whose thread reports its context
+// 88% full and ends, and one that holds until it is stopped. `STOP`: stops the held one, so its header offers Try again.
+// `CLEANUP`, when the flow completes, deletes the bot.
+const api = (method, body) => {
+  const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
+    headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.status !== 200) throw new Error(`${method}: ${res.status} ${res.body}`)
+  return json(res.body)
+}
+
+if (typeof CLEANUP !== 'undefined') {
+  if (output.bot) api('deleteBot', { botId: output.bot.id })
+} else if (typeof STOP !== 'undefined') {
+  const task = api('updateBot', { id: output.bot.id }).bot.work.find((t) => t.title === output.bot.held)
+  api('stopWork', { botId: output.bot.id, taskId: task.id })
+} else {
+  // Each phone's shard makes its own bot on the one host, so each task has a name of its own.
+  const id = Math.random().toString(36).slice(2, 6)
+  const task = `Refactor the store ${id}`
+  const held = `Draft the migration ${id}`
+  const bot = api('createBot', {
+    name: `Header check ${id}`, backend: 'custom', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
+    notify: false,
+  }).bot
+  output.bot = { id: bot.id, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
+  api('send', { botId: bot.id, text: `ADD ${task}|CONTEXT:176000/200000` })
+  api('send', { botId: bot.id, text: `ADD ${held}|HOLD:${id}` })
+}

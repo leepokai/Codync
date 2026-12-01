@@ -9,13 +9,15 @@ const opened: string[] = []
 const revoked: string[] = []
 const dropped: string[] = []
 const retries: (() => void)[] = []
+let savedSession: string | null = null
 const platform = { open: async (url: string) => { opened.push(url) } }
 const browser = new BrowserAuthentication((url) => platform.open(url))
 const handleURL = (url: string) => browser.handleURL(url)
 const { AccountService } = loadMainModule<typeof import('../main/account.ts')>('account', {
   'node:events': { EventEmitter }, 'node:fs': { promises: {} }, 'node:path': path,
-  electron: { app: { getVersion: () => '2.33.1' }, ipcMain: {}, safeStorage: {} },
+  electron: { app: { getVersion: () => '2.33.1', getPath: () => '/data' }, ipcMain: {}, safeStorage: {} },
   './auth': { authenticate: browser.authenticate.bind(browser), AuthenticationEnded },
+  './sealed-file': { readSealed: async () => savedSession, writeSealed: async () => {} },
   './cloud': {
     revokeThisDevice: async (_base: string, token: string, userId: string) => { revoked.push(`${userId} ${token}`) },
     dropDeviceKey: async (userId: string) => { dropped.push(userId) },
@@ -160,9 +162,9 @@ test('a saved session stays restoring until Clerk answers; only Clerk turning it
     () => response({ response: activeUser }),
   ]
   globalThis.fetch = async () => answers.shift()!()
-  type Restoring = { deviceToken: string | null; restore(): Promise<void>; state: InstanceType<typeof AccountService>['state'] }
+  savedSession = 'saved'
+  type Restoring = { restore(): Promise<void>; state: InstanceType<typeof AccountService>['state'] }
   const restoring = new AccountService() as unknown as Restoring
-  restoring.deviceToken = 'saved'
   const restored = restoring.restore()
   for (let tries = 1; tries <= 3; tries++) {
     await until(() => retries.length === 1)
@@ -175,7 +177,7 @@ test('a saved session stays restoring until Clerk answers; only Clerk turning it
 
   globalThis.fetch = async () => response({ errors: [{ message: 'Signed out' }] }, 401)
   const declined = new AccountService() as unknown as Restoring
-  declined.deviceToken = 'saved'
   await declined.restore()
   assert.deepEqual([declined.state.ready, declined.state.user], [true, null])
+  savedSession = null
 })

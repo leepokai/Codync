@@ -78,3 +78,125 @@ import Testing
     draft.model = "haiku"
     #expect(draft.rebased(from: base, onto: fresh).model == "haiku")
 }
+
+@Test func modelListAsksForTheBotsLoginProfile() throws {
+    func body(_ request: AgentModelsRequest) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+    }
+    let profile = try body(AgentModelsRequest(backend: "gemini", loginProfile: "pro-7"))
+    #expect(profile["backend"] as? String == "gemini")
+    #expect(profile["loginProfile"] as? String == "pro-7")
+    // The default login sends none, as older apps did.
+    #expect(try body(AgentModelsRequest(backend: "gemini", loginProfile: nil)).keys.sorted() == ["backend"])
+}
+
+@Test func modelChoicesFoldTheAgentDefaultAndKeepAnUnlistedSelection() throws {
+    let catalog = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"default-id","name":"Default (recommended)"},{"id":"on-host","name":"Host model","options":[{"id":"effort","name":"Effort","values":[{"id":"low","name":"Low"}]}]}],"currentModelId":"on-host"}"#.utf8))
+    let choices = AgentModels.choices(catalog, selection: "removed-model")
+    #expect(choices.map(\.id) == ["", "on-host", "removed-model"])
+    #expect(choices.first?.name == "Default (recommended)")
+    let withoutDefault = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"on-host","name":"Host model"}],"currentModelId":"on-host"}"#.utf8))
+    #expect(AgentModels.choices(withoutDefault, selection: nil).first?.name == "Default · Host model")
+    #expect(AgentModels.choices(nil, selection: nil).map(\.name) == ["Default"])
+    // The agent's own default reads as Default, and Default shows no settings unless the agent gives it some.
+    #expect(AgentModels.listValue(catalog, model: "default-id") == "")
+    #expect(AgentModels.listValue(catalog, model: "on-host") == "on-host")
+    #expect(AgentModels.settings(catalog, model: "on-host").map(\.id) == ["effort"])
+    #expect(AgentModels.settings(withoutDefault, model: nil).isEmpty)
+    #expect(AgentModels.selected(withoutDefault, model: nil)?.id == "on-host")
+}
+
+@Test func threadWithoutBotNamesItsWholeSetup() throws {
+    let setup = ThreadSetup.plain(AgentLogin(backend: "claude", loginProfile: "work"), home: "/Users/me", model: nil, options: ["effort": "high"])
+    let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
+    #expect(body["backend"] as? String == "claude")
+    #expect(body["loginProfile"] as? String == "work")
+    #expect(body["cwd"] as? String == "/Users/me")
+    let model = try #require(body["model"] as? [String: Any])
+    #expect(model["id"] == nil)
+    #expect(model["options"] as? [String: String] == ["effort": "high"])
+    #expect(body["approval"] as? [String: String] == ["permission": "ask", "mode": "auto"])
+    let other = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadSetup.plain(AgentLogin(backend: "codex"), home: nil, model: "gpt", options: [:]))) as? [String: Any])
+    #expect(other["loginProfile"] as? String == "")
+    #expect((other["model"] as? [String: Any])?["id"] as? String == "gpt")
+}
+
+@Test func aModelListTheComputerReadIsHeardAndJunkIsPassedOver() throws {
+    let event = HostClient.parseEvent(Data(#"{"type":"models","backend":"codex","loginProfile":null,"models":{"models":[{"id":"gpt","name":"GPT"}]}}"#.utf8))
+    guard case let .models(backend, loginProfile, list)? = event else { Issue.record("no models event"); return }
+    #expect(backend == "codex")
+    #expect(loginProfile == nil)
+    #expect(list.models.map(\.id) == ["gpt"])
+    #expect(HostClient.parseEvent(Data(#"{"type":"models","loginProfile":null,"models":{"models":[]}}"#.utf8)) == nil)
+    #expect(HostClient.parseEvent(Data(#"{"type":"models","backend":"codex"}"#.utf8)) == nil)
+}
+
+@Test func onlyARefreshAsksTheComputerToReadTheAgentAgain() throws {
+    func body(_ refresh: Bool?) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(AgentModelsRequest(backend: "claude", loginProfile: nil, refresh: refresh))
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    #expect(try body(true)["refresh"] as? Bool == true)
+    #expect(try body(nil)["refresh"] == nil)
+}
+
+@Test func effortRestsOnTheChosenLevelElseTheAgentsOwnElseTheMiddle() throws {
+    func option(_ json: String) throws -> AgentModels.Option { try JSONDecoder().decode(AgentModels.Option.self, from: Data(json.utf8)) }
+    let effort = try option(#"{"id":"effort","name":"Effort","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}"#)
+    #expect(effort.level("high") == 2)
+    #expect(effort.restingLevel("high") == 2)
+    #expect(effort.defaultLevel == 1)
+    #expect(effort.restingLevel(nil) == 1)
+    // A saved level the model no longer lists counts as no override.
+    #expect(effort.level("xhigh") == nil)
+    #expect(effort.restingLevel("xhigh") == 1)
+    // A default the agent doesn't list: the knob rests on the middle level.
+    let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"},{"id":"d","name":"D"},{"id":"e","name":"E"}]}"#)
+    #expect(unlisted.defaultLevel == nil)
+    #expect(unlisted.restingLevel(nil) == 2)
+    let single = try option(#"{"id":"effort","name":"Effort","values":[{"id":"only","name":"Only"}]}"#)
+    #expect(single.restingLevel(nil) == 0)
+}
+
+@Test func aThreadWithABotSendsOnlyTheFolderAndModelPicked() throws {
+    #expect(ThreadSetup.withBot(cwd: nil, model: nil) == nil)
+    let setup = try #require(ThreadSetup.withBot(cwd: "/p/app", model: ThreadSetup.Model(id: "sonnet", options: ["effort": "high"])))
+    let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
+    #expect(Set(body.keys) == ["cwd", "model"], "the bot's agent, login and approvals stay")
+    #expect(body["cwd"] as? String == "/p/app")
+    #expect((body["model"] as? [String: Any])?["options"] as? [String: String] == ["effort": "high"])
+    let folderOnly = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadSetup.withBot(cwd: "/p/docs", model: nil))) as? [String: Any])
+    #expect(Set(folderOnly.keys) == ["cwd"])
+}
+
+@Test func aThreadsRowNamesItsModelAndLogin() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let task = try decode(#"{"id":"t","title":"T","status":"working","model":{"id":"sonnet","options":{"effort":"high"}},"loginProfile":"work"}"#)
+    #expect(task.model == ThreadSetup.Model(id: "sonnet", options: ["effort": "high"]))
+    #expect(task.loginProfile == "work")
+    let agentDefault = try decode(#"{"id":"t","title":"T","status":"working","model":{"id":null,"options":{}},"loginProfile":""}"#)
+    #expect(agentDefault.model == ThreadSetup.Model(id: nil))
+    #expect(agentDefault.loginProfile == nil)
+    let older = try decode(#"{"id":"t","title":"T","status":"working"}"#)
+    #expect(older.model == nil, "an older host says nothing of it")
+}
+
+@Test func pickingTheAgentsOwnEffortRemovesTheOverride() throws {
+    func option(_ json: String) throws -> AgentModels.Option { try JSONDecoder().decode(AgentModels.Option.self, from: Data(json.utf8)) }
+    let effort = try option(#"{"id":"effort","name":"Effort","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}"#)
+    #expect(effort.selection(at: 0) == "low")
+    #expect(effort.selection(at: 1) == nil)
+    #expect(effort.selection(at: 2) == "high")
+    // Without a listed level of its own, every level is saved, the middle one too.
+    let unlisted = try option(#"{"id":"effort","name":"Effort","default":"max","values":[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]}"#)
+    #expect(unlisted.selection(at: 1) == "b")
+}
+
+@Test func aBotsNewThreadStartsOnItsThreadsAgent() throws {
+    let json = #"{"id":"b","name":"Mika","backend":"claude","loginProfile":"work","model":"opus","modelOptions":{"effort":"high"}}"#
+    var bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
+    #expect(bot.threadsAgent == BotFallback(backend: "claude", loginProfile: "work", model: "opus", modelOptions: ["effort": "high"]))
+    bot.threadAgent = BotFallback(backend: "codex", model: "gpt-5")
+    #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Advisor mode: the threads' agent")
+    #expect(ThreadSetup.Model(of: bot.threadsAgent) == ThreadSetup.Model(id: "gpt-5"))
+}

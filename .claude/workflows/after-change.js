@@ -73,8 +73,11 @@ const CHECKS = {
   required: ['checks'],
 }
 
-// Review and verification always run on Opus or above, whatever model started the session.
-const REVIEW_MODEL = 'opus'
+// Review and verification run on Fable, whatever model started the session; agent() returns null
+// when Fable fails for good (out of tokens, rate limit after retries), so that agent reruns on Opus.
+const reviewAgent = async (prompt, opts) =>
+  (await agent(prompt, { ...opts, model: 'fable' })) ??
+  agent(prompt, { ...opts, model: 'opus', label: `${opts.label} (opus)` })
 
 const REVIEWERS = [
   { name: 'correctness', text: 'Lens: correctness: bugs, regressions, broken edge cases, error handling, data loss, security, and compatibility with older clients and hosts (docs/reference/compatibility.md). Report only real defects with a concrete failure scenario; style nits are not findings.' },
@@ -84,19 +87,19 @@ const REVIEWERS = [
 
 phase('Review')
 const reviews = await parallel(REVIEWERS.map((r) => () =>
-  agent(`Review a code change, read-only (edit nothing). ${r.text}
+  reviewAgent(`Review a code change, read-only (edit nothing). ${r.text}
 ${scope}
 Most important first. Return an empty list when there is nothing.`,
-    { label: `review:${r.name}`, phase: 'Review', schema: FINDINGS, model: REVIEW_MODEL })))
+    { label: `review:${r.name}`, phase: 'Review', schema: FINDINGS })))
 const [bugs, gaps, refactors] = reviews.map((r) => r?.findings ?? [])
 const found = [...bugs, ...gaps]
 let confirmed = []
 let refuted = []
 if (found.length) {
-  const verdict = await agent(`Verify review findings on a code change, read-only. For each finding, read the code and try to refute it: is the failure scenario real in this code? Default to refuted when you can't reproduce the reasoning. Merge duplicates.
+  const verdict = await reviewAgent(`Verify review findings on a code change, read-only. For each finding, read the code and try to refute it: is the failure scenario real in this code? Default to refuted when you can't reproduce the reasoning. Merge duplicates.
 ${scope}
 Findings:
-${JSON.stringify(found, null, 2)}`, { label: 'verify', phase: 'Review', schema: VERDICTS, model: REVIEW_MODEL })
+${JSON.stringify(found, null, 2)}`, { label: 'verify', phase: 'Review', schema: VERDICTS })
   confirmed = verdict?.confirmed ?? found
   refuted = verdict?.refuted ?? []
 }
@@ -139,5 +142,5 @@ return {
   review: { found: found.length, confirmed, refuted },
   fix: { refactors, ...fixed },
   e2e: { checks, fix: e2eFix },
-  next: 'Unless an e2e check failed or a skipped fix matters: commit in this worktree, rebase on origin/dev (passing on the worktree is enough, even when dev has moved on: a rebase needs only its conflicts resolved and what they touched still building), fast-forward dev, push origin dev, pull dev in the main checkout; if the change touched `cloud/`, deploy it to dev right away from this worktree, now the clean tree at `origin/dev` (never the shared main checkout): go on only when `git rev-parse HEAD` equals `git rev-parse origin/dev` and `git status --porcelain -- cloud` prints nothing, else stop and report; new migrations, bindings and secrets first, then `npm run deploy:dev` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes). Only once that merge is pushed (never before, and not at all if the merge or push fails): stop this worktree\'s `npm run dev` (its Vite, Electron app, sandbox host and local cloud) and check none of it remains, then leave the worktree and, from the main checkout, delete it: `git worktree remove --force <worktree>`, `git branch -D <branch>`, then `npm run dev -- --prune` in apps/desktop (it also deletes the worktree\'s simulator).',
+  next: 'Unless an e2e check failed or a skipped fix matters: commit in this worktree, rebase on origin/dev (passing on the worktree is enough, even when dev has moved on: a rebase needs only its conflicts resolved and what they touched still building), fast-forward dev, push origin dev, pull dev in the main checkout; if the change touched `cloud/`, deploy it to dev right away from this worktree, now the clean tree at `origin/dev` (never the shared main checkout): go on only when `git rev-parse HEAD` equals `git rev-parse origin/dev` and `git status --porcelain -- cloud` prints nothing, else stop and report; new migrations, bindings and secrets first, then `npm run deploy:dev` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes). Only once that merge is pushed (never before, and not at all if the merge or push fails): stop this worktree\'s `npm run dev` (its Vite, Electron app, sandbox host and local cloud) and check none of it remains, then leave the worktree and, from the main checkout, delete it: `git worktree remove --force <worktree>`, `git branch -D <branch>`, then `npm run dev -- --prune` in apps/desktop (it also deletes the worktree\'s Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.',
 }

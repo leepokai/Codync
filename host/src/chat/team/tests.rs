@@ -205,8 +205,9 @@ impl Fixture {
 async fn a_fixture_agent_reads_the_hosts_text_as_utf8() {
     let f = Fixture::new();
     let bot = f.steerable("plain 1");
-    // Every character here has a byte the ANSI code page leaves undefined: the test does not lean on whatever the
-    // host composes around the message.
+    // The closing curly quote is the character that matters: its UTF-8 continues with 0x9D, a byte the ANSI code page
+    // leaves undefined, so the old fixture dies on this message alone. The apostrophe and the em dash are only here to
+    // be read back unchanged, and would round-trip through the old fixture's log.
     let said = "it’s — a “quoted” line";
     f.send_to(&bot, said).await;
     f.until_started("the fixture takes its first prompt", || f.asked(&bot, "session/prompt") == 1).await;
@@ -214,6 +215,10 @@ async fn a_fixture_agent_reads_the_hosts_text_as_utf8() {
     let log = std::fs::read(f.dir.join(&bot).join("requests.jsonl")).unwrap();
     let log = String::from_utf8(log).expect("the fixture writes the host's UTF-8 back as UTF-8");
     assert!(log.contains(said), "the agent got the user's words unchanged");
+    assert!(
+        f.finals(&bot).iter().any(|reply| reply.ends_with("Done")),
+        "and the turn answered: the fixture lived through it"
+    );
     f.shutdown().await;
 }
 

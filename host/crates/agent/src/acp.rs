@@ -159,6 +159,7 @@ pub struct RpcError {
 pub const AUTH_REQUIRED: i64 = -32000;
 /// JSON-RPC's "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
+const VIBE_RATE_LIMITED: i64 = -31001;
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -271,7 +272,10 @@ impl Drop for Answer {
 
 /// A JSON-RPC error object as an [`RpcError`].
 fn rpc_error(e: &Value) -> RpcError {
+    let code = e["code"].as_i64().unwrap_or_default();
     let msg = e["message"].as_str().map_or_else(|| e.to_string(), str::to_owned);
+    let vibe_limit =
+        msg == "Vibe budget exhausted." || (code == VIBE_RATE_LIMITED && e["data"]["reason"] == "usage_limit");
     let message = match e["data"]["details"].as_str().or(e["data"].as_str()) {
         Some(d) => format!("{msg} ({d})"),
         None => msg,
@@ -281,8 +285,9 @@ fn rpc_error(e: &Value) -> RpcError {
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
         .or_else(|| codex_kind(&e["data"]["codexErrorInfo"]))
-        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
-    RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
+        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .or_else(|| vibe_limit.then(|| "usage_limit_exceeded".to_owned()));
+    RpcError { code, message, kind }
 }
 
 /// codex-acp's category (`data.codexErrorInfo`: `"usageLimitExceeded"`, or `{"httpConnectionFailed": {…}}`) in the

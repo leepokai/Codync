@@ -5,6 +5,7 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 (ACP's -32000); while `<name>.revoked` exists, only a process started before it does (it holds the sign-in that file
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
+While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
@@ -63,6 +64,9 @@ for line in sys.stdin:
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
         if os.path.exists(f"{NAME}.signedout") or revoked:
             send({"id": message["id"], "error": {"code": -32000, "message": "Authentication required"}})
+        elif os.path.exists(f"{NAME}.error.json"):
+            with open(f"{NAME}.error.json", encoding="utf-8") as f:
+                send({"id": message["id"], "error": json.load(f)})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()

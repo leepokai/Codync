@@ -107,6 +107,36 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
 }
 
 #[tokio::test]
+async fn a_vibe_budget_error_hands_the_turn_to_the_next_agent() {
+    for error in [
+        json!({"code": -31001, "message": "You're out of Vibe allowance.", "data": {"reason": "usage_limit"}}),
+        json!({"code": -32603, "message": "Vibe budget exhausted."}),
+    ] {
+        let host = Host::start().await;
+        let bot =
+            json!({"name": "Relay", "backend": "vibe", "command": agent("vibe"), "connectors": [], "notify": false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": agent("standin")}]}))
+            .await;
+        std::fs::write(host.workspace(&bot).join("vibe.error.json"), error.to_string()).unwrap();
+
+        let request = "Finish the login tests";
+        host.call("send", json!({"botId": bot, "text": request})).await;
+        let reply = wait_for(&host, &bot, "finished turn", |e| {
+            e["data"]["style"] == "error" || (e["kind"] == "agent" && e["data"]["final"] == true)
+        })
+        .await;
+        assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+        let notice = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+        let switch = &notice["data"]["agentSwitch"];
+        assert_eq!(switch["from"], "vibe");
+        assert_eq!(switch["to"], "codex");
+        assert_eq!(switch["reason"], "usageLimit");
+        assert!(last_prompt(&host, &bot, "standin").contains(request));
+    }
+}
+
+#[tokio::test]
 async fn a_fallback_without_the_bots_mode_doesnt_take_the_turn() {
     let host = Host::start().await;
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mode_agent.py");

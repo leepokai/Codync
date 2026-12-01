@@ -62,7 +62,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     steps: isWorking(bot)
       ? entries.filter((e) => e.kind === 'tool').slice(-STEPS).map((e) => ({ title: e.data.title || trNow('Use a tool'), kind: e.data.toolKind ?? 'other' }))
       : [],
-    error: bot.status === 'error' ? (lastError(entries) ?? null) : null,
+    error: bot.status === 'failed' ? (lastError(entries) ?? null) : null,
   }
 }
 

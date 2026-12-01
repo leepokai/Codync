@@ -205,7 +205,7 @@ pub enum Reported {
     PreviewOpened {
         from: PreviewFrom,
     },
-    /// Group by computer or Sort by status switched on a desktop list.
+    /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
         list: ListName,
         option: ListOption,

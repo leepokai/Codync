@@ -2,19 +2,22 @@ package com.codync.android
 
 import android.util.AtomicFile
 import com.codync.android.core.Bot
+import com.codync.android.core.BotStatusSerializer
+import com.codync.android.core.botStatus
 import com.codync.android.core.WireJson
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
 @Serializable
-data class TaskWatch(val taskId: String = java.util.UUID.randomUUID().toString(), val botId: String, val name: String, val status: String = "working", val finished: Boolean = false,
+data class TaskWatch(val taskId: String = java.util.UUID.randomUUID().toString(), val botId: String, val name: String,
+    @Serializable(with = BotStatusSerializer::class) val status: String = "working", val finished: Boolean = false,
     val seenRunning: Boolean = false, val timestamp: Long = 0, val lastRev: Long = 0, val deadline: Long = System.currentTimeMillis() + 900_000,
     val startedAt: Long = System.currentTimeMillis(), val avatarShape: String = "blob", val avatarColor: String = "blue", val activity: String = "")
 
 /** What stands outside the chat ends once the bot neither works nor needs the user. */
-private val LIVE = setOf("working", "needsInput")
-private val ENDED = setOf("idle", "error")
+private val LIVE = setOf("working", "needsYou")
+private val ENDED = setOf("idle", "failed")
 
 /**
  * This watch after [bot] changed, or null when there is nothing new to show: as the bot stands outside its chat
@@ -51,14 +54,15 @@ class TaskFeed(directory: File, computerId: String) {
     }
     fun remote(data: Map<String, String>, botId: String): TaskWatch? = synchronized(lock) {
         val watch = all().firstOrNull { it.botId == botId && it.taskId == data["taskId"] && !it.finished } ?: return@synchronized null
-        val status = data["status"]?.takeIf { it in setOf("working", "needsInput", "idle", "error") } ?: return@synchronized null
+        // The Live Activity wire keeps the words hosts before 2.57.0 send (`needsInput`, `error`).
+        val status = data["status"]?.let(::botStatus)?.takeIf { it in LIVE + ENDED } ?: return@synchronized null
         val timestamp = data["timestamp"]?.toLongOrNull() ?: return@synchronized null
         val stale = data["staleDate"]?.toLongOrNull() ?: return@synchronized null
         val now = System.currentTimeMillis() / 1000
         if (timestamp < 0 || timestamp > now + 60 || stale < timestamp || stale > timestamp + 3600 || stale <= now ||
             timestamp < watch.timestamp || watch.finished && timestamp <= watch.timestamp) return@synchronized null
         val event = data["event"] ?: return@synchronized null
-        if (event !in setOf("update", "end") || (event == "end") != (status in setOf("idle", "error"))) return@synchronized null
+        if (event !in setOf("update", "end") || (event == "end") != (status in ENDED)) return@synchronized null
         // A push carries the status only: the line it had may no longer be true.
         val updated = watch.copy(status = status, finished = event == "end", activity = "", seenRunning = true, timestamp = timestamp, deadline = stale * 1000)
         save(all().map { if (it.botId == botId) updated else it })

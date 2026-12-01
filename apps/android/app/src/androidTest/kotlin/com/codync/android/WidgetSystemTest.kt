@@ -54,7 +54,7 @@ class WidgetSystemTest {
             val owner = WidgetStore.activate(context, local.contextId)
             val usage = UsageReport(listOf(UsageProvider("claude", "Claude", listOf(UsageWindow("session", "Session", 97.0))),
                 UsageProvider("codex", "Codex", listOf(UsageWindow("daily", "Daily", 24.0)))))
-            WidgetStore.publish(context, owner, listOf(WidgetComputer(computer, (1..6).map { Bot("sample-$it", "Widget bot $it", status = if (it == 1) "needsInput" else "working") }, true)),
+            WidgetStore.publish(context, owner, listOf(WidgetComputer(computer, (1..6).map { Bot("sample-$it", "Widget bot $it", status = if (it == 1) "needsYou" else "working") }, true)),
                 computer, usage, true)
             instrumentation.runOnMainSync {
                 container = FrameLayout(compose.activity).apply { setPadding(16, 16, 16, 16) }

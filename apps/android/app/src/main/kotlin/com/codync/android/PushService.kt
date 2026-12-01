@@ -278,8 +278,8 @@ internal object NotificationDisplay {
      */
     fun task(context: Context, scope: String, computer: String, watch: TaskWatch) {
         channels(context)
-        val text = when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsInput" -> watch.activity.ifEmpty { "Needs approval" }
-            "error" -> "Could not finish"; else -> "Done" }
+        val text = when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsYou" -> watch.activity.ifEmpty { "Needs approval" }
+            "failed" -> "Could not finish"; else -> "Done" }
         val tag = "$scope/$computer/${watch.botId}"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 36) {
@@ -297,11 +297,11 @@ internal object NotificationDisplay {
     /** The Live update: four segments filling with the task's phase, in its color; the chip counts up. */
     @androidx.annotation.RequiresApi(36)
     private fun liveUpdate(context: Context, scope: String, computer: String, watch: TaskWatch, text: String): Notification {
-        val needs = watch.status == "needsInput"
+        val needs = watch.status == "needsYou"
         // The phase's color, as the iOS Live Activity tints it: ink while working, amber, red, green.
-        val tint = when (watch.status) { "needsInput" -> 0xFFE0A030.toInt(); "error" -> 0xFFD0453A.toInt(); "idle" -> 0xFF3E9B45.toInt()
+        val tint = when (watch.status) { "needsYou" -> 0xFFE0A030.toInt(); "failed" -> 0xFFD0453A.toInt(); "idle" -> 0xFF3E9B45.toInt()
             else -> 0xFF5F6368.toInt() }
-        val filled = when (watch.status) { "working" -> 2; "needsInput" -> 3; else -> 4 }
+        val filled = when (watch.status) { "working" -> 2; "needsYou" -> 3; else -> 4 }
         // Styled by progress: segments past the point fade on their own, in every theme.
         val style = Notification.ProgressStyle().setStyledByProgress(true)
             .setProgressSegments(List(4) { Notification.ProgressStyle.Segment(25).setColor(tint) })
@@ -317,7 +317,7 @@ internal object NotificationDisplay {
             .apply { if (needs) addAction(Notification.Action.Builder(null, "Review", open).build()) }
         // Promotion (the Lock Screen Live update and the status bar chip) arrived in Android 16 QPR1.
         if (LiveUpdates.supported) notification.setRequestPromotedOngoing(!watch.finished)
-            .setShortCriticalText(when (watch.status) { "needsInput" -> "Needs you"; "error" -> "Failed"; "idle" -> "Done"; else -> null })
+            .setShortCriticalText(when (watch.status) { "needsYou" -> "Needs you"; "failed" -> "Failed"; "idle" -> "Done"; else -> null })
         return notification.build()
     }
 

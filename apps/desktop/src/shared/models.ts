@@ -8,7 +8,11 @@ import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, t
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
 
-export type BotStatus = 'idle' | 'working' | 'needsInput' | 'error'
+export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
+
+/** A bot's status in today's words: a host before 2.57.0 says `needsInput` and `error`. */
+export const botStatus = (raw: unknown): string =>
+  raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
@@ -199,7 +203,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     autoName: raw.autoName ?? false,
     createdAt,
     rev: raw.rev ?? 0,
-    status: raw.status ?? 'idle',
+    status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
     workingChat: raw.workingChat ?? null,
@@ -267,8 +271,8 @@ export interface Resting {
 }
 
 export const isGroup = (b: Bot) => b.kind === 'group'
-export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsInput'
-export const needsInput = (b: Bot) => b.status === 'needsInput'
+export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsYou'
+export const needsYou = (b: Bot) => b.status === 'needsYou'
 /** Working right now in this chat (its own, or a group it's in). */
 export const isWorkingIn = (b: Bot, chat: string) => isWorking(b) && (b.workingChat ?? b.id) === chat
 /** Where the bot works, as a list shows it: its default project's name, else its own folder, or (an older host) its

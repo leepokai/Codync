@@ -61,6 +61,25 @@ private func hosts(_ items: [RosterItem]) -> (ComputerID) -> [String] {
     #expect(MergedRoster.dropping(items[2].ref, in: [items[2].ref], list: items) == nil)
 }
 
+/// Group by status (desktop `keepPlaces`): a drag moves a bot only among its status group's places in the user's
+/// order, so the groups never reach the order kept.
+@Test func groupedByStatusADragStaysInItsGroupAndKeepsTheUsersOrder() throws {
+    func bot(_ id: String, _ status: String = "idle") throws -> RosterItem {
+        let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"\#(id)","status":"\#(status)"}"#.utf8))
+        return RosterItem(ref: BotReference(accountId: nil, computerId: "A", botId: id), bot: bot, computer: Computer(id: "A", name: "A", signKey: "test"))
+    }
+    // The user's order i1 w i2 n, shown as n | w | i1 i2; i2 dragged above i1.
+    let manual = try [bot("i1"), bot("w", "working"), bot("i2"), bot("n", "needsYou")]
+    let shown = [manual[3], manual[1], manual[2], manual[0]].map(\.ref)
+    let dropped = try #require(MergedRoster.dropping(manual[2].ref, in: shown, list: manual, byStatus: true))
+    #expect(keys(dropped) == ["A/i2", "A/w", "A/i1", "A/n"])
+    // Off, the statuses shown would become the order.
+    #expect(try keys(#require(MergedRoster.dropping(manual[2].ref, in: shown, list: manual))) == ["A/n", "A/w", "A/i2", "A/i1"])
+    // VoiceOver's Move up passes only its own group's bots.
+    #expect(try keys(#require(MergedRoster.moving(manual[2].ref, by: -1, in: manual, byStatus: true))) == ["A/i2", "A/w", "A/i1", "A/n"])
+    #expect(MergedRoster.moving(manual[1].ref, by: -1, in: manual, byStatus: true) == nil)
+}
+
 /// Each host sorts its pinned bots first: a drop that left the pins' slots among the rest's would spring back.
 @Test func pinnedBotsOfEveryComputerStayOnTopAndADropBelowThemHolds() throws {
     let items = try [item("A", "a1", pinned: true), item("A", "a2"), item("B", "b1", pinned: true), item("B", "b2")]

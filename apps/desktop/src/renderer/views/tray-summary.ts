@@ -51,7 +51,7 @@ function avatarIcon(bot: Bot) {
   const bitmap = iconBitmap(bot.customIcon)?.image
   // The dot follows how the bot stands outside its chat (a task waiting on the user shows it too), else its chat's
   // notification dot: amber, or the ink while unread. Never a count.
-  const asks = outsideStatus(bot) === 'needsInput' || bot.dot === 'needsYou'
+  const asks = outsideStatus(bot) === 'needsYou' || bot.dot === 'needsYou'
   const unread = bot.dot === 'unread'
   const key = `bot|${asks}|${bot.customIcon?.dataUrl ?? ""}|${bot.customIcon?.tinted}|${bitmap?.complete}|${bot.id}|${bot.avatarShape}|${bot.avatarColor}|${bot.status}|${unread}`
   return canvasImage(key, 20, 20, (ctx) => {

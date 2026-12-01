@@ -2418,7 +2418,7 @@
   "Close {name}": "{name}を閉じる",
   "Open a view": "ビューを開く",
   "Group by computer": "コンピュータごとにまとめる",
-  "Sort by status": "状態順に並べる",
+  "Group by status": "状態ごとにまとめる",
   "Maximize panel": "パネルを最大化",
   "Split panel": "パネルを分割",
   "Browser": "ブラウザ",

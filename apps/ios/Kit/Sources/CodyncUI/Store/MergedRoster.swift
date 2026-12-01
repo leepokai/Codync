@@ -90,10 +90,12 @@ public enum MergedRoster {
     /// The list after a drop of `moved` where `order` (the bots on screen, top first) puts it among the
     /// bots it moves with (`isRosterPeer`, whichever computer they're on); every other bot keeps its place.
     /// Dropped among others (another section, the pinned bots), it goes first or last of its own. Nil
-    /// unless `order` holds all of them (search, a folded section).
-    public static func dropping(_ moved: BotReference, in order: [BotReference], list: [RosterItem]) -> [RosterItem]? {
+    /// unless `order` holds all of them (search, a folded section). `byStatus` (Group by status): only its
+    /// status group's bots move, among their own places in `list`, so the groups never reach the order kept.
+    public static func dropping(_ moved: BotReference, in order: [BotReference], list: [RosterItem],
+                                byStatus: Bool = false) -> [RosterItem]? {
         guard let bot = list.first(where: { $0.ref == moved })?.bot else { return nil }
-        let isPeer = { (item: RosterItem) in item.bot.isRosterPeer(of: bot) }
+        let isPeer = { (item: RosterItem) in item.bot.isRosterPeer(of: bot, byStatus: byStatus) }
         let peers = Dictionary(list.filter(isPeer).map { ($0.ref, $0) }) { first, _ in first }
         let placed = order.compactMap { peers[$0] }
         guard placed.count == peers.count, Set(placed.map(\.ref)).count == peers.count else { return nil }
@@ -102,12 +104,12 @@ public enum MergedRoster {
     }
 
     /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver's Move up / Move down).
-    public static func moving(_ moved: BotReference, by offset: Int, in list: [RosterItem]) -> [RosterItem]? {
+    public static func moving(_ moved: BotReference, by offset: Int, in list: [RosterItem], byStatus: Bool = false) -> [RosterItem]? {
         guard let bot = list.first(where: { $0.ref == moved })?.bot else { return nil }
-        var peers = list.filter { $0.bot.isRosterPeer(of: bot) }.map(\.ref)
+        var peers = list.filter { $0.bot.isRosterPeer(of: bot, byStatus: byStatus) }.map(\.ref)
         guard let i = peers.firstIndex(of: moved), peers.indices.contains(i + offset) else { return nil }
         peers.swapAt(i, i + offset)
-        return dropping(moved, in: peers, list: list)
+        return dropping(moved, in: peers, list: list, byStatus: byStatus)
     }
 }
 

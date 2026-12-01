@@ -2418,7 +2418,7 @@
   "Close {name}": "Закрыть {name}",
   "Open a view": "Открыть вид",
   "Group by computer": "Группировать по компьютерам",
-  "Sort by status": "Сортировать по статусу",
+  "Group by status": "Группировать по статусу",
   "Maximize panel": "Развернуть панель",
   "Split panel": "Разделить панель",
   "Browser": "Браузер",

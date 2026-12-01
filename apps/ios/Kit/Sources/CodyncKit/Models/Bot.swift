@@ -87,7 +87,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
 
     // Runtime, filled in by the host.
     public var rev: Int64
-    /// idle | working | needsInput | error
+    /// idle | working | needsYou | failed (`Bot.status(wire:)`)
     public var status: String
     public var activity: String
     public var startedAt: Int64?
@@ -151,12 +151,22 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var isGroup: Bool { kind == "group" }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
-    public var isWorking: Bool { status == "working" || status == "needsInput" }
+    public var isWorking: Bool { status == "working" || status == "needsYou" }
     /// Working right now in this chat (not in a group it's in, or the reverse).
     public func isWorking(in chat: String) -> Bool {
         isWorking && (workingChat ?? id) == chat
     }
-    public var needsInput: Bool { status == "needsInput" }
+    public var needsYou: Bool { status == "needsYou" }
+
+    /// A bot's status (its chat's, or `outside`'s) in today's words: a host before 2.57.0 says `needsInput` and
+    /// `error`. The Live Activity's `ContentState` keeps the old words (`init(outside:)`).
+    public static func status(wire: String) -> String {
+        switch wire {
+        case "needsInput": "needsYou"
+        case "error": "failed"
+        default: wire
+        }
+    }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
@@ -224,7 +234,7 @@ extension Bot {
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 0
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)

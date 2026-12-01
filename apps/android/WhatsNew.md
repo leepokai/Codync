@@ -7,38 +7,61 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.1
+## 2.56.2
 ### zh-Hant
-- Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。
-- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
-- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
-- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
-- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
-- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
-- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
+- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
+- Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
+- 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
+- bot 設定新增「接近用量上限時放慢」，預設關閉；讀不到或已重置不再誤卡。
+- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
+- Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
+- 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 - 很長的訊息現在顯示成簡短的佔位提示，不再整則載入，因此大型對話不會用盡 App 的記憶體；點一下就能開啟這則訊息的前段內容，完整內容仍保留在裝置上。
 ### en-US
-- Threads gain a context ring, Try again, and Rename in the … menu.
-- Usage-limit waits show why, with Start anyway and a settings link.
-- Under Threads at once, slowdown runs one thread near a usage limit. Default off.
-- Unreadable or reset limits no longer stall work.
-- Effort slider has a visible track and haptics at each level.
-- Fixed an artifact crash on Android 12 and older.
-- Mac/Linux updates say bots and threads keep running.
+- Chats link .mcp.json and CLAUDE.md live again.
+- Bot threads hide status; show them in the Threads filter.
+- Threads: usage ring, Try again, Rename.
+- Limit waits say why, with Start anyway. Unreadable/reset limits do not block.
+- Slow down near a limit stays off.
+- Effort slider: visible track, haptic ticks.
+- Android ≤12 artifact fix; Mac/Linux updates keep bots running.
+- Smaller tab dots, dot orb loader, cross-computer bot drag.
 - Tap a very long message’s placeholder to read its start.
+
+## 2.56.0
+### zh-Hant
+- ΘÇÜτƒÑµö╣µêÉσ░Åσ£ôΘ╗₧∩╝ÜτÖ╜Φë▓µÿ»µû░σ¢₧Φªå∩╝îτÉÑτÅÇΦë▓τ¡ëΣ╜áσ¢₧µçë∩╝îτÅèτæÜτ┤àµÿ» thread σñ▒µòù∩╝¢σÅ¬µ£ëΣ╜áΘûïτÜä thread µ£âΘÇÜτƒÑπÇé
+- Thread σÅ»Σ╕¡ΘÇöµÅ¢ agent µêûτÖ╗σàÑ∩╝¢τäí bot τÜäµû░ thread µ▓┐τö¿Σ╕èµ¼íτÜäΘü╕µôçπÇé
+- Thread σÅ│Σ╕èΦºÆ∩╝ÜΣ╕èΣ╕ïµûçσ£ôτÆ░πÇüπÇîσåìΦ⌐ªΣ╕Çµ¼íπÇìσÆîσÉ½πÇîΘçìµû░σæ╜σÉìπÇìτÜäπÇîΓÇªπÇìΘü╕σû«πÇé
+- µÄÑΦ┐æ agent τö¿ΘçÅΣ╕èΘÖÉΦÇîτ¡ëσ╛àτÜäσ╖ÑΣ╜£µ£âσ»½σç║σÄƒσ¢á∩╝îΣ╕ªµ£ëπÇîΣ╗ìτä╢ΘûïσºïπÇìπÇé
+- bot Φ¿¡σ«Üµû░σó₧πÇîµÄÑΦ┐æτö¿ΘçÅΣ╕èΘÖÉµÖéµö╛µàóπÇì∩╝îσÅ»Θù£ΘûëπÇé
+- Φ«ÇΣ╕ìσê░τö¿ΘçÅµêûτö¿ΘçÅσ╖▓Θçìτ╜«µÖé∩╝îσ╖ÑΣ╜£Σ╕ìσåìσìíΣ╜ÅπÇé
+- πÇîµÄ¿τÉåσ╝╖σ║ªπÇìµ╗æµí┐Φ╗îΘüôτ£ïσ╛ùΦªïΣ║å∩╝îµ»Åτ┤Üµ£ëΦº╕µäƒσ¢₧ΘÑïπÇé
+- Android 12 Σ╗ÑΣ╕ïµëôΘûï artifact Σ╕ìσåìΘûâΘÇÇπÇé
+### en-US
+- One dot, no numbers: white new, amber waits on you, coral failed; only your threads notify.
+- Switch a thread's agent or login; bot-less threads reuse your last choice.
+- Threads: context ring, Try again, ΓÇª menu with Rename.
+- Tasks waiting near a usage limit say so, with Start anyway.
+- New bot setting: Slow down near usage limit.
+- No more waiting on an unread or reset usage limit.
+- Effort slider: visible track, haptic ticks.
+- Artifacts open on Android 12 and earlier.
 
 ## 2.55.0
 ### zh-Hant
-- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。
-- Thread 的 GitHub PR 依狀態上色顯示，點一下打開。
-- 新 thread 可選資料夾，也能換模型、agent、登入；無 bot 的 thread 沿用上次的 agent 和模型。
-- 背景工作顯示在輸入框上方。
-- 資料夾選擇器有最近資料夾和「取消」；「快速模式」改成開關。
-- 無 bot 的 thread 歸在「No bot」；新訊息不再和輸入框重疊。
-- 擴充套件多了「登入設定」；`/side` 可問忙碌 bot 的進度。
-- 安裝在背景繼續，失敗可重試；Routine 設定更簡單；「同時幾個 thread」可設「不限」。
-- MCP 開始的 thread 標示來源 App，手機可撤銷 MCP App。
-- 「網路」頁列出雲端助理、它的信與存取規則。
+- ΘÇÜτƒÑµö╣µêÉσ░Åσ£ôΘ╗₧∩╝ÜτÖ╜Φë▓µÿ»µû░σ¢₧Φªå∩╝îτÉÑτÅÇΦë▓τ¡ëΣ╜áσ¢₧µçë∩╝îτÅèτæÜτ┤àµÿ»Σ╜áΘûïτÜä thread σñ▒µòù∩╝¢σÅ¬µ£ëΣ╜áΘûïτÜä thread µ£âΘÇÜτƒÑπÇé
+- Thread τÜä GitHub PR Σ╛¥τïÇµàïΣ╕èΦë▓Θí»τñ║∩╝îΘ╗₧Σ╕ÇΣ╕ïµëôΘûïπÇé
+- µû░ thread σÅ»Θü╕Φ│çµûÖσñ╛∩╝îΣ╣ƒΦâ╜µÅ¢µ¿íσ₧ïπÇüagentπÇüτÖ╗σàÑ∩╝¢τäí bot τÜä thread µ▓┐τö¿Σ╕èµ¼íτÜä agent σÆîµ¿íσ₧ïπÇé
+- ΦâîµÖ»σ╖ÑΣ╜£Θí»τñ║σ£¿Φ╝╕σàÑµíåΣ╕èµû╣πÇé
+- Φ│çµûÖσñ╛Θü╕µôçσÖ¿µ£ëµ£ÇΦ┐æΦ│çµûÖσñ╛σÆîπÇîσÅûµ╢êπÇì∩╝¢πÇîσ┐½ΘÇƒµ¿íσ╝ÅπÇìµö╣µêÉΘûïΘù£πÇé
+- τäí bot τÜä thread µ¡╕σ£¿πÇîNo botπÇì∩╝¢µû░Φ¿èµü»Σ╕ìσåìσÆîΦ╝╕σàÑµíåΘçìτûèπÇé
+- µô┤σààσÑùΣ╗╢σñÜΣ║åπÇîτÖ╗σàÑΦ¿¡σ«ÜπÇì∩╝¢`/side` σÅ»σòÅσ┐Öτóî bot τÜäΘÇ▓σ║ªπÇé
+- σ«ëΦú¥σ£¿ΦâîµÖ»τ╣╝τ║î∩╝îσñ▒µòùσÅ»ΘçìΦ⌐ª∩╝¢Routine Φ¿¡σ«Üµ¢┤τ░íσû«∩╝¢πÇîσÉîµÖéσ╣╛σÇï threadπÇìσÅ»Φ¿¡πÇîΣ╕ìΘÖÉπÇìπÇé
+- MCP ΘûïσºïτÜä thread µ¿Öτñ║Σ╛åµ║É App∩╝îµëïµ⌐ƒσÅ»µÆñΘè╖ MCP AppπÇé
+- πÇîτ╢▓Φ╖»πÇìΘáüσêùσç║Θ¢▓τ½»σè⌐τÉåπÇüσ«âτÜäΣ┐íΦêçσ¡ÿσÅûΦªÅσëçπÇé
 
 ### en-US
 - Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.

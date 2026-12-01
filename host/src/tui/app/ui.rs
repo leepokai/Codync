@@ -216,6 +216,9 @@ pub enum Field {
     ThreadFallbacks,
     /// The folders its threads work in, the first its default; only on a host with projects (`hello.projects`).
     Projects,
+    /// Whether the chat uses its default project's agent config, and how each file reaches it; only for a bot whose
+    /// `projectSettings` isn't null. Answers at once (`setProjectSettings`), not on save.
+    ProjectSettings,
     /// The picked git project's shared folders; only on a host that fills worktrees (`hello.worktreeFill`).
     SharedFolders,
     /// When a thread gets a worktree; only on a host with projects, for a bot with a project in a git repository.
@@ -241,7 +244,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 30] = [
+pub const FIELDS: [Field; 31] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -256,6 +259,7 @@ pub const FIELDS: [Field; 30] = [
     Field::ThreadFallbacks,
     Field::Compaction,
     Field::Projects,
+    Field::ProjectSettings,
     Field::SharedFolders,
     Field::WorktreeMode,
     Field::Folder,

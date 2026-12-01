@@ -133,8 +133,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): the ring in the thread's
-    /// header. The host sends only a reading with a window.
+    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): shown in its Usage sheet,
+    /// under the plan. The host sends only a reading with a window.
     public struct Context: Codable, Hashable, Sendable {
         /// Tokens in the context, and the window's size.
         public var used: Int64
@@ -147,12 +147,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         /// The share of the window in use, 0 to 100.
         public var percent: Int { Int(min(100, max(0, used * 100 / max(size, 1)))) }
-
-        /// Close enough to the window's end that the ring turns amber.
-        public var isNearFull: Bool { percent >= Self.nearFull }
-
-        /// Where the ring turns amber.
-        public static let nearFull = 80
 
         /// `176k of 200k tokens`.
         public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
@@ -212,6 +206,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// How full its thread's conversation is; nil until its agent says (and for an agent that never does), and from an
     /// older host.
     public var context: Context?
+    /// How much of its plan the account its thread runs on has used: its header's ring. Nil without a reading of that
+    /// plan, and from an older host.
+    public var plan: PlanRing?
     /// Who started it; nil from a host before dots, where no thread notifies.
     public var origin: ThreadOrigin?
     /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
@@ -295,6 +292,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
         context = (try? c.decodeIfPresent(Context.self, forKey: .context)).flatMap { $0 }.flatMap { $0.size > 0 ? $0 : nil }
+        // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
+        plan = (try? c.decodeIfPresent(PlanRing.self, forKey: .plan)).flatMap { $0 }
         origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
     }

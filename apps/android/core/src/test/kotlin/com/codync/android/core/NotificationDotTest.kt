@@ -18,14 +18,33 @@ class NotificationDotTest {
         assertEquals(listOf(NotificationDot.Unread, NotificationDot.Failed), NotificationDot.entries.filter { it.clearsOnOpen })
     }
 
-    @Test fun aFoldedHeadingShowsItsDotElseWhatFailedElseWhatWorks() {
-        fun mark(vararg work: WorkTask) = ThreadGroup("g", ThreadGroupKind.Bot, "Builder", work.map { ThreadRow(Unit, it) }).foldedMark
-        assertEquals(ThreadMark.Dot(NotificationDot.Unread), mark(task(WorkStatus.Done, dot = NotificationDot.Unread), task(WorkStatus.Failed, ThreadOrigin.Bot)))
-        assertEquals(ThreadMark.Status(WorkStatus.Failed), mark(task(WorkStatus.Done), task(WorkStatus.Failed, ThreadOrigin.Bot), task(WorkStatus.Working, ThreadOrigin.Bot)))
-        // A failure already seen stays dimmed on the heading, as on its row.
-        assertEquals(ThreadMark.SeenFailure(WorkStatus.Failed), mark(task(WorkStatus.Failed), task(WorkStatus.Working, ThreadOrigin.Bot)))
-        assertEquals(ThreadMark.Status(WorkStatus.Working), mark(task(WorkStatus.Done, ThreadOrigin.Bot), task(WorkStatus.Working, ThreadOrigin.Bot)))
-        assertNull(mark(task(WorkStatus.Done, ThreadOrigin.Bot)))
+    private fun heading(vararg work: WorkTask, botStatus: Boolean = false) =
+        ThreadGroup("g", ThreadGroupKind.Bot, "Builder", work.map { ThreadRow(Unit, it, it.statusShown(botStatus)) }).folded?.mark
+
+    @Test fun aFoldedHeadingTakesNothingFromABotsThreadsByDefault() {
+        assertEquals(ThreadMark.Dot(NotificationDot.Unread), heading(task(WorkStatus.Done, dot = NotificationDot.Unread), task(WorkStatus.Failed, ThreadOrigin.Bot)))
+        // The bug: a group with only a bot's failed run kept a coral dot nobody could clear.
+        assertNull(heading(task(WorkStatus.Done), task(WorkStatus.Failed, ThreadOrigin.Bot), task(WorkStatus.Working, ThreadOrigin.Bot)))
+        assertNull("a failure already seen isn't news", heading(task(WorkStatus.Failed), task(WorkStatus.Working, ThreadOrigin.Bot)))
+        assertEquals(ThreadMark.Status(WorkStatus.Working), heading(task(WorkStatus.NeedsYou, ThreadOrigin.Bot), task(WorkStatus.Working)))
+        assertNull(heading(task(WorkStatus.Done, ThreadOrigin.Bot)))
+    }
+
+    @Test fun withTheSwitchOnAFoldedHeadingTakesTheHighestStatusOfABotsThreads() {
+        assertEquals(ThreadMark.Status(WorkStatus.Working), heading(task(WorkStatus.Done), task(WorkStatus.Working, ThreadOrigin.Bot), botStatus = true))
+        assertEquals(ThreadMark.Status(WorkStatus.Failed),
+            heading(task(WorkStatus.Working, ThreadOrigin.Bot), task(WorkStatus.Stopped, ThreadOrigin.Bot), botStatus = true))
+        assertEquals(ThreadMark.Dot(NotificationDot.Unread),
+            heading(task(WorkStatus.Failed, ThreadOrigin.Bot), task(WorkStatus.Done, dot = NotificationDot.Unread), botStatus = true))
+    }
+
+    @Test fun aBotStartedThreadWaitingOnTheUserIsUnderNeedsYouOnlyWithTheSwitchOn() {
+        val roster = listOf(Bot("b", name = "Builder", work = listOf(task(WorkStatus.NeedsYou, ThreadOrigin.Bot))))
+        val off = threadSections(roster, { it }, { it.id }, { "Mac" }, ThreadGrouping.None)
+        assertEquals(emptyList<Any>(), off.needsYou)
+        assertEquals(listOf<ThreadMark?>(null), off.recent.map { it.mark })
+        val on = threadSections(roster, { it }, { it.id }, { "Mac" }, ThreadGrouping.None, botStatus = { true })
+        assertEquals(listOf<ThreadMark?>(ThreadMark.Status(WorkStatus.NeedsYou)), on.needsYou.map { it.mark })
     }
 
     @Test fun aBotsChatDotIsTheHostsElseWorkedOutForAnOlderHost() {
@@ -62,20 +81,25 @@ class NotificationDotTest {
     @Test fun anOlderHostsThreadsHaveNoDots() {
         val older = bot("""{"id":"b","work":[{"id":"t","status":"failed","thread":"thread-1","dot":"failed"}]}""").work[0]
         assertNull(older.dot)
-        assertEquals(ThreadMark.Status(WorkStatus.Failed), older.threadMark)
+        assertEquals(ThreadMark.Status(WorkStatus.Failed), older.threadMark(botStatus = false))
     }
 
     @Test fun aThreadRowHasOneMarkAtItsEnd() {
         // The user's: the dot while unseen, the coral mark dimmed once a failure is seen, nothing once done is seen.
-        assertEquals(ThreadMark.Dot(NotificationDot.Unread), task(WorkStatus.Done, dot = NotificationDot.Unread).threadMark)
-        assertEquals(ThreadMark.Dot(NotificationDot.NeedsYou), task(WorkStatus.NeedsYou, dot = NotificationDot.NeedsYou).threadMark)
-        assertEquals(ThreadMark.SeenFailure(WorkStatus.Stopped), task(WorkStatus.Stopped).threadMark)
-        assertNull(task(WorkStatus.Done).threadMark)
+        assertEquals(ThreadMark.Dot(NotificationDot.Unread), task(WorkStatus.Done, dot = NotificationDot.Unread).threadMark(botStatus = false))
+        assertEquals(ThreadMark.Dot(NotificationDot.NeedsYou), task(WorkStatus.NeedsYou, dot = NotificationDot.NeedsYou).threadMark(botStatus = false))
+        assertEquals(ThreadMark.SeenFailure(WorkStatus.Stopped), task(WorkStatus.Stopped).threadMark(botStatus = false))
+        assertNull(task(WorkStatus.Done).threadMark(botStatus = false))
         // Working keeps its spinner, even with something unread.
-        assertEquals(ThreadMark.Status(WorkStatus.Working), task(WorkStatus.Working, dot = NotificationDot.Unread).threadMark)
-        // A bot's: its plain mark, never dimmed.
-        assertEquals(ThreadMark.Status(WorkStatus.Failed), task(WorkStatus.Failed, ThreadOrigin.Bot).threadMark)
-        assertNull(task(WorkStatus.Done, ThreadOrigin.Bot).threadMark)
+        assertEquals(ThreadMark.Status(WorkStatus.Working), task(WorkStatus.Working, dot = NotificationDot.Unread).threadMark(botStatus = false))
+        // A bot's, by default: no mark at all.
+        for (status in listOf(WorkStatus.Failed, WorkStatus.Stopped, WorkStatus.Done, WorkStatus.NeedsYou, WorkStatus.Working, WorkStatus.Waiting)) {
+            assertNull(status.name, task(status, ThreadOrigin.Bot).threadMark(botStatus = false))
+        }
+        // With the switch on: its plain mark, never dimmed, and still never a dot.
+        assertEquals(ThreadMark.Status(WorkStatus.Failed), task(WorkStatus.Failed, ThreadOrigin.Bot).threadMark(botStatus = true))
+        assertEquals(ThreadMark.Status(WorkStatus.Working), task(WorkStatus.Working, ThreadOrigin.Bot).threadMark(botStatus = true))
+        assertNull(task(WorkStatus.Done, ThreadOrigin.Bot).threadMark(botStatus = true))
         assertEquals("mark-failed-seen", ThreadMark.SeenFailure(WorkStatus.Failed).accessibilityId)
         assertEquals("mark-failed", ThreadMark.Status(WorkStatus.Stopped).accessibilityId)
         assertEquals("mark-needsYou", ThreadMark.Status(WorkStatus.NeedsYou).accessibilityId)

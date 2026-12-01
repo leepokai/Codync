@@ -133,6 +133,8 @@ enum Sub {
     Network(network_cli::NetworkArgs),
     /// Import bots from another app's export file (`--skill` prints the skill that writes one in Grok Bot).
     Import(import_cli::ImportArgs),
+    /// Write this computer's bots and group chats to a file another computer's import reads.
+    Export(import_cli::ExportArgs),
     /// Install and start the host as a background service (launchd / systemd --user).
     Install {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -320,6 +322,20 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
+    Project {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        /// The server's command and its arguments.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// A remote connector, with its sign-in handled by the host.
     Remote {
         #[arg(long)]
@@ -390,6 +406,7 @@ async fn main() -> Result<()> {
         Sub::Info { port, json } => info(port, json).await,
         Sub::Send(args) => send_cli::run(args).await,
         Sub::Import(args) => import_cli::run(args).await,
+        Sub::Export(args) => import_cli::export(args).await,
         Sub::Devices { port, action } => match action.unwrap_or(DevicesAction::List) {
             DevicesAction::List => {
                 let v = local_call(port, "devices", json!({})).await?;
@@ -532,6 +549,10 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
+        }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
     }

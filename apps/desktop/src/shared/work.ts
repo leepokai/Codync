@@ -6,7 +6,7 @@ import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
-import type { Bot, Entry } from './models'
+import { usedText, windowTitle, type Bot, type Entry } from './models.ts'
 import { isTold } from './threads.ts'
 
 /** The six words for work, the same on the wire and in every client. */
@@ -94,6 +94,9 @@ export interface WorkTask {
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
    * does), and from an older host. */
   context?: WorkContext
+  /** How much of its plan the account its thread runs on has used: its header's ring. Undefined without a reading of
+   * that plan, and from an older host. */
+  plan?: PlanRing
   /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
    * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
   origin: 'user' | 'bot'
@@ -107,8 +110,36 @@ export interface WorkContext {
   size: number
 }
 
-/** Where a thread's context ring turns amber (iOS `WorkTask.Context.nearFull`, Android `WorkContext.NEAR_FULL`). */
-export const CONTEXT_NEAR_FULL = 80
+/** How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`, iOS
+ * and Android `PlanRing`). The host picks the window (`usage::ring`): the week, unless another window that holds the
+ * thread back is past the usage guard's 75% and fuller, which is what stops the thread first. */
+export interface PlanRing {
+  /** The window's id (`seven_day`, `five_hour`…) and its name as the Usage page shows it ("Weekly"). */
+  id: string
+  label: string
+  /** Whole percent used, 0 to 100. */
+  percent: number
+  /** Ink while there is room, amber past the guard's headroom, coral used up. */
+  level: 'low' | 'near' | 'exhausted'
+  resetsAt?: number
+  /** The agent's checks fail since this reading: the Usage page's "Out of date". */
+  outOfDate: boolean
+}
+
+/** `Weekly · 42% used`, the window named as the Usage page names it (`Session` for the 5-hour one). */
+export function planLine(plan: PlanRing, tr: Translate): string {
+  return `${tr(windowTitle(plan))} · ${usedText(plan.percent, tr)}`
+}
+
+/** A work row's `plan`, spread into the task: left out when it doesn't read (a level a newer host adds). */
+function planOf(raw: unknown): { plan?: PlanRing } {
+  if (!raw || typeof raw !== 'object') return {}
+  const { id, label, percent, level, resetsAt, outOfDate } = raw as Record<string, unknown>
+  if (typeof id !== 'string' || typeof label !== 'string' || typeof percent !== 'number') return {}
+  if (level !== 'low' && level !== 'near' && level !== 'exhausted') return {}
+  const plan: PlanRing = { id, label, percent: Math.min(100, Math.max(0, Math.floor(percent))), level, outOfDate: outOfDate === true }
+  return { plan: typeof resetsAt === 'number' ? { ...plan, resetsAt } : plan }
+}
 
 /** The share of the window in use, 0 to 100. */
 export function contextPercent(context: WorkContext): number {
@@ -186,7 +217,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -223,6 +254,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...(t.model && typeof t.model === 'object' ? { model: normalizeModel(t.model) } : {}),
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
           ...contextOf(t.context),
+          ...planOf(t.plan),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]
@@ -297,6 +329,9 @@ export const isOpen = (task: WorkTask) => isLive(task) || task.status === 'waiti
 export interface ThreadRowOf<T> {
   of: T
   task: WorkTask
+  /** Whether its status shows (`threadMark`): a thread the user started, or one a bot started while its computer has
+   * *Show bot threads' status* on. */
+  shown: boolean
 }
 
 /** The one Threads group of every thread that works in a folder Codync made for it (`ownFolder`): titled "Own folder",
@@ -323,7 +358,7 @@ export interface ThreadGroup<T> {
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
  * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
-export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
+export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
@@ -331,11 +366,15 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
   const time = sort.active ? lastActive : (t: WorkTask) => t.createdAt
+  // A status that doesn't show doesn't sort either: such a row ranks as ended.
+  const rank = (r: ThreadRowOf<T>) => (r.shown ? threadRank(r.task.status) : threadRank('done'))
   const newest = (a: ThreadRowOf<T>, b: ThreadRowOf<T>) =>
-    (sort.status ? threadRank(a.task.status) - threadRank(b.task.status) : 0) || time(b.task) - time(a.task)
-  const rows = roster.flatMap((of) => of.bot.work.map((task) => ({ of, task })))
-  const needsYou = rows.filter((r) => r.task.status === 'needsYou').sort(newest)
-  const rest = rows.filter((r) => r.task.status !== 'needsYou').sort(newest)
+    (sort.status ? rank(a) - rank(b) : 0) || time(b.task) - time(a.task)
+  const rows = roster.flatMap((of) => of.bot.work.map((task) => ({ of, task, shown: task.origin === 'user' || botStatus(of) })))
+  // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
+  const asks = (r: ThreadRowOf<T>) => r.task.status === 'needsYou' && r.shown
+  const needsYou = rows.filter(asks).sort(newest)
+  const rest = rows.filter((r) => !asks(r)).sort(newest)
   const groups = new Map<string, ThreadGroup<T>>()
   const recent: ThreadRowOf<T>[] = []
   for (const row of rest) {

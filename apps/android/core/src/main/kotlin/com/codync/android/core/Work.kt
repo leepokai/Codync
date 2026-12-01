@@ -70,8 +70,8 @@ data class Worktree(val branch: String, val path: String = "")
 )
 
 /**
- * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): the ring in
- * the thread's header. The host sends only a reading with a window.
+ * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): shown in its
+ * Usage sheet, under the plan. The host sends only a reading with a window.
  */
 @Serializable data class WorkContext(
     /** Tokens in the context. */
@@ -82,16 +82,8 @@ data class Worktree(val branch: String, val path: String = "")
     /** The share of the window in use, 0 to 100. */
     val percent: Int get() = (used * 100 / size.coerceAtLeast(1)).coerceIn(0, 100).toInt()
 
-    /** Close enough to the window's end that the ring turns amber. */
-    val nearFull: Boolean get() = percent >= NEAR_FULL
-
     /** `176k of 200k tokens`. */
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
-
-    companion object {
-        /** Where the ring turns amber. */
-        const val NEAR_FULL = 80
-    }
 }
 
 /** One piece of work in a bot's box (`bot.work`). */
@@ -145,6 +137,9 @@ data class WorkTask(
     val pr: PullRequest? = null,
     /** How full its thread's conversation is; null until its agent says (and for an agent that never does), and from an older host. */
     val context: WorkContext? = null,
+    /** How much of its plan the account its thread runs on has used: its header's ring ([PlanRing]); null without a
+     *  reading of that plan, and from an older host. */
+    val plan: PlanRing? = null,
     /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
     val origin: ThreadOrigin? = null,
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
@@ -281,15 +276,17 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val pr = pullRequest(fields["pr"])
             val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.size > 0 }
+            // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
+            val plan = fields["plan"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(PlanRing.serializer(), JsonObject(it)) }.getOrNull() }
             // One this app doesn't know (a newer host's) reads as none.
             val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val dot = NotificationDot.of((fields["dot"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
                 ?.takeIf { origin == ThreadOrigin.User }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context)
+                    origin = origin, dot = dot, context = context, plan = plan)
         }
     }
 }
@@ -347,7 +344,8 @@ enum class ThreadGrouping { None, Folder, Bot, Computer }
 /** What a Threads group gathers: a folder a thread works in outside its bot's own, a routine's runs, a bot, or a computer. */
 enum class ThreadGroupKind { Folder, Routine, Bot, Computer }
 
-data class ThreadRow<T>(val of: T, val task: WorkTask)
+/** One row of the Threads list; [shown]: whether its status shows ([WorkTask.statusShown]). */
+data class ThreadRow<T>(val of: T, val task: WorkTask, val shown: Boolean)
 
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"
@@ -366,22 +364,24 @@ val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).fi
 /** When a thread last moved: it ended, else it started, else it was added. */
 private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
 
-/** Where a thread stands in a list sorted by status: working, waiting, the rest. */
-private fun threadRank(status: WorkStatus) = when (status) { WorkStatus.Working -> 0; WorkStatus.Waiting -> 1; else -> 2 }
+/** Where a thread stands in a list sorted by status: working, waiting, the rest; a status that doesn't show sorts as ended. */
+private fun <T> threadRank(row: ThreadRow<T>) = if (!row.shown) 2 else when (row.task.status) { WorkStatus.Working -> 0; WorkStatus.Waiting -> 1; else -> 2 }
 
 /**
  * Every task of [roster]'s bots as the Threads list shows it (desktop `threadSections`), newest first (by last activity with
  * [byActivity], else by when it was added; by status first with [byStatus]): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you.
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
-    byStatus: Boolean = false, byActivity: Boolean = false): ThreadSections<T> {
+    byStatus: Boolean = false, byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
     val botKey = { of: T -> if (bot(of).plain) NO_BOT_GROUP else "bot:${keyOf(of)}" }
     val time: (WorkTask) -> Long = if (byActivity) { task -> task.lastActive } else { task -> task.createdAt }
-    val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it.task.status) else 0 }.thenByDescending { time(it.task) }
-    val rows = roster.flatMap { of -> bot(of).work.map { ThreadRow(of, it) } }
-    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou }
+    val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it) else 0 }.thenByDescending { time(it.task) }
+    val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
+    // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
+    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     for (row in rest.sortedWith(order)) {
@@ -413,9 +413,9 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
  * What the Threads list's search finds (desktop `threadItems`): [roster]'s tasks that have a thread whose title or bot's
  * name holds [query] (the box without a bot has no name to match), newest first; all of them for an empty [query].
  */
-fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String): List<ThreadRow<T>> {
+fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus: (T) -> Boolean = { false }): List<ThreadRow<T>> {
     val words = query.trim()
-    return roster.flatMap { of -> bot(of).work.filter { it.thread != null }.map { ThreadRow(of, it) } }
+    return roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.filter { it.thread != null }.map { ThreadRow(of, it, it.statusShown(shows)) } } }
         .filter { (of, task) -> task.title.contains(words, ignoreCase = true) || !bot(of).plain && bot(of).name.contains(words, ignoreCase = true) }
         .sortedByDescending { it.task.createdAt }
 }

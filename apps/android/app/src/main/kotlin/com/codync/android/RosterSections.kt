@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
+import com.codync.android.core.MergedBot
+import com.codync.android.core.mergedRoster
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.highestDot
 import com.codync.android.core.ThreadGrouping
@@ -135,6 +137,26 @@ internal object BotListLayout {
     fun setByComputer(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("botsByComputer", on) }
     fun byStatus(context: Context): Boolean = rosterPrefs(context).getBoolean("botsByStatus", false)
     fun setByStatus(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("botsByStatus", on) }
+}
+
+/**
+ * [shown]'s bots (each computer's in its host's order) as one list in [saved]'s interleaving: the Bots list with Group by
+ * computer off, which the Threads tab follows.
+ */
+internal class MergedList(shown: List<AppState>, saved: List<String>) {
+    val items = mergedRoster(shown.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }, saved)
+    val bots get() = items.map(MergedBot::bot)
+    // The rows hold the bots themselves, so a bot finds its computer by identity (another computer's bot may share its id).
+    private val owners = java.util.IdentityHashMap<Bot, MergedBot>().apply { items.forEach { put(it.bot, it) } }
+
+    fun owner(bot: Bot): MergedBot? = owners[bot]
+}
+
+/** How [account]'s computers' bots interleave with Group by computer off (`MergedBot.key`s, `mergedRoster`; desktop `mergedBotOrder`). */
+internal object MergedBotOrder {
+    private fun key(account: String) = "mergedBotOrder:$account"
+    fun load(context: Context, account: String): List<String> = SectionOrders.load(context, key(account))
+    fun save(context: Context, account: String, keys: List<String>) = SectionOrders.save(context, key(account), keys)
 }
 
 /** How the Threads list lays out on this device and which of its groups are folded (desktop `threadsGroup` and its sorts, same defaults). */

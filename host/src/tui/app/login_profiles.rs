@@ -38,6 +38,9 @@ impl App {
             Field::ThreadWorktrees => f.thread_worktrees.is_some(),
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::Projects => f.projects.is_some(),
+            Field::ProjectSettings => {
+                f.projects.is_some() && self.bots.get(&f.bot_id).is_some_and(|b| b.project_settings.is_some())
+            }
             Field::SharedFolders => self.shared_project(f).is_some(),
             Field::WorktreeMode => {
                 let bot = self.bots.get(&f.bot_id);

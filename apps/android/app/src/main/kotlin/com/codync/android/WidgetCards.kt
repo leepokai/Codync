@@ -39,6 +39,7 @@ import com.codync.android.core.UsageReport
 import com.codync.android.core.UsageWindow
 import com.codync.android.core.WidgetBot
 import com.codync.android.core.usageLimits
+import com.codync.android.core.windowTitle
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -62,12 +63,8 @@ internal val UsageProvider.logoRegistry: String get() = registry ?: if (id in li
 @Composable internal fun UsageProvider.widgetTint(): Color =
     if (id == "codex") (if (LocalDark.current) Color(0xFF70ACDC) else Color(0xFF326FAD)) else tint()
 
-/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label. */
-internal val UsageWindow.title: String get() = when {
-    label == "5-hour" -> "Session"
-    " · " in label -> label.substringAfter(" · ")
-    else -> label
-}
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label ([windowTitle]). */
+internal val UsageWindow.title: String get() = windowTitle(label)
 
 /** "resets 3h 20m" / "resets Sep 26 at 12pm", compact for widgets and cards (CodyncKit `resetsShort`). */
 internal fun UsageWindow.resetsShort(now: Long = System.currentTimeMillis()): String? {

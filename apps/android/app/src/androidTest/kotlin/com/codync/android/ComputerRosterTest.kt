@@ -23,8 +23,8 @@ class ComputerRosterTest {
     private val linux = Computer("roster-test-linux-0001", "Linux fixture", "linux")
     // A ready account: one still loading shows a spinner in the header, and the roster never settles.
     private val app = AccountContext(loading = false, setupComplete = true, account = AccountState(ready = true), computers = listOf(mac, linux))
-    private fun state(computer: Computer, bot: String) = AppState(computer, loading = false, rosterLoaded = true,
-        connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)))
+    private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
+        connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
     private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
     @Test fun eachComputerHasAHeadingThatFoldsAndTheFilterShowsSomeOrOne() = compose.withPreviewAccounts(mac, linux) { accounts ->
@@ -36,7 +36,7 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp, shown, { shown = it }, mutableMapOf())
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
@@ -59,6 +59,33 @@ class ComputerRosterTest {
             compose.onNodeWithText("All computers").assertIsDisplayed()
         } finally {
             RosterComputers.setHidden(context, hidden); RosterComputers.setFolded(context, folded)
+        }
+    }
+
+    @Test fun withGroupByComputerOffTheComputersBotsAreOneListAndABotMovesAmongAnothers() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val context = compose.activity
+        val hidden = RosterComputers.hidden(context)
+        RosterComputers.setHidden(context, "")
+        var saved by mutableStateOf(emptyList<String>())
+        try {
+            compose.setContent {
+                Hosted {
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp,
+                        "", {}, mutableMapOf(), false, {}, saved) { saved = it }
+                }
+            }
+            compose.onNode(heading("Mac fixture")).assertDoesNotExist()
+            val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
+            assertTrue(top("Mac two") < top("Linux one"))
+            // TalkBack's Move up takes the Linux bot past a Mac bot: the list keeps it there.
+            val row = compose.onNode(hasContentDescription("Linux one,", substring = true)).fetchSemanticsNode()
+            val moveUp = row.config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].first { it.label == "Move up" }
+            compose.runOnUiThread { moveUp.action() }
+            compose.waitForIdle()
+            assertEquals(listOf("${mac.id}/Mac one", "${linux.id}/Linux one", "${mac.id}/Mac two"), saved)
+            assertTrue(top("Mac one") < top("Linux one") && top("Linux one") < top("Mac two"))
+        } finally {
+            RosterComputers.setHidden(context, hidden)
         }
     }
 

@@ -18,6 +18,8 @@ pub mod node;
 pub mod own_memory;
 pub mod pi;
 pub mod process;
+pub mod project_config;
+pub mod project_mcp;
 mod proxy;
 pub mod registry;
 mod setup;

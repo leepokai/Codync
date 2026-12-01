@@ -255,6 +255,25 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { show(before) }) { try await $0.setLead(bot.id) } }
     }
 
+    /// Turns the bot's use of its default project's agent settings on or off from its settings; a refusal turns the
+    /// switch back.
+    public func setProjectSettings(_ bot: Bot, on: Bool) {
+        let before = bots[bot.id]?.projectSettings
+        bots[bot.id]?.projectSettings?.state = on ? .on : .off
+        Task {
+            await attempt(replay: true, undo: { self.bots[bot.id]?.projectSettings = before }) {
+                self.putHostBot(try await $0.setProjectSettings(bot.id, on: on))
+            }
+        }
+    }
+
+    /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
+    public func answerProjectSettings(_ entry: Entry, on: Bool) {
+        answer(entry, on ? "on" : "off") {
+            self.putHostBot(try await $0.setProjectSettings(entry.botId, on: on, via: "offer"))
+        }
+    }
+
     public func setHidden(_ bot: Bot, _ hidden: Bool) {
         var d = BotDraft(bot)
         d.hidden = hidden
@@ -347,6 +366,18 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
+    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
+    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
+    /// (the cache keeps no hello).
+    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+
+    /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
+    public func setBotThreadStatus(_ on: Bool) {
+        let before = hello?.botThreadStatus
+        hello?.botThreadStatus = on
+        Task { await attempt(replay: true, undo: { self.hello?.botThreadStatus = before }) { try await $0.setBotThreadStatus(on) } }
+    }
+
     /// How many days after a thread last finished this computer deletes it, 0 never; the older threads listed start
     /// over, as the computer deletes the ones past it.
     public func setThreadKeepDays(_ days: Int) {
@@ -368,28 +399,6 @@ extension BotStore {
     /// The user's name for this computer, empty for its hostname.
     public func setComputerName(_ name: String) {
         Task { await attempt { self.hello?.name = try await $0.setComputerName(name) } }
-    }
-
-    /// One place up (-1) or down (+1) among the bots it moves with (`isRosterPeer`: its band and, below the top, its section; VoiceOver).
-    public func move(_ botId: String, by offset: Int) {
-        guard let bot = bots[botId] else { return }
-        var peers = roster.filter { $0.isRosterPeer(of: bot) }.map(\.id)
-        guard let i = peers.firstIndex(of: botId), peers.indices.contains(i + offset) else { return }
-        peers.swapAt(i, i + offset)
-        drop(botId, in: peers)
-    }
-
-    /// A drop of `botId` where `order` (the rows on screen, top first) puts it among the bots it
-    /// moves with; every other bot keeps its place. Dropped among others (another section, the
-    /// pinned bots), it goes first or last of its own. Nothing moves unless `order` holds all of them.
-    public func drop(_ botId: String, in order: [String]) {
-        guard let bot = bots[botId] else { return }
-        let ids = roster.map(\.id)
-        let isPeer = { (id: String) in self.bots[id]?.isRosterPeer(of: bot) == true }
-        let placed = order.filter(isPeer)
-        guard Set(placed) == Set(ids.filter(isPeer)) else { return }
-        var next = placed.makeIterator()
-        reorder(ids.map { isPeer($0) ? next.next() ?? $0 : $0 })
     }
 
     // MARK: sections

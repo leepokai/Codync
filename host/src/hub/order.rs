@@ -31,14 +31,12 @@ impl Hub {
 
     /// Whether a bot moves to the top of the roster when it gets a new message.
     pub fn auto_order(&self) -> bool {
-        self.store.kv_get(AUTO_ORDER).as_deref() == Some("1")
+        self.switch(AUTO_ORDER)
     }
 
     /// Apps connected now hear the switch as an `autoOrder` event, the others in their next `hello`.
     pub fn set_auto_order(&self, on: bool) -> Result<()> {
-        if on { self.store.kv_set(AUTO_ORDER, "1") } else { self.store.kv_delete(AUTO_ORDER) }?;
-        let _ = self.events.send(serde_json::json!({"type": "autoOrder", "enabled": on}));
-        Ok(())
+        self.set_switch(AUTO_ORDER, "autoOrder", on)
     }
 
     /// With automatic order on, puts the chat `entry` is in on top of the roster when `entry` is a message

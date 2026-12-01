@@ -5,6 +5,7 @@ import android.os.Build
 import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
+import com.codync.android.core.ThreadOrigin
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -195,6 +196,16 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A list's grouping or sort was switched (desktop `list_layout_changed`). */
     data class ListLayoutChanged(val list: LayoutList, val option: LayoutOption, val on: Boolean) : AnalyticsEvent("list_layout_changed") {
         override val properties get() = mapOf("list" to list.json, "option" to option.json, "on" to JsonPrimitive(on))
+    }
+    /** A folded Threads heading showed a coral mark, once per app session (iOS `threadsHeadingMark`): whose thread gave it and whether
+     *  its computer shows bot threads' status. `bot` with it off is the folded-heading bug: 0 since its fix. */
+    data class ThreadsHeadingMark(val source: ThreadOrigin, val botStatus: Boolean) : AnalyticsEvent("threads_heading_mark") {
+        override val properties get() = mapOf("source" to JsonPrimitive(source.wire), "bot_status" to JsonPrimitive(botStatus))
+    }
+    /** A drop on the Bots list didn't hold (iOS `botDragRefused`, desktop `bot_drag_refused`). `grouped = false` is the merged-list bug
+     *  (Group by computer off): 0 since its fix. */
+    data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
+        override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {

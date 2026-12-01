@@ -1,11 +1,11 @@
-import type { UsageProvider, UsageWindow } from '@shared/models'
+import { usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
 import { prefs, usePref } from '../../lib/prefs'
 import { usePixelRatio } from '../../lib/theme'
 import { useResetLine, useTr } from '../../lib/use-language'
 import { UsageBar } from '../usage/UsageBar'
 import { mascotDataURL } from '../usage/ProviderMascot'
 import { tightest, tightestLogin } from '../usage/usage-logins'
-import { providerTintCSS, resetDescription, usedText, windowReading, windowTitle } from '../usage/usage-model'
+import { providerTintCSS, resetDescription, windowReading } from '../usage/usage-model'
 import type { IslandModel } from './island-model'
 
 // Codync's own part of the island: this computer's plan limits, the login nearest a limit per

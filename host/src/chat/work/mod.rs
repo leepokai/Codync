@@ -26,6 +26,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 pub mod plain;
+pub mod plan_ring;
 mod prompts;
 pub mod pull;
 mod recall;
@@ -195,6 +196,8 @@ pub struct Work {
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
+    /// Bot → the header rings its `work` last carried (`plan_ring`).
+    rings: plan_ring::Rings,
 }
 
 impl Work {
@@ -669,6 +672,7 @@ pub fn forget(hub: &Hub, bot: &str) {
     plain::forget_folders(&tasks);
     tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);
+    hub.work.rings.forget(bot);
 }
 
 /// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive.

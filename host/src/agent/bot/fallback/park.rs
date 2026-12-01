@@ -40,6 +40,14 @@ pub(crate) fn kept_step(store: &Store, base: &BotConfig) -> usize {
     store.kv_get(&on_key(&base.id)).and_then(|b| fallback::step_of(base, &b)).unwrap_or(0)
 }
 
+/// Bot `base`, which no actor runs, goes back to its own agent: its next start resumes there, not on the fallback it
+/// was on (`kept_step`). Its session is the fallback's: the switch that owes the recap is the caller's (`owe_switch`).
+pub(crate) fn leave_fallback(hub: &Hub, base: &BotConfig) -> anyhow::Result<()> {
+    hub.store.kv_delete(&on_key(&base.id))?;
+    hub.set_runtime(&base.id, |r| r.agent_step = None);
+    Ok(())
+}
+
 /// The bot as the agent its main session was on when the host stopped runs it.
 pub(in crate::agent::bot) fn resume_step(hub: &Hub, base: &BotConfig) -> BotConfig {
     let step = kept_step(&hub.store, base);

@@ -229,7 +229,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let hub = hub.clone();
             let switched =
                 tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
-            json!({"agentChanged": switched.agent, "loginChanged": switched.login})
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str()})
         }
         // The user renames one of their threads (`title`), from its ⋯ menu.
         "renameWork" => {

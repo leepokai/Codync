@@ -78,6 +78,8 @@ Each turn starts on the first agent in the bot's list that isn't resting. So the
 
 To go back right away, press **Switch back** in the Agent card (`b` on the **Agent** field of the bot's settings in the terminal UI). It ends the rest of the bot's own agent and, if the bot is idle, moves it back now.
 
+The model chip in the chat's message box shows the agent in use too, with its model, and a thread's shows the agent its thread runs on. Picking another model there changes that fallback's model. Picking another agent or login profile, such as your other Claude Code login, makes it the bot's own agent (or the thread's), ends its rest and moves back to it the same way. The terminal UI sets these in the bot's settings.
+
 ## Let the bot set its own fallbacks
 
 You can ask a bot to set up its own chain, for example "if you run out of usage, carry on with Codex". It can see which agents are on the computer, whether each is signed in or resting, and their models, and it replaces its list with the one you asked for. A notice in its chat records each change, such as "Fallbacks set: Codex · gpt-5.5, Gemini CLI" or "Fallbacks removed".

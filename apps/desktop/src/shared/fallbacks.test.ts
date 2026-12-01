@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clockTime, freeLogins, mixesAgents, moveFallback, restLine, restOf, restPhrase, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withThreadBackend } from './fallbacks.ts'
+import { chatRun, clockTime, freeLogins, mixesAgents, moveFallback, restLine, restOf, restPhrase, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withStepModel, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -175,4 +175,26 @@ test('a step picked in place takes a free login, and gets its own back on its ow
   assert.deepEqual(stepAgents([claude, codex], [{ backend: 'claude' }, { backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }], [own]), [claude])
   // Once another step has the remembered login and no other is free, its agent can't be picked: it would land on the bot's own.
   assert.deepEqual(stepAgents([claude, codex], [{ backend: 'claude' }, { backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }, { backend: 'claude', loginProfile: 'a2' }], [own]), [])
+})
+
+test("a chat on a fallback shows that step's agent, login and model, not its own", () => {
+  const fallbacks = [{ backend: 'antigravity', loginProfile: null, model: 'gemini-4-neon', modelOptions: { thinking_level: 'high' } }]
+  const own = normalizeBot({ id: 'b', backend: 'claude', loginProfile: 'p1', model: 'default', modelOptions: { effort: 'medium' }, fallbacks })
+  assert.deepEqual(chatRun(own), { kind: 'own', login: { backend: 'claude', loginProfile: 'p1' }, model: { id: 'default', options: { effort: 'medium' } } })
+  const onStep = normalizeBot({ ...own, agentStep: { step: 1, agent: 'antigravity', loginProfile: null, model: 'gemini-4-neon', since: 0, reason: 'usageLimit' } })
+  assert.deepEqual(chatRun(onStep), { kind: 'step', at: 0, login: { backend: 'antigravity', loginProfile: null }, model: { id: 'gemini-4-neon', options: { thinking_level: 'high' } } })
+  // A step the chain no longer has is still what runs, until the bot moves off it.
+  const gone = normalizeBot({ ...onStep, fallbacks: [] })
+  assert.equal(chatRun(gone).kind, 'gone')
+  assert.equal(chatRun(gone).login.backend, 'antigravity')
+})
+
+test("a model picked on a fallback is that step's", () => {
+  const fallbacks = [
+    { backend: 'antigravity', loginProfile: null, model: null, modelOptions: {} },
+    { backend: 'codex', loginProfile: null, model: 'gpt', modelOptions: {} },
+  ]
+  const changed = withStepModel(fallbacks, 0, { id: 'gemini-4-carbon', options: { thinking_level: 'low' } })
+  assert.deepEqual(changed[0], { backend: 'antigravity', loginProfile: null, model: 'gemini-4-carbon', modelOptions: { thinking_level: 'low' } })
+  assert.equal(changed[1], fallbacks[1])
 })

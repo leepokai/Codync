@@ -8,8 +8,8 @@ mod park;
 
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
-pub(crate) use park::kept_step;
 pub(super) use park::resume_step;
+pub(crate) use park::{kept_step, leave_fallback};
 
 use super::sign_in::Held;
 use super::{Actor, Done, NoticeStyle};

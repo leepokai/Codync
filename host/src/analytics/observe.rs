@@ -412,6 +412,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("outcome".into(), "switched".into());
             p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
+            // A thread on a fallback: its step's model switched, or the thread went back to the login picked.
+            p.insert("onFallback".into(), answer["onFallback"].as_str().unwrap_or("no").into());
         }
         Event::ThreadRenamed => {
             p.insert("outcome".into(), "renamed".into());
@@ -478,7 +480,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((event, p))
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
-        // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
+        // `unsupported`: a quote or a call.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         // `empty`, `too_long`: the name it was given.
         Event::WorkMessaged | Event::ThreadModelSwitched | Event::ThreadRenamed => {

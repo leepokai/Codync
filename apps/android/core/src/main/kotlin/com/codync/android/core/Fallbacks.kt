@@ -22,6 +22,26 @@ data class AgentStep(val step: Int = 0, val agent: String = "", val model: Strin
 /** The login the bot is set to run on. */
 val Bot.login: Login get() = Login(backend, loginProfile)
 
+/** What a bot's chat runs on now, as its message box shows and changes it (the desktop's `chatRun`, iOS `ChatRun`). */
+sealed interface ChatRun {
+    /** Its own agent. */
+    data object Own : ChatRun
+    /** The fallback it is on, [at] its place in `fallbacks`: a model picked is that step's. */
+    data class Step(val at: Int, val login: Login) : ChatRun
+    /** A fallback the chain no longer has, shown until the bot moves off it. */
+    data class Gone(val login: Login, val model: String?) : ChatRun
+}
+
+val Bot.chatRun: ChatRun get() {
+    val step = agentStep ?: return ChatRun.Own
+    val at = step.step - 1
+    return if (fallbacks?.getOrNull(at)?.login == step.login) ChatRun.Step(at, step.login) else ChatRun.Gone(step.login, step.model)
+}
+
+/** The fallbacks with step [at] on [model] and its [options]. */
+fun List<Fallback>.withStepModel(at: Int, model: String?, options: Map<String, String>): List<Fallback> =
+    mapIndexed { i, f -> if (i == at) f.copy(model = model, modelOptions = options) else f }
+
 /** [login]'s rest, unless it's over. */
 fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { Login(it.agent, it.loginProfile) == login && it.until > now }
 

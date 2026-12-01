@@ -9,6 +9,7 @@ use crate::store::{BotConfig, Permission, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
@@ -657,7 +658,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 // A task waiting for its thread already knows the agent and model that thread will start on.
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
+                Runs { agent: planned.backend.clone(), model: Cow::Borrowed(&planned), fallback_login: None, plan }
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
@@ -694,9 +695,9 @@ pub(super) struct Runs<'a> {
     /// The agent it runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
     /// its own.
     pub agent: String,
-    /// The thread whose model its row shows and `setThreadModel` switches: none while it is on a fallback, whose agent
-    /// keeps that step's own model (`Cmd::Reconfigure`).
-    pub model: Option<&'a BotConfig>,
+    /// The thread as the agent it runs on runs it, whose model and login its row shows and `setThreadModel` switches:
+    /// on a fallback, that step's model and login (`fallback::effective`).
+    pub model: Cow<'a, BotConfig>,
     /// The login profile of the fallback it is on, whose plan its usage reads; none on its own agent (whose login its
     /// model carries) and on a fallback's default login.
     pub fallback_login: Option<String>,
@@ -706,14 +707,13 @@ pub(super) struct Runs<'a> {
 
 impl Runs<'_> {
     /// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model it runs with its
-    /// settings and the login of its agent (left out for the default one); on a fallback, that fallback's login
-    /// (`runsOnLogin`).
+    /// settings and the login of its agent (left out for the default one), a fallback's while it is on one; on a
+    /// fallback, that fallback's login (`runsOnLogin`) too.
     pub fn put(&self, row: &mut Value) {
-        if let Some(on) = self.model {
-            row["model"] = json!({"id": on.model, "options": on.model_options});
-            if let Some(profile) = &on.login_profile {
-                row["loginProfile"] = profile.clone().into();
-            }
+        let on = &self.model;
+        row["model"] = json!({"id": on.model, "options": on.model_options});
+        if let Some(profile) = &on.login_profile {
+            row["loginProfile"] = profile.clone().into();
         }
         if let Some(profile) = &self.fallback_login {
             row["runsOnLogin"] = profile.clone().into();
@@ -724,11 +724,13 @@ impl Runs<'_> {
 /// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
 pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
+    let model =
+        if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     Runs {
         agent: crate::agent::fallback::backend(thread, step).to_owned(),
-        model: (step == 0).then_some(thread),
         fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
-        plan: super::plan_ring::Key::of(store, &crate::agent::fallback::effective(thread, step)),
+        plan: super::plan_ring::Key::of(store, &model),
+        model,
     }
 }
 
@@ -1251,7 +1253,11 @@ mod tests {
         hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::login(&thread, 1)).expect("saved");
         assert_eq!(runs_on(), "codex", "the fallback it switched to");
         let row = wire(&hub, &cfg)[0].clone();
-        assert!(row.get("model").is_none() && row.get("loginProfile").is_none(), "that step keeps its own model");
+        assert_eq!(
+            (row["model"]["id"].as_str(), row.get("loginProfile")),
+            (None, None),
+            "that step's model and login, which its model panel switches"
+        );
         // Waiting for a seat, without a thread yet: the agent its thread will start on, in Advisor mode the threads'.
         cfg.thread_agent = Some(crate::store::Fallback { backend: "gemini".into(), ..Default::default() });
         let tasks = json!([{"id": "w", "title": "w", "brief": "x", "status": "waiting", "order": 1, "createdAt": 1}]);

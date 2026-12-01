@@ -4,7 +4,8 @@
 //! conversation goes on: another login of the same agent reopens the session it was in where its logins share their
 //! sessions, anything else starts a new session that hears a recap of the thread so far (`agent::bot`'s handoff),
 //! kept across a host restart. Only that thread changes: its bot's setup stays as it is. A thread on a fallback agent
-//! keeps that step's model, and its row names no model to switch until it is back on its own. An agent that isn't
+//! shows that step's model and login: another model of that login is that step's, and another agent or login becomes
+//! the thread's own, which it goes back to (that login's rest over, as Switch back ends it). An agent that isn't
 //! installed or a login known to be signed out is refused, and nothing changes.
 
 use super::archive;
@@ -31,6 +32,30 @@ pub struct Switched {
     pub agent: bool,
     /// It runs on another login now: another agent, or another login profile of the same one.
     pub login: bool,
+    /// What the switch did to a fallback its thread was on.
+    pub on_fallback: OnFallback,
+}
+
+/// What a switch did to the fallback its thread was on (`onFallback` in analytics).
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum OnFallback {
+    /// It wasn't on one.
+    #[default]
+    No,
+    /// It picked another model of the fallback's login: the step's.
+    StepModel,
+    /// It picked another agent or login, which the thread went back to.
+    Left,
+}
+
+impl OnFallback {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::No => "no",
+            Self::StepModel => "stepModel",
+            Self::Left => "left",
+        }
+    }
 }
 
 /// Puts `bot`'s task `id` on `model`, and on `agent` when given; its thread, if it has one, runs on it from now on.
@@ -65,7 +90,11 @@ fn set_on(hub: &Hub, bot: &str, id: &str, model: Model, agent: Option<Agent>, ag
         }
         setup.model.clone_from(&applied.model);
         let switched = if let Some(thread) = task.thread.as_deref() {
-            switch(hub, &owner, thread, &applied, agents, task)?
+            match switch(hub, &owner, thread, &applied, agents, task)? {
+                Took::Own(switched) => switched,
+                // The fallback step's model, not the thread's own: its setup stays.
+                Took::Step => return Ok(Switched { on_fallback: OnFallback::StepModel, ..Switched::default() }),
+            }
         } else {
             // As it will start (`dispatch`): in Advisor mode on the threads' agent.
             let threads = crate::agent::fallback::threads(&owner);
@@ -79,52 +108,90 @@ fn set_on(hub: &Hub, bot: &str, id: &str, model: Model, agent: Option<Agent>, ag
     Ok(switched)
 }
 
-/// Puts the thread bot `thread` of `task` (of bot `owner`) on `applied`, and its actor while it runs. Refused while the
-/// thread is on a fallback: that step's agent keeps its own model.
-fn switch(
-    hub: &Hub,
-    owner: &BotConfig,
-    thread: &str,
-    applied: &Setup,
-    agents: &[Value],
-    task: &Task,
-) -> Result<Switched> {
-    let (row, cfg, switched) = {
+/// Where a pick went: the thread's own setup, or the model of the fallback step it runs on.
+enum Took {
+    Own(Switched),
+    Step,
+}
+
+/// Puts the thread bot `thread` of `task` (of bot `owner`) on `applied`, and its actor while it runs. On a fallback,
+/// another model of that step's login is the step's; another agent or login becomes the thread's own, and the thread
+/// goes back to it.
+fn switch(hub: &Hub, owner: &BotConfig, thread: &str, applied: &Setup, agents: &[Value], task: &Task) -> Result<Took> {
+    let (row, from, cfg, step, switched) = {
         // Saved and sent under one lock, as `fallbacks_changed` does, so a later change reaches the thread after this
         // one.
         let _g = hub.emit_lock.locked();
-        let Some(row) = hub.store.bot(thread)?.filter(|row| !row.deleted) else { return Ok(Switched::default()) };
-        if tasks::runs(&hub.store, &row.config).model.is_none() {
-            let why = format!("\"{}\" runs on a fallback agent now, which keeps its own model", task.title);
-            return Err(Refused::error("on_fallback", why));
+        let Some(row) = hub.store.bot(thread)?.filter(|row| !row.deleted) else {
+            return Ok(Took::Own(Switched::default()));
+        };
+        let step = crate::agent::bot::kept_step(&hub.store, &row.config);
+        if step > 0 && on_step(&row.config, step, applied) {
+            let mut cfg = row.config.clone();
+            let model = applied.model.clone().expect("set_model always applies a model");
+            let on = cfg.fallbacks.get_mut(step - 1).expect("kept_step names a step of the chain");
+            (on.model, on.model_options) = (model.id, model.options);
+            hub.store.save_bot(&cfg)?;
+            if hub.has_actor(&cfg.id) {
+                let id = cfg.id.clone();
+                hub.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+            }
+            return Ok(Took::Step);
         }
         let mut cfg = applied.over(&row.config);
+        crate::agent::fallback::tidy(&mut cfg);
         // A thread that ended may have lost the worktree it worked in: it goes back to its task's folder, as a message
         // to it does (`thread::back_to_folder`).
         if !std::path::Path::new(&cfg.cwd).is_dir() {
             cfg.cwd = task.folder(owner);
         }
-        let switched = check(hub, &row.config, &cfg, agents)?;
+        // What it runs on now: on a fallback, that step.
+        let from = crate::agent::fallback::effective(&row.config, step);
+        let mut switched = check(hub, &from, &cfg, agents)?;
+        if step > 0 {
+            switched.on_fallback = OnFallback::Left;
+        }
         hub.store.save_bot(&cfg)?;
         if hub.has_actor(&cfg.id) {
             let id = cfg.id.clone();
             hub.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
-            return Ok(switched);
+            // The user picked it: it goes back to its own agent now (after a turn that runs, on its next one).
+            if step > 0 {
+                hub.send_cmd(&id, Cmd::SwitchBack)?;
+            }
+            return Ok(Took::Own(switched));
         }
-        (row, cfg, switched)
+        (row, from, cfg, step, switched)
     };
-    // No actor runs it (under the box's lock, which a thread starts under): the handoff is owed here, its line written
-    // outside the emit lock, which writing an entry takes.
-    if switched.login {
-        crate::agent::bot::owe_switch(hub, &row.config, &cfg, row.session_id)?;
+    // No actor runs it (under the box's lock, which a thread starts under): it starts again on its own agent, and the
+    // handoff is owed here, its line written outside the emit lock, which writing an entry takes.
+    if step > 0 {
+        crate::agent::fallback::end_rest(hub, &login(&cfg, 0));
+        crate::agent::bot::leave_fallback(hub, &cfg)?;
     }
-    Ok(switched)
+    if switched.login {
+        crate::agent::bot::owe_switch(hub, &from, &cfg, row.session_id)?;
+    }
+    Ok(Took::Own(switched))
+}
+
+/// Whether `applied` picks only a model of the login fallback step `step` of `thread` runs on (a client that names
+/// no agent picks only a model).
+fn on_step(thread: &BotConfig, step: usize, applied: &Setup) -> bool {
+    let Some(backend) = &applied.backend else { return true };
+    let profile = applied.login_profile.as_deref().filter(|p| !p.is_empty());
+    backend == crate::agent::fallback::backend(thread, step)
+        && profile == crate::agent::fallback::login_profile(thread, step)
 }
 
 /// Whether a thread moving from `was` to `run` may: its login profile is its agent's, and on another login, the agent
 /// is installed and that login isn't known to be signed out. What changes.
 fn check(hub: &Hub, was: &BotConfig, run: &BotConfig, agents: &[Value]) -> Result<Switched> {
-    let switched = Switched { agent: run.backend != was.backend, login: login::of(run) != login::of(was) };
+    let switched = Switched {
+        agent: run.backend != was.backend,
+        login: login::of(run) != login::of(was),
+        on_fallback: OnFallback::No,
+    };
     if switched.login {
         let profile = crate::agent::login_profiles::of_bot(&hub.store, &run.backend, run);
         anyhow::ensure!(run.login_profile.as_deref() == profile, "unknown login profile");
@@ -221,7 +288,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_running_thread_is_reconfigured_and_one_on_a_fallback_keeps_its_model() {
+    async fn a_running_thread_is_reconfigured_and_one_on_a_fallback_switches_that_steps_model() {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
         let thread = BotConfig {
@@ -245,12 +312,55 @@ mod tests {
         );
 
         hub.store.kv_set("fallback.on.thread-1", &login(&thread, 1)).expect("saved");
-        let other = Model { id: Some("haiku".into()), options: BTreeMap::new() };
-        let refused = set_model(&hub, "b1", "i1", other, None).expect_err("on a fallback");
-        assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("on_fallback"));
-        assert!(actor.try_recv().is_err(), "nothing sent");
+        let other = Model { id: Some("o4".into()), options: BTreeMap::new() };
+        set_model(&hub, "b1", "i1", other, None).expect("the fallback step's model");
+        let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+        assert_eq!(cfg.fallbacks[0].model.as_deref(), Some("o4"), "the step it runs on takes the model");
+        assert_eq!(cfg.model.as_deref(), Some("sonnet"), "its own model stays");
         let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "i1").expect("there");
         assert_eq!(task.setup.model, Some(sonnet()), "its task keeps the model it had");
+        let rows = tasks::wire(&hub, &hub.store.bot("b1").expect("read").expect("there").config);
+        assert_eq!(
+            (&rows[0]["runsOn"], &rows[0]["model"]["id"]),
+            (&json!("codex"), &json!("o4")),
+            "its row shows the step"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
+        let hub = box_with_a_thread();
+        let mut cfg = thread(&hub).config;
+        cfg.fallbacks = vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }];
+        hub.store.save_bot(&cfg).expect("saved");
+        let own = login(&cfg, 0);
+        let now = crate::store::now_ms();
+        crate::agent::fallback::rest::record(
+            &hub.store,
+            &own,
+            crate::agent::fallback::Reason::UsageLimit,
+            now,
+            Some(now + 3_600_000),
+        );
+        hub.store.kv_set("fallback.on.thread-1", &login(&cfg, 1)).expect("saved");
+        hub.store.set_session("thread-1", Some("codex-session")).expect("saved");
+        let rows = || tasks::wire(&hub, &hub.store.bot("b1").expect("read").expect("there").config);
+        assert_eq!((&rows()[0]["runsOn"], &rows()[0]["loginProfile"]), (&json!("codex"), &Value::Null));
+
+        // No actor runs it: it starts again on the other Claude Code login, told what the fallback did.
+        let switched = set_on(&hub, "b1", "i1", opus(), Some(on("claude", Some("p1"))), &agents()).expect("switched");
+        assert!(switched.agent && switched.login, "from the fallback it ran on");
+        assert_eq!((&rows()[0]["runsOn"], &rows()[0]["loginProfile"]), (&json!("claude"), &json!("p1")));
+        assert_eq!(owed(&hub)["from"], "codex");
+        assert_eq!(thread(&hub).session_id, None, "Claude Code can't open Codex's session");
+
+        // A running one is reconfigured and switches back, its own login's rest over.
+        hub.store.kv_set("fallback.on.thread-1", &login(&thread(&hub).config, 1)).expect("saved");
+        let mut actor = hub.attach_bot_for_test("thread-1");
+        set_on(&hub, "b1", "i1", opus(), Some(on("claude", None)), &agents()).expect("switched");
+        let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
+        assert_eq!(cfg.login_profile, None);
+        assert!(matches!(actor.try_recv(), Ok(Cmd::SwitchBack)), "it goes back to its own login");
     }
 
     #[test]

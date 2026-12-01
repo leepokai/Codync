@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { approvals, withApproval } from '@shared/approvals'
-import { sameLogin, withBackend, type Login } from '@shared/fallbacks'
+import { chatRun, sameLogin, withBackend, withStepModel, type Login } from '@shared/fallbacks'
 import { draftOf, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -50,23 +50,33 @@ export function Option({ title, items, leading, label, disabled = false, strong 
 }
 
 /** What a bot's chat runs on, in its message box: its model, with the installed agents' signed-in logins in the panel's
- * rail (`readySeats`; adding one stays in Settings), Fast mode where the agent has it, and how it is approved; each saved to the bot as its settings would. */
+ * rail (`readySeats`; adding one stays in Settings), Fast mode where the agent has it, and how it is approved; each saved to the bot as its settings would.
+ * On a fallback it shows that step (`chatRun`): another model of its login is the step's, and another agent or login
+ * becomes the bot's own, which it goes back to (as Switch back). */
 export function BotRunOptions({ bot }: { bot: Bot }) {
   const tr = useTr()
   const store = useStore()
-  const models = useAgentModels(bot.backend, bot.loginProfile)
-  const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change })).catch((e: unknown) => store.setError(String(e)))
-  const ways = useApprovalMenu({ permission: bot.permission, mode: bot.mode }, models, (a) => save({ permission: a.permission, mode: a.mode ?? null }))
-  // Another login is the bot's changed, as in its settings.
-  const seats = readySeats({ backends: store.hello?.backends ?? [], on: bot, tr, pick: (b, loginProfile) => save(withBackend(draftOf(bot), { backend: b.id, loginProfile })) })
+  const run = chatRun(bot)
+  const own = useAgentModels(bot.backend, bot.loginProfile)
+  const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
+  const save = (change: Partial<ReturnType<typeof draftOf>>) => store.save(normalized({ ...draftOf(bot), ...change })).catch((e: unknown) => { store.setError(String(e)); return null })
+  // How it is approved is the bot's own setting, on its own agent: a fallback's panel leaves it (and Fast mode) to Settings.
+  const ways = useApprovalMenu({ permission: bot.permission, mode: bot.mode }, own, (a) => void save({ permission: a.permission, mode: a.mode ?? null }))
+  const setModel = (m: ModelPick) => void (run.kind === 'step' ? save({ fallbacks: withStepModel(bot.fallbacks, run.at, m) }) : save({ model: m.id, modelOptions: m.options }))
+  // Another login is the bot's changed, as in its settings; on a fallback the bot goes back to it.
+  const pick = (backend: string, loginProfile: string | null) => {
+    if (run.kind !== 'own' && sameLogin(run.login, { backend, loginProfile })) return
+    void save(withBackend(draftOf(bot), { backend, loginProfile })).then((saved) => { if (saved !== null && run.kind !== 'own') store.switchBack(bot.id) })
+  }
+  const seats = readySeats({ backends: store.hello?.backends ?? [], on: run.login, tr, pick: (b, loginProfile) => pick(b.id, loginProfile) })
   return (
     <ModelPicker
-      backend={bot.backend}
-      model={{ id: bot.model ?? null, options: bot.modelOptions }}
-      models={models}
-      set={(m) => save({ model: m.id, modelOptions: m.options })}
-      fast={models.catalog?.fastMode || bot.fastMode ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
-      approval={ways}
+      backend={run.login.backend}
+      model={run.model}
+      models={running}
+      set={setModel}
+      fast={run.kind === 'own' && (own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => void save({ fastMode: on }) } : null}
+      approval={run.kind === 'own' ? ways : undefined}
       seats={seats}
     />
   )

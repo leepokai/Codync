@@ -294,3 +294,17 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     draft.setAgent(AgentLogin(backend: "codex"))
     #expect(draft.fallbacks?.map(\.login) == [AgentLogin(backend: "codex", loginProfile: "a1"), AgentLogin(backend: "gemini")])
 }
+
+@Test func aChatOnAFallbackRunsThatStep() throws {
+    let own = try bot(#"{"id":"b","backend":"claude","fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}]}"#)
+    #expect(own.chatRun == .own)
+    let onStep = try bot("""
+    {"id":"b","backend":"claude","fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}],
+     "agentStep":{"step":1,"agent":"antigravity","model":"gemini-4-neon","since":1,"reason":"usageLimit"}}
+    """)
+    #expect(onStep.chatRun == .step(at: 0, login: AgentLogin(backend: "antigravity")))
+    #expect(onStep.runningAgent == "antigravity")
+    // A step the chain no longer has still runs until the bot moves off it.
+    let gone = try bot(#"{"id":"b","backend":"claude","fallbacks":[],"agentStep":{"step":1,"agent":"antigravity","model":"m","since":1}}"#)
+    #expect(gone.chatRun == .gone(login: AgentLogin(backend: "antigravity"), model: "m"))
+}

@@ -46,6 +46,29 @@ export const stepOn = (agent: Backend, taken: Login[], own: Fallback | null = nu
 /** The agent a bot runs on right now: its fallback's while it's on one. */
 export const runningAgent = (bot: Bot) => bot.agentStep?.agent ?? bot.backend
 
+/** What a bot's chat runs on now, as its message box shows and changes it: `own`, its own agent; `step`, the fallback it
+ *  is on (`at` its place in `fallbacks`), whose model a pick changes; `gone`, a fallback the chain no longer has, shown
+ *  until the bot moves off it. */
+export type ChatRun =
+  | { kind: 'own'; login: Login; model: { id: string | null; options: Record<string, string> } }
+  | { kind: 'step'; at: number; login: Login; model: { id: string | null; options: Record<string, string> } }
+  | { kind: 'gone'; login: Login; model: { id: string | null; options: Record<string, string> } }
+
+export function chatRun(bot: Bot): ChatRun {
+  const step = bot.agentStep
+  if (!step) return { kind: 'own', login: { backend: bot.backend, loginProfile: bot.loginProfile }, model: { id: bot.model ?? null, options: bot.modelOptions } }
+  const login = { backend: step.agent, loginProfile: step.loginProfile ?? null }
+  const at = step.step - 1
+  const saved = bot.fallbacks[at]
+  return saved && sameLogin(saved, login)
+    ? { kind: 'step', at, login, model: { id: saved.model, options: saved.modelOptions } }
+    : { kind: 'gone', login, model: { id: step.model, options: {} } }
+}
+
+/** The bot's fallbacks with step `at` on model `model`. */
+export const withStepModel = (fallbacks: Fallback[], at: number, model: { id: string | null; options: Record<string, string> }): Fallback[] =>
+  fallbacks.map((f, i) => (i === at ? { ...f, model: model.id, modelOptions: model.options } : f))
+
 /** The bots run more than one agent, so the roster marks each with its agent's logo. */
 export const mixesAgents = (bots: Bot[]) => new Set(bots.filter((b) => !isGroup(b)).map(runningAgent)).size > 1
 

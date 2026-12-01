@@ -345,9 +345,11 @@ login that expired since fails at its next turn and asks to sign in there, as an
 another agent. A thread that ended over a week ago comes back from the archive first, as a message to it does. Each
 task's row names the model its thread runs on, or will (`model`, `loginProfile`), an older thread's row too
 (`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
-takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent keeps that
-step's model (`Cmd::Reconfigure`): its row names no `model` until it is back on its own, so the clients show only
-the agent, and a switch then is refused (`on_fallback`). The switch is saved under the box's lock, and a new thread
+takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent shows that
+step: its row's `model` and `loginProfile` are the step's (with `runsOn`). Another model of that login is the step's
+(the thread's own setup stays); another agent or login, a profile of its own agent included, becomes the thread's own
+and the thread goes back to it, that login's rest ended as **Switch back** ends it (a running actor gets
+`Cmd::SwitchBack` and moves after a turn that runs; with none, it starts again there, told what the fallback did). The switch is saved under the box's lock, and a new thread
 starts from its row as saved under that lock (`dispatch::begin`), so a switch made while it starts reaches it. The
 terminal shows no model chip in a thread, as it shows none in a bot's chat: a bot's model is set in its setup form
 there, and a thread has none. Event: `thread_model_switched` (with `agentChanged`, `loginChanged`).

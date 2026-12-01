@@ -26,7 +26,9 @@ import java.io.IOException
  * the model. It opens the agent and model picker, whose rows are the installed agents' logins; each change is saved to
  * the bot a moment after it's made, as its settings are (a typed model ID isn't saved per keystroke: each save starts a
  * new agent session). The chip, not its sheet, keeps the draft and the save, so closing the sheet right after a pick
- * still saves it. Saving needs the computer, as the settings' Save does.
+ * still saves it. Saving needs the computer, as the settings' Save does. On a fallback it shows that step ([chatRun]):
+ * another model of its login is the step's, and another agent or login becomes the bot's own, which it goes back to once
+ * saved (as Switch back).
  */
 @Composable internal fun ModelChip(bot: Bot, state: AppState, store: AppStore) {
     var open by remember { mutableStateOf(false) }
@@ -34,15 +36,28 @@ import java.io.IOException
     val saved = BotDraft.from(bot)
     var draft by rememberBotDraft(saved, state)
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
+    // A login picked while the bot is on a fallback: once saved, the bot goes back to it.
+    var backAfterSave by remember(bot.id) { mutableStateOf(false) }
     // Keyed on the saved bot too (`BotDetailsView`): an edit made while the previous save was still out (and so skipped)
     // is sent once that save lands.
     LaunchedEffect(draft, online, saved) {
         if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
         delay(600)
-        store.saveSettings(draft) { error -> if (open) saveError = error else error?.let { store.showError(IOException(it)) } }
+        store.saveSettings(draft) { error ->
+            if (open) saveError = error else error?.let { store.showError(IOException(it)) }
+            if (error == null && backAfterSave) {
+                backAfterSave = false
+                store.switchBack(bot)
+            }
+        }
     }
-    ModelChipLabel(agentRegistry(state, bot.backend), bot.model, enabled = online) { open = true }
-    CodyncSheet(open, { open = false }) { ModelSheet(bot, draft, { draft = it }, saveError, state, store) }
+    val shown = when (val run = bot.chatRun) {
+        ChatRun.Own -> bot.model
+        is ChatRun.Step -> bot.fallbacks?.getOrNull(run.at)?.model
+        is ChatRun.Gone -> run.model
+    }
+    ModelChipLabel(agentRegistry(state, bot.runningAgent), shown, enabled = online) { open = true }
+    CodyncSheet(open, { open = false }) { ModelSheet(bot, draft, { draft = it }, saveError, state, store) { backAfterSave = true } }
 }
 
 /** The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default); [open] opens its picker. */
@@ -53,15 +68,32 @@ import java.io.IOException
     }
 }
 
-/** The bot's agent, login and model. */
-@Composable private fun ModelSheet(bot: Bot, draft: BotDraft, edit: (BotDraft) -> Unit, error: String?, state: AppState, store: AppStore) {
+/**
+ * The bot's agent, login and model. On a fallback, that step's agent, login and model; how the bot is approved and Fast
+ * mode stay its own agent's, in its settings. [goBack]: a login other than the fallback's was picked.
+ */
+@Composable private fun ModelSheet(bot: Bot, draft: BotDraft, edit: (BotDraft) -> Unit, error: String?, state: AppState, store: AppStore, goBack: () -> Unit) {
     val notes = buildList {
         bot.restOf(draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
         add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
         error?.let { add(tr(it) to Palette.danger) }
     }
-    ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
-        choose = { model, options -> edit(draft.copy(model = model, modelOptions = options)) }, fast = draft.fastMode ?: false,
-        setFast = { edit(draft.copy(fastMode = it)) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { edit(draft.withAgent(it)) },
-        notes = notes, approvals = draft, setApprovals = edit)
+    // Another login than the fallback's is the bot's own, which it goes back to.
+    val leave = { running: Login -> { login: Login -> if (login != running) { edit(draft.withAgent(login)); goBack() } } }
+    when (val run = bot.chatRun) {
+        ChatRun.Own -> ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
+            choose = { model, options -> edit(draft.copy(model = model, modelOptions = options)) }, fast = draft.fastMode ?: false,
+            setFast = { edit(draft.copy(fastMode = it)) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { edit(draft.withAgent(it)) },
+            notes = notes, approvals = draft, setApprovals = edit)
+        is ChatRun.Step -> {
+            val step = draft.fallbacks?.getOrNull(run.at)?.takeIf { it.login == run.login }
+            ModelPanel(state, store, backend = run.login.backend, loginProfile = run.login.loginProfile, model = step?.model,
+                options = step?.modelOptions.orEmpty(),
+                choose = { model, options -> if (step != null) edit(draft.copy(fallbacks = draft.fallbacks?.withStepModel(run.at, model, options))) },
+                fast = null, setFast = null, bot = bot, seats = readySeats(state, run.login), pickSeat = leave(run.login), notes = notes)
+        }
+        is ChatRun.Gone -> ModelPanel(state, store, backend = run.login.backend, loginProfile = run.login.loginProfile, model = run.model,
+            options = emptyMap(), choose = { _, _ -> }, fast = null, setFast = null, bot = bot, seats = readySeats(state, run.login),
+            pickSeat = leave(run.login), notes = notes)
+    }
 }

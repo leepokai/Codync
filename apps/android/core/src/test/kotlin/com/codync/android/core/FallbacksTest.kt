@@ -26,6 +26,18 @@ class FallbacksTest {
         assertNull(old.threadAgent); assertNull(old.threadFallbacks)
     }
 
+    @Test fun `a chat on a fallback runs that step, whose model a pick changes`() {
+        fun bot(json: String) = HostClient.decode(Json.parseToJsonElement(json).jsonObject)
+        val chain = """"fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}]"""
+        assertEquals(ChatRun.Own, bot("""{"id":"b","name":"S","backend":"claude",$chain}""").chatRun)
+        val onStep = bot("""{"id":"b","name":"S","backend":"claude",$chain,"agentStep":{"step":1,"agent":"antigravity","model":"gemini-4-neon","since":1}}""")
+        assertEquals(ChatRun.Step(0, Login("antigravity")), onStep.chatRun)
+        val gone = bot("""{"id":"b","name":"S","backend":"claude","fallbacks":[],"agentStep":{"step":1,"agent":"antigravity","model":"m","since":1}}""")
+        assertEquals(ChatRun.Gone(Login("antigravity"), "m"), gone.chatRun)
+        val changed = onStep.fallbacks!!.withStepModel(0, "gemini-4-carbon", mapOf("thinking_level" to "low"))
+        assertEquals(Fallback("antigravity", model = "gemini-4-carbon", modelOptions = mapOf("thinking_level" to "low")), changed[0])
+    }
+
     @Test fun `bots mix agents when they run more than one, counting a fallback and leaving groups out`() {
         fun bot(json: String) = HostClient.decode(Json.parseToJsonElement(json).jsonObject)
         val claude = bot("""{"id":"a","name":"A","backend":"claude"}""")

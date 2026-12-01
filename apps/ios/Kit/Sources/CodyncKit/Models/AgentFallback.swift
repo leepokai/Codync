@@ -64,6 +64,36 @@ extension Bot {
     public var runningAgent: String { agentStep?.agent ?? backend }
 }
 
+/// What a bot's chat runs on now, as its message box shows and changes it (the desktop's `chatRun`).
+public enum ChatRun: Hashable, Sendable {
+    /// Its own agent.
+    case own
+    /// The fallback it is on, `at` its place in `fallbacks`: a model picked is that step's.
+    case step(at: Int, login: AgentLogin)
+    /// A fallback the chain no longer has, shown until the bot moves off it.
+    case gone(login: AgentLogin, model: String?)
+
+    /// The login it runs on, nil on its own agent.
+    public var stepLogin: AgentLogin? {
+        switch self {
+        case .own: nil
+        case let .step(_, login), let .gone(login, _): login
+        }
+    }
+}
+
+extension Bot {
+    public var chatRun: ChatRun {
+        guard let step = agentStep else { return .own }
+        let login = AgentLogin(backend: step.agent, loginProfile: step.loginProfile)
+        let at = step.step - 1
+        guard let saved = fallbacks, saved.indices.contains(at), saved[at].login == login else {
+            return .gone(login: login, model: step.model)
+        }
+        return .step(at: at, login: login)
+    }
+}
+
 extension Sequence<Bot> {
     /// The bots run more than one agent, so the roster marks each with its agent's logo.
     public var mixesAgents: Bool { Set(filter { !$0.isGroup }.map(\.runningAgent)).count > 1 }

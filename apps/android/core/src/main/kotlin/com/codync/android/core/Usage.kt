@@ -70,6 +70,14 @@ data class UsageLogin(val id: String?, val name: String?, val windows: List<Usag
     val tightest: UsageWindow? get() = limits.filter { it.percent?.isFinite() == true }.maxByOrNull { requireNotNull(it.percent) }
 }
 
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage tab and a
+ *  thread's ring name it. */
+fun windowTitle(label: String): String = when {
+    label == "5-hour" -> "Session"
+    " · " in label -> label.substringAfter(" · ")
+    else -> label
+}
+
 @Serializable data class UsageWindow(val id: String, val label: String, val percent: Double? = null,
     val resetsAt: Long? = null, val resetsText: String? = null, val text: String? = null) {
     val reportedPercent: Double? get() = percent?.takeIf { it.isFinite() }

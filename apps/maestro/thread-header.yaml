@@ -1,6 +1,7 @@
 # A thread's header on the phones (Claude's): beside its pull request, one capsule with Try again after a failure, the
-# ring of how full its conversation is (`thread-usage`, its percent inside; only when its agent says), and ⋯
-# (`thread-more`) with Rename, Details, Stop and the rest. A tap on the ring opens Usage: the context used of its window.
+# ring of how much of its plan its account has used (`thread-usage`, its percent inside; only when the computer reads
+# that plan), and ⋯ (`thread-more`) with Rename, Details, Stop and the rest. A tap on the ring opens Usage: every window
+# of the plan, then how full the thread's conversation is.
 # Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere. The phone must already be signed in and paired with the host (a worktree's
 # sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-header \
@@ -41,7 +42,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-# The ring, 88% full, and no Try again on a thread that is done.
+# The ring of its weekly limit, and no Try again on a thread that is done.
 - extendedWaitUntil:
     visible:
       id: "thread-usage"
@@ -51,9 +52,12 @@ onFlowComplete:
 - takeScreenshot: thread-header-ring
 - tapOn:
     id: "thread-usage"
+# Every window of the plan first, then the thread's context.
 - extendedWaitUntil:
-    visible: "88% full"
+    visible: "Weekly"
     timeout: 10000
+- assertVisible: "Session"
+- assertVisible: "88% full"
 - assertVisible: "176k of 200k tokens"
 - takeScreenshot: thread-header-usage
 - tapOn: "Close"
@@ -107,7 +111,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.renamedInRow}.*"
     timeout: 10000
-# A thread that was stopped offers Try again beside the ring's place.
+# A thread that was stopped offers Try again beside the ring.
 - runScript:
     file: thread-header.js
     env:
@@ -120,7 +124,7 @@ onFlowComplete:
     visible:
       id: "thread-quick-action"
     timeout: 20000
-- assertNotVisible:
+- assertVisible:
     id: "thread-usage"
 - takeScreenshot: thread-header-try-again
 - runFlow: subflows/thread-back.yaml

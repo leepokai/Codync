@@ -409,11 +409,15 @@ impl Hub {
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
-        let _g = self.emit_lock.locked();
-        if self.store.touch_bot(id).is_ok()
-            && let Some(v) = self.bot_value(id)
-        {
+        // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
+        for _ in 0..3 {
+            let g = self.emit_lock.locked();
+            let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
             let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            drop(g);
+            if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
+                return;
+            }
         }
     }
 
@@ -629,9 +633,12 @@ impl Hub {
         let mut usage = self.usage.locked();
         let before = usage.clone();
         change(&mut usage);
-        if *usage != before {
-            let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        if *usage == before {
+            return;
         }
+        let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        // A thread's header ring reads the plan: the boxes whose rings moved go out again.
+        crate::chat::work::plan_ring::resend_moved(self, usage);
     }
 
     // MARK: devices

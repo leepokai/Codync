@@ -13,6 +13,7 @@ use super::super::sheets::page_tabs;
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
 use super::chat::composer_lines;
 use super::overlay::input_line;
+use super::project_settings;
 use super::set_cursor;
 use super::style::{FACE, avatar, bot_color, face_style, theme};
 use super::time::{MONTHS, local, month_day};
@@ -64,8 +65,15 @@ fn created_by(app: &App, id: &str) -> Option<String> {
 const FOOTER: u16 = 3;
 
 /// The rows a field's value takes.
-fn field_rows(field: Field) -> u16 {
-    if field == Field::Instructions { 3 } else { 1 }
+fn field_rows(app: &App, f: &Form, field: Field) -> u16 {
+    match field {
+        Field::Instructions => 3,
+        Field::ProjectSettings => {
+            let settings = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref());
+            1 + settings.map_or(0, |s| u(project_settings::detail_lines(app, s).len()))
+        }
+        _ => 1,
+    }
 }
 
 /// The line under the fields: why saving failed, else what the focused field does.
@@ -118,6 +126,9 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
         }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
+        Field::ProjectSettings => {
+            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay.").into_owned()
+        }
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -157,7 +168,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     // The form can outgrow the terminal: it starts as far down as keeps the focused field in sight.
     let room = inner.bottom().saturating_sub(FOOTER).saturating_sub(y);
     let shown = |field: &Field| app.field_shown(f, *field);
-    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(*x) + 1).sum::<u16>();
+    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(app, f, *x) + 1).sum::<u16>();
     let mut first = 0;
     while first < f.field && height(&FIELDS[first..f.field]) >= room {
         first += 1;
@@ -179,6 +190,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadAgent => "Threads' agent",
             Field::ThreadFallbacks => "Threads' fallbacks",
             Field::Projects => "Projects",
+            Field::ProjectSettings => "Project settings",
             Field::SharedFolders => "Shared folders",
             Field::WorktreeMode => "Worktree mode",
             Field::Folder if f.projects.is_some() => "Own folder",
@@ -200,7 +212,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         };
         let label = tr(lab);
         put(buf, fx, y, label_w, &label, if active { t.bold } else { t.secondary }.patch(t.panel));
-        let rows = field_rows(*field);
+        let rows = field_rows(app, f, *field);
         if active {
             restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows), t.sel);
         }
@@ -383,6 +395,14 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     && y + 1 < inner.bottom().saturating_sub(FOOTER)
                 {
                     put(buf, vx, y + 1, vw, &tilde(path, &app.home), t.dim.patch(t.panel));
+                }
+            }
+            Field::ProjectSettings => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref()) {
+                    put(buf, vx, y, vw, switch(project_settings::on(s)), t.text.patch(base));
+                    for (j, (line, style)) in project_settings::detail_lines(app, s).into_iter().enumerate() {
+                        put(buf, vx, y + 1 + u(j), vw, &truncate(&line, usize::from(vw)), style.patch(base));
+                    }
                 }
             }
             Field::SharedFolders => {
@@ -574,6 +594,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
+        | Field::ProjectSettings
         | Field::Color
         | Field::Shape
         | Field::Approvals

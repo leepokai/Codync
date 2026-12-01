@@ -10,12 +10,23 @@ import type { WorkStatus } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'permission' | 'status' | 'activity' | 'unread'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'permission' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', permission: 'ask', status: 'needsInput', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
-  { id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1 },
+  {
+    id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
+    // Not asked yet about the project's agent settings: its chat has the offer (`projectSettingsOffer`).
+    projectSettings: {
+      project: CWD, state: 'ask',
+      files: [
+        { path: 'CLAUDE.md', agent: 'claude', status: 'linked' },
+        { path: '.claude/skills/release', agent: 'claude', status: 'linked' },
+        { path: '.mcp.json', agent: 'claude', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
+      ],
+    },
+  },
   { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1 },
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
@@ -71,7 +82,14 @@ const isoWeekPatch = [
 const relaySummary = reply('l2', 'relay', 'relay', 40, 'Added `weeklyTotals` to group run distance and time by ISO week, with a test for the 2026 to 2027 rollover. Reviewer found no blockers. An invalid-date guard is being added in Ship room.')
 const scoutGuard = reply('g3', 'ship', 'scout', 19, 'Added the guard: `weeklyTotals` now throws a `RangeError` on an invalid date, and all 5 tests pass. Weeks are still grouped in UTC, so say if they should follow the runner\'s local time instead.')
 
+/** The offer a new bot gets when its default project has agent settings of its own. */
+const projectSettingsOffer: SeedEntry = {
+  id: 'r0', botId: 'reviewer', kind: 'notice', at: 240,
+  data: { style: 'info', projectSettings: CWD, text: "pace has its own agent settings: CLAUDE.md, .claude/skills/release, .mcp.json. Use them in this chat? Codync links them into the bot's folder, so edits in the project apply here too." },
+}
+
 const entries: SeedEntry[] = [
+  projectSettingsOffer,
   // Scout builds weeklyTotals.
   user('s1', 'scout', 58, 'Add a weeklyTotals(runs) helper that sums distance and time per ISO week, with a test.'),
   thought('s2', 'scout', 58, 'isoWeek already lives in src/pace.js, so weeklyTotals can key on it and stay small.'),

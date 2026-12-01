@@ -156,6 +156,32 @@ impl Actor {
         Ok(Value::Array(servers))
     }
 
+    /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
+    /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
+    async fn add_project_servers(&self, servers: &mut Value) {
+        if self.cfg.is_thread() || self.cfg.plain {
+            return;
+        }
+        let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
+        let codync = servers.as_array().cloned().unwrap_or_default();
+        let Ok(exe) = std::env::current_exe() else { return };
+        let port = self.hub.port;
+        let project = tokio::task::spawn_blocking(move || {
+            if starting {
+                crate::agent::project_settings::sync(&hub, &cfg);
+            }
+            crate::agent::project_settings::session_servers(&cfg, &codync, &exe, port)
+        })
+        .await;
+        match (project, servers.as_array_mut()) {
+            (Ok(project), Some(list)) => list.extend(project),
+            (Err(error), _) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
+            }
+            _ => {}
+        }
+    }
+
     /// Starts the agent one way: resolved first (a registry build can download), with the harness's own memory set
     /// for the bot.
     async fn start_candidate(
@@ -209,6 +235,7 @@ impl Actor {
             self.kill_agent().await;
         }
         let mut servers = self.mcp_servers()?;
+        self.add_project_servers(&mut servers).await;
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
         let mut renamed =

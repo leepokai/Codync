@@ -173,6 +173,11 @@ host answers and sends it once the host is up.
 | `worktrees_tidied` | host | At host start, worktrees no task knew any more went because their commits were merged ([worktrees](../features/work.md#worktrees)); sent only when some went | `removed` (how many) |
 | `bot_project_added` | host | Projects were added to a bot, by any app or a managing bot ([where a thread works](../features/work.md#where-a-thread-works)) | `count` (how many); never a path |
 | `bot_project_removed` | host | Projects were taken off a bot | `count` (how many); never a path |
+| `project_settings_set` | host | The user turned a bot's [project agent settings](../features/project-agent-settings.md) on or off | `on`, `via` (`offer` \| `settings`), `files` (how many the project has), `agent` |
+| `project_settings_offered` | host | A bot got a default project with agent config, and its chat offers to use it | `files` |
+| `project_settings_migrated` | host | At host start, once: bots with a project that has agent config started using it; sent only when some did | `count` |
+| `project_settings_link_failed` | host | A project file couldn't be linked into a bot's folder | `reason` (`permission` \| `other`) |
+| `project_mcp_failed` | host | A server of a project's `.mcp.json` didn't start for a bot's chat | `stage` (`start` \| `exit`) |
 | `bot_projects_migrated` | host | At host start, once: bots that worked in a project moved to their own folder, the project kept as their first ([where a thread works](../features/work.md#where-a-thread-works)); sent only when some moved | `count` (how many bots) |
 | `work_held` | host | A thread ended its turn while work it started in the background still ran (a detached command, when its agent doesn't report its background work), so its task stays working and the thread is asked once to wait for it ([work](../features/work.md#background-work-left-running), #634) | `agent` (its thread's backend), `source` (`bot`, `user`, `routine`, `request`) |
 | `thread_background` | host | A thread's agent reported a piece of work it runs in the background, or its end ([work](../features/work.md#background-work-its-agent-reports)) | `agent` (the thread's backend), `kind` (`shell`, `workflow`, `monitor`, `other`), `outcome` (`started`, `completed`, `failed`, `stopped`) |

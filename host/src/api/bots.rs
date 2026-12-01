@@ -337,6 +337,30 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.delete_bot(str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
+        // chat's offer (`via` `offer`) or its settings.
+        "setProjectSettings" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let on = b["on"].as_bool().context("`on` is required")?;
+            let via = if b["via"] == "offer" {
+                crate::agent::project_settings::Via::Offer
+            } else {
+                crate::agent::project_settings::Via::Settings
+            };
+            let hub = hub.clone();
+            let bot = tokio::task::spawn_blocking(move || crate::agent::project_settings::set(&hub, &id, on, via));
+            json!({"bot": bot.await??})
+        }
+        // A server of a bot's project `.mcp.json` didn't start (`agent::project_settings::run`): the chat says so.
+        "projectMcpFailed" => {
+            crate::agent::project_settings::mcp_failed(
+                hub,
+                str_arg(&b, "botId")?,
+                str_arg(&b, "name")?,
+                str_arg(&b, "error")?,
+            )?;
+            json!({})
+        }
         // The user makes this bot the lead, in place of the one before.
         "setLead" => {
             crate::chat::lead::set(hub, str_arg(&b, "botId")?)?;

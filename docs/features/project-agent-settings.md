@@ -1,0 +1,129 @@
+# Project agent settings in the chat
+
+A bot's chat runs in its own folder ([bot workspaces](bot-workspaces.md)), and its threads run in its projects. An
+agent reads its native config from the folder it starts in, so since bots moved home the chat stopped seeing what its
+default project keeps for agents: `.mcp.json`, `CLAUDE.md`, `.claude/settings.json`, skills, `AGENTS.md`,
+`.codex/config.toml`. People keep this config native so the same setup works through Codync and over SSH with the
+CLI, so Codync brings the project's own files into the chat, **live** (links, or read when the session starts), never
+as copies that drift. Host code: `host/src/agent/project_settings/`; the agent facts (which files each agent reads,
+`.mcp.json`'s format) in `host/crates/agent/src/project_config.rs` and `project_mcp.rs`.
+
+The chat stays in the bot's folder and threads keep working in the project; this changes only what the chat's agent
+reads.
+
+## What is linked, per agent
+
+Only the default project's (the first in `projects`). Each file or folder entry it has is brought in; an agent reads
+the ones that are its own (a Claude Code bot that falls back to Codex finds Codex's too).
+
+| Agent | Project files | How |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json` | a link by the same name in the bot's folder |
+| Claude Code | `.claude/skills/*`, `.claude/agents/*`, `.claude/commands/*`, `.claude/rules/*` | one link per entry, so the bot's own entries of other names stay beside them |
+| Claude Code | `.mcp.json` | read at session start; each server handed to the session with Codync's (ACP `mcpServers`) |
+| Codex | `AGENTS.md`, `.codex/config.toml`, `.agents/skills/*` | links; the config only in a trusted folder (below) |
+| Gemini CLI | `GEMINI.md`, `.gemini/settings.json` | links |
+| Cursor | `.cursor/mcp.json`, `.cursor/rules/*` | links |
+| OpenCode | `opencode.json` | link |
+
+- **Links** are symlinks (on Windows, file and folder symlinks: they need Developer Mode or the right to make them; a
+  link that can't be made is logged, counted and left out). Codync records the links it made in
+  `<data>/bots/<id>/project-links.json` and only ever removes those; it lists them in the folder's
+  `.git/info/exclude`, so the bot's [versions](bot-workspaces.md#versions) never save them.
+- **`.mcp.json` isn't linked**: Claude Code would start its servers in the bot's folder, where a relative path
+  (`node ./mcp/server.js`) is wrong, and a server that fails would just be missing. Instead each local server runs
+  through `codync-host mcp project --bot … --name … --dir <project> -- <command> <args>` in the project folder, with
+  `${VAR}` and `${VAR:-default}` filled in from the agent's environment as Claude Code does. Remote servers (`type`
+  `http` / `sse`) go to the session as they are, their `${VAR}`s filled in from the host's environment. Only for a
+  Claude Code session: `.mcp.json` is Claude Code's file.
+- **When it is read**: links are made again before the bot's agent starts, so a skill added to the project later
+  appears at the next start; a linked file's edits apply at once, to the next session that reads it. A change of the
+  answer, or of the default project, starts the agent again before its next turn (it resumes its session).
+- **The bot's instructions** say the chat uses its default project's settings, that their paths are relative to the
+  project, and that a file of the bot's own of the same name comes first (`chat::context`).
+
+## When a name is already taken: the bot's own comes first
+
+The user's rule: when the bot's folder already has its own file (`CLAUDE.md`, `AGENTS.md`, or any other of the same
+name), the bot's own wins. Codync never overwrites or moves it, nor a link someone else put there.
+
+- **Layered** where the agent reads two: the bot's own `CLAUDE.md` stays, the project's is linked as
+  `.claude/CLAUDE.md` (Claude Code reads both `./CLAUDE.md` and `./.claude/CLAUDE.md`), and the instructions say the
+  bot's comes first. Settings show it as *Under the bot's own*.
+- **Kept** where the agent reads one: `AGENTS.md` (Codex reads one per folder), `.claude/settings.json` (Claude Code
+  has no project-level slot under it; key by key merging would need a copy), a skill of the same name. The project's
+  isn't linked; settings show it as *Not used: the bot has its own*.
+- **MCP server names**: Codync's servers (`chat`, `memory`, …), the bot's connectors and the bot's own `.mcp.json`
+  keep their names; a project server named like one of them goes to the session as `project-<name>`. Settings show
+  the new name.
+
+## Codex trust
+
+Codex reads a folder's `.codex/config.toml` only when that folder is trusted in its own config
+(`[projects."<real path>"] trust_level = "trusted"` in `$CODEX_HOME/config.toml`; a `-c` override isn't read for it,
+tested with codex-cli 0.172). Codync follows the user's own decision: for a bot that runs Codex (its agent, a fallback
+or its threads'), when the project is trusted in Codex, it adds the bot's folder as trusted too, and takes that entry
+out again when the link goes (only an entry it added). When the project isn't trusted, the file is still linked but
+settings show *Codex doesn't trust this project yet*, with how to fix it: open the project once with `codex` and trust
+it. `CODEX_HOME` is the one saved for Codex in Codync, else the host's, else `~/.codex`.
+
+## When a project MCP server fails
+
+`codync-host mcp project` passes the server's stdio through and keeps the end of its stderr. When it can't start the
+command, or the server ends before it ever answered, or exits with a failing code, it calls the host
+(`projectMcpFailed`, loopback only), and the chat gets an error notice: "The project's MCP server db (.mcp.json in
+/code/app) didn't start: couldn't start node: …", at most once in 10 minutes per server. Ending by a signal (the agent
+closing the session) isn't a failure. A remote server's failure isn't seen by Codync. A server in a linked
+`.codex/config.toml` is started by Codex itself, from the bot's folder: give it a `cwd` there if it uses relative
+paths.
+
+## Asking
+
+`BotConfig::projectSettings` holds the answer, `{project, on}`; it counts only while `project` is the default project,
+so a new default project is asked about again. Only the host and `setProjectSettings` change it (`updateBot` ignores
+the field, as it does `lead`).
+
+- **Bots that already have a project**, at the first host start with this version (kv `project_settings.migrated`,
+  once): each whose default project has agent config is turned **on** without asking, and its chat gets one info
+  notice saying so and where to turn it off. Recommended over asking: these bots ran in their project before they
+  moved home and read exactly these files, so this gives back what they had; a question per bot would be the same
+  question dozens of times, and one bulk question would still interrupt every user for a default nearly everyone
+  takes. The rest stay unasked.
+- **A new bot, or a bot whose default project changes** to one with agent config: its chat gets an offer, an info
+  notice with `projectSettings: <project>` and two actions, **Use project settings** and **Not now**
+  (`setProjectSettings {botId, on, via: "offer"}`). The answer is written into the notice
+  (`projectSettingsAnswer: on | off`), which then shows no actions. A project without agent config asks nothing.
+
+## Wire
+
+`setProjectSettings {botId, on, via?: "offer"}` → `{bot}`. Each agent bot gains `projectSettings` (null without a
+default project, or when it has no agent config and isn't on):
+
+```json
+{"project": "/code/app", "state": "ask | on | off",
+ "files": [{"path": "CLAUDE.md", "agent": "claude", "status": "linked | layered | kept | untrusted",
+            "at": ".claude/CLAUDE.md", "servers": [{"name": "memory", "as": "project-memory"}], "error": "…"}]}
+```
+
+`at` only when it is linked somewhere else (layered); `servers` / `error` only on `.mcp.json`. Additive: older apps
+ignore it, and `updateBot` ignores what they send back.
+
+## Clients
+
+All four show the same things:
+
+- **The offer** in the chat: the notice's text, then **Use project settings** (primary) and **Not now** while the
+  bot's `projectSettings.state` is `ask` for that project and the notice has no `projectSettingsAnswer`. The terminal
+  UI: the notice, and `p` / `n` keys on it (or the settings field).
+- **Bot settings → Workspace → Project agent settings**, under Projects, shown when `projectSettings` isn't null: a
+  switch *Use the project's agent settings in the chat* (on = `state` `on`), the default project's name, and the
+  files, each with its agent and status: *Linked*, *Under the bot's own* (layered), *Not used: the bot has its own*
+  (kept), *Codex doesn't trust this project yet* (untrusted, with the fix in a line under it), and for `.mcp.json`
+  its servers (`name → as` where renamed) or its `error`. Turning it off removes the links; the files stay in the
+  project.
+
+## Analytics
+
+`project_settings_set` (`on`, `via`, `files`, `agent`), `project_settings_offered` (`files`),
+`project_settings_migrated` (`count`), `project_settings_link_failed` (`reason`), `project_mcp_failed` (`stage`:
+`start` | `exit`). Never paths, file names or server names.

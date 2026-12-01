@@ -2622,5 +2622,19 @@
   "From a Codync export, or agents exported from Grok Bot.": "Codync 내보내기 파일 또는 Grok Bot에서 내보낸 에이전트.",
   "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "모든 봇과 그룹 채팅을 지침, 스킬, 루틴, 메모리와 함께 하나의 .zip 파일로 묶습니다.",
   "Chats, connectors, keys and workspace files stay on this computer.": "채팅, 커넥터, 키, 작업 공간 파일은 이 컴퓨터에 남습니다.",
-  "Exported {bots} bots and {groups} group chats to {path}": "봇 {bots}개와 그룹 채팅 {groups}개를 {path}(으)로 내보냈습니다"
+  "Exported {bots} bots and {groups} group chats to {path}": "봇 {bots}개와 그룹 채팅 {groups}개를 {path}(으)로 내보냈습니다",
+  "Use project settings": "프로젝트 설정 사용",
+  "Project agent settings": "프로젝트 에이전트 설정",
+  "Use the project's agent settings in the chat": "채팅에서 프로젝트의 에이전트 설정 사용",
+  "Linked": "연결됨",
+  "Under the bot's own": "봇 자체 파일 다음으로 사용",
+  "Not used: the bot has its own": "사용 안 함: 봇에 자체 파일이 있음",
+  "Codex doesn't trust this project yet": "Codex가 아직 이 프로젝트를 신뢰하지 않습니다",
+  "Open the project once with Codex and trust it; Codync then trusts the bot's folder too.": "Codex로 프로젝트를 한 번 열어 신뢰하면 Codync가 봇의 폴더도 신뢰합니다.",
+  "Live links: edits in the project apply here. Off removes the links; the project's files stay.": "실시간 링크: 프로젝트에서 수정하면 여기에도 적용됩니다. 끄면 링크가 제거되고 프로젝트 파일은 그대로 남습니다.",
+  "Using the project's agent settings": "프로젝트의 에이전트 설정 사용 중",
+  "Not using the project's agent settings": "프로젝트의 에이전트 설정을 사용하지 않음",
+  "runs as {name}": "{name}(으)로 실행",
+  "use project settings": "프로젝트 설정 사용",
+  "not now": "나중에"
 }

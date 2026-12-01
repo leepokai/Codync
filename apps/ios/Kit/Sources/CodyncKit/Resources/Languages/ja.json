@@ -2622,5 +2622,19 @@
   "From a Codync export, or agents exported from Grok Bot.": "Codync のエクスポート、または Grok Bot からエクスポートしたエージェント。",
   "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "すべてのボットとグループチャットを、指示・スキル・ルーティン・メモリーとともに 1 つの .zip ファイルにまとめます。",
   "Chats, connectors, keys and workspace files stay on this computer.": "チャット、コネクター、キー、ワークスペースのファイルはこのコンピューターに残ります。",
-  "Exported {bots} bots and {groups} group chats to {path}": "{bots} 個のボットと {groups} 個のグループチャットを {path} にエクスポートしました"
+  "Exported {bots} bots and {groups} group chats to {path}": "{bots} 個のボットと {groups} 個のグループチャットを {path} にエクスポートしました",
+  "Use project settings": "プロジェクトの設定を使う",
+  "Project agent settings": "プロジェクトのエージェント設定",
+  "Use the project's agent settings in the chat": "チャットでプロジェクトのエージェント設定を使う",
+  "Linked": "リンク済み",
+  "Under the bot's own": "ボット自身のものの下で使用",
+  "Not used: the bot has its own": "未使用：ボットに独自のものがあります",
+  "Codex doesn't trust this project yet": "Codex はまだこのプロジェクトを信頼していません",
+  "Open the project once with Codex and trust it; Codync then trusts the bot's folder too.": "Codex でプロジェクトを一度開いて信頼すると、Codync はボットのフォルダも信頼します。",
+  "Live links: edits in the project apply here. Off removes the links; the project's files stay.": "ライブリンク：プロジェクトでの編集がここにも反映されます。オフにするとリンクが削除され、プロジェクトのファイルはそのまま残ります。",
+  "Using the project's agent settings": "プロジェクトのエージェント設定を使用中",
+  "Not using the project's agent settings": "プロジェクトのエージェント設定は使用していません",
+  "runs as {name}": "{name} として実行",
+  "use project settings": "プロジェクトの設定を使う",
+  "not now": "今はしない"
 }

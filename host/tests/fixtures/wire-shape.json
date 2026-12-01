@@ -69,6 +69,7 @@
     "event:bot.bot.position": "number",
     "event:bot.bot.projectGitRepos": "array",
     "event:bot.bot.projectGitRepos[]": "bool",
+    "event:bot.bot.projectSettings": "null",
     "event:bot.bot.projects": "array",
     "event:bot.bot.projects[]": "string",
     "event:bot.bot.reachableByAssistants": "bool",

@@ -84,9 +84,17 @@ A project in a Git repository shows a branch icon on its row, others a folder ic
 
 A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs, other bots' requests and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
 
-### What the chat no longer loads
+### Project agent settings in the chat
 
-Because the chat works in the bot's own folder, its agent doesn't load what a project folder gives an agent that starts there: the project's `CLAUDE.md` or `AGENTS.md`, its `.mcp.json` connectors, its project skills, and the agent's own memory for that folder. Threads in the project still load all of these. Ask about the code in the chat and the bot reads the files it needs; for real work in the code, it starts a thread in the project, or you start one.
+The chat works in the bot's own folder, so by itself its agent wouldn't see what your default project keeps for agents. **Project agent settings** brings it in: the project's `CLAUDE.md`, `.claude/settings.json`, skills, agents and commands, `.mcp.json` servers, Codex's `AGENTS.md`, `.codex/config.toml` and `.agents/skills`, and Gemini CLI, Cursor and OpenCode files. They are linked from the project, not copied, so the same files keep working when you run the agent in the project yourself (over SSH, say), and your edits there apply to the chat's next session.
+
+- **When it's on:** bots that already had a project when you updated use it right away; their chat says so once. A new bot, or a bot whose default project changes, asks in its chat: **Use project settings** or **Not now**. A project without agent files asks nothing.
+- **Settings:** **Workspace** → **Project agent settings** in the bot's **Settings** turns it on or off and lists each file and how it's used. Off removes the links; the project's files stay. Terminal UI: the **Project agent settings** field.
+- **The bot's own files come first.** If the bot's folder already has its own `CLAUDE.md`, it stays; the project's loads under it (as `.claude/CLAUDE.md`). Where the agent reads only one file of a name (`AGENTS.md`, `.claude/settings.json`, a skill), the bot's own is used and the project's shows as **Not used: the bot has its own**. A project MCP server named like one of the bot's own runs as `project-<name>`.
+- **MCP servers** from `.mcp.json` run in the project folder, so relative paths work. One that doesn't start shows an error in the chat instead of going missing.
+- **Codex** reads `.codex/config.toml` only in a folder it trusts. When you've trusted the project in Codex, Codync trusts the bot's folder too; otherwise settings say **Codex doesn't trust this project yet**: open the project once with `codex` and trust it.
+
+The agent's own memory for the project folder isn't brought in. Threads in the project load all of the project's files themselves, as before.
 
 A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
 

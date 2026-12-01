@@ -2622,5 +2622,19 @@
   "From a Codync export, or agents exported from Grok Bot.": "來自 Codync 的匯出檔，或從 Grok Bot 匯出的 agent。",
   "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "所有 bot 和群組聊天，連同指令、技能、例行任務和記憶，打包成一個 .zip 檔。",
   "Chats, connectors, keys and workspace files stay on this computer.": "聊天、連接器、金鑰和工作區檔案都留在這台電腦上。",
-  "Exported {bots} bots and {groups} group chats to {path}": "已將 {bots} 個 bot 和 {groups} 個群組聊天匯出到 {path}"
+  "Exported {bots} bots and {groups} group chats to {path}": "已將 {bots} 個 bot 和 {groups} 個群組聊天匯出到 {path}",
+  "Use project settings": "使用專案設定",
+  "Project agent settings": "專案的代理設定",
+  "Use the project's agent settings in the chat": "在聊天中使用專案的代理設定",
+  "Linked": "已連結",
+  "Under the bot's own": "排在機器人自己的之後",
+  "Not used: the bot has its own": "未使用：機器人有自己的",
+  "Codex doesn't trust this project yet": "Codex 尚未信任這個專案",
+  "Open the project once with Codex and trust it; Codync then trusts the bot's folder too.": "用 Codex 開啟這個專案一次並信任它，Codync 就會一併信任機器人的資料夾。",
+  "Live links: edits in the project apply here. Off removes the links; the project's files stay.": "即時連結：在專案中的修改會套用到這裡。關閉會移除連結，專案的檔案保留不動。",
+  "Using the project's agent settings": "正在使用專案的代理設定",
+  "Not using the project's agent settings": "未使用專案的代理設定",
+  "runs as {name}": "以 {name} 執行",
+  "use project settings": "使用專案設定",
+  "not now": "暫時不要"
 }

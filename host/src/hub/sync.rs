@@ -34,6 +34,8 @@ impl Hub {
             // worktree mode matters, and a client shows it. `gitRepo`, for older apps: its default project is one
             // (the bot's own folder never gets worktrees).
             let repos: Vec<bool> = cfg.projects.iter().map(|p| crate::chat::work::in_repo(p)).collect();
+            // Its default project's own agent config and whether the chat uses it (`agent::project_settings`).
+            v["projectSettings"] = crate::agent::project_settings::wire(&self.store, cfg);
             v["gitRepo"] = repos.first().copied().unwrap_or_default().into();
             v["projectGitRepos"] = repos.into();
             // Whether the host can run git at all: without it a repository gets no worktrees either.

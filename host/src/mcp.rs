@@ -373,7 +373,7 @@ const HOST_RESTART: Duration = Duration::from_mins(2);
 
 /// One call to the host. A host that isn't listening is waited for: a call that never reached it can't have done
 /// anything, so it goes again once the host is back.
-async fn host_call(
+pub(crate) async fn host_call(
     port: u16,
     token: &str,
     method: &str,

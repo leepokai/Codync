@@ -54,6 +54,7 @@ impl Hub {
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);
+        crate::agent::project_settings::offer(self, None, &cfg);
         if !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread() {
             crate::access::set_open_to_cloud(&self.store, &cfg.id, false)?;
             crate::access::api::applied(self);
@@ -99,6 +100,7 @@ impl Hub {
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
+        crate::agent::project_settings::offer(self, Some(&before), &cfg);
         if let Some(open) = patch["reachableByAssistants"].as_bool() {
             crate::access::set_open_to_cloud(&self.store, &id, open)?;
             crate::access::api::applied(self);

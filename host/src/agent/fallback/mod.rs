@@ -44,7 +44,7 @@ pub fn effective(cfg: &BotConfig, step: usize) -> BotConfig {
 }
 
 /// The bot on step `f`: its agent, login and model, everything else the bot's.
-fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
+pub fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
     BotConfig {
         backend: f.backend.clone(),
         command: f.command.clone(),
@@ -68,7 +68,7 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
 /// conversation on a fallback goes back to it on its next turn (`headBack` on the wire).
 pub fn head_back(store: &Store, cfg: &BotConfig) -> bool {
     let (login, now) = (login(cfg, 0), crate::store::now_ms());
-    let model = codync_agent::models_chain::family(&cfg.backend, cfg.model.as_deref());
+    let model = codync_agent::models_chain::Family::of(&cfg.backend, cfg.model.as_deref());
     rest::get(store, &login, now).is_none()
         && model.is_none_or(|m| rest::model_resting(store, &login, m, now).is_none())
 }
@@ -106,7 +106,8 @@ pub fn tidy(cfg: &mut BotConfig) {
     cfg.thread_fallbacks.retain(|f| seen.insert(step_login(f)));
 }
 
-fn step_login(f: &Fallback) -> String {
+/// The login step `f` runs on (`login`).
+pub fn step_login(f: &Fallback) -> String {
     login::key(&f.backend, f.command.as_deref(), f.login_profile.as_deref())
 }
 
@@ -136,7 +137,7 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
             for (model, r) in whole.into_iter().chain(models) {
                 let mut rests = json!({"agent": agent, "loginProfile": profile, "until": r.until, "reason": r.reason});
                 if let Some(model) = model {
-                    rests["model"] = model.into();
+                    rests["model"] = model.as_str().into();
                 }
                 if !out.contains(&rests) {
                     out.push(rests);

@@ -4,10 +4,11 @@
 //! agent included, each login once: the step on the head's login goes. So a pick changes only the head, and a pick
 //! that hits a limit still falls back along the bot's chain and comes back to the pick when it recovers.
 
+use super::step_login;
 use crate::store::{BotConfig, Fallback};
 
-/// Step 0 of `chain` (the bot's own agent) as a fallback step.
-fn own_step(chain: &BotConfig) -> Fallback {
+/// Step 0 of `chain` (the bot's own agent) as a fallback step: what `fallback::on` puts a bot on.
+pub fn own_step(chain: &BotConfig) -> Fallback {
     Fallback {
         backend: chain.backend.clone(),
         command: chain.command.clone(),
@@ -17,16 +18,11 @@ fn own_step(chain: &BotConfig) -> Fallback {
     }
 }
 
-/// The login a step runs on (`fallback::login`).
-pub fn login_of(step: &Fallback) -> String {
-    super::login::key(&step.backend, step.command.as_deref(), step.login_profile.as_deref())
-}
-
 /// The steps behind `head` on `chain`: every step of `chain` (its own agent first, then its fallbacks) but the one
 /// on `head`'s login. For a head that is `chain`'s own login, its fallbacks.
 pub fn behind(head: &BotConfig, chain: &BotConfig) -> Vec<Fallback> {
     let head = super::login::of(head);
-    std::iter::once(own_step(chain)).chain(chain.fallbacks.iter().cloned()).filter(|f| login_of(f) != head).collect()
+    std::iter::once(own_step(chain)).chain(chain.fallbacks.iter().cloned()).filter(|f| step_login(f) != head).collect()
 }
 
 /// Puts `thread` on the chain behind its head (`behind`), from `chain`, the chain its bot gives its threads

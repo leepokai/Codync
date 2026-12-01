@@ -113,12 +113,15 @@ a conversation on a fallback whose head is back (`headBack`): it doesn't move un
 
 Claude Code's plans have a weekly limit per model on top of the login's (`seven_day_fable`, `seven_day_opus`,
 `seven_day_sonnet`). When a turn hits its usage limit and its model's own window is the one used up (the login's other
-windows aren't, `models_chain::model_limited`), that model rests on that login (`kv` `rest.<login>@<model>`, until that
-window resets) and the same login goes on with the agent's next model that isn't resting (`models_chain::next_models`:
+windows aren't, `models_chain::model_limited`), that model rests on that login (`kv` `rest_model.<login>.<model>`, until
+that window resets) and the same login goes on with the agent's next model that isn't resting (`Family::next`:
 Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; other agents' limits aren't per model). The chat says
 "Fable reached its weekly limit; Opus carries on (resets in 2 d)." (`modelFallback` on the notice), the agent starts
 again on that model, and `agentStep` names it, also on the bot's own login. Its own model comes back once that rest
-ends, at a turn's start; Switch back ends it now. `resting` lists such a rest with its `model`.
+ends, at a turn's start; Switch back ends it now. A settings change that leaves the step's own model as it was keeps
+the model it moved to. `resting` lists such a rest with its `model`. Only the login's own windows, and the window of the
+model a step would run, time the login's rest (`rest::reset_time`): another model's weekly limit never holds the whole
+login back, nor stretches its rest when the usage is read again.
 
 ## Carrying the turn over
 
@@ -172,12 +175,15 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   `setAutoResend`, on by default), they wait for the earliest of those rests to end and go out again by themselves
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
-  waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel stops it. No push.
+  waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
+  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
+  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. No push.
   A sign-in, credits or an agent that won't start need the user, so they never wait. A routine run's 1/5/15-minute
   retries still follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets
   `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not
-  the bot's own. The agents a turn failed on are kept (`kv` `fallback.tried.<bot>`), so the same messages sent again
-  after a host restart don't try them again.
+  the bot's own. The agents a turn failed on are kept (`kv` `fallback.tried.<bot>`) only while it runs, so the same
+  messages sent again after a host restart cut the turn off don't try them again; any end of the turn lets them go, so a
+  resend or a sign-in that sends them again starts from the top of the chain.
 - **Going back.** Each turn starts from the top of the conversation's chain on the first step that isn't resting, so it
   goes back to its head on its first turn after the reset (its usage read again first), never mid-turn and never while
   idle (the apps only mark the head as back); after signing in to a signed-out agent, on its next message. **Switch
@@ -248,9 +254,11 @@ phrase with `{to}`, `{own}` and `{time}` slots, translated before the names go i
 traveling" stays whole; a rest line holds only a time, so the apps translate the filled line through the catalog's
 `{time}` templates, and the terminal fills its phrase the way it fills the banner):
 
-- **Settings → Agent card** (the Settings page of the bot's details): while on a fallback, a first row "Using Codex until Claude Code resets at 3:00 PM"
-  (only a usage limit gives a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code
-  is signed out", and none says "… can't answer") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
+- **Settings → Agent card** (the Settings page of the bot's details): while on a fallback, a first row worded as the
+  message box's status row, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
+  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none says
+  "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
+  it") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
   computer's own, "Claude Code (Default login profile)"); under Model and Fast mode, **Fallbacks** with an info button and
   **+** (adds a step at the end on the first installed agent with a login the chain doesn't have yet, signed in, and its
   default model, open on its pickers; when the bot's own agent has other signed-in logins, **+** offers them first,
@@ -285,9 +293,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next free agent or cycles a fallback's model,
   `a` changes its agent, `c` changes its login profile, `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
   then Advisor mode (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
-  Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use ("Using Codex until Claude Code resets at 15:00", "Using Codex while Claude Code is signed out"),
-  and `b` on its Agent field switches back; the chat and thread page headers read "↪ Codex (Claude Code resets 15:00)"
-  and `b` there switches back, `F` on a thread page follows the bot, `s` (chat) or `X` (thread) cancels a waiting
+  Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
+  and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude
+  Code reached its usage limit, resets 15:00", the recovered line as it is), a thread on a fallback has ↪ after its title
+  in the work lists, and `b` there switches back, `F` on a thread page follows the bot, `s` (chat) or `X` (thread) cancels a waiting
   resend; in the chat `↪` lines, and `⇄` for a switch the user made, unfold with `o`, and `A` on a picked failure opens that bot's Fallbacks field
   (in a group, the member whose agent failed).
 

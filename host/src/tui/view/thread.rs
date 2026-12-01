@@ -112,7 +112,7 @@ struct FallbackKeys {
 
 impl FallbackKeys {
     fn of(task: &WorkTask) -> Self {
-        Self { resend: task.limit_reset.is_some(), back: task.fallback.is_some(), follow: task.pinned }
+        Self { resend: task.limit_reset().is_some(), back: task.fallback.is_some(), follow: task.pinned }
     }
 }
 

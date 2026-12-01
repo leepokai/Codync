@@ -7,6 +7,12 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.56.3
+### zh-Hant
+- 模型按鈕標出備援、可切回；用量重置時自動重送。
+### en-US
+- Model button marks a fallback, with Switch back; resends at reset.
+
 ## 2.56.2
 ### zh-Hant
 - 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
@@ -18,7 +24,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Android 12 以下打開 artifact 不再閃退。
 - Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
-- 模型按鈕標出備援、可切回；用量重置時自動重送。
 ### en-US
 - Chats link project agent settings (.mcp.json, CLAUDE.md…) live again.
 - Bot threads hide status by default; toggle in Threads filter.
@@ -28,7 +33,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Effort slider: visible track, haptic ticks.
 - Android ≤12 artifact fix; Mac/Linux updates keep bots running.
 - Smaller tab dots, dot orb loader, cross-computer bot drag.
-- Model button marks a fallback, with Switch back; resends at reset.
 
 ## 2.56.0
 ### zh-Hant

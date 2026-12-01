@@ -1,8 +1,8 @@
 //! A turn every agent of its chain rested for, waiting for the first of them to recover (*Resend when the limit
 //! resets*, `Hub::auto_resend`): its messages go out again by themselves at that time, as the notice in the chat says
 //! ("Will resend at 3:00 PM", with Cancel). Kept in `kv` (`fallback.resend.<bot>`), so a host restart arms it again;
-//! one per chat or thread, a later one replacing it. The notice's `resend` says how it stands: `pending`, `sent` or
-//! `cancelled`.
+//! one per chat or thread: a later one takes in the messages of the one before it, and every notice of them follows
+//! it. A notice's `resend` ([`Notice`]) says how it stands.
 
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
@@ -17,6 +17,25 @@ fn key(bot: &str) -> String {
     format!("{PREFIX}{bot}")
 }
 
+/// How a waiting turn stands, as its notice says.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    /// It waits to go out again.
+    Pending,
+    /// It went out again.
+    Sent,
+    /// The user cancelled it, or stopped its thread's task.
+    Cancelled,
+}
+
+/// A notice's `resend`: when its turn goes out again, and how that stands.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub at: i64,
+    pub state: State,
+}
+
 /// A turn waiting to go out again.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 struct Pending {
@@ -24,8 +43,8 @@ struct Pending {
     at: i64,
     /// Its messages, as they go out again.
     entries: Vec<String>,
-    /// The notice that says so, whose `resend` follows it.
-    notice: Option<String>,
+    /// The notices that say so, whose `resend` follows it.
+    notices: Vec<String>,
 }
 
 /// When bot (or thread) `bot`'s turn goes out again, while one waits.
@@ -34,14 +53,23 @@ pub fn pending(store: &Store, bot: &str) -> Option<i64> {
 }
 
 fn saved(store: &Store, bot: &str) -> Option<Pending> {
-    serde_json::from_str(&store.kv_get(&key(bot))?).ok()
+    store.kv_get_json(&key(bot))
 }
 
-/// `bot`'s turn of `entries`, told by `notice`, goes out again at `at`.
+/// `bot`'s turn of `entries`, told by `notice`, goes out again at `at`. A turn still waiting there goes with it, its
+/// messages first.
 pub fn schedule(hub: &Arc<Hub>, bot: &str, at: i64, entries: Vec<String>, notice: Option<String>) -> Result<()> {
-    let pending = Pending { at, entries, notice };
-    hub.store.kv_set(&key(bot), &serde_json::to_string(&pending)?)?;
-    crate::analytics::resend(hub, crate::analytics::Resend::Scheduled);
+    let mut pending = saved(&hub.store, bot).unwrap_or(Pending { at, entries: Vec::new(), notices: Vec::new() });
+    pending.at = at;
+    for entry in entries {
+        if !pending.entries.contains(&entry) {
+            pending.entries.push(entry);
+        }
+    }
+    pending.notices.extend(notice);
+    hub.store.kv_set_json(&key(bot), &pending)?;
+    mark(hub, &pending, State::Pending);
+    crate::analytics::resend(hub, State::Pending);
     arm(hub, bot.to_owned(), pending);
     Ok(())
 }
@@ -71,19 +99,24 @@ fn arm(hub: &Arc<Hub>, bot: String, pending: Pending) {
     });
 }
 
-/// Its time came: its messages go out again, as they were.
+/// Its time came: its messages go out again, as they were. A thread whose task ended since has nothing to answer
+/// them in: they don't, and the notices say so.
 fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
     hub.store.kv_delete(&key(bot))?;
-    mark(hub, pending.notice.as_deref(), "sent");
+    let Some(row) = hub.store.bot(bot)?.filter(|b| !b.deleted) else { return Ok(()) };
+    if row.config.is_thread() && crate::chat::work::card_task(&hub.store, &row.config).is_none() {
+        mark(hub, pending, State::Cancelled);
+        return Ok(());
+    }
+    mark(hub, pending, State::Sent);
     for mut entry in pending.entries.iter().filter_map(|id| hub.store.entry(id)) {
-        let Some(row) = hub.store.bot(&entry.bot_id)?.filter(|b| !b.deleted) else { continue };
         let prompt = crate::chat::prompt::of_entry(hub, &row.config, &entry);
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
         let lane = Lane::main(&entry.bot_id);
         hub.send_cmd(&row.config.id, Cmd::Send { lane, entry_id: entry.id, text: prompt })?;
     }
-    crate::analytics::resend(hub, crate::analytics::Resend::Sent);
+    crate::analytics::resend(hub, State::Sent);
     Ok(())
 }
 
@@ -99,21 +132,30 @@ pub fn cancel(hub: &Hub, bot: &str, task: Option<&str>) -> Result<()> {
         }
         None => bot.to_owned(),
     };
-    let Some(pending) = saved(&hub.store, &target) else { return Ok(()) };
-    hub.store.kv_delete(&key(&target))?;
-    mark(hub, pending.notice.as_deref(), "cancelled");
-    crate::analytics::resend(hub, crate::analytics::Resend::Cancelled);
+    if !let_go(hub, &target)? {
+        return Ok(());
+    }
     if hub.store.bot(&target)?.is_some_and(|row| row.config.is_thread()) && hub.has_actor(&target) {
         hub.send_cmd(&target, Cmd::Stop)?;
     }
     Ok(())
 }
 
-/// Notice `id`'s `resend` reads `state` now.
-fn mark(hub: &Hub, id: Option<&str>, state: &str) {
-    let Some(mut entry) = id.and_then(|id| hub.store.entry(id)) else { return };
-    entry.data["resend"]["state"] = state.into();
-    hub.set_entry(&entry.id, &entry.data);
+/// Thread or bot `bot`'s waiting turn won't go out again (cancelled, or its task stopped): whether one waited.
+pub fn let_go(hub: &Hub, bot: &str) -> Result<bool> {
+    let Some(pending) = saved(&hub.store, bot) else { return Ok(false) };
+    hub.store.kv_delete(&key(bot))?;
+    mark(hub, &pending, State::Cancelled);
+    crate::analytics::resend(hub, State::Cancelled);
+    Ok(true)
+}
+
+/// Every notice of `pending` reads `state` now, at its time.
+fn mark(hub: &Hub, pending: &Pending, state: State) {
+    for mut entry in pending.notices.iter().filter_map(|id| hub.store.entry(id)) {
+        entry.data["resend"] = serde_json::json!(Notice { at: pending.at, state });
+        hub.set_entry(&entry.id, &entry.data);
+    }
 }
 
 #[cfg(test)]
@@ -124,9 +166,11 @@ mod tests {
     fn a_waiting_turn_is_kept_until_it_goes_out_or_is_cancelled() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         assert_eq!(pending(&store, "b"), None);
-        let p = Pending { at: 42, entries: vec!["e1".into()], notice: Some("n".into()) };
-        store.kv_set(&key("b"), &serde_json::to_string(&p).expect("json")).expect("saved");
+        let p = Pending { at: 42, entries: vec!["e1".into()], notices: vec!["n".into()] };
+        store.kv_set_json(&key("b"), &p).expect("saved");
         assert_eq!(pending(&store, "b"), Some(42));
         assert_eq!(saved(&store, "b"), Some(p));
+        let notice = serde_json::json!(Notice { at: 42, state: State::Pending });
+        assert_eq!(notice, serde_json::json!({"at": 42, "state": "pending"}));
     }
 }

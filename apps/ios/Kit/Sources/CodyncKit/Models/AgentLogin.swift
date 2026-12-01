@@ -71,24 +71,9 @@ public extension Bot {
     func rest(of login: AgentLogin, now: Date = .now) -> AgentRest? { resting.rest(of: login, now: now) }
 
     /// The Agent card's first line while the bot runs on a fallback, as a phrase and its names; nil on its own agent.
-    /// `name` says what to call a login ("Claude Code (Work)" on a login profile); `own` asks for the computer's own
-    /// login by its login profile too, which tells two logins of one agent apart. Translating the phrase before the
-    /// names go in keeps a name that holds " while " from being read as the sentence's own word.
+    /// The same words as the message box's status row (`FallbackRun.status`), so every client says one thing.
     func stepBannerPhrase(now: Date = .now, name: (AgentLogin, _ own: Bool) -> String) -> FallbackPhrase? {
-        guard let step = stepLogin else { return nil }
-        let same = step.backend == backend
-        let to = name(step, same), own = name(login, same)
-        guard let rest = rest(of: login, now: now) else {
-            return FallbackPhrase(key: "Using {to} while {own} can't answer", values: ["to": to, "own": own])
-        }
-        // A reset time is real only for a usage limit; another rest names what it is (signed out, rate limited…).
-        guard rest.reason == "usageLimit" else {
-            return FallbackPhrase(key: "Using {to} while {own} \(rest.phrase)", values: ["to": to, "own": own])
-        }
-        return FallbackPhrase(
-            key: "Using {to} until {own} resets at {time}",
-            values: ["to": to, "own": own, "time": RelativeTime.clock(Date(milliseconds: rest.until))]
-        )
+        fallbackRun?.status(now: now, name: name)
     }
 }
 

@@ -242,69 +242,6 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
     }
 }
 
-/// notice: when every agent of a chain is out of usage, the message waits and goes out again at `at` (ms), unless
-/// cancelled (`cancelResend`). Lenient: a field it can't read is left out, so the notice (and the chat) always decodes;
-/// one without a time shows as a plain notice.
-public struct Resend: Codable, Hashable, Sendable {
-    public enum State: String, Codable, Sendable { case pending, sent, cancelled }
-
-    public var at: Int64?
-    /// Nil for a state this app doesn't know: no Cancel.
-    public var state: State?
-
-    public init(at: Int64, state: State) {
-        self.at = at
-        self.state = state
-    }
-
-    public init(from decoder: any Decoder) throws {
-        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        at = (try? c.decodeIfPresent(Int64.self, forKey: .at)) ?? nil
-        state = (try? c.decodeIfPresent(State.self, forKey: .state)) ?? nil
-    }
-
-    /// "Will resend at 3:00 PM", "Resent at 3:00 PM", "Resend cancelled"; nil without a time.
-    public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
-        guard let at else { return nil }
-        let time = RelativeTime.clock(Date(milliseconds: at))
-        return switch state {
-        case .pending, nil: L10n.fill(tr("Will resend at {time}"), ["time": time])
-        case .sent: L10n.fill(tr("Resent at {time}"), ["time": time])
-        case .cancelled: tr("Resend cancelled")
-        }
-    }
-}
-
-/// notice: on one login, `from` (a model family, "Fable") reached its own weekly limit and `to` ("Opus") carries on.
-/// Lenient, as `Resend` is; one without both names shows as a plain notice.
-public struct ModelFallback: Codable, Hashable, Sendable {
-    public var agent: String?
-    public var from: String?
-    public var to: String?
-    public var resetsAt: Int64?
-
-    public init(agent: String? = nil, from: String, to: String, resetsAt: Int64? = nil) {
-        self.agent = agent
-        self.from = from
-        self.to = to
-        self.resetsAt = resetsAt
-    }
-
-    public init(from decoder: any Decoder) throws {
-        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        agent = (try? c.decodeIfPresent(String.self, forKey: .agent)) ?? nil
-        from = (try? c.decodeIfPresent(String.self, forKey: .from)) ?? nil
-        to = (try? c.decodeIfPresent(String.self, forKey: .to)) ?? nil
-        resetsAt = (try? c.decodeIfPresent(Int64.self, forKey: .resetsAt)) ?? nil
-    }
-
-    /// "Fable reached its weekly limit; Opus carries on"; nil without both models.
-    public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
-        guard let from, let to, !from.isEmpty, !to.isEmpty else { return nil }
-        return L10n.fill(tr("{from} reached its weekly limit; {to} carries on"), ["from": from, "to": to])
-    }
-}
-
 public extension BotDraft {
     /// The bot on `login` (an agent on one of its logins): a fallback on that login goes (a login is in the chain once,
     /// as the host keeps it). Another agent starts on its default model and keeps the picked mode, which one that lacks
@@ -343,51 +280,5 @@ public extension BotDraft {
         if threadAgent?.backend == login.backend { threadAgent?.loginProfile = login.loginProfile }
         else { threadAgent = BotFallback(backend: login.backend, loginProfile: login.loginProfile) }
         threadFallbacks?.removeAll { $0.login == login }
-    }
-}
-
-extension HostClient {
-    /// The head of the chain again (the bot's own agent, or with `taskId` that thread's): now when idle, otherwise for
-    /// its next turn. The host posts the chat line.
-    public func switchBack(_ botId: String, taskId: String? = nil) async throws {
-        var body = ["botId": botId]
-        body["taskId"] = taskId
-        let _: Empty = try await call("switchBack", body)
-    }
-
-    /// The bot chat's message box pick (`hello.chatModel`): it becomes the bot's own agent, login and model, the one it
-    /// ran on moves to the front of its fallbacks, the picked login's rest ends, and an idle bot moves to it now.
-    public func setChatModel(botId: String, pick: ThreadPick) async throws -> Bot {
-        struct Req: Encodable {
-            var botId: String
-            var backend: String
-            var loginProfile: String?
-            var model: ThreadSetup.Model
-
-            func encode(to encoder: any Encoder) throws {
-                var c = encoder.container(keyedBy: CodingKeys.self)
-                try c.encode(botId, forKey: .botId)
-                try c.encode(backend, forKey: .backend)
-                // Null for the computer's own login.
-                try c.encode(loginProfile, forKey: .loginProfile)
-                try c.encode(model, forKey: .model)
-            }
-
-            enum CodingKeys: String, CodingKey { case botId, backend, loginProfile, model }
-        }
-        struct Res: Decodable { var bot: Bot }
-        let req = Req(botId: botId, backend: pick.login.backend, loginProfile: pick.login.loginProfile, model: pick.model)
-        let res: Res = try await call("setChatModel", req)
-        return res.bot
-    }
-
-    /// The resend scheduled for when a limit resets (`Resend`) doesn't go.
-    public func cancelResend(_ botId: String) async throws {
-        let _: Empty = try await call("cancelResend", ["botId": botId])
-    }
-
-    /// Whether a message every agent was out of usage for goes out again on its own once one resets (per computer).
-    public func setAutoResend(_ enabled: Bool) async throws {
-        let _: Empty = try await call("setAutoResend", ["enabled": enabled])
     }
 }

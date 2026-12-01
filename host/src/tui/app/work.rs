@@ -50,9 +50,6 @@ pub struct WorkTask {
     pub wait: Option<Wait>,
     /// The agent whose usage limit it waits on (`wait.agent`), from a host that names it.
     pub wait_agent: Option<String>,
-    /// It waits for a usage limit to reset (`wait.kind` `limitReset`): then its messages go out again by themselves, at
-    /// this time (epoch ms).
-    pub limit_reset: Option<i64>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
     pub started_at: Option<i64>,
@@ -157,7 +154,6 @@ impl WorkTask {
             thread: v["thread"].as_str().map(str::to_owned),
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
-            limit_reset: (v["wait"]["kind"] == "limitReset").then(|| v["wait"]["at"].as_i64()).flatten(),
             cut_in: v["cutIn"] == true,
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
@@ -199,6 +195,14 @@ impl WorkTask {
         self.source.is_none()
     }
 
+    /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).
+    pub fn limit_reset(&self) -> Option<i64> {
+        match self.wait {
+            Some(Wait::LimitReset { at }) => Some(at),
+            _ => None,
+        }
+    }
+
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     pub fn takes_seat(&self) -> bool {
         self.seat.unwrap_or_else(|| self.status.live())
@@ -214,10 +218,10 @@ impl WorkTask {
         if self.cut_in {
             return tr("Was cut in on; starts again").into_owned();
         }
-        if let Some(at) = self.limit_reset {
-            return fill(&tr("Waiting: resends at {time}"), &[("time", &crate::tui::view::when_future(at))]);
-        }
         match self.wait {
+            Some(Wait::LimitReset { at }) => {
+                fill(&tr("Waiting: resends at {time}"), &[("time", &crate::tui::view::when_future(at))])
+            }
             Some(Wait::Next) => tr("Next up").into_owned(),
             Some(Wait::Behind { ahead }) => fill(&tr("{count} ahead"), &[("count", &ahead.to_string())]),
             Some(Wait::After) => tr("Follows what it works on").into_owned(),
@@ -234,7 +238,7 @@ impl WorkTask {
     pub fn line(&self) -> String {
         match self.status {
             // Its thread may hold it while the limit resets.
-            status if self.limit_reset.is_some() && !status.ended() => self.wait_text(),
+            status if self.limit_reset().is_some() && !status.ended() => self.wait_text(),
             WorkStatus::Waiting => self.wait_text(),
             WorkStatus::Working if !self.activity.is_empty() => tr(&self.activity).into_owned(),
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
@@ -333,7 +337,7 @@ pub fn counts(work: &[WorkTask]) -> String {
 /// that follows unfinished work or waits for usage: a freed thread wouldn't start it.
 pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
     let first = work.iter().find(|i| i.status == WorkStatus::Waiting);
-    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage)) && first.limit_reset.is_none())
+    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage | Wait::LimitReset { .. })))
         && work.iter().any(WorkTask::gives_way)
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
@@ -514,7 +518,7 @@ mod tests {
             })
         );
         let own = WorkTask::parse(&task("o", "working")).expect("a task");
-        assert!(!own.pinned && own.fallback.is_none() && own.limit_reset.is_none());
+        assert!(!own.pinned && own.fallback.is_none() && own.limit_reset().is_none());
     }
 
     #[test]

@@ -620,7 +620,10 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let rt =
                 task.thread.as_deref().filter(|_| task.status == Status::Working).map(|thread| hub.runtime(thread));
             let status = if asks_user(hub, &task) { Status::NeedsYou } else { task.status };
-            let wait = waits.remove(&task.id);
+            // Every agent of its chain rests: it waits to go out again when the first recovers.
+            let resend = task.thread.as_deref().filter(|_| !status.ended());
+            let resend = resend.and_then(|t| crate::agent::fallback::resend::pending(&hub.store, t));
+            let wait = resend.map(|at| Wait::LimitReset { at }).or_else(|| waits.remove(&task.id));
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
             let dot = super::seen::dot(&hub.store, since, &task, status);
             Shown { task, status, activity, wait, background, dot }
@@ -663,7 +666,6 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         .into_iter()
         .map(|Shown { task, status, activity, wait, background, dot }| {
             let task_id = task.id.clone();
-            let task_thread = task.thread.clone();
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
@@ -687,12 +689,6 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 row["dot"] = json!(dot);
             }
             on.put(&mut row);
-            // Every agent of its chain rests: it waits to go out again when the first recovers.
-            if let Some(at) =
-                task_thread.as_deref().and_then(|t| crate::agent::fallback::resend::pending(&hub.store, t))
-            {
-                row["wait"] = json!({"kind": "limitReset", "at": at});
-            }
             if !background.is_empty() {
                 row["background"] = json!(background);
             }
@@ -1053,8 +1049,7 @@ mod tests {
             ..bot.clone()
         };
         let work = Setup { login_profile: Some("work".into()), ..Setup::default() }.over(&chained);
-        let behind =
-            |cfg: &BotConfig| cfg.fallbacks.iter().map(crate::agent::fallback::chain::login_of).collect::<Vec<_>>();
+        let behind = |cfg: &BotConfig| cfg.fallbacks.iter().map(crate::agent::fallback::step_login).collect::<Vec<_>>();
         assert!(work.fast_mode, "{work:?}");
         assert_eq!(behind(&work), ["claude"]);
         let codex = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&chained);

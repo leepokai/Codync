@@ -2154,7 +2154,6 @@
   "Threads that work at once in this repository each get their own branch.": "このリポジトリで同時に作業する thread は、それぞれ自分のブランチを使います。",
   "Usage resets {time}": "{time} に使用量がリセットされます",
   "Resting until {time}": "{time} まで休止中",
-  "Using {to} until {own} resets at {time}": "{own} が {time} にリセットされるまで {to} を使用中",
   "Using {to} while {own} can't answer": "{own} が応答できないため {to} を使用中",
   "Using {to} while {own} is out of credits": "{own} のクレジットが不足しているため {to} を使用中",
   "Using {to} while {own} is rate limited": "{own} がレート制限中のため {to} を使用中",

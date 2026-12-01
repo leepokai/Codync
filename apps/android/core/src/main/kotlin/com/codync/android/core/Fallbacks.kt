@@ -1,9 +1,6 @@
 package com.codync.android.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 /** A login of the chain: an agent on one of its login profiles, or (with none) on the login the computer already has. */
 data class Login(val backend: String, val loginProfile: String? = null)
@@ -63,20 +60,16 @@ fun modelFamilyName(family: String): String = family.replaceFirstChar { it.upper
 data class FallbackPhrase(val key: String, val values: Map<String, String>)
 
 /**
- * The Agent card's first line while the bot runs on a fallback, as a phrase and its names; null on its own agent. [name]
- * says what to call a login ("Claude Code (Work)" on a login profile), the computer's own by its name too when asked,
- * which tells two logins of one agent apart; [clock] writes a time. Translating the phrase before the names go in keeps
- * a name that holds " while " from being read as the sentence's own word.
+ * The Agent card's first line while the bot runs on a fallback, as a phrase and its names; null on its own agent: the
+ * same words as the model menu's status row ([fallbackStatusPhrase]), so every client says one thing. [name] says what
+ * to call a login ("Claude Code (Work)" on a login profile), the computer's own by its name too when asked, which tells
+ * two logins of one agent apart; [clock] writes a time.
  */
 fun Bot.stepBannerPhrase(name: (Login, own: Boolean) -> String, clock: (Long) -> String, now: Long = System.currentTimeMillis()): FallbackPhrase? {
-    val step = agentStep?.login ?: return null
-    val same = step.backend == backend
-    val (to, own) = name(step, same) to name(login, same)
-    val rest = restOf(login, now)
-    if (rest == null) return FallbackPhrase("Using {to} while {own} can't answer", mapOf("to" to to, "own" to own))
-    // A reset time is real only for a usage limit; another rest names what it is (signed out, rate limited…).
-    return if (rest.reason == "usageLimit") FallbackPhrase("Using {to} until {own} resets at {time}", mapOf("to" to to, "own" to own, "time" to clock(rest.until)))
-    else FallbackPhrase("Using {to} while {own} ${rest.phrase}", mapOf("to" to to, "own" to own))
+    val step = agentStep ?: return null
+    val same = step.login.backend == backend
+    val rest = restOf(login, now)?.let { HeadRest(it.until, it.reason) }
+    return fallbackStatusPhrase(name(step.login, same), name(login, same), rest, step.headBack, clock)
 }
 
 /** The login the draft is set to run on. */
@@ -170,37 +163,4 @@ fun List<Fallback>.moved(index: Int, by: Int): List<Fallback> {
     val to = index + by
     if (index !in indices || to !in indices) return this
     return toMutableList().apply { add(to, removeAt(index)) }
-}
-
-/** How a turn waiting for a usage limit to reset stands ([ResendNotice]). */
-enum class ResendState { Pending, Sent, Cancelled }
-
-/** A turn every agent of the chain rested for, as its notice says (`resend`): its messages go out again at [at] (ms). */
-data class ResendNotice(val at: Long, val state: ResendState)
-
-/** This notice's waiting turn; null for none, or one this app can't read. */
-val Entry.resend: ResendNotice? get() {
-    val fields = data["resend"] as? JsonObject ?: return null
-    val at = (fields["at"] as? JsonPrimitive)?.longOrNull ?: return null
-    val state = when ((fields["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
-        "pending" -> ResendState.Pending
-        "sent" -> ResendState.Sent
-        "cancelled" -> ResendState.Cancelled
-        else -> return null
-    }
-    return ResendNotice(at, state)
-}
-
-/** One model of a login reached its own limit, and the next one of its agent carries on (`modelFallback`): "Fable", "Opus". */
-data class ModelFallbackNotice(val agent: String, val from: String, val to: String, val resetsAt: Long?) {
-    /** Its line, as a phrase and its names: "Fable reached its weekly limit; Opus carries on". */
-    val phrase: FallbackPhrase get() = FallbackPhrase("{from} reached its weekly limit; {to} carries on", mapOf("from" to from, "to" to to))
-}
-
-/** This notice's model fallback; null for none, or one this app can't read. */
-val Entry.modelFallback: ModelFallbackNotice? get() {
-    val fields = data["modelFallback"] as? JsonObject ?: return null
-    fun text(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
-    return ModelFallbackNotice(text("agent").orEmpty(), text("from") ?: return null, text("to") ?: return null,
-        (fields["resetsAt"] as? JsonPrimitive)?.longOrNull)
 }

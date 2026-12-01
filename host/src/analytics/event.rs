@@ -74,7 +74,7 @@ pub enum Event {
     ModelFellBack,
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
     /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
-    ResendScheduled,
+    Resend,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -379,7 +379,7 @@ impl Event {
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",
             Self::ModelFellBack => "model_fell_back",
-            Self::ResendScheduled => "resend",
+            Self::Resend => "resend",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",

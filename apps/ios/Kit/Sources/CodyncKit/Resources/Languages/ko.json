@@ -2154,7 +2154,6 @@
   "Threads that work at once in this repository each get their own branch.": "이 저장소에서 동시에 작업하는 thread는 각자 자신의 브랜치를 갖습니다.",
   "Usage resets {time}": "{time}에 사용량이 초기화됩니다",
   "Resting until {time}": "{time}까지 휴식 중",
-  "Using {to} until {own} resets at {time}": "{own}이(가) {time}에 재설정될 때까지 {to} 사용 중",
   "Using {to} while {own} can't answer": "{own}이(가) 응답할 수 없어 {to} 사용 중",
   "Using {to} while {own} is out of credits": "{own}의 크레딧이 부족해 {to} 사용 중",
   "Using {to} while {own} is rate limited": "{own}이(가) 속도 제한 중이어서 {to} 사용 중",

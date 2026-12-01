@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn the_agent_it_ran_on_moves_behind_the_pick_and_nothing_is_dropped() {
-        let logins = |steps: Vec<Fallback>| steps.iter().map(fallback::chain::login_of).collect::<Vec<_>>();
+        let logins = |steps: Vec<Fallback>| steps.iter().map(fallback::step_login).collect::<Vec<_>>();
         // Codex picked (on its fallback): Claude Code first behind it, with its model, then the rest.
         let steps = with_own_behind(&bot(), &pick("codex", None, "gpt-5.5"));
         assert_eq!(logins(steps.clone()), ["claude", "claude#profile-work"]);

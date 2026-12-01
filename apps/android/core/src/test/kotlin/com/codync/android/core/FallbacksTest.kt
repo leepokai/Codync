@@ -177,11 +177,15 @@ class FallbacksTest {
             "agentStep":{"step":1,"agent":"codex","since":1},"resting":[{"agent":"claude","until":2000,"reason":"$reason"}]}""").jsonObject)
         val name = { login: Login, _: Boolean -> login.backend }
         val clock = { _: Long -> "3:00 PM" }
-        assertEquals("Using codex until claude resets at 3:00 PM", resting("usageLimit").stepBanner(name, clock, now = 1000))
+        assertEquals("Using codex: claude reached its usage limit, resets 3:00 PM", resting("usageLimit").stepBanner(name, clock, now = 1000))
         for (reason in listOf("signedOut", "rateLimited", "outOfCredits", "overloaded", "notStarting")) {
             assertFalse(reason, resting(reason).stepBanner(name, clock, now = 1000).orEmpty().contains("resets"))
         }
         assertEquals("Using codex while claude is signed out", resting("signedOut").stepBanner(name, clock, now = 1000))
+        // The same words as the model menu's status row, the recovered line too.
+        val back = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"B","backend":"claude",
+            "agentStep":{"step":1,"agent":"codex","since":1,"headBack":true}}""").jsonObject)
+        assertEquals("claude has recovered; your next message goes back to it", back.stepBanner(name, clock, now = 1000))
     }
 
     @Test fun `every banner the host can cause has its phrase in the catalog`() {

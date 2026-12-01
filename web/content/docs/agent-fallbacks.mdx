@@ -78,7 +78,7 @@ Once Codync knows the agent's context window, the recap takes at most a tenth of
 - **No fallbacks yet:** when a bot without fallbacks stops because its agent ran out of usage, was rate limited or was overloaded, the notice offers **Add a fallback**, which opens the Agent card in the bot's **Settings**. In the terminal UI, pick the notice and press `A`.
 - **Work away from the chat:** a [thread](/docs/conversations#work) falls back the same way (in [Advisor mode](/docs/conversations#work), along the threads' own fallbacks). Its sign-in card and its **Add a fallback** notice appear in the bot's chat, with the line **Work ·** and its task's title; its own steps just say it asked there. A task whose thread can't go on until you sign in waits for you instead of failing, and carries on once you have.
 
-The Agent card shows the state too. While the bot is on a fallback, its first row reads, for example, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" when Claude Code reached its usage limit, or "Using Codex while Claude Code is signed out" for another reason, with **Switch back**. The fallback in use is marked **In use**, and a resting agent shows "Usage resets 3:00 PM" or "Resting until 3:00 PM". These lines follow the app's language. In the terminal UI, the bot's settings (`e`) show the agent in use while it is on a fallback, and the chain in the **Fallbacks** field.
+The Agent card shows the state too. While the bot is on a fallback, its first row reads, for example, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" when Claude Code reached its usage limit, or "Using Codex while Claude Code is signed out" for another reason, with **Switch back**. The fallback in use is marked **In use**, and a resting agent shows "Usage resets 3:00 PM" or "Resting until 3:00 PM". These lines follow the app's language. In the terminal UI, the bot's settings (`e`) show the agent in use while it is on a fallback, in the same words, and the chain in the **Fallbacks** field.
 
 ## Going back
 
@@ -93,7 +93,7 @@ What you pick there comes first from then on:
 - **In the bot's chat**, it becomes the bot's own agent, login and model, as in its settings. The agent it was on moves to the top of its fallbacks, so nothing you set up is lost.
 - **In a [thread](/docs/conversations#work)**, it's that thread's alone: the bot's fallbacks stay behind it, so if your pick hits a limit the thread falls back along them and comes back to your pick once it recovers. **Follow the bot** in the same panel drops your pick.
 
-Picking a login that is resting, such as your other Claude Code login or the one that ran out, ends its rest and tries it. In the Threads list, a thread on a fallback shows ↪ and has **Switch back** in its menu. In the terminal UI, the chat and thread headers say which agent is in use ("↪ Codex (Claude Code resets 15:00)"), `b` switches back, and `F` on a thread follows the bot.
+Picking a login that is resting, such as your other Claude Code login or the one that ran out, ends its rest and tries it. In the Threads list, a thread on a fallback shows ↪ and has **Switch back** in its menu. In the terminal UI, the chat and thread headers say which agent is in use ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00", or "Claude Code has recovered; your next message goes back to it"), a thread on a fallback has ↪ after its title in the work lists, `b` switches back, and `F` on a thread follows the bot.
 
 ## Let the bot set its own fallbacks
 

@@ -466,7 +466,7 @@ impl App {
             // `F`: it drops the agent picked for it and follows the bot's.
             KeyCode::Char('F') if task.as_ref().is_some_and(|t| t.pinned) => self.follow_bot(&s.bot, &s.task),
             // `X` on a task that waits for a limit to reset: it doesn't go out again.
-            KeyCode::Char('X') if task.as_ref().is_some_and(|t| t.limit_reset.is_some()) => {
+            KeyCode::Char('X') if task.as_ref().is_some_and(|t| t.limit_reset().is_some()) => {
                 self.cancel_thread_resend(&s.bot, &s.task);
             }
             KeyCode::Char('X') => {

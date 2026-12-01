@@ -2154,7 +2154,6 @@
   "Threads that work at once in this repository each get their own branch.": "Threads, одновременно работающие в этом репозитории, получают каждый свою ветку.",
   "Usage resets {time}": "Лимит сбросится в {time}",
   "Resting until {time}": "Отдых до {time}",
-  "Using {to} until {own} resets at {time}": "Используется {to}, пока {own} не сбросится в {time}",
   "Using {to} while {own} can't answer": "Используется {to}: {own} не может ответить",
   "Using {to} while {own} is out of credits": "Используется {to}: у {own} закончились кредиты",
   "Using {to} while {own} is rate limited": "Используется {to}: {own} ограничен по частоте запросов",

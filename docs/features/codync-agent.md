@@ -340,7 +340,7 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   another. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
   [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
-- `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain` lists each agent's models in the order they stand in for one whose own limit is used up (Claude Code: Fable → Opus → Sonnet).
+- `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).
 

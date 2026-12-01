@@ -3,6 +3,7 @@
 use super::{Event, capture};
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -136,26 +137,20 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
 }
 
 /// `model_fell_back`: model family `from`'s own limit moved a turn to `to` on the same login of `agent`.
-pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
+pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
     capture(hub, Event::ModelFellBack, obj(json!({"agent": agent, "from": from, "to": to})));
 }
 
-/// What became of a turn waiting for a limit to reset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Resend {
-    Scheduled,
-    Sent,
-    Cancelled,
-}
-
-/// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover.
-pub fn resend(hub: &Hub, outcome: Resend) {
-    let outcome = match outcome {
-        Resend::Scheduled => "scheduled",
-        Resend::Sent => "sent",
-        Resend::Cancelled => "cancelled",
+/// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
+/// waits), `sent` or `cancelled`.
+pub fn resend(hub: &Hub, state: crate::agent::fallback::resend::State) {
+    use crate::agent::fallback::resend::State;
+    let outcome = match state {
+        State::Pending => "scheduled",
+        State::Sent => "sent",
+        State::Cancelled => "cancelled",
     };
-    capture(hub, Event::ResendScheduled, obj(json!({"outcome": outcome})));
+    capture(hub, Event::Resend, obj(json!({"outcome": outcome})));
 }
 
 fn obj(v: Value) -> serde_json::Map<String, Value> {

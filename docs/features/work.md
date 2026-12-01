@@ -507,7 +507,9 @@ computer's, so the chat and every thread skip a resting login together.
   (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
 - **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
   the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
-  {kind: "limitReset", at}` and its transcript the notice with Cancel (`cancelResend {botId, taskId}` stops the task).
+  {kind: "limitReset", at}` (`dispatch::Wait::LimitReset`, also in the bot's `work_status`) and its transcript the
+  notice with Cancel (`cancelResend {botId, taskId}` stops the task). Stopping the task otherwise lets the resend go too,
+  and one whose task ended by then never goes out.
 - **A new session on another agent hears the thread's own work.** When a thread falls back to a new session
   elsewhere, that agent is told the recap of the thread's own transcript, never the chat.
 - **What the user must do is asked in the bot's chat** (`agent::bot::sign_in`). A thread's agent sign-in card goes to

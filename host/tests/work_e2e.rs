@@ -1922,6 +1922,24 @@ async fn a_thread_every_agent_rests_for_waits_for_the_reset_until_the_user_cance
 }
 
 #[tokio::test]
+async fn stopping_a_thread_that_waits_for_a_reset_lets_its_resend_go() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "hello").await;
+    flag(&host, &bot, "thread-limit");
+    host.reply(&bot, "ADD Big|anything").await;
+    let waiting = wait_for_row(&host, &bot, "Big", |t| t["wait"]["kind"] == "limitReset").await;
+
+    // The plain Stop, not the notice's Cancel: the turn never goes out again, and the row no longer waits.
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&waiting)})).await;
+    let stopped = task(&host, &bot, "Big", "stopped").await;
+    assert!(stopped["wait"].is_null(), "{stopped}");
+    let kept = transcript(&host, &bot, &waiting).await;
+    assert!(kept.iter().any(|e| e["data"]["resend"]["state"] == "cancelled"), "{kept:?}");
+    assert!(!kept.iter().any(|e| e["data"]["resend"]["state"] == "pending"), "{kept:?}");
+}
+
+#[tokio::test]
 async fn a_thread_that_starts_on_a_fallback_never_forks_the_chats_own_agents_session() {
     let host = Host::start().await;
     // The fallback can fork too (it would fork any session it's given).

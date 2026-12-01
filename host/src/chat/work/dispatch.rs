@@ -51,6 +51,9 @@ pub enum Wait {
     /// It would start now, but the agent is near its usage limit and the bot slows down there (`slowNearLimit`). Its
     /// row names the agent ([`guarded_agent`], `wait.agent`).
     Usage,
+    /// Every agent of its thread's chain is out of usage: its turn goes out again at `at` (ms), when the first one's
+    /// limit resets (`fallback::resend`).
+    LimitReset { at: i64 },
 }
 
 /// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.

@@ -2154,7 +2154,6 @@
   "Threads that work at once in this repository each get their own branch.": "同时在这个 repository 工作的 thread 各有自己的分支。",
   "Usage resets {time}": "用量将在 {time} 重置",
   "Resting until {time}": "休息到 {time}",
-  "Using {to} until {own} resets at {time}": "正在使用 {to}，等 {own} 在 {time} 重置后切回",
   "Using {to} while {own} can't answer": "正在使用 {to}，{own} 暂时无法回答",
   "Using {to} while {own} is out of credits": "正在使用 {to}，{own} 额度已用完",
   "Using {to} while {own} is rate limited": "正在使用 {to}，{own} 正被限速",

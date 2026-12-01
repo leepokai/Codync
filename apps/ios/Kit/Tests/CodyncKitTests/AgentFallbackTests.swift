@@ -194,11 +194,14 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
         try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1},"resting":[{"agent":"claude","until":\#(soon),"reason":"\#(reason)"}]}"#)
     }
     let clock = RelativeTime.clock(Date(milliseconds: soon))
-    #expect(try resting("usageLimit").stepBanner(name) == "Using codex until claude resets at \(clock)")
+    #expect(try resting("usageLimit").stepBanner(name) == "Using codex: claude reached its usage limit, resets \(clock)")
     for reason in ["signedOut", "rateLimited", "outOfCredits", "overloaded", "notStarting"] {
         #expect(try resting(reason).stepBanner(name)?.contains("resets") == false, "\(reason)")
     }
     #expect(try resting("signedOut").stepBanner(name) == "Using codex while claude is signed out")
+    // The same words as the message box's status row, the recovered line too.
+    let back = try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1,"headBack":true}}"#)
+    #expect(back.stepBanner(name) == "claude has recovered; your next message goes back to it")
 }
 
 @Test func everyBannerTheHostCanCauseIsTranslated() throws {

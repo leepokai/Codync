@@ -379,7 +379,7 @@ pub fn update_custom_skill(
             }
             .into());
         }
-        s.written_by = Some(bot.to_owned());
+        // Keep legacy thread authorship until startup transfers it together with enablement.
         s.name = one_line(name);
         s.description = one_line(description);
         write_skill_md(s, body)?;
@@ -788,6 +788,9 @@ mod tests {
         store.save_bot(&bot_cfg("thread-1", Some("a"))).expect("save thread-1");
         // Even a soft-deleted thread row keeps its `threadOf` in `bots`.
         store.delete_bot("thread-1").expect("soft delete thread-1");
+        let restored_thread = bot_cfg("thread-restored", Some("a"));
+        store.save_bot(&restored_thread).expect("save thread to park");
+        store.park_thread(&restored_thread).expect("park the thread");
 
         let tag = uuid::Uuid::new_v4().simple().to_string();
         let orphan_id = format!("orphan-{}", &tag[..8]);
@@ -805,7 +808,7 @@ mod tests {
                 name: "Direct".into(),
                 description: "Rewritten before restart".into(),
                 source: CUSTOM.into(),
-                written_by: Some("thread-1".into()),
+                written_by: Some(restored_thread.id.clone()),
             },
             Skill {
                 id: "missing-thread".into(),
@@ -816,11 +819,11 @@ mod tests {
             },
         ];
         save(&store, "skills", &list).expect("save skills");
+        assert!(store.unpark_thread(&restored_thread.id).expect("restore the legacy thread").is_some());
 
         assert!(update_custom_skill(&store, "b", &direct_id, "Direct", "x", "body").is_err());
         let updated =
-            update_custom_skill(&store, "a", &direct_id, "Direct", "x", "body").expect("owner updates orphan");
-        assert_eq!(updated.written_by.as_deref(), Some("a"));
+            update_custom_skill(&store, "a", &direct_id, "Direct", "x", "body").expect("owner updates legacy skill");
         let _ = std::fs::remove_dir_all(updated.dir());
 
         adopt_thread_skills(&store).expect("adopt");
@@ -831,7 +834,13 @@ mod tests {
         assert_eq!(missing.written_by.as_deref(), Some("thread-gone"));
 
         let skills_of = |id: &str| store.bot(id).expect("read").expect("bot").config.skills;
-        assert_eq!(skills_of("a"), [orphan_id.as_str()]);
+        assert_eq!(
+            skills_of("a"),
+            [orphan_id.as_str(), direct_id.as_str()],
+            "editing a legacy skill still leaves it eligible for enablement"
+        );
+        let direct = after.iter().find(|s| s.id == direct_id).expect("edited skill");
+        assert_eq!(direct.written_by.as_deref(), Some("a"));
         assert_eq!(skills_of("b"), Vec::<String>::new());
 
         let mut cfg = store.bot("a").expect("read").expect("bot").config;

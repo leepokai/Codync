@@ -2,8 +2,9 @@
 //! (#508), through a real host and a fixture agent: the next turn starts it again and reopens the session with them,
 //! but not while that would end something it runs detached.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

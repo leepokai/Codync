@@ -130,6 +130,7 @@ export class OpenAIRealtimeEngine extends VoiceEngine {
       let message: string | undefined
       try {
         message = (JSON.parse(body) as { error?: { message?: string } }).error?.message
+      // eslint-disable-next-line no-restricted-syntax -- a body that isn't JSON falls back to the status
       } catch {}
       throw new Error(message ?? `OpenAI answered ${response.status}.`)
     }
@@ -275,7 +276,9 @@ export class OpenAIRealtimeEngine extends VoiceEngine {
         let args: Record<string, unknown> = {}
         try {
           if (typeof msg.arguments === 'string') args = JSON.parse(msg.arguments) as Record<string, unknown>
-        } catch {}
+        } catch (error) {
+          console.warn('realtime: unreadable tool arguments, calling with none', error)
+        }
         const callId = msg.call_id
         // The tool runs on the computer.
         this.toolsRunning++

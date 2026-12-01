@@ -406,7 +406,7 @@ mod tests {
         .expect("a task")
     }
 
-    /// A bot on Claude Code at 91% of its five-hour window, with `box_` in its box.
+    /// A bot on Claude Code at 91% of its five-hour window that slows down there, with `box_` in its box.
     fn near_the_limit(max_threads: u8, box_: &[Task]) -> (Arc<Hub>, BotConfig) {
         let hub = crate::chat::calls::context::tests::hub();
         let resets = now_ms() / 1000 + 3600;
@@ -415,6 +415,7 @@ mod tests {
         let cfg = BotConfig {
             backend: "claude".into(),
             max_threads: Some(max_threads),
+            slow_near_limit: true,
             ..crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")
         };
         hub.store.save_bot(&cfg).expect("saved");

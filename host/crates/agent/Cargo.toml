@@ -1,6 +1,6 @@
 [package]
 name = "codync-agent"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Coding agents on one computer: find, install and start each, drive it over ACP, give it more than one login, and read its plan usage"
@@ -76,5 +76,6 @@ unwrap_used = "warn"
 dbg_macro = "warn"
 # An `allow` says why, so a silenced lint is a decision, not an escape hatch.
 allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 todo = "warn"
 undocumented_unsafe_blocks = "warn"

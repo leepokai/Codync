@@ -2,8 +2,9 @@
 //! still makes the message that turn's (its reply, memory, a fallback's retry), and anything else, no answer included,
 //! leaves it for the next turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

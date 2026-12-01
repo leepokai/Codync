@@ -25,11 +25,14 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
         let args = ["runtimeArguments", "packageArguments"]
             .iter()
             .flat_map(|k| p[*k].as_array().into_iter().flatten())
-            .filter_map(|a| {
-                let key = argument_input(a)?;
-                Some(json!({"name": key, "description": a["description"], "secret": a["isSecret"].as_bool().unwrap_or(false),
-                            "required": a["isRequired"].as_bool().unwrap_or(false), "default": a["default"],
-                            "placeholder": a["valueHint"]}))
+            .flat_map(|a| {
+                let own = argument_input(a).map(|key| {
+                    json!({"name": key, "description": a["description"], "secret": a["isSecret"].as_bool().unwrap_or(false),
+                           "required": a["isRequired"].as_bool().unwrap_or(false), "default": a["default"],
+                           "placeholder": a["valueHint"]})
+                });
+                // `{name}` parts of a set value (`-e TOKEN={token}`) are the user's to fill in.
+                own.into_iter().chain(variable_inputs(&a["variables"]))
             });
         let inputs: Vec<Value> = env.chain(args).collect();
         out.push(json!({"id": format!("package:{i}"), "kind": kind, "label": format!("{kind} · {}", p["identifier"].as_str().unwrap_or_default()), "inputs": inputs}));
@@ -39,10 +42,7 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
             continue;
         }
         // `{name}` parts of the URL are the user's to fill in.
-        let variables = r["variables"].as_object().into_iter().flatten().map(|(k, v)| {
-            json!({"name": k, "description": v["description"], "secret": v["isSecret"].as_bool().unwrap_or(false),
-                   "required": v["isRequired"].as_bool().unwrap_or(false), "default": v["default"]})
-        });
+        let variables = variable_inputs(&r["variables"]);
         let headers = r["headers"].as_array().into_iter().flatten().map(|h| {
             json!({"name": h["name"], "description": h["description"], "secret": h["isSecret"].as_bool().unwrap_or(true),
                    "required": h["isRequired"].as_bool().unwrap_or(false), "placeholder": h["value"]})
@@ -54,6 +54,14 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
     let mut kinds = std::collections::HashSet::new();
     out.retain(|o| kinds.insert(o["kind"].as_str().unwrap_or_default().to_owned()));
     out
+}
+
+/// The inputs a registry template's `{name}` parts ask the user for.
+fn variable_inputs(variables: &Value) -> impl Iterator<Item = Value> + '_ {
+    variables.as_object().into_iter().flatten().map(|(k, v)| {
+        json!({"name": k, "description": v["description"], "secret": v["isSecret"].as_bool().unwrap_or(false),
+               "required": v["isRequired"].as_bool().unwrap_or(false), "default": v["default"]})
+    })
 }
 
 /// The input a registry argument asks the user for: a positional's hint, or a named
@@ -70,13 +78,20 @@ fn argument_input(a: &Value) -> Option<String> {
 }
 
 /// A registry argument list as command-line words, taking values from the user's inputs.
-fn arguments(list: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>> {
+fn arguments<'a>(
+    list: impl IntoIterator<Item = &'a Value>,
+    input: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<String>> {
     let mut out = vec![];
-    for a in list.as_array().into_iter().flatten() {
+    for a in list {
         let named = a["type"] == "named";
         let name = a["name"].as_str().unwrap_or_default();
         let value = match argument_input(a) {
-            None => a["value"].as_str().map(str::to_owned),
+            None if a["value"].is_string() => match fill_value(a, input)? {
+                Some(v) => Some(v),
+                None => continue,
+            },
+            None => None,
             Some(key) => match input(&key).or_else(|| a["default"].as_str().map(str::to_owned)) {
                 Some(v) => Some(v),
                 None if a["isRequired"].as_bool().unwrap_or(false) => bail!("{key} is required"),
@@ -91,18 +106,122 @@ fn arguments(list: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<Vec
     Ok(out)
 }
 
+/// A set value with its `{name}` parts filled from the user's inputs or their defaults. None when
+/// an optional part is left empty: the whole argument, flag and value, is left out.
+fn fill_value(a: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<Option<String>> {
+    let template = a["value"].as_str().unwrap_or_default();
+    if undescribed(template, &a["variables"]) {
+        return Err(InstallRefused::UNDESCRIBED_PART.into());
+    }
+    let mut values = BTreeMap::new();
+    for (k, v) in a["variables"].as_object().into_iter().flatten() {
+        match input(k).or_else(|| v["default"].as_str().map(str::to_owned)) {
+            Some(x) => {
+                values.insert(k.as_str(), x);
+            }
+            None if v["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required"),
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(fill_parts(template, |k| values.get(k).cloned())))
+}
+
+/// A container's runtime arguments with each filled-in `-e NAME={…}` taken out as env, so the
+/// value reaches the container as `-e NAME` and stays out of its command line.
+fn container_env<'a>(
+    list: &'a Value,
+    input: &dyn Fn(&str) -> Option<String>,
+) -> Result<(BTreeMap<String, String>, Vec<&'a Value>)> {
+    let (mut env, mut rest) = (BTreeMap::new(), vec![]);
+    for a in list.as_array().into_iter().flatten() {
+        if matches!(a["name"].as_str(), Some("-e" | "--env")) && a["variables"].is_object() {
+            let Some(filled) = fill_value(a, input)? else { continue };
+            if let Some((k, v)) = filled.split_once('=') {
+                env.insert(k.to_owned(), v.to_owned());
+                continue;
+            }
+        }
+        rest.push(a);
+    }
+    Ok((env, rest))
+}
+
+/// Whether a stored install still holds one of the package's set values with its `{name}` parts
+/// unfilled, as installs from before they were filled in do.
+fn unfilled(p: &Value, args: &[String]) -> bool {
+    ["runtimeArguments", "packageArguments"]
+        .iter()
+        .flat_map(|k| p[*k].as_array().into_iter().flatten())
+        .filter_map(|a| a["value"].as_str().filter(|v| has_placeholder(v)))
+        .any(|v| args.iter().any(|a| a == v))
+}
+
+/// Whether a template has a `{name}` part its `variables` don't describe.
+fn undescribed(template: &str, variables: &Value) -> bool {
+    has_placeholder(&fill_parts(template, |k| variables.get(k).map(|_| String::new())))
+}
+
+/// A template with each `{name}` part that `value` knows filled in, in one pass: a filled-in
+/// value is never read for parts again.
+fn fill_parts(template: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    let (mut out, mut rest) = (String::new(), template);
+    while let Some((head, tail)) = rest.split_once('{') {
+        out.push_str(head);
+        if let Some((v, after)) = tail.split_once('}').and_then(|(k, after)| Some((value(k)?, after))) {
+            out.push_str(&v);
+            rest = after;
+        } else {
+            out.push('{');
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether text still holds a `{name}` part to fill in (JSON's braces aren't one).
+fn has_placeholder(text: &str) -> bool {
+    text.split('{').skip(1).any(|rest| {
+        rest.split_once('}')
+            .is_some_and(|(k, _)| !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    })
+}
+
+/// A registry entry Codync can't run as it's written; `category` is `connector_install_failed`'s `error`.
+#[derive(Debug)]
+pub struct InstallRefused {
+    pub category: &'static str,
+    message: &'static str,
+}
+
+impl InstallRefused {
+    /// An argument with a `{name}` part the registry doesn't describe (issue #711's kind of entry).
+    pub const UNDESCRIBED_PART: Self = Self {
+        category: "undescribed_argument",
+        message: "this server's arguments have parts the registry doesn't describe; add it as a custom connector",
+    };
+}
+
+impl std::fmt::Display for InstallRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message)
+    }
+}
+
+impl std::error::Error for InstallRefused {}
+
 /// Puts the user's values into a URL's `{name}` parts, or their defaults.
 fn fill_url(url: &str, variables: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<String> {
-    let mut url = url.to_owned();
+    if undescribed(url, variables) {
+        bail!("this server's URL has parts the registry doesn't describe; add it as a custom connector");
+    }
+    let mut values = BTreeMap::new();
     for (k, v) in variables.as_object().into_iter().flatten() {
         let value =
             input(k).or_else(|| v["default"].as_str().map(str::to_owned)).ok_or_else(|| anyhow!("{k} is required"))?;
-        url = url.replace(&format!("{{{k}}}"), &value);
+        values.insert(k.as_str(), value);
     }
-    if url.contains('{') {
-        bail!("this server's URL has parts the registry doesn't describe; add it as a custom connector");
-    }
-    Ok(url)
+    Ok(fill_parts(url, |k| values.get(k).cloned()))
 }
 
 /// Fills `{placeholder}` in a header template with the user's value, or uses it as-is.
@@ -163,7 +282,8 @@ pub async fn install_connector(store: &crate::store::Store, name: &str, option: 
 }
 
 /// A server that's installed already stays as it is when the call brings no values and runs it the
-/// same way (Add again after its sign-in or check failed); otherwise it's rebuilt with the new ones.
+/// same way (Add again after its sign-in or check failed); otherwise it's rebuilt with the new ones,
+/// as is one whose arguments still hold a set value's unfilled `{name}` parts (answering `rebuilt`).
 async fn install_server(
     store: &crate::store::Store,
     server: &Value,
@@ -177,9 +297,11 @@ async fn install_server(
     let all = connectors(store)?;
     let typed = inputs.as_object().is_some_and(|m| m.values().any(|v| v.as_str().is_some_and(|s| !s.is_empty())));
     let command = if kind == "package" { package_command(&server["packages"][index]) } else { None };
-    if let Some(c) = all.iter().find(|c| c.registry_name.as_deref() == Some(name))
+    let existing = all.iter().find(|c| c.registry_name.as_deref() == Some(name) && c.command.as_deref() == command);
+    let rebuilt = kind == "package" && existing.is_some_and(|c| unfilled(&server["packages"][index], &c.args));
+    if let Some(c) = existing
         && !typed
-        && c.command.as_deref() == command
+        && !rebuilt
     {
         return Ok(c.public());
     }
@@ -212,8 +334,14 @@ async fn install_server(
                     None => {}
                 }
             }
-            let runtime = arguments(&p["runtimeArguments"], &input)?;
-            let package = arguments(&p["packageArguments"], &input)?;
+            let runtime = if command == Some("docker") {
+                let (env, rest) = container_env(&p["runtimeArguments"], &input)?;
+                c.env.extend(env);
+                arguments(rest, &input)?
+            } else {
+                arguments(p["runtimeArguments"].as_array().into_iter().flatten(), &input)?
+            };
+            let package = arguments(p["packageArguments"].as_array().into_iter().flatten(), &input)?;
             let command = command.ok_or_else(|| anyhow!("this package type isn't supported"))?;
             let mut args = match command {
                 "npx" => vec!["-y".to_owned()],
@@ -226,9 +354,10 @@ async fn install_server(
                 }
                 _ => vec![],
             };
-            // Runtime arguments come before the package; skip flags we already pass.
+            // Runtime arguments come before the package; skip the fixed flags we already pass
+            // (`-e`, `-p` and other repeatable ones stay: each brings its own value).
             for a in runtime {
-                if !a.starts_with('-') || !args.contains(&a) {
+                if !(matches!(a.as_str(), "-y" | "-i" | "--rm") && args.contains(&a)) {
                     args.push(a);
                 }
             }
@@ -261,7 +390,11 @@ async fn install_server(
     {
         c.oauth = Some(oauth::OAuth::default());
     }
-    add_connector(store, c)
+    let mut out = add_connector(store, c)?;
+    if rebuilt {
+        out["rebuilt"] = true.into();
+    }
+    Ok(out)
 }
 
 /// Adds every server in a pasted MCP config: the `mcpServers` / `servers` JSON that
@@ -360,6 +493,103 @@ mod tests {
         assert_eq!(connectors(&store).expect("read").len(), 1);
     }
 
+    #[tokio::test]
+    async fn issue_711_github_oci_entry_runs_its_image() {
+        // The MCP Registry's io.github.github/github-mcp-server 2.3.0 OCI package.
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        let name = "io.github.github/github-mcp-server";
+        let server = json!({"name": name, "packages": [{
+            "registryType": "oci", "identifier": "ghcr.io/github/github-mcp-server:2.3.0", "transport": {"type": "stdio"},
+            "runtimeArguments": [
+                {"type": "named", "name": "-p", "value": "127.0.0.1:8085:8085"},
+                {"type": "named", "name": "-e", "value": "GITHUB_OAUTH_CALLBACK_PORT=8085"},
+                {"type": "named", "name": "-e", "value": "GITHUB_PERSONAL_ACCESS_TOKEN={token}",
+                 "variables": {"token": {"format": "string", "isSecret": true}}},
+            ],
+        }]});
+        let without_token = [
+            "run",
+            "-i",
+            "--rm",
+            "-p",
+            "127.0.0.1:8085:8085",
+            "-e",
+            "GITHUB_OAUTH_CALLBACK_PORT=8085",
+            "ghcr.io/github/github-mcp-server:2.3.0",
+        ];
+        install_server(&store, &server, name, "package:0", &json!({})).await.expect("add");
+        let c = connectors(&store).expect("read").pop().expect("one connector");
+        assert_eq!(c.args, without_token);
+        let options = install_options(&server);
+        assert_eq!(
+            options[0]["inputs"],
+            json!([{"name": "token", "description": null, "secret": true, "required": false, "default": null}])
+        );
+        // A token reaches the container from the env, never in its command line.
+        install_server(&store, &server, name, "package:0", &json!({"token": "ghp_secret"})).await.expect("token");
+        let c = connectors(&store).expect("read").pop().expect("one connector");
+        assert_eq!(c.env["GITHUB_PERSONAL_ACCESS_TOKEN"], "ghp_secret");
+        assert_eq!(
+            c.args,
+            [
+                "run",
+                "-i",
+                "--rm",
+                "-e",
+                "GITHUB_PERSONAL_ACCESS_TOKEN",
+                "-p",
+                "127.0.0.1:8085:8085",
+                "-e",
+                "GITHUB_OAUTH_CALLBACK_PORT=8085",
+                "ghcr.io/github/github-mcp-server:2.3.0"
+            ]
+        );
+        // Add again with nothing typed keeps it as it is.
+        let again = install_server(&store, &server, name, "package:0", &json!({})).await.expect("again");
+        assert_eq!(again["rebuilt"], Value::Null);
+        // One installed before the fix, with the placeholder in its command line, is rebuilt by Add again.
+        update_connectors(&store, |all| {
+            all[0].args.insert(3, "GITHUB_PERSONAL_ACCESS_TOKEN={token}".into());
+            Ok(())
+        })
+        .expect("break it");
+        let answer = install_server(&store, &server, name, "package:0", &json!({})).await.expect("rebuild");
+        assert_eq!(answer["rebuilt"], true);
+        let fixed = connectors(&store).expect("read").pop().expect("one connector");
+        assert_eq!(
+            (fixed.id.as_str(), fixed.args.as_slice()),
+            (c.id.as_str(), without_token.map(String::from).as_slice())
+        );
+        // A user's own value with braces in it is not a template left unfilled.
+        assert!(!unfilled(&server["packages"][0], &["issue-{id}".to_owned(), "${HOME}/x".to_owned()]));
+    }
+
+    #[test]
+    fn set_values_fill_their_parts_or_are_left_out() {
+        let list = json!([
+            {"type": "named", "name": "--key", "value": "k={key}", "variables": {"key": {}}},
+            {"type": "named", "name": "--region", "value": "{region}", "variables": {"region": {"default": "us"}}},
+            {"type": "positional", "value": "{\"a\": 1}"},
+        ]);
+        let none = |_: &str| None;
+        assert_eq!(arguments(list.as_array().unwrap(), &none).unwrap(), ["--region", "us", "{\"a\": 1}"]);
+        let key = |k: &str| (k == "key").then(|| "v".to_owned());
+        assert_eq!(
+            arguments(list.as_array().unwrap(), &key).unwrap(),
+            ["--key", "k=v", "--region", "us", "{\"a\": 1}"]
+        );
+        let required =
+            json!([{"type": "named", "name": "-t", "value": "{t}", "variables": {"t": {"isRequired": true}}}]);
+        assert!(arguments(required.as_array().unwrap(), &none).is_err());
+        let undescribed = json!([{"type": "named", "name": "-t", "value": "{t}"}]);
+        let error = arguments(undescribed.as_array().unwrap(), &none).unwrap_err();
+        assert_eq!(error.downcast_ref::<InstallRefused>().expect("categorized").category, "undescribed_argument");
+        // A filled-in value is never read for parts again.
+        let two = json!([{"type": "positional", "value": "{a}:{b}", "variables": {"a": {}, "b": {}}}]);
+        let input = |k: &str| Some(if k == "a" { "x{b}" } else { "SECRET" }.to_owned());
+        assert_eq!(arguments(two.as_array().unwrap(), &input).unwrap(), ["x{b}:SECRET"]);
+    }
+
     #[test]
     fn oci_references_do_not_need_a_separate_package_version() {
         for id in [
@@ -420,8 +650,8 @@ mod tests {
             {"type": "positional", "valueHint": "source", "isRequired": false},
         ]);
         let input = |k: &str| (k == "--db").then(|| "/tmp/a.db".to_owned());
-        assert_eq!(arguments(&list, &input).unwrap(), ["--rm", "--db", "/tmp/a.db", "--mode", "ro"]);
-        assert!(arguments(&list, &|_: &str| None).is_err(), "--db is required");
+        assert_eq!(arguments(list.as_array().unwrap(), &input).unwrap(), ["--rm", "--db", "/tmp/a.db", "--mode", "ro"]);
+        assert!(arguments(list.as_array().unwrap(), &|_: &str| None).is_err(), "--db is required");
         assert_eq!(argument_input(&list[0]), None);
         assert_eq!(argument_input(&list[3]).as_deref(), Some("source"));
     }

@@ -2,8 +2,9 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;
@@ -1015,6 +1016,26 @@ async fn a_task_cut_off_by_a_host_restart_picks_up_and_still_reports() {
     assert!(relayed.contains("Codync restarted"), "{relayed}");
     assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
     task(&host, &bot, "Next", "done").await;
+}
+
+/// With shims on, a thread's agent works on through the restart: the task finishes in the same turn and reports once.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Long one|HOLD:long").await;
+    let long = task(&host, &bot, "Long one", "working").await;
+    host.reply(&bot, "ADD Next|quick").await;
+
+    host.restart(|_| {}).await;
+    release(&host, &bot, "long");
+    let report = relayed_for(&host, &bot, "Long one").await;
+    assert!(!report.contains("Codync restarted"), "{report}");
+    assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
+    task(&host, &bot, "Next", "done").await;
+    let reports = relayed(&host, &bot).await.into_iter().filter(|t| t.contains("Report Long one:")).count();
+    assert_eq!(reports, 1);
 }
 
 #[tokio::test]
@@ -3068,17 +3089,17 @@ async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
     assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
 }
 
-/// Slow down near usage limit is on for a new bot, and the user turns it off and on again (`slowNearLimit`). What it
+/// Slow down near usage limit is off for a new bot, and the user turns it on and off again (`slowNearLimit`). What it
 /// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
 #[tokio::test]
-async fn slow_down_near_the_usage_limit_is_on_until_the_user_turns_it_off() {
+async fn slow_down_near_the_usage_limit_is_off_until_the_user_turns_it_on() {
     let host = Host::start().await;
     let bot = bot_with(&host, 3).await;
-    assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "on unless turned off");
-    host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
-    assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
-    host.call("updateBot", json!({"id": bot, "name": "Mika"})).await;
-    assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "saving another field keeps it");
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true);
+    host.call("updateBot", json!({"id": bot, "name": "Mika"})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "saving another field keeps it");
+    host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
+    assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
 }

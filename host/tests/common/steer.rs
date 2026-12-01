@@ -1,7 +1,5 @@
 //! A real host's chat with the user's messages queued behind a running turn (`steer_agent.py`).
 
-#![allow(dead_code, reason = "each test binary compiles `common` and uses only part of this")]
-
 use super::eventually;
 use super::host::Host;
 use serde_json::{Value, json};

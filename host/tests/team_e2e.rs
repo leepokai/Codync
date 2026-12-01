@@ -1,8 +1,9 @@
 //! A real host and built-in MCP process, with deterministic ACP agents instead
 //! of paid providers. Exercises discovery, messages, approval and the reply's way back.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use serde_json::{Value, json};

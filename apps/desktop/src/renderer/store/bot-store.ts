@@ -1082,7 +1082,9 @@ export class BotStore extends BotSync {
     if (!this.client || !this.hello) return
     try {
       this.showBackends((await this.client.call<{ backends: Hello['backends'] }>('refreshBackends', {}, 60_000)).backends)
-    } catch {}
+    } catch (error) {
+      console.warn('refreshBackends failed', error)
+    }
   }
 
   /** A new login profile for agent `backend`. An `account` one is signed out (a `login` setup with it signs it in); an `apiKey` one has no key yet. */
@@ -1146,7 +1148,9 @@ export class BotStore extends BotSync {
     try {
       this.usage = await this.client.call<Usage>('usage', { refresh: true })
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('usage refresh failed', error)
+    }
   }
 
   async loadOlder(botId: string, signal?: AbortSignal) {
@@ -1182,8 +1186,8 @@ export class BotStore extends BotSync {
       if (older.length < HISTORY_PAGE_SIZE) this.historyComplete.add(botId)
       this.changed()
       return 'loaded'
-    } catch {
-      return undefined
+    } catch (error) {
+      console.warn('history failed', error)
     }
   }
 

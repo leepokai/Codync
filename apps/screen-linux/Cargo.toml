@@ -41,3 +41,6 @@ too_many_lines = "allow"
 default_trait_access = "allow"
 doc_markdown = "allow"
 unwrap_used = "warn"
+# Every exception is an `expect` with a reason, so a stale one fails the build.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

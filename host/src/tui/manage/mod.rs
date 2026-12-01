@@ -2,7 +2,7 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-#![allow(
+#![expect(
     clippy::many_single_char_names,
     reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
 )]

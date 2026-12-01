@@ -167,6 +167,7 @@ test('an open socket is pinged; one still opening is not, and is closed if it ne
   mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
   try {
     const { ch, relays } = channel()
+    // eslint-disable-next-line no-restricted-syntax -- the test watches the pings: the call is left pending
     void ch.call('hello', {}, 600_000).catch(() => {})
     const pinged = () => relays[0]!.sent.some((m) => m.t === 'ping')
     mock.timers.tick(30_000)

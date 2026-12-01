@@ -1,8 +1,14 @@
 //! A routine running after another, through a real host and fixture agents: the finished run's outcome
 //! queues the routine after it, on another bot, with its result as trigger data; saving refuses a loop.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test failures should report the failing assertion"
+)]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

@@ -123,6 +123,9 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
+        if crate::api::agent_scope::enabled(&self.hub.store)? {
+            return self.scoped_mcp_servers(&exe, port);
+        }
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
@@ -159,6 +162,9 @@ impl Actor {
         if !crate::agent::project_settings::applies(&self.cfg) {
             return;
         }
+        // Scoped mode keeps only the servers a bot token may use: the project's own are left out, as connectors are.
+        // An unreadable mode counts as on (`mcp_servers` already refused such a start).
+        let scoped = crate::api::agent_scope::enabled(&self.hub.store).unwrap_or(true);
         let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
@@ -167,7 +173,11 @@ impl Actor {
             if starting {
                 crate::agent::project_settings::sync(&hub, &cfg);
             }
-            crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            if scoped {
+                Vec::new()
+            } else {
+                crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            }
         })
         .await;
         match (project, servers.as_array_mut()) {
@@ -177,6 +187,19 @@ impl Actor {
             }
             _ => {}
         }
+    }
+
+    /// Scoped mode (`setScopedAgents`): only the servers whose methods a bot token may call, in a data folder that
+    /// holds the bot's token and never the operator's. A bot's connectors, routines, workflows, management and
+    /// computer control are left out, since the host would refuse them.
+    fn scoped_mcp_servers(&self, exe: &std::path::Path, port: u16) -> Result<Value> {
+        if self.cfg.plain {
+            return Ok(json!([]));
+        }
+        let home = crate::api::agent_scope::home_for(&self.hub, &self.cfg.id)?;
+        let servers = ["chat", "team", "memory"]
+            .map(|name| crate::mcp::acp_server_in(name, exe, &[name, "--bot", &self.cfg.id], port, &home));
+        Ok(json!(servers))
     }
 
     /// Starts the agent one way: resolved first (a registry build can download), with the harness's own memory set

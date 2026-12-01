@@ -160,6 +160,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         agent_error: None,
         restart_before_turn: false,
         restart_after_turn: false,
+        stop_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
         relay: fallback::Relay::default(),
@@ -400,6 +401,9 @@ struct Actor {
     restart_before_turn: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     restart_after_turn: bool,
+    /// The scoped-access mode changed during a turn (`scope_changed`): once the turn ends, the process stops (an agent
+    /// that can reopen its session resumes it on its next turn), so no idle process keeps the old mode's authority.
+    stop_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.

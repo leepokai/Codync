@@ -62,6 +62,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Dev servers](features/dev-servers.md) (programs a bot keeps running: the host runs them, every client shows their port)
 - [Workflows](features/workflows.md)
 - [Voice calls](features/voice-call.md)
+- [Scoped agent access](features/scoped-agent-access.md) (opt-in least privilege for agents)
 - [iOS Shortcuts](features/ios-shortcuts.md)
 - [File attachments](features/file-attachments.md)
 - [Share to a bot](features/share-to-bot.md) (other apps' share sheets send text, links and files to a bot, on iPhone and Android)

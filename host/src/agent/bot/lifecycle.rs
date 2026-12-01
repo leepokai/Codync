@@ -111,6 +111,31 @@ impl Actor {
         }
     }
 
+    /// Scoped agent access was turned on or off (`Cmd::ScopeChanged`): the MCP servers and tokens the agent started
+    /// with are those of the other mode. With no turn in progress (even while the agent still runs work in the
+    /// background after its foreground turn ended) the process stops now, so no idle process keeps the old authority:
+    /// what it ran in the background goes with it (`background_lost`), an agent that can reopen its session resumes it on
+    /// its next turn, and one that can't starts a new session, told the conversation so far. A turn in progress
+    /// finishes under the old mode; then an agent that can reopen its session stops its process (`stop_after_turn`) and
+    /// resumes the session on its next turn, and one that can't restarts as for any stale process
+    /// ([`Self::restart_stale`]).
+    pub(super) async fn scope_changed(&mut self) {
+        let Some(conn) = &self.conn else { return };
+        let reopens = conn.sessions.reopen().is_some();
+        if self.turn.is_some() {
+            if reopens {
+                self.stop_after_turn = true;
+            } else {
+                self.restart_stale();
+            }
+        } else if reopens {
+            self.kill_agent().await;
+        } else {
+            self.owe_recap();
+            self.restart_agent().await;
+        }
+    }
+
     /// The process is stale (the sign-in it started with was replaced, or a connector it runs was edited and its old
     /// proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a thread
     /// keeps its brief and what it did; one that can't starts a new session, told the conversation so far as after a

@@ -354,6 +354,11 @@ impl Hub {
         h.tx.send(cmd).map_err(|_| anyhow!("bot stopped"))
     }
 
+    /// The ids of the actors that run now (bots and threads).
+    pub fn actor_ids(&self) -> Vec<String> {
+        self.bots.locked().keys().cloned().collect()
+    }
+
     /// [`Self::send_cmd`], giving `cmd` back when `bot_id`'s actor doesn't run.
     pub(crate) fn offer_cmd(&self, bot_id: &str, cmd: Cmd) -> std::result::Result<(), Box<Cmd>> {
         match self.bots.locked().get(bot_id) {

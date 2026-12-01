@@ -562,3 +562,10 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }
+
+#[test]
+fn a_refused_call_reports_only_a_method_a_bot_token_may_call() {
+    assert_eq!(refused_method("chatCall"), "chatCall");
+    assert_eq!(refused_method("saveRoutine"), "other");
+    assert_eq!(refused_method("synthetic-secret-in-a-method-name"), "other");
+}

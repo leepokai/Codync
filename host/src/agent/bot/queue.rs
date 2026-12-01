@@ -19,6 +19,7 @@ impl Actor {
     pub(super) async fn on_cmd(&mut self, cmd: Cmd, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
         match cmd {
             Cmd::RefreshTools => self.restart_stale(),
+            Cmd::ScopeChanged => self.scope_changed().await,
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::Routine(id) => self.enqueue(Queued::Routine(id), done_tx).await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
@@ -296,6 +297,11 @@ impl Actor {
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
+        }
+        if self.turn.is_none() && std::mem::take(&mut self.stop_after_turn) {
+            // Not a bare `acp.kill()`: what the agent ran in the background goes with it, and the task that waited
+            // on it fails (`background_lost`). The session stays reopenable.
+            self.kill_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && self.routine_completion.is_none() && !self.queue.is_empty() {

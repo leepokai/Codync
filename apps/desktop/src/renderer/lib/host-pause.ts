@@ -3,12 +3,12 @@ import { isBelow } from '../../shared/compat.ts'
 /**
  * The first host release that can pause a bot even when hello omits `botPause`.
  *
- * 2.55.0, not the version in development. `release/2.54.0` carries `version = "2.54.0"` and no `paused` in
- * the bot config, so a host reporting exactly that, and not saying `botPause`, cannot honour the field and
- * would silently ignore it. A host that does honour it says `botPause: true` and keeps its real version, so
- * the updater does not treat a 2.54.0 build as the 2.55.0 release.
+ * 2.56.0, the release this feature ships in. 2.55.0 is out and its host carries no `paused` in the bot
+ * config: a host reporting exactly that, and not saying `botPause`, cannot honour the field and would
+ * silently ignore it. A host that does honour it says `botPause: true` and keeps its real version, so the
+ * version path only has to answer for hosts too old to send the flag at all.
  */
-export const PAUSE_HOST = '2.55.0'
+export const PAUSE_HOST = '2.56.0'
 
 /** Whether a host of `version` can pause a bot when it does not say otherwise. An unreadable version never is below. */
 export const hostHasPause = (version: string): boolean => !isBelow(version, PAUSE_HOST)

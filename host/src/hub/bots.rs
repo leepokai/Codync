@@ -4,7 +4,7 @@ use super::{Hub, patch, projects, sections, validate};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -138,6 +138,11 @@ impl Hub {
         // decided from the stored row. The merge happens after the wait and is what gets saved.
         let pausing = {
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            // A group has no actor and no admission of its own: its members take the work, so a flag on it would be
+            // saved and honoured by nothing. Refuse it rather than half-pause a room.
+            if row.config.is_group() && patch.get("paused").is_some() {
+                bail!("a group can't be paused: pause its members instead");
+            }
             let asks_for_pause = patch.get("paused").and_then(Value::as_bool) == Some(true);
             !row.config.is_group() && !row.config.paused && asks_for_pause
         };

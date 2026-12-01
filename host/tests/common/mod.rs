@@ -244,7 +244,7 @@ pub fn bot<'a>(sync: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
 
 /// Delete `path` and everything in it, retrying briefly on Windows while an agent may still
 /// hold the folder open.
-#[allow(dead_code, reason = "only the routine-folder tests delete a folder the agent may still hold")]
+#[allow(dead_code, reason = "a test binary that never deletes a folder the agent may hold doesn't call it")]
 pub fn remove_dir_all_when_free(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {

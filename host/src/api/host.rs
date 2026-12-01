@@ -141,9 +141,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // This host honours `updateBot`'s `paused`. Set after the literal: with every app capability above, one
             // more field in the `json!` expansion passes the compiler's recursion limit.
             //
-            // The version stays 2.54.0: a bump would make the updater treat this build as the 2.55.0 release.
-            // Clients show Pause when this is true, or when the version is at least 2.55.0. A host that omits it
-            // still ignores the field.
+            // The version in `Cargo.toml` is this host's real one, and the flag is what a client reads first: a
+            // build that carries the feature says so here, so a client never has to infer it from a version. A host
+            // that omits the field ignores `paused`, and the client shows no Pause for it.
             hello["botPause"] = true.into();
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart: the
             // object above is as long as `json!` takes.

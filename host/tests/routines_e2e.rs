@@ -28,7 +28,8 @@ struct Host {
 impl Drop for Host {
     fn drop(&mut self) {
         common::stop(&mut self.child);
-        let _ = std::fs::remove_dir_all(&self.home);
+        // A routine's folder is the agent's too, and Windows can still hold it shut for a moment after the stop.
+        let _ = common::remove_dir_all_when_free(&self.home);
     }
 }
 

@@ -266,7 +266,7 @@ export class BotMirror extends Observable {
     return this.hostVersion !== null && !isBelow(this.hostVersion.version, LEAD_CHOICE_HOST)
   }
 
-  /** The host pauses a bot: hello says `botPause`, or its version is at least 2.55.0. An older host ignores `paused`. */
+  /** The host pauses a bot: hello says `botPause`, or its version is at least 2.56.0. An older host ignores `paused`. */
   get hasBotPause() {
     return offersBotPause(this.hostVersion?.version ?? null, this.hello?.botPause)
   }

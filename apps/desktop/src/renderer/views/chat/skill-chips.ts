@@ -2,14 +2,31 @@
 // a chip is the `/<skill id>` the host already reads (host/src/market/skills.rs `expand_command`), drawn as one token.
 // The iPhone (SlashCommands.swift), Android and the terminal UI find a `/` with the same rule.
 
+/** A selection in the draft, as offsets in its text; `start === end` is the caret. */
+export interface Caret {
+  start: number
+  end: number
+}
+
+/** What a chip shows: its skill's name, and its one-line description on hover. */
+export interface ChipSkill {
+  title: string
+  detail: string
+}
+
+/**
+ * Where a `/` list may show (the phones' `SlashPlace`): a draft that is just `/partial` lists every command; mid-text only
+ * skills, since the others work only at the start of a message.
+ */
+export type SlashPlace = 'wholeDraft' | 'midText'
+
 /** A `/partial` the caret sits at the end of: `start` is the `/`, `end` the caret. */
 export interface SlashTrigger {
   start: number
   end: number
   /** What follows the `/`, up to the caret. */
   query: string
-  /** The whole draft is `/partial`: every command is offered, not only skills. */
-  whole: boolean
+  place: SlashPlace
 }
 
 /**
@@ -21,13 +38,13 @@ export function slashTrigger(draft: string, caret: number): SlashTrigger | null 
   const word = /(?:^|\s)(\/\S*)$/.exec(draft.slice(0, caret))
   if (!word) return null
   const start = caret - word[1]!.length
-  return { start, end: caret, query: draft.slice(start + 1, caret), whole: start === 0 && caret === draft.length }
+  const place: SlashPlace = start === 0 && caret === draft.length ? 'wholeDraft' : 'midText'
+  return { start, end: caret, query: draft.slice(start + 1, caret), place }
 }
 
-/** The draft with `trigger`'s `/partial` turned into `/<id>` and a space, and where the caret goes after it. */
-export function withSkill(draft: string, trigger: SlashTrigger, id: string): { text: string; insert: string; caret: number } {
-  const insert = /\s/.test(draft[trigger.end] ?? '') ? `/${id}` : `/${id} `
-  return { text: draft.slice(0, trigger.start) + insert + draft.slice(trigger.end), insert, caret: trigger.start + insert.length }
+/** What goes in place of `trigger`'s `/partial` to pick skill `id`: its `/<id>`, and a space unless one follows. */
+export function skillInsert(draft: string, trigger: SlashTrigger, id: string): string {
+  return /\s/.test(draft[trigger.end] ?? '') ? `/${id}` : `/${id} `
 }
 
 export type DraftPiece = { kind: 'text'; text: string } | { kind: 'skill'; id: string; text: string }

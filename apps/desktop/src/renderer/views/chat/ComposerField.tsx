@@ -1,21 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../components/Icon'
 import { analytics } from '../../store/analytics'
-import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets, type ChipSkill } from './chip-editor'
+import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets } from './chip-editor'
+import { EditHistory, type Snapshot } from './composer-history'
 import { composerEnter, pageUpFindsChatScrollable } from './composer-keyboard'
-import { draftPieces } from './skill-chips'
-
-export interface Caret {
-  start: number
-  end: number
-}
+import { draftPieces, type Caret, type ChipSkill } from './skill-chips'
 
 /**
  * A message box's text field: it grows with its text up to eight lines. Return sends, Shift-Return adds a line, and
  * an input method's Return picks its candidate. `onKey` takes a key first (a menu's arrows, Escape) and says whether
  * it did. A `/<id>` of one of `skills` shows as a chip (skill-chips.ts) that the caret and Backspace treat as one
- * character; the draft itself stays plain text. `onCaret` hears where the caret is, as offsets in the draft.
+ * character; the draft itself stays plain text. `onCaret` hears where the caret is, as offsets in the draft. Undo and
+ * Redo step through the box's own history (composer-history.ts).
  */
 export function ComposerField({ field, value, placeholder, label, skills, onChange, onCaret, onSend, onKey, onPaste }: {
   field: RefObject<HTMLDivElement | null>
@@ -32,43 +29,86 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
   const composing = useRef(false)
   const reportedPageUpScroll = useRef(false)
   const [icons, setIcons] = useState<HTMLElement[]>([])
-  const ids = useMemo(() => new Set(skills.keys()), [skills])
+  const history = useRef(new EditHistory())
+  /** What the box showed after its last edit, and where the caret has been since: an edit's "before". */
+  const shown = useRef<Snapshot>({ text: value, caret: { start: value.length, end: value.length } })
 
   /** Draws `text` again if the element doesn't show it as it should, keeping the caret where it was in the draft. */
   const redraw = (text: string, caret: Caret | null) => {
     const root = field.current
     if (!root || composing.current) return
-    const pieces = draftPieces(text, ids)
-    if (editorText(root) === text && drawnAs(root, pieces)) return
+    const pieces = draftPieces(text, new Set(skills.keys()))
+    if (editorText(root) === text && drawnAs(root, pieces, skills)) return
     setIcons(drawPieces(root, pieces, skills))
     if (caret && root === root.ownerDocument.activeElement) selectOffsets(root, Math.min(caret.start, text.length), Math.min(caret.end, text.length))
   }
 
-  // The draft changed from outside (a send, dictation, another window): draw it, the caret at its end.
+  // The draft changed from outside (a send, dictation, another window): draw it, the caret at its end, and start the
+  // history over. A new skill list draws its chips again.
   useLayoutEffect(() => {
     const root = field.current
     if (!root) return
-    redraw(value, editorText(root) === value ? selectionOffsets(root) : { start: value.length, end: value.length })
+    const own = editorText(root) === value
+    const caret = own ? selectionOffsets(root) : { start: value.length, end: value.length }
+    redraw(value, caret)
+    if (own) return
+    history.current.clear()
+    shown.current = { text: value, caret: caret ?? { start: value.length, end: value.length } }
   }, [value, skills])
 
   // Clicks, arrows and the like move the caret without any input.
   useEffect(() => {
     const changed = () => {
       const root = field.current
-      if (root && root === root.ownerDocument.activeElement) onCaret(selectionOffsets(root))
+      if (!root || root !== root.ownerDocument.activeElement) return
+      const caret = selectionOffsets(root)
+      if (caret && !composing.current) shown.current = { ...shown.current, caret }
+      onCaret(caret)
     }
     document.addEventListener('selectionchange', changed)
     return () => document.removeEventListener('selectionchange', changed)
   }, [onCaret])
 
-  const input = () => {
+  /** The box now holds `text` with `caret`: draw its chips and tell the composer. */
+  const show = (text: string, caret: Caret | null) => {
+    redraw(text, caret)
+    shown.current = { text, caret: caret ?? { start: text.length, end: text.length } }
+    onChange(text, caret)
+  }
+
+  /** `typed`: what a key typed, which joins the letters before it in one undo step. */
+  const input = (typed: string | null) => {
     const root = field.current
     if (!root || composing.current) return
     const text = editorText(root)
-    const caret = selectionOffsets(root)
-    redraw(text, caret)
-    onChange(text, caret)
+    if (text !== shown.current.text) history.current.record(shown.current, typed)
+    show(text, selectionOffsets(root))
   }
+
+  /** Undo or redo one step; returns whether there was one. */
+  const travel = (way: 'undo' | 'redo'): boolean => {
+    const root = field.current
+    if (!root) return false
+    const current = { text: editorText(root), caret: selectionOffsets(root) ?? shown.current.caret }
+    const to = way === 'undo' ? history.current.undo(current) : history.current.redo(current)
+    if (!to) return false
+    root.focus({ preventScroll: true })
+    show(to.text, to.caret)
+    return true
+  }
+
+  // The Edit menu's Undo and Redo reach the box as input; the box takes them (its keys are handled in onKeyDown).
+  useEffect(() => {
+    const root = field.current
+    if (!root) return
+    const onHistory = (e: InputEvent) => {
+      if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return
+      e.preventDefault()
+      travel(e.inputType === 'historyUndo' ? 'undo' : 'redo')
+    }
+    root.addEventListener('beforeinput', onHistory)
+    return () => root.removeEventListener('beforeinput', onHistory)
+  })
 
   /** Copies what is selected as the draft's text: a chip as its `/<id>`, not the name it shows. */
   const copy = (e: ClipboardEvent<HTMLDivElement>, cut: boolean) => {
@@ -97,10 +137,19 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={() => {
           composing.current = false
-          input()
+          input(null)
         }}
-        onInput={input}
+        onInput={(e) => {
+          const typed = e.nativeEvent as InputEvent
+          input(typed.inputType === 'insertText' ? typed.data : null)
+        }}
         onKeyDown={(e) => {
+          const way = historyKey(e)
+          if (way && !composing.current) {
+            e.preventDefault()
+            travel(way)
+            return
+          }
           if (!reportedPageUpScroll.current && pageUpFindsChatScrollable(e.key, e.currentTarget.closest('.chat-view'))) {
             reportedPageUpScroll.current = true
             analytics.track({ event: 'composer_pageup_scrolled_chat' })
@@ -125,7 +174,8 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
           // Text only, so a chip comes from what it says rather than from copied markup.
           e.preventDefault()
           const caret = selectionOffsets(e.currentTarget)
-          if (caret) replaceOffsets(e.currentTarget, caret.start, caret.end, e.clipboardData.getData('text/plain'))
+          const text = e.clipboardData.getData('text/plain')
+          if (caret && text) replaceOffsets(e.currentTarget, caret.start, caret.end, text)
         }}
         onCopy={(e) => copy(e, false)}
         onCut={(e) => copy(e, true)}
@@ -133,4 +183,12 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
       {icons.map((slot, i) => createPortal(<Icon name="book.pages" size={11} weight="medium" />, slot, String(i)))}
     </div>
   )
+}
+
+/** Undo (⌘Z, Ctrl+Z) or Redo (⇧⌘Z, Ctrl+Shift+Z, Ctrl+Y) on a key, or null. */
+function historyKey(e: KeyboardEvent<HTMLElement>): 'undo' | 'redo' | null {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null
+  const key = e.key.toLowerCase()
+  if (key === 'z') return e.shiftKey ? 'redo' : 'undo'
+  return key === 'y' && e.ctrlKey && !e.shiftKey ? 'redo' : null
 }

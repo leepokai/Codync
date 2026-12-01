@@ -250,6 +250,11 @@ fn ask(
     Ok((member_prompt(hub, group, members, me, lane, fresh)?, shown))
 }
 
+/// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
+pub(crate) fn members_skills(hub: &Hub, group: &BotConfig) -> Vec<String> {
+    members(hub, group).into_iter().flat_map(|m| m.skills).collect()
+}
+
 fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
     group
         .members

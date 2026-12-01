@@ -48,14 +48,36 @@ impl SlashCommand {
     }
 }
 
-/// A `/partial` the cursor ends: where its `/` is (a byte offset), what follows it, and whether it is the whole
-/// draft. Its `/` starts the text or follows whitespace (a URL's or `and/or`'s doesn't count), and the cursor ends
-/// the word.
+/// Where a `/` list may show (the phones' `SlashPlace`): a draft that is just `/partial` lists everything; mid-text
+/// only skills, since built-in and agent commands only work at the start of a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlashPlace {
+    WholeDraft,
+    MidText,
+}
+
+/// A `/partial` the cursor ends: where its `/` is and the cursor (byte offsets), what follows the `/`, and where it
+/// is. Its `/` starts the text or follows whitespace (a URL's or `and/or`'s doesn't count), and the cursor ends the
+/// word.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SlashTrigger<'a> {
     pub start: usize,
+    pub end: usize,
     pub query: &'a str,
-    pub whole: bool,
+    pub place: SlashPlace,
+}
+
+impl SlashTrigger<'_> {
+    /// `text` with `/<name>` in place of the `/partial`, then a space unless whitespace already follows, and the
+    /// cursor after what went in (the desktop's `skillInsert`).
+    fn fill(&self, text: &str, name: &str) -> Editor {
+        let spaced = text[self.end..].starts_with(char::is_whitespace);
+        let insert = if spaced { format!("/{name}") } else { format!("/{name} ") };
+        Editor {
+            cursor: self.start + insert.len(),
+            text: format!("{}{insert}{}", &text[..self.start], &text[self.end..]),
+        }
+    }
 }
 
 pub fn slash_trigger(text: &str, cursor: usize) -> Option<SlashTrigger<'_>> {
@@ -66,7 +88,8 @@ pub fn slash_trigger(text: &str, cursor: usize) -> Option<SlashTrigger<'_>> {
     let start =
         before.rfind(char::is_whitespace).map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
     let query = before[start..].strip_prefix('/')?;
-    Some(SlashTrigger { start, query, whole: start == 0 && cursor == text.len() })
+    let place = if start == 0 && cursor == text.len() { SlashPlace::WholeDraft } else { SlashPlace::MidText };
+    Some(SlashTrigger { start, end: cursor, query, place })
 }
 
 impl App {
@@ -119,7 +142,7 @@ impl App {
     pub fn slash_commands(&self) -> Vec<SlashCommand> {
         let draft = self.draft();
         let Some(trigger) = slash_trigger(&draft.text, draft.cursor) else { return vec![] };
-        let (query, whole) = (trigger.query.to_lowercase(), trigger.whole);
+        let (query, place) = (trigger.query.to_lowercase(), trigger.place);
         let bots = self.reached();
         let skills = self.plugins.1.iter().filter_map(|s| {
             let id = s["id"].as_str()?;
@@ -143,7 +166,7 @@ impl App {
             .into_iter()
             .chain(skills)
             .chain(agent)
-            .filter(|c| whole || c.action == SlashAction::Skill)
+            .filter(|c| place == SlashPlace::WholeDraft || c.action == SlashAction::Skill)
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
                 c.name.to_lowercase().contains(&query)
@@ -205,31 +228,23 @@ impl App {
                     self.call("updateBot", json!({"id": b.id, "fastMode": !on}), After::Nothing);
                 }
                 self.flash(if on { "Fast mode off" } else { "Fast mode on" });
-                String::new()
+                Editor::default()
             }
             SlashAction::DevServers => {
                 self.open_dev_servers();
-                String::new()
+                Editor::default()
             }
-            SlashAction::Skill => {
-                // In place of the `/partial`, wherever it is in the text.
+            // In place of the `/partial`, wherever it is in the text.
+            SlashAction::Skill | SlashAction::Agent | SlashAction::Side => {
                 let draft = self.draft();
-                if let Some(t) = slash_trigger(&draft.text, draft.cursor).filter(|t| !t.whole) {
-                    let spaced = draft.text[draft.cursor..].starts_with(char::is_whitespace);
-                    let insert = if spaced { format!("/{}", command.name) } else { format!("/{} ", command.name) };
-                    let text = format!("{}{insert}{}", &draft.text[..t.start], &draft.text[draft.cursor..]);
-                    let cursor = t.start + insert.len();
-                    if let Some(key) = self.selected.clone() {
-                        self.drafts.insert(key, Editor { text, cursor });
-                    }
-                    return;
-                }
-                format!("/{} ", command.name)
+                slash_trigger(&draft.text, draft.cursor).map_or_else(
+                    || Editor::with(&format!("/{} ", command.name)),
+                    |t| t.fill(&draft.text, &command.name),
+                )
             }
-            SlashAction::Agent | SlashAction::Side => format!("/{} ", command.name),
         };
         if let Some(key) = self.selected.clone() {
-            self.drafts.insert(key, Editor::with(&fill));
+            self.drafts.insert(key, fill);
         }
     }
 
@@ -296,15 +311,29 @@ mod tests {
 
     #[test]
     fn a_slash_after_a_space_or_at_a_line_start_triggers_but_not_inside_a_word() {
-        use super::{SlashTrigger, slash_trigger};
-        assert_eq!(slash_trigger("/pd", 3), Some(SlashTrigger { start: 0, query: "pd", whole: true }));
-        assert_eq!(slash_trigger("use /pd now", 7), Some(SlashTrigger { start: 4, query: "pd", whole: false }));
-        assert_eq!(slash_trigger("hi\n/", 4), Some(SlashTrigger { start: 3, query: "", whole: false }));
-        assert_eq!(slash_trigger("/pd more", 3).map(|t| t.whole), Some(false), "text after it");
+        use super::{SlashPlace, SlashTrigger, slash_trigger};
+        let (whole, mid) = (SlashPlace::WholeDraft, SlashPlace::MidText);
+        assert_eq!(slash_trigger("/pd", 3), Some(SlashTrigger { start: 0, end: 3, query: "pd", place: whole }));
+        assert_eq!(slash_trigger("use /pd now", 7), Some(SlashTrigger { start: 4, end: 7, query: "pd", place: mid }));
+        assert_eq!(slash_trigger("hi\n/", 4), Some(SlashTrigger { start: 3, end: 4, query: "", place: mid }));
+        assert_eq!(slash_trigger("/pd more", 3).map(|t| t.place), Some(mid), "text after it");
         assert_eq!(slash_trigger("and/or", 4), None, "inside a word");
         assert_eq!(slash_trigger("https://a/b", 11), None, "a URL");
         assert_eq!(slash_trigger("/pdf", 3), None, "the cursor inside the word");
         assert_eq!(slash_trigger("é /x", 5).map(|t| t.start), Some(3), "byte offsets");
+    }
+
+    #[test]
+    fn a_fill_replaces_the_partial_and_puts_the_cursor_after_its_space() {
+        use super::slash_trigger;
+        let fill = |text: &str, cursor: usize, name: &str| {
+            let filled = slash_trigger(text, cursor).expect("a trigger").fill(text, name);
+            format!("{}|{}", &filled.text[..filled.cursor], &filled.text[filled.cursor..])
+        };
+        assert_eq!(fill("/pd", 3, "pdf"), "/pdf |");
+        assert_eq!(fill("use /pd", 7, "pdf"), "use /pdf |");
+        assert_eq!(fill("use /pd this", 7, "pdf"), "use /pdf| this", "the space already there");
+        assert_eq!(fill("one\n/\ntwo", 5, "pdf"), "one\n/pdf|\ntwo", "a newline kept");
     }
 
     #[tokio::test]

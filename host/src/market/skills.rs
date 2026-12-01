@@ -374,8 +374,12 @@ fn slash_words(text: &str) -> impl Iterator<Item = &str> {
     text.split(char::is_whitespace).filter_map(|word| word.strip_prefix('/')).filter(|id| !id.is_empty())
 }
 
-/// The skills on (`enabled`) a message names as `/<id>` words, each once, in the order written.
+/// The skills on (`enabled`) a message names as `/<id>` words, each once, in the order written. None when it starts
+/// with a `/name` that isn't one of them (one of the agent's own commands, a path): that message goes as typed.
 fn asked_ids<'a>(enabled: &[String], text: &'a str) -> Vec<&'a str> {
+    if slash_command(text).is_some_and(|(id, _)| !enabled.iter().any(|e| e == id)) {
+        return Vec::new();
+    }
     let mut ids: Vec<&str> = Vec::new();
     for id in slash_words(text) {
         if enabled.iter().any(|e| e == id) && !ids.contains(&id) {
@@ -403,7 +407,8 @@ pub fn asked_skills(enabled: &[String], text: &str) -> Option<(SkillPlace, usize
 
 /// A message naming `/<skill id>`s of skills the bot has on, at its start or later in the text, asks for those skills:
 /// the agent gets told to read each first. One that starts the message is taken off it (the rest is the task); one
-/// later in the text stays where it was written. `None` sends the message as written.
+/// later in the text stays where it was written. A message that starts with another `/name` (the agent's own command)
+/// asks for none. `None` sends the message as written.
 pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str) -> Option<String> {
     let ids = asked_ids(enabled, text);
     if ids.is_empty() {
@@ -583,6 +588,12 @@ mod tests {
         assert_eq!(both.matches("[Codync: the user picked").count(), 2, "each skill once: {both}");
         assert!(both.ends_with("]\n\nthen\n/xlsx and /pdf again"), "{both}");
         assert_eq!(expand_command(&store, &on, "a/pdf"), None, "inside a word");
+        assert_eq!(
+            expand_command(&store, &on, "/compact keep /pdf notes"),
+            None,
+            "the agent's own command goes as typed"
+        );
+        assert_eq!(asked_skills(&on, "/review with /pdf"), None);
         assert_eq!(asked_skills(&on, "/pdf and /xlsx"), Some((SkillPlace::Start, 2)));
         assert_eq!(asked_skills(&on, "use /xlsx"), Some((SkillPlace::Text, 1)));
         assert_eq!(asked_skills(&on, "no skill /compact"), None);

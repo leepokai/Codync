@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { groupFastMode } from '@shared/fast-mode'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
@@ -13,7 +13,7 @@ import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
-import { ComposerField, type Caret } from './ComposerField'
+import { ComposerField } from './ComposerField'
 import { replaceOffsets } from './chip-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
@@ -23,8 +23,8 @@ import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
 import { mentionSuggestions, returnMentions, withMention } from './mentions'
-import { builtInCommand, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
-import { slashTrigger, withSkill } from './skill-chips'
+import { builtInCommand, chipSkills, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
+import { skillInsert, slashTrigger, type Caret } from './skill-chips'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
@@ -132,12 +132,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
 
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
-  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, store.hostVersion?.version)
-  // What a chip shows for each skill the bot has on.
-  const skillsKey = allCommands.filter((c) => c.action.kind === 'skill').map((c) => `${c.name}\n${c.title}\n${c.detail}`).join('\n\n')
-  const chipSkills = useMemo(() => new Map(allCommands.filter((c) => c.action.kind === 'skill').map((c) => [c.name, { title: c.title, detail: c.detail }])), [skillsKey])
+  const hostVersion = store.hostVersion?.version
+  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion)
   // Fast mode is the bot's own, set from its chat.
-  const commands = trigger === null ? [] : offeredAt(slashCommands(bot, trigger.query, plugins.installedSkills, members, store.hostVersion?.version), trigger.whole).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
+  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -157,10 +155,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         break
       case 'skill': {
         // In place of the `/partial`, the way typing would, so it can be undone.
-        if (!trigger) break
-        const picked = withSkill(draft, trigger, command.action.id)
-        if (field.current) replaceOffsets(field.current, trigger.start, trigger.end, picked.insert)
-        else setDraft(picked.text)
+        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.action.id))
         break
       }
       case 'agent':
@@ -173,7 +168,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const caretMoved = useCallback((at: Caret | null) => setCaret(at), [])
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, members, store.hostVersion?.version)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, members, hostVersion)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)
@@ -226,7 +221,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               value={draft}
               placeholder={placeholder}
               label={thread ? thread.placeholder : tr(reply ? 'Reply' : 'Message')}
-              skills={chipSkills}
+              skills={chipSkills(allCommands, hostVersion)}
               onCaret={caretMoved}
               onChange={(text, at) => {
                 setDraft(text)

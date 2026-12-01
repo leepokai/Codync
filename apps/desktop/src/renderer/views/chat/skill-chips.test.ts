@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftPieces, nodesText, slashTrigger, withSkill, type NodeLike } from './skill-chips.ts'
+import { draftPieces, nodesText, slashTrigger, skillInsert, type NodeLike } from './skill-chips.ts'
 
 test('a slash opens the list at the start, after a space or at a line start, not inside a word or URL', () => {
-  assert.deepEqual(slashTrigger('/', 1), { start: 0, end: 1, query: '', whole: true })
-  assert.deepEqual(slashTrigger('/pd', 3), { start: 0, end: 3, query: 'pd', whole: true })
-  assert.deepEqual(slashTrigger('open it with /ego', 17), { start: 13, end: 17, query: 'ego', whole: false })
-  assert.deepEqual(slashTrigger('hi\n/', 4), { start: 3, end: 4, query: '', whole: false })
-  assert.deepEqual(slashTrigger('use /pd now', 7), { start: 4, end: 7, query: 'pd', whole: false }, 'the caret ends the word')
-  assert.equal(slashTrigger('/pd more', 3)?.whole, false, 'text after it')
+  assert.deepEqual(slashTrigger('/', 1), { start: 0, end: 1, query: '', place: 'wholeDraft' })
+  assert.deepEqual(slashTrigger('/pd', 3), { start: 0, end: 3, query: 'pd', place: 'wholeDraft' })
+  assert.deepEqual(slashTrigger('open it with /ego', 17), { start: 13, end: 17, query: 'ego', place: 'midText' })
+  assert.deepEqual(slashTrigger('hi\n/', 4), { start: 3, end: 4, query: '', place: 'midText' })
+  assert.deepEqual(slashTrigger('use /pd now', 7), { start: 4, end: 7, query: 'pd', place: 'midText' }, 'the caret ends the word')
+  assert.equal(slashTrigger('/pd more', 3)?.place, 'midText', 'text after it')
   assert.equal(slashTrigger('and/or', 4), null)
   assert.equal(slashTrigger('see https://a/b', 15), null)
   assert.equal(slashTrigger('/pdf', 2), null, 'the caret inside the word')
@@ -18,9 +18,9 @@ test('a slash opens the list at the start, after a space or at a line start, not
 
 test('picking a skill puts it in place of the partial, with one space after it', () => {
   const mid = slashTrigger('use /eg now', 7)!
-  assert.deepEqual(withSkill('use /eg now', mid, 'ego-browser'), { text: 'use /ego-browser now', insert: '/ego-browser', caret: 16 })
+  assert.equal(skillInsert('use /eg now', mid, 'ego-browser'), '/ego-browser')
   const end = slashTrigger('use /eg', 7)!
-  assert.deepEqual(withSkill('use /eg', end, 'ego-browser'), { text: 'use /ego-browser ', insert: '/ego-browser ', caret: 17 })
+  assert.equal(skillInsert('use /eg', end, 'ego-browser'), '/ego-browser ')
 })
 
 test('a skill the bot has on becomes a chip wherever it stands as a word, and the pieces join back', () => {

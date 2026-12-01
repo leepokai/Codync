@@ -1,21 +1,15 @@
 // The message box's editable element: draws the draft's pieces (text, skill chips) into it and maps the caret between
 // the element and offsets in the draft's text. A chip is `contenteditable=false`, so the caret steps over it whole and
 // Backspace takes it whole; it counts as its `/<id>` in offsets. Pure rules: skill-chips.ts.
-import { nodesText, type DraftPiece, type NodeLike } from './skill-chips'
-
-/** What a chip shows: its skill's name, and its one-line description on hover. */
-export interface ChipSkill {
-  title: string
-  detail: string
-}
+import { nodesText, type Caret, type ChipSkill, type DraftPiece, type NodeLike } from './skill-chips'
 
 /** The draft the element holds. */
 export function editorText(root: HTMLElement): string {
   return nodesText(root.childNodes as unknown as ArrayLike<NodeLike>)
 }
 
-/** Whether the element already holds exactly `pieces`, drawn the way `drawPieces` draws them. */
-export function drawnAs(root: HTMLElement, pieces: DraftPiece[]): boolean {
+/** Whether the element already holds exactly `pieces`, drawn the way `drawPieces` draws them with `skills`. */
+export function drawnAs(root: HTMLElement, pieces: DraftPiece[], skills: ReadonlyMap<string, ChipSkill>): boolean {
   const nodes = [...root.childNodes]
   const tail = pieces.at(-1)?.kind === 'text' && pieces.at(-1)!.text.endsWith('\n')
   if (nodes.length !== pieces.length + (tail ? 1 : 0)) return false
@@ -23,8 +17,14 @@ export function drawnAs(root: HTMLElement, pieces: DraftPiece[]): boolean {
   return pieces.every((piece, i) => {
     const node = nodes[i]
     if (piece.kind === 'text') return node instanceof Text && node.data === piece.text
-    return node instanceof HTMLElement && node.dataset.skill === piece.id
+    const shown = chipShows(piece.id, skills.get(piece.id))
+    return node instanceof HTMLElement && node.dataset.skill === piece.id && node.title === shown.tooltip && node.lastChild?.textContent === shown.name
   })
+}
+
+/** A chip's name and hover text. */
+function chipShows(id: string, skill: ChipSkill | undefined): { name: string; tooltip: string } {
+  return { name: skill?.title || id, tooltip: skill?.detail || skill?.title || id }
 }
 
 /**
@@ -35,16 +35,16 @@ export function drawPieces(root: HTMLElement, pieces: DraftPiece[], skills: Read
   const icons: HTMLElement[] = []
   const nodes = pieces.map((piece) => {
     if (piece.kind === 'text') return document.createTextNode(piece.text)
-    const skill = skills.get(piece.id)
+    const shown = chipShows(piece.id, skills.get(piece.id))
     const chip = document.createElement('span')
     chip.className = 'skill-chip'
     chip.contentEditable = 'false'
     chip.dataset.skill = piece.id
-    chip.title = skill?.detail || skill?.title || piece.id
+    chip.title = shown.tooltip
     const icon = document.createElement('span')
     icon.className = 'skill-chip-icon'
     const name = document.createElement('span')
-    name.textContent = skill?.title || piece.id
+    name.textContent = shown.name
     chip.append(icon, name)
     icons.push(icon)
     return chip
@@ -58,7 +58,7 @@ export function drawPieces(root: HTMLElement, pieces: DraftPiece[], skills: Read
 }
 
 /** The selection's start and end as offsets in the draft, or null while it is outside the element. */
-export function selectionOffsets(root: HTMLElement): { start: number; end: number } | null {
+export function selectionOffsets(root: HTMLElement): Caret | null {
   const selection = root.ownerDocument.getSelection()
   if (!selection?.rangeCount) return null
   const range = selection.getRangeAt(0)
@@ -97,10 +97,11 @@ export function selectOffsets(root: HTMLElement, start: number, end = start) {
 }
 
 /**
- * Replaces the draft's `start` to `end` with `text` the way typing would, so the edit can be undone and the field hears
- * it as input.
+ * Replaces the draft's `start` to `end` with `text` the way typing would, so the field hears it as input. Nothing to
+ * replace with nothing is no edit (a `delete` there would take the character before the caret).
  */
 export function replaceOffsets(root: HTMLElement, start: number, end: number, text: string) {
+  if (start === end && !text) return
   root.focus({ preventScroll: true })
   selectOffsets(root, start, end)
   // `insertText` is deprecated but still the one way to edit a contenteditable that keeps the undo stack.

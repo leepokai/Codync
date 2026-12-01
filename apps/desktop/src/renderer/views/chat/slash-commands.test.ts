@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupFastMode } from '../../../shared/fast-mode.ts'
 import { normalizeBot } from '../../../shared/models.ts'
-import { builtInCommand, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
+import { builtInCommand, chipSkills, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -13,8 +13,18 @@ const installed = [
 test('a slash later in the text offers only the skills', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
-  assert.deepEqual(offeredAt(all, true).map((c) => c.name), ['fast', 'side', 'pdf', 'review'])
-  assert.deepEqual(offeredAt(all, false).map((c) => c.name), ['pdf'])
+  assert.deepEqual(offeredAt(all, 'wholeDraft').map((c) => c.name), ['fast', 'side', 'pdf', 'review'])
+  assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf'])
+  assert.deepEqual(offeredAt(all, 'midText', '2.56.3').map((c) => c.name), ['pdf'])
+  assert.deepEqual(offeredAt(all, 'midText', '2.56.2'), [], 'an older host reads a skill only at the start')
+  assert.equal(offeredAt(all, 'wholeDraft', '2.56.2').length, 4)
+})
+
+test('each skill on shows as a chip with its name and description, on a host that reads skills mid-text', () => {
+  const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
+  const all = slashCommands(bot, '', installed)
+  assert.deepEqual([...chipSkills(all)], [['pdf', { title: 'PDF', detail: 'PDFs' }]])
+  assert.equal(chipSkills(all, '2.56.2').size, 0)
 })
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {

@@ -63,7 +63,7 @@ enum SlashCommands {
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `hostVersion` is the computer's host's.
-    /// Mid-text (`place`), only those skills.
+    /// Mid-text (`place`), only those skills, and none on a host that reads a skill only at a message's start.
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
                      skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
         guard let bot else { return [] }
@@ -74,7 +74,9 @@ enum SlashCommands {
         let matches = { (command: SlashCommand) in
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
-        if place == .midText { return own.filter(matches) }
+        if place == .midText {
+            return hostVersion.map({ AppVersion.isBelow($0, midTextSkillHost) }) == true ? [] : own.filter(matches)
+        }
         let codync = (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches)
         let agent = bot.isGroup ? [] : bot.agentCommands.map {
             SlashCommand(name: $0.name, icon: "", title: $0.name, detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
@@ -103,6 +105,9 @@ enum SlashCommands {
 
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
     static let sideHost = "2.55.0"
+
+    /// The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it.
+    static let midTextSkillHost = "2.56.3"
 
     /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question.
     private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {

@@ -63,6 +63,9 @@ class SlashCommandsTest {
         assertEquals("by title too", listOf("code-review"), SlashCommands.list(claude, "Review", skills, place = SlashPlace.MidText).map { it.name })
         val group = Bot("g", "Team", kind = "group", members = listOf("b"))
         assertEquals(listOf("pdf", "code-review"), SlashCommands.list(group, "", skills, listOf(claude), place = SlashPlace.MidText).map { it.name })
+        assertEquals(2, SlashCommands.list(claude, "", skills, hostVersion = "2.56.3", place = SlashPlace.MidText).size)
+        assertTrue("an older host reads a skill only at the start",
+            SlashCommands.list(claude, "", skills, hostVersion = "2.56.2", place = SlashPlace.MidText).isEmpty())
     }
 
     @Test fun `a bot's agent commands follow its skills, matched by name, and fill in`() {

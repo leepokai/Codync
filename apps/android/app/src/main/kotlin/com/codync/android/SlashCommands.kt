@@ -56,6 +56,9 @@ internal data class SlashTrigger(val start: Int, val end: Int, val query: String
 /** The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's. */
 private const val SIDE_HOST = "2.55.0"
 
+/** The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it. */
+private const val MID_TEXT_SKILL_HOST = "2.56.3"
+
 /**
  * The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone), the same
  * in a group (iOS `SlashCommands`): Fast mode runs here (a group's on each member; a new session is in the bot's menu); a skill
@@ -70,7 +73,7 @@ internal object SlashCommands {
     /**
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
      * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's. Mid-text
-     * ([place]), only those skills.
+     * ([place]), only those skills, and none on a host that reads a skill only at a message's start.
      */
     fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null,
         place: SlashPlace = SlashPlace.WholeDraft): List<SlashCommand> {
@@ -78,7 +81,9 @@ internal object SlashCommands {
         val owners = if (group) members else listOf(bot)
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, false, it.id) }
         val matches = { command: SlashCommand -> query.isEmpty() || command.name.contains(query, true) || command.title.contains(query, true) }
-        if (place == SlashPlace.MidText) return own.filter(matches)
+        if (place == SlashPlace.MidText) {
+            return if (hostVersion != null && AppVersion.isBelow(hostVersion, MID_TEXT_SKILL_HOST)) emptyList() else own.filter(matches)
+        }
         val codync = (builtIn(bot, members, hostVersion) + own).filter(matches)
         val agent = if (group) emptyList() else bot.agentCommands.map {
             SlashCommand(it.name, "", it.name, it.description.ifEmpty { it.hint.orEmpty() }, false, agent = bot.runningAgent)

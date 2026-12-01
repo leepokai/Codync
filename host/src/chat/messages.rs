@@ -49,20 +49,26 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         crate::chat::side::handle(hub, cfg, e);
         return Ok(());
     }
+    report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).
         crate::chat::group::start(hub, cfg, lane);
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
-        if e.data["from"] != "host"
-            && let Some((place, skills)) =
-                crate::market::asked_skills(&cfg.skills, e.data["text"].as_str().unwrap_or_default())
-        {
-            crate::analytics::skill_command_sent(hub, place, skills);
-        }
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);
         hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
     }
     Ok(())
+}
+
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on.
+fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
+    if e.data["from"] == "host" {
+        return;
+    }
+    let enabled = if cfg.is_group() { crate::chat::group::members_skills(hub, cfg) } else { cfg.skills.clone() };
+    if let Some((place, skills)) = crate::market::asked_skills(&enabled, e.data["text"].as_str().unwrap_or_default()) {
+        crate::analytics::skill_command_sent(hub, place, skills);
+    }
 }

@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon'
 import { usePresence } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
-import type { Caret } from './ComposerField'
+import type { Caret } from './skill-chips'
 import type { SlashCommand } from './slash-commands'
 
 interface ComposerMenuState<T> {

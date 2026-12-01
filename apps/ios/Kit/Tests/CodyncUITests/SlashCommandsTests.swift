@@ -61,6 +61,9 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.list(for: claude, query: "Review", place: .midText, skills: installed).map(\.name) == ["code-review"], "by title too")
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
     #expect(SlashCommands.list(for: group, members: [claude], query: "", place: .midText, skills: installed).map(\.name) == ["pdf", "code-review"])
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.3").count == 2)
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.2").isEmpty,
+            "an older host reads a skill only at the start")
 }
 
 @Test func builtInCommandsComeFirstThenOnlyTheBotsOwnSkills() throws {

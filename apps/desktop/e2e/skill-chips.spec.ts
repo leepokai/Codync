@@ -38,6 +38,21 @@ test('a / later in the text offers the skills, and a picked skill is one chip th
     await field.pressSequentially('now')
     await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} now`)
 
+    // Undo takes back the word typed, then the pick; Redo brings both back, chip and all.
+    await field.press('ControlOrMeta+z')
+    await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} `)
+    await field.press('ControlOrMeta+z')
+    await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id.slice(0, 4)}`)
+    await expect(chip).toHaveCount(0)
+    await field.press('ControlOrMeta+Shift+z')
+    await field.press('ControlOrMeta+Shift+z')
+    await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} now`)
+    await expect(chip).toHaveCount(1)
+
+    // A paste with no text (an image where the box takes no files) changes nothing.
+    await field.evaluate((el) => el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })))
+    await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} now`)
+
     // The caret steps over the chip as one character.
     for (let i = 0; i < 5; i++) await field.press('ArrowLeft')
     await field.pressSequentially('it ')

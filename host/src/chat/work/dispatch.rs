@@ -729,10 +729,10 @@ mod tests {
         let resets = now_ms() / 1000 + 3600;
         let five_hour = json!({"used_percentage": 91, "resets_at": resets});
         crate::usage::ingest_statusline(&hub, None, &json!({"rate_limits": {"five_hour": five_hour}}));
-        let slows = BotConfig { backend: "claude".into(), ..bot("b", "Bot", "/tmp") };
-        assert!(super::capacity(&hub, &slows, &[], None).near_limit, "on unless turned off");
-        let full_speed = BotConfig { slow_near_limit: false, ..slows };
-        assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit);
+        let full_speed = BotConfig { backend: "claude".into(), ..bot("b", "Bot", "/tmp") };
+        assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit, "off unless turned on");
+        let slows = BotConfig { slow_near_limit: true, ..full_speed };
+        assert!(super::capacity(&hub, &slows, &[], None).near_limit);
     }
 
     #[test]

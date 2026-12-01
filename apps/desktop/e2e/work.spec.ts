@@ -899,7 +899,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns off', async () => {
+test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns on', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
@@ -928,13 +928,14 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     await again.getByRole('button', { name: 'Decrease' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
 
-    // Right under it, on by default: one thread at a time near the agent's usage limit.
+    // Right under it, off unless turned on: one thread at a time near the agent's usage limit.
     const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
-    await expect(guard).toHaveAttribute('aria-checked', 'true')
-    await guard.click()
+    await expect(guard).toHaveAttribute('aria-checked', 'false')
     await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
     await guard.click()
     await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(true)
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -958,8 +959,9 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
   const name = `Usage guard e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    // A bot on Claude Code (the scripted agent standing in) at 91% of its five-hour window.
+    // A bot on Claude Code (the scripted agent standing in) that slows down near the limit, at 91% of its five-hour window.
     botId = await openBot(page, name, 3, 'claude')
+    await api(page, 'updateBot', { id: botId, slowNearLimit: true })
     await claudeUsage(91)
     await addWork(page, botId, 'First job', HOLD)
     await expect.poll(async () => (await statuses(page, botId!))['First job']).toBe('working')

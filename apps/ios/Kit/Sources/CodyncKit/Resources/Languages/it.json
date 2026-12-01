@@ -2651,5 +2651,21 @@
   "F follows the bot": "F segue il bot",
   "X cancels the resend": "X annulla il reinvio",
   "s cancels": "s annulla",
-  "suggested · same session": "consigliato · stessa sessione"
+  "suggested · same session": "consigliato · stessa sessione",
+  "Use project settings": "Usa le impostazioni del progetto",
+  "Project agent settings": "Impostazioni agente del progetto",
+  "Use the project's agent settings in the chat": "Usa le impostazioni agente del progetto nella chat",
+  "Linked": "Collegato",
+  "Under the bot's own": "Sotto quello del bot",
+  "Not used: the bot has its own": "Non usato: il bot ha il suo",
+  "Codex doesn't trust this project yet": "Codex non considera ancora attendibile questo progetto",
+  "Open the project once with Codex and trust it; Codync then trusts the bot's folder too.": "Apri il progetto una volta con Codex e consideralo attendibile; Codync farà lo stesso con la cartella del bot.",
+  "Live links: edits in the project apply here. Off removes the links; the project's files stay.": "Collegamenti dal vivo: le modifiche nel progetto valgono qui. Disattivare rimuove i collegamenti; i file del progetto restano.",
+  "Using the project's agent settings": "Usa le impostazioni agente del progetto",
+  "Not using the project's agent settings": "Non usa le impostazioni agente del progetto",
+  "runs as {name}": "eseguito come {name}",
+  "and {count} more": "e altri {count}",
+  "use project settings": "usa le impostazioni del progetto",
+  "not now": "non ora",
+  "Couldn't link it": "Impossibile collegarlo"
 }

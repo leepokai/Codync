@@ -332,6 +332,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · {resend}{add}", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
                 format!("{} · A adds a fallback", e.notice_text())
+            } else if let Some(hint) = super::project_settings::offer_hint(b, e) {
+                format!("{}{hint}", e.notice_text())
             } else if e.retries() {
                 format!("{} · F tries again", e.notice_text())
             } else if e.continues() {

@@ -250,6 +250,10 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // The chat's offer to use the project's agent settings, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('p' | 'n')) if !roster_page && self.open_project_offer().is_some() => {
+                self.answer_project_offer(c == 'p');
+            }
             KeyCode::Char('n') => self.new_bot(),
             KeyCode::Char('m') => self.new_group(),
             KeyCode::Char('i') if !roster_page => self.start_typing(),

@@ -2651,5 +2651,21 @@
   "F follows the bot": "F でボットに従う",
   "X cancels the resend": "X で再送信をキャンセル",
   "s cancels": "s でキャンセル",
-  "suggested · same session": "おすすめ · 同じセッション"
+  "suggested · same session": "おすすめ · 同じセッション",
+  "Use project settings": "プロジェクトの設定を使う",
+  "Project agent settings": "プロジェクトのエージェント設定",
+  "Use the project's agent settings in the chat": "チャットでプロジェクトのエージェント設定を使う",
+  "Linked": "リンク済み",
+  "Under the bot's own": "ボット自身のものの下で使用",
+  "Not used: the bot has its own": "未使用：ボットに独自のものがあります",
+  "Codex doesn't trust this project yet": "Codex はまだこのプロジェクトを信頼していません",
+  "Open the project once with Codex and trust it; Codync then trusts the bot's folder too.": "Codex でプロジェクトを一度開いて信頼すると、Codync はボットのフォルダも信頼します。",
+  "Live links: edits in the project apply here. Off removes the links; the project's files stay.": "ライブリンク：プロジェクトでの編集がここにも反映されます。オフにするとリンクが削除され、プロジェクトのファイルはそのまま残ります。",
+  "Using the project's agent settings": "プロジェクトのエージェント設定を使用中",
+  "Not using the project's agent settings": "プロジェクトのエージェント設定は使用していません",
+  "runs as {name}": "{name} として実行",
+  "and {count} more": "ほか {count} 件",
+  "use project settings": "プロジェクトの設定を使う",
+  "not now": "今はしない",
+  "Couldn't link it": "リンクできませんでした"
 }

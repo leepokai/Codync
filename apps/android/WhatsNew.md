@@ -9,26 +9,25 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.56.2
 ### zh-Hant
-- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
-- Thread 右上角：方案用量圓環（預設每週，點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
-- 工作因 agent 用量接近上限而等待時，列上會寫出原因，並提供「仍然開始」和前往設定的按鈕。
-- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
-- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
-- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
-- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
-- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
-- 分頁上的通知點變小了。
+- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
+- Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
+- 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
+- bot 設定新增「接近用量上限時放慢」，預設關閉；讀不到或已重置不再誤卡。
+- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
+- Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
+- 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 ### en-US
-- Bot threads show no status by default; Show bot threads' status brings it back.
+- Chats link project agent settings (.mcp.json, CLAUDE.md…) live again.
+- Bot threads hide status by default; toggle in Threads filter.
 - Threads: plan usage ring, Try again, … menu with Rename.
-- Tasks waiting near a limit say so, with Start anyway.
-- New bot setting, off by default: Slow down near usage limit.
-- Work no longer waits on an unreadable or reset limit.
-- Effort slider: a visible track and haptic ticks.
-- Artifacts no longer crash Android 12 and earlier.
-- Mac/Linux updates say bots keep working.
-- Smaller tab dots.
+- Tasks near a limit say why, with Start anyway; unreadable/reset limits don't block.
+- Bot setting (off): Slow down near limit.
+- Effort slider: visible track, haptic ticks.
+- Android ≤12 artifact fix; Mac/Linux updates keep bots running.
+- Smaller tab dots, dot orb loader, cross-computer bot drag.
 - Model button marks a fallback, with Switch back; resends at reset.
 
 ## 2.56.0

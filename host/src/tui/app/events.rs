@@ -231,6 +231,10 @@ impl App {
             self.usage_order_answered(to, r);
             return;
         }
+        if let After::ProjectSettings { bot, before } = after {
+            self.project_settings_answered(&bot, before, r);
+            return;
+        }
         if matches!(after, After::Pairing | After::Cloud | After::PairingRequests | After::PairingDecided) {
             self.pair_reply(&after, r);
             return;
@@ -284,6 +288,7 @@ impl App {
             | After::Network(_)
             | After::Mcp(_)
             | After::UsageOrder(_)
+            | After::ProjectSettings { .. }
             | After::Sent(_)
             | After::Connection(_, _)
             | After::Pairing

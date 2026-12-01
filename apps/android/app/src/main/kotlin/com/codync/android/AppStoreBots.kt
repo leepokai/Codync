@@ -102,6 +102,14 @@ private fun AppStore.setFastMode(bot: Bot, on: Boolean) {
     command("updateBot", buildJsonObject { put("id", bot.id); put("fastMode", on) }, "roster:" + bot.id)
 }
 
+/** Whether the bot's chat uses its default project's agent settings (`setProjectSettings`); [fromOffer]: answered on the chat's
+ *  offer, which the host then marks answered. */
+fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
+    buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
+
+/** The busy key of [setProjectSettings] for [bot]. */
+internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
+
 /** The head of the chain again while the bot's chat, or with [taskId] that task's thread, runs on a fallback: now if idle,
  *  else from its next turn. The host posts the chat line. */
 fun AppStore.switchBack(botId: String, taskId: String? = null) =
@@ -281,9 +289,11 @@ suspend fun AppStore.routineWebhook(botId: String, id: String, rotate: Boolean =
     return WireJson.decodeFromJsonElement(response)
 }
 
-/** Saves a dragged roster order (the host syncs it to every device). */
-internal fun AppStore.reorder(ids: List<String>) =
+/** Saves a dragged roster order (the host syncs it to every device); an order the host already has sends nothing. */
+internal fun AppStore.reorder(ids: List<String>) {
+    if (ids == roster(state.value.bots).map(Bot::id)) return
     command("reorderBots", buildJsonObject { putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } } }, "reorder")
+}
 
 /** Whether a bot with a new message moves to the top of this computer's roster (iOS `autoOrder`); missing from older hosts. */
 internal fun autoOrder(hello: JsonObject?): Boolean? = hello?.get("autoOrder")?.jsonPrimitive?.booleanOrNull

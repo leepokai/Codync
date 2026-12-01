@@ -25,6 +25,7 @@ import { AnchoredPanel, AutoTextArea, AvatarPicker, Field, SwitchRow } from './p
 import { FolderPicker } from './FolderPicker'
 import { GitStateLine } from './GitStateLine'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
+import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
@@ -229,6 +230,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {store.hasProjects ? [
             saved ? <HomeFolderRow key="home" bot={saved} /> : null,
             <ProjectsRow key="projects" draft={draft} bot={saved} sharesFolders={store.fillsWorktrees} onChange={onChange} onAdd={() => setPickingFolder(true)} />,
+            // The saved default project's agent settings, from a host that has them.
+            saved?.projectSettings ? <ProjectSettingsRows key="project-settings" bot={saved} settings={saved.projectSettings} /> : null,
             // Under the list, only where it matters: a project in a git repository.
             saved?.projectGitRepos.some(Boolean) ? <WorktreeModeRow key="worktrees" draft={draft} bot={saved} onChange={onChange} /> : null,
           ] : (

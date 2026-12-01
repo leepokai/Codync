@@ -359,6 +359,17 @@ pub fn env(store: &Store, backend: &str, profile: Option<&str>) -> Result<(Vec<(
     }
 }
 
+/// The value `profile` gives `backend`'s variable `name`: an account's folder, or an API key profile's own variable.
+/// None on the default login, or when the profile doesn't set it. Reads nothing an agent start would change.
+pub fn value(store: &Store, backend: &str, profile: Option<&str>, name: &str) -> Result<Option<String>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+    match profile.kind {
+        Kind::Account => Ok(account::env(&profile.account)?.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)),
+        Kind::ApiKey if profile.vars.iter().any(|v| v == name) => keys::value(store, &profile.account.id, name),
+        Kind::ApiKey => Ok(None),
+    }
+}
+
 /// Takes the login keys `env` doesn't set away from the process (an empty value: `shell::apply_env`), so a key the
 /// host itself was started with never signs the agent in over the profile.
 fn only_own_login(agent: &str, env: &mut Vec<(String, String)>) {

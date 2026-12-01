@@ -202,6 +202,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ThreadsHeadingMark(val source: ThreadOrigin, val botStatus: Boolean) : AnalyticsEvent("threads_heading_mark") {
         override val properties get() = mapOf("source" to JsonPrimitive(source.wire), "bot_status" to JsonPrimitive(botStatus))
     }
+    /** A drop on the Bots list didn't hold (iOS `botDragRefused`, desktop `bot_drag_refused`). `grouped = false` is the merged-list bug
+     *  (Group by computer off): 0 since its fix. */
+    data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
+        override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))

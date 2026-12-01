@@ -2,8 +2,9 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

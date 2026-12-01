@@ -112,6 +112,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       const client = store.client
       if (!client || !termId || (size.cols === sent.cols && size.rows === sent.rows)) return
       sent = size
+      // eslint-disable-next-line no-restricted-syntax -- the next resize sends the size again
       void client.call('termResize', { term: termId, cols: size.cols, rows: size.rows }).catch(() => {})
     }
     const type = (bytes: Uint8Array) => {
@@ -173,6 +174,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
         const client = await store.ready()
         const id = await open(client, size.cols, size.rows)
         if (cancelled) {
+          // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
           if (closeOnLeave) void client.call('termClose', { term: id }).catch(() => {})
           return
         }
@@ -198,6 +200,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       subs.forEach((s) => s.dispose())
       stopStream?.()
       const client = store.client
+      // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
       if (closeOnLeave && exited === null && client && termId) void client.call('termClose', { term: termId }).catch(() => {})
       drawn.current = null
       term.dispose()

@@ -531,7 +531,9 @@ export class BotMirror extends Observable {
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries.map(fromOldEntry)) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: unreadable, starting from the host', error)
+    }
   }
 
   protected scheduleSave() {
@@ -555,7 +557,9 @@ export class BotMirror extends Observable {
     const cache = { stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept }
     try {
       localStorage.setItem(this.cacheKey, JSON.stringify(cache))
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: could not save', error)
+    }
   }
 }
 

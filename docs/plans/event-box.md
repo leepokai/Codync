@@ -56,7 +56,8 @@ each waiting task, lowest `order` first:
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
    same session. If that thread is working, the task waits for it. If that thread is gone, the task is an ordinary one.
 2. **Otherwise a new thread starts for it** when the bot is under `maxThreads` and the agent is
-   not near its usage limit (near it, only when none of the bot's threads runs).
+   not near its usage limit (near it, on a bot with Slow down near usage limit on, which is off unless turned on, only
+   when none of the bot's threads runs).
 3. **Otherwise it waits.** Nothing is refused for being over the ceiling.
 
 A task added during the coordinator's turn starts when that turn ends (a fork taken mid-turn would carry an

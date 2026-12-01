@@ -63,7 +63,7 @@ deleted with its transcript; one whose tasks went to the [archive](#older-thread
 The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, or Unlimited; 3 unless changed, `updateBot`). It is
 the only ceiling: the computer as a whole has none. Unlimited is `null` on the wire and in the stored config (a config
 saved without the field reads 3): the bot starts every task it can at once (`dispatch::capacity` counts no seats: `free` is
-`usize::MAX`), still one thread at a time near the usage limit, and the bot's box lines say so. Apps offer it only where
+`usize::MAX`), still one thread at a time near the usage limit where the bot slows down there, and the bot's box lines say so. Apps offer it only where
 `hello.unlimitedThreads` is true; an app from before reads `null` as a host without the setting, so it hides **Threads
 at once**, never sends it and can't rewrite it, and counts the bot's threads as 3 (`2 / 3`, Free rows, Cut in, which
 the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back.
@@ -79,7 +79,7 @@ task:
    waits (`wait: after`). When what it follows failed, was stopped or dropped, or its thread is gone, it is an ordinary
    task.
 2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's group reply thread, which is outside the box and takes no seat, [groups](groups-and-replies.md)), and the agent is
-   not near its usage limit (near it, one thread at a time: `wait: usage`; see [the usage guard](#the-usage-guard)).
+   not near its usage limit, for a bot that slows down there (near it, one thread at a time: `wait: usage`; see [the usage guard](#the-usage-guard)).
 3. **Otherwise it waits**: `wait: next` for the first in line, `behind` with how many are `ahead` for the rest.
    Nothing is refused for being over the ceiling.
 
@@ -520,8 +520,8 @@ computer's, so the chat and every thread skip a resting login together.
 
 ### The usage guard
 
-Near its agent's usage limit a bot runs one thread at a time, so its last headroom isn't spent by several threads at
-once. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
+Near its agent's usage limit a bot that has **Slow down near usage limit** on runs one thread at a time, so its last
+headroom isn't spent by several threads at once. It is off unless the user turns it on. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
 one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
 
 - **Over 75%** (`HEADROOM_PERCENT`) of any plan window of the login the new thread would start on
@@ -538,8 +538,11 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
   and Claude's status line comes only with a turn.
 
-**Slow down near usage limit** (`slowNearLimit`, per bot, on unless turned off, `updateBot`) is the switch: off, the
-bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is per bot like
+**Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch: off, the
+bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is off by default
+because a bot that stops starting threads for no reason the user can see reads as stuck; the user who wants the last
+headroom kept turns it on. It was on by default at first (dev builds of 2.56.0): schema 15 turns it off on every bot,
+since the store had written that default into each bot's config and can't tell it from a choice. It is per bot like
 Threads at once, beside it in Settings: whether to spend the last headroom fast is a choice about that bot's work, and
 two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
 (`watch.rs`, `Skip::NearLimit`) still wait near the limit whatever it says: they are background work the user didn't
@@ -620,7 +623,7 @@ never taken for lost by the hourly look: its turn runs.
 **A thread the user starts** (`startThread {botId, text, setup?, attachments?}` → `{taskId}`, `sources::add_thread`;
 `Source::User`): the user's first message is a task of the bot's box, named by its first line, that starts at once and
 may get a worktree like the bot's own work. It is the user's, not the bot's queue: it takes no seat under
-`maxThreads` and doesn't wait for the bot's own turn (only near the usage limit does it wait, one thread at a time),
+`maxThreads` and doesn't wait for the bot's own turn (only near the usage limit, on a bot that slows down there, does it wait, one thread at a time),
 and the bot doesn't see it (its box summary, `work_status` and `recall_task` leave it out) or steer it (`steer_task`
 and `tell_thread` refuse it, `users`). Its thread opens with that message as the
 user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and

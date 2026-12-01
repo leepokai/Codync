@@ -4,7 +4,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { sheetAfter, type SheetAnswer } from './schedule-sheet'
+import { sheetAfter, sheetDismiss, type SheetAnswer } from './schedule-sheet'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -18,6 +18,7 @@ export function ScheduleSheet({
   entry = null,
   draft = '',
   replyTo = null,
+  pasted = [],
   onClose,
   onScheduled,
 }: {
@@ -28,6 +29,8 @@ export function ScheduleSheet({
   draft?: string
   /** New schedule: the message it quotes, as a send would. */
   replyTo?: ReplyQuote | null
+  /** New schedule: text the composer already marked as pasted, plus what is pasted in this sheet. */
+  pasted?: string[]
   onClose: () => void
   /** New schedule only: the composer's cleanup once the message is scheduled. */
   onScheduled?: () => void
@@ -35,6 +38,7 @@ export function ScheduleSheet({
   const store = useStore()
   const tr = useTr()
   const ref = useRef<HTMLInputElement>(null)
+  const pastedRef = useRef<string[]>(pasted)
   const held = entry !== null && entry.data.status === 'scheduled'
   const [text, setText] = useState(entry?.data.text ?? draft)
   const [time, setTime] = useState(() => defaultTime(entry?.data.notBefore))
@@ -66,7 +70,7 @@ export function ScheduleSheet({
     })
   }
   return (
-    <Sheet open onClose={onClose}>
+    <Sheet open onClose={() => { if (sheetDismiss(busy)) onClose() }}>
       <VStack gap={3} className="schedule-sheet">
         <Text size="headline">{held ? tr('Edit schedule') : tr('Schedule send…')}</Text>
         <textarea
@@ -74,6 +78,12 @@ export function ScheduleSheet({
           value={text}
           placeholder={tr('Message')}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            // Pasted text is scheduled marked as pasted, the same way a send marks it.
+            if (e.clipboardData.types.includes('text/plain') && !e.clipboardData.files.length) {
+              pastedRef.current.push(e.clipboardData.getData('text/plain'))
+            }
+          }}
         />
         <input
           ref={ref}
@@ -113,7 +123,7 @@ export function ScheduleSheet({
               settle(
                 entry
                   ? store.updateScheduled(entry, { text: text.trim(), notBefore: at })
-                  : store.scheduleSend(text, botId, at, { replyTo }),
+                  : store.scheduleSend(text, botId, at, { replyTo, pasted: pastedRef.current }),
               )
             }}
           >

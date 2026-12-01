@@ -23,6 +23,14 @@ const scheduled = (e: Entry) => e.kind === 'user' && e.data.status === 'schedule
 /** No id the chat has taken back: what a caller that knows nothing about removals passes. */
 const NONE: ReadonlySet<string> = new Set()
 
+/** The row an inline edit saves against: the one open when editing started.
+ *  A newer revision that arrives while the box is open is not the one this draft may overwrite. */
+export function inlineEditEntry(started: Entry, draft: string, whole: string): { entry: Entry; text: string } | null {
+  const trimmed = draft.trim()
+  if (!trimmed || trimmed === whole) return null
+  return { entry: started, text: trimmed }
+}
+
 /**
  * The user's pending messages for the tray: the live queue (while the bot works, oldest first), then the
  * scheduled ones by fire time — one tray, whether the bot is busy or not.

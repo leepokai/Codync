@@ -62,6 +62,8 @@ pub enum Cmd {
         text: Option<String>,
         not_before: Option<i64>,
         expected_rev: Option<i64>,
+        /// The API waits on this: a hold that writes nothing tells the caller instead of looking successful.
+        reply: tokio::sync::oneshot::Sender<Result<()>>,
     },
     BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.

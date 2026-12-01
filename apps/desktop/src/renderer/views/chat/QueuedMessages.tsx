@@ -11,7 +11,7 @@ import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSchedule, canSteer, heldOutside, waitingMessages } from './queued-messages'
+import { canSchedule, canSteer, heldOutside, inlineEditEntry, waitingMessages } from './queued-messages'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
 import './schedule-sheet.css'
@@ -93,7 +93,12 @@ function QueuedRow({
   const [draft, setDraft] = useState(text)
   const doneRef = useRef(false)
   const composing = useRef(false)
+  // The revision the box opened on. A newer row that arrives while it is open is not the one this draft may overwrite.
+  const startedRef = useRef<Entry | null>(null)
+  const wholeRef = useRef('')
   const startEdit = () => {
+    startedRef.current = entry
+    wholeRef.current = whole
     setDraft(whole)
     setEditing(true)
     doneRef.current = false
@@ -104,12 +109,19 @@ function QueuedRow({
     if (doneRef.current) return
     doneRef.current = true
     setEditing(false)
-    const trimmed = draft.trim()
-    if (trimmed && trimmed !== whole) store.updateScheduled(entry, { text: trimmed })
+    const started = startedRef.current
+    const wholeAtStart = wholeRef.current
+    startedRef.current = null
+    wholeRef.current = ''
+    if (!started) return
+    const change = inlineEditEntry(started, draft, wholeAtStart)
+    if (change) void store.updateScheduled(change.entry, { text: change.text })
   }
   const cancelEdit = () => {
     doneRef.current = true
     setEditing(false)
+    startedRef.current = null
+    wholeRef.current = ''
   }
   return (
     <div className="queued-row" role="listitem">

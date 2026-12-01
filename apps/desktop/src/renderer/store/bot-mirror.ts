@@ -357,7 +357,10 @@ export class BotMirror extends Observable {
   protected trackHeld(entry: Entry) {
     if (!this.hello) return
     const held = this.hello.held ?? []
-    const known = held.some((e) => e.id === entry.id)
+    const previous = held.find((e) => e.id === entry.id)
+    // An older event (a late edit, or a cancel that already lost the race) must not cover a newer revision.
+    if (previous && entry.rev < previous.rev) return
+    const known = previous !== undefined
     if (entry.data.status === 'scheduled' && entry.data.removed !== true) {
       this.hello = {
         ...this.hello,

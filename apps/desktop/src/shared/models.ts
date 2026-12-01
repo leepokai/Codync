@@ -495,6 +495,8 @@ export interface EntryData {
   removed?: boolean
   /** user: scheduled for later (`scheduleSend`), as epoch-ms UTC; dropped when the message fires. */
   notBefore?: number
+  /** user: text the user pasted rather than typed. Memory never takes it as their own words. */
+  pasted?: string[]
   clientNonce?: string
   title?: string
   toolKind?: string

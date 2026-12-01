@@ -91,6 +91,22 @@ test('updateScheduled sends the revision the sheet opened at', async () => {
   }])
 })
 
+test('a stale held revision does not replace or remove a newer one', () => {
+  const { store, receive } = storeWithAlerts()
+  const held = heldEntry()
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.54.0', scheduleSend: true, held: [] }
+  const newer = { ...held, rev: 6, data: { ...held.data, text: 'newer words' } }
+  receive({ type: 'entry', entry: newer })
+  assert.equal(store.hello?.held?.[0]?.rev, 6)
+  receive({ type: 'entry', entry: { ...held, rev: 4, data: { ...held.data, text: 'stale words' } } })
+  assert.equal(store.hello?.held?.[0]?.data.text, 'newer words')
+  assert.equal(store.hello?.held?.[0]?.rev, 6)
+  receive({ type: 'entry', entry: { ...newer, rev: 5, data: { ...newer.data, status: 'cancelled', removed: true } } })
+  assert.equal(store.hello?.held?.[0]?.rev, 6, 'a stale removal leaves the newer schedule')
+  receive({ type: 'entry', entry: { ...newer, rev: 7, data: { ...newer.data, text: 'newest' } } })
+  assert.equal(store.hello?.held?.[0]?.data.text, 'newest')
+})
+
 test('a held entry event updates its below-window hello copy, then removes it on cancel and fire', () => {
   const { store, receive } = storeWithAlerts()
   const held = heldEntry()

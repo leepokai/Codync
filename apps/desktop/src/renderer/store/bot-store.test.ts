@@ -46,6 +46,77 @@ const heldEntry = (id = 'held-1', seq = 1): Entry => ({
   data: { text: 'later', status: 'scheduled', notBefore: 9_999_999_999_999 }, createdAt: 0, updatedAt: 0,
 })
 
+test('retrying a failed schedule sends it again at the same time', async () => {
+  const calls: { method: string; body: unknown }[] = []
+  const saved: Entry = {
+    id: 'saved', seq: 2, botId: 'b', rev: 1, kind: 'user', turn: 1,
+    data: { text: 'later', status: 'scheduled', notBefore: 9_999_999_999_999, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
+  }
+  const transport: HostTransport = {
+    call: (method, body) => {
+      calls.push({ method, body })
+      return Promise.resolve({ entry: saved })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  const failed: Entry = {
+    id: 'local-n1', seq: Number.MAX_SAFE_INTEGER, botId: 'b', rev: 0, kind: 'user', turn: 0,
+    data: { text: 'later', status: 'failed', notBefore: 9_999_999_999_999, clientNonce: 'n1', pasted: ['later'] },
+    createdAt: 0, updatedAt: 0,
+  }
+  store.entries.set('b', [failed])
+  store.retry(failed)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(calls[0]?.method, 'scheduleSend')
+  const body = calls[0]?.body as { notBefore?: number; clientNonce?: string; pasted?: string[] }
+  assert.equal(body.notBefore, 9_999_999_999_999)
+  assert.equal(body.clientNonce, 'n1')
+  assert.deepEqual(body.pasted, ['later'])
+  assert.equal(calls.some((c) => c.method === 'send'), false)
+  store.retire()
+})
+
+test('retrying a failed send still sends it now', async () => {
+  const calls: { method: string }[] = []
+  const transport: HostTransport = {
+    call: (method) => {
+      calls.push({ method })
+      return Promise.resolve({ entry: heldEntry('sent-now') })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  const failed: Entry = {
+    id: 'local-n2', seq: Number.MAX_SAFE_INTEGER, botId: 'b', rev: 0, kind: 'user', turn: 0,
+    data: { text: 'now', status: 'failed', clientNonce: 'n2' },
+    createdAt: 0, updatedAt: 0,
+  }
+  store.entries.set('b', [failed])
+  store.retry(failed)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(calls[0]?.method, 'send')
+  store.retire()
+})
+
+test('scheduleSend sends pasted blocks with the held message', async () => {
+  const calls: { method: string; body: unknown }[] = []
+  const transport: HostTransport = {
+    call: (method, body) => {
+      calls.push({ method, body })
+      return Promise.resolve({ entry: heldEntry() })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  await store.scheduleSend('see PASTE', 'b', 9_999_999_999_999, { pasted: ['PASTE'] })
+  const body = calls[0]?.body as { pasted?: string[] }
+  assert.equal(calls[0]?.method, 'scheduleSend')
+  assert.deepEqual(body.pasted, ['PASTE'])
+  store.retire()
+})
+
 test('editing a schedule below the loaded window updates its held copy, not the transcript', () => {
   const store = storeOffline()
   const held = heldEntry()
@@ -139,6 +210,7 @@ test('cancelling a schedule below the loaded window takes it back without touchi
   await new Promise((resolve) => setTimeout(resolve, 50))
 
   assert.deepEqual(store.entries.get('b'), [newer], 'neither the cancel nor its undo opens a gap')
+  assert.deepEqual(store.hello?.held, [held], 'a failed cancel puts the held copy back')
   assert.match(store.lastError ?? '', /isn't scheduled any more/)
   store.retire()
 })

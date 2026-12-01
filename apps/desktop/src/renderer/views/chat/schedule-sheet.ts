@@ -10,3 +10,8 @@ export function sheetAfter({ pending, accepted }: SheetAnswer): 'busy' | 'close'
   if (pending) return 'busy'
   return accepted === true ? 'close' : 'stay'
 }
+
+/** Escape and any other dismiss leave the sheet alone while the host has the action. */
+export function sheetDismiss(busy: boolean): boolean {
+  return !busy
+}

@@ -530,19 +530,24 @@ mod tests {
             .expect("the waiting message is saved");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
         let rev = waiting.rev;
-        let hold = |text: &str| crate::agent::bot::Cmd::Hold {
-            entry_id: waiting.id.clone(),
-            text: Some(text.to_owned()),
-            not_before: None,
-            expected_rev: Some(rev),
-        };
-        f.hub.send_cmd("b", hold("first editor")).unwrap();
+        let first = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": waiting.id, "text": "first editor", "expectedRev": rev}),
+        )
+        .await;
+        assert!(first.is_ok(), "the first edit is acknowledged: {first:?}");
         f.until(|| f.hub.store.entry(&waiting.id).unwrap().data["text"] == "first editor").await;
         let landed = f.hub.store.entry(&waiting.id).unwrap();
-        f.hub.send_cmd("b", hold("stale editor")).unwrap();
-        // The actor handles commands in order: by the time this later command has run, the second hold
-        // has either written or (correctly) been refused.
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        let second = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": waiting.id, "text": "stale editor", "expectedRev": rev}),
+        )
+        .await;
+        assert!(second.is_err(), "a stale revision is refused to the caller, not stored as success");
         let now = f.hub.store.entry(&waiting.id).unwrap();
         assert_eq!(now.data["text"], "first editor", "the stale edit did not overwrite the first");
         assert_eq!(now.rev, landed.rev, "a refused edit writes nothing");

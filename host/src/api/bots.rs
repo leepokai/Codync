@@ -116,7 +116,7 @@ fn schedule_send(hub: &Hub, b: &Value) -> Result<Value> {
 /// Edits a message that hasn't gone out (`updateScheduled`): one held for a later time takes a new text and/or time;
 /// one waiting in the live queue can be edited too, and a time holds it for then (it leaves the queue and fires at its
 /// time). Once it has gone out, neither applies.
-fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
+async fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
     let bot = str_arg(b, "botId")?;
     // A thread is written to through its bot and task, never by its own id — the sweep never visits one, so a time
     // held here would never come.
@@ -153,11 +153,25 @@ fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
         // follows in the store's events; a hold that finds the message already with the agent or off the queue
         // changes nothing, and the store's next entry event replaces the caller's optimistic text.
         Some("queued") => {
+            let (reply, answered) = tokio::sync::oneshot::channel();
             hub.send_cmd(
                 bot,
-                Cmd::Hold { entry_id: entry_id.to_owned(), text: text.map(str::to_owned), not_before, expected_rev },
+                Cmd::Hold {
+                    entry_id: entry_id.to_owned(),
+                    text: text.map(str::to_owned),
+                    not_before,
+                    expected_rev,
+                    reply,
+                },
             )?;
-            json!({})
+            // The actor refuses a stale revision, a message already with the agent, or one that left the
+            // queue. Waiting here is what lets that refusal reach the caller instead of an empty success.
+            match tokio::time::timeout(std::time::Duration::from_secs(10), answered).await {
+                Ok(Ok(Ok(()))) => json!({}),
+                Ok(Ok(Err(error))) => return Err(error),
+                Ok(Err(_)) => bail!("the bot stopped before acknowledging the edit"),
+                Err(_) => bail!("the bot did not acknowledge the edit"),
+            }
         }
         Some("scheduled") => {
             if let Some(text) = text {
@@ -706,7 +720,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({})
         }
         "scheduleSend" => schedule_send(hub, &b)?,
-        "updateScheduled" => update_scheduled(hub, &b)?,
+        "updateScheduled" => update_scheduled(hub, &b).await?,
         "cancelScheduled" => cancel_scheduled(hub, &b)?,
         "sendScheduledNow" => send_scheduled_now(hub, &b)?,
         "switchBack" => {

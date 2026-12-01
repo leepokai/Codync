@@ -321,9 +321,9 @@ export class HostClient {
   }
 
   /** Holds a message for later (`scheduleSend`); the host's sweep delivers it when its time comes. */
-  async scheduleSend(botId: string, text: string, notBefore: number, clientNonce: string, replyTo: ReplyQuote | null = null) {
+  async scheduleSend(botId: string, text: string, notBefore: number, clientNonce: string, replyTo: ReplyQuote | null = null, pasted: string[] = []) {
     const reply = replyTo ? { replyTo: replyTo.id, ...(replyTo.part ? { replyPart: replyTo.text } : {}) } : {}
-    return (await this.call<{ entry: Entry }>('scheduleSend', { botId, text, notBefore, clientNonce, ...reply })).entry
+    return (await this.call<{ entry: Entry }>('scheduleSend', { botId, text, notBefore, clientNonce, ...(pasted.length ? { pasted } : {}), ...reply })).entry
   }
 
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in

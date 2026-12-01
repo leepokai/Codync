@@ -307,6 +307,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
           botId={botId}
           draft={draft}
           replyTo={reply ?? (about && artifactQuote(about))}
+          pasted={pasted.current}
           onClose={() => setScheduling(false)}
           onScheduled={() =>
             scheduled(() => {

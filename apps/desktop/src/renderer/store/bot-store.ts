@@ -135,6 +135,16 @@ export class BotStore extends BotSync {
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const text = entry.data.text ?? ''
     if (!text && !files.length) return
+    // A schedule that never reached the host is tried again at the same time. Sending it now would drop `notBefore`.
+    if (typeof entry.data.notBefore === 'number' && files.length === 0) {
+      this.dropEntry(entry)
+      void this.scheduleSend(text, entry.botId, entry.data.notBefore, {
+        nonce: entry.data.clientNonce,
+        replyTo: entry.data.replyTo,
+        pasted: entry.data.pasted,
+      })
+      return
+    }
     this.dropEntry(entry)
     this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: entry.data.replyTo })
   }
@@ -488,11 +498,12 @@ export class BotStore extends BotSync {
 
   /** Schedules a message for later (`scheduleSend`): the tray shows it until the host's sweep delivers it.
    *  Resolves to whether the host took it, so the sheet keeps the draft until it did. */
-  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null }: { nonce?: string; replyTo?: ReplyQuote | null } = {}): Promise<boolean> {
+  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null, pasted = [] }: { nonce?: string; replyTo?: ReplyQuote | null; pasted?: string[] } = {}): Promise<boolean> {
     const trimmed = text.trim()
     if (!trimmed || this.retired) return Promise.resolve(false)
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
+    if (pasted.length) data.pasted = pasted
     if (replyTo) data.replyTo = replyTo
     this.upsert({
       id: `local-${nonce}`, seq: Number.MAX_SAFE_INTEGER, botId, rev: 0, kind: 'user',
@@ -501,7 +512,7 @@ export class BotStore extends BotSync {
     this.changed()
     return (async () => {
       try {
-        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo), true)
+        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, pasted), true)
         this.upsert(e)
         this.changed()
         noteActiveDay()
@@ -558,10 +569,14 @@ export class BotStore extends BotSync {
       this.changed()
     }
     // The removed row is hidden from the chat; its old copy in hello.held must leave at the same time.
+    // A row that exists only in `hello.held` has nothing in the transcript for the undo to put back.
+    const heldOnly = this.entries.get(entry.botId)?.some((x) => x.id === entry.id) !== true
     this.forgetHeld(entry.id)
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
     this.perform((c) => c.cancelScheduled(entry.botId, entry.id), true, () => {
       if (this.entries.get(entry.botId)?.find((x) => x.id === entry.id)?.rev === entry.rev) show(entry)
+      // A newer held revision wins (`trackHeld` ignores a stale one). Otherwise the tray gets its copy back.
+      if (heldOnly) this.trackHeld(entry)
     })
   }
 

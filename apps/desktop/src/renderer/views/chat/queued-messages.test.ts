@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSchedule, canSteer, heldOutside, outsideQueue, waitingMessages } from './queued-messages.ts'
+import { canSchedule, canSteer, heldOutside, inlineEditEntry, outsideQueue, waitingMessages } from './queued-messages.ts'
 import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
   id, seq: 0, botId: 'b', rev: 1, kind: 'user', turn: 1, data: { text: id, status, ...data }, createdAt: 0, updatedAt: 0,
+})
+
+test('an inline edit commits against the revision it opened on', () => {
+  const started = user('row', 'queued', { text: 'original' })
+  started.rev = 3
+  const newer = { ...started, rev: 9, data: { ...started.data, text: 'from another window' } }
+  const change = inlineEditEntry(started, 'edited', 'original')
+  assert.equal(change?.entry, started, 'the draft is saved against the row editing started on')
+  assert.equal(change?.entry.rev, 3)
+  assert.notEqual(change?.entry.rev, newer.rev)
+  assert.equal(change?.text, 'edited')
+  assert.equal(inlineEditEntry(started, '   ', 'original'), null, 'an empty draft is not a save')
+  assert.equal(inlineEditEntry(started, 'original', 'original'), null, 'an unchanged draft is not a save')
 })
 
 test('while the bot works, queued messages leave the chat for the queue, oldest first', () => {

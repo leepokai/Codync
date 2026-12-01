@@ -213,8 +213,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         let label = tr(lab);
         put(buf, fx, y, label_w, &label, if active { t.bold } else { t.secondary }.patch(t.panel));
         let rows = field_rows(app, f, *field);
+        let bottom = inner.bottom().saturating_sub(FOOTER);
         if active {
-            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows), t.sel);
+            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows.min(bottom.saturating_sub(y))), t.sel);
         }
         let text_field = |buf: &mut Buffer, e: &Editor, placeholder: &str, y: u16| {
             if e.text.is_empty() {
@@ -400,7 +401,6 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ProjectSettings => {
                 if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref()) {
                     put(buf, vx, y, vw, switch(project_settings::on(s)), t.text.patch(base));
-                    let bottom = inner.bottom().saturating_sub(FOOTER);
                     for (j, (line, style)) in project_settings::detail_lines(app, s).into_iter().enumerate() {
                         let row = y + 1 + u(j);
                         if row >= bottom {

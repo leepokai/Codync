@@ -257,3 +257,36 @@ fn a_snapshot_reads_the_cache_and_a_stale_one_refreshes_off_the_lock() {
     let on = set(&w.hub, "t10-a", true, Via::Settings).unwrap();
     assert_eq!(on["projectSettings"]["files"].as_array().unwrap().len(), 3, "set refreshes it before it emits");
 }
+
+#[cfg(unix)]
+#[test]
+fn switching_to_a_login_profile_sharing_the_default_codex_config_keeps_trust() {
+    let w = world();
+    let cfg = bot(&w, "t11-a", Some("project"));
+    let project = w.dir.join("project");
+    let own = w.dir.join("t11-a");
+    let default_home = w.dir.join("default-codex");
+    let profile_home = w.dir.join("profile-codex");
+    std::fs::create_dir_all(&default_home).unwrap();
+    std::fs::create_dir_all(&profile_home).unwrap();
+    let default_cfg = default_home.join("config.toml");
+    let profile_cfg = profile_home.join("config.toml");
+    let entry = format!("[projects.'{}']\ntrust_level = \"trusted\"\n", trust::real(&project).display());
+    std::fs::write(&default_cfg, entry).unwrap();
+    std::os::unix::fs::symlink(&default_cfg, &profile_cfg).unwrap();
+
+    let mut record = Record::default();
+    sync_trust(&cfg, std::slice::from_ref(&default_cfg), Some(&project), &mut record);
+    assert!(trust::trusted(&trust::load(&default_cfg), &own));
+    assert_eq!(record.codex_trust, [trust::real(&default_cfg)]);
+
+    // Switching to a login profile whose config.toml links to the default keeps the trust and its ownership.
+    sync_trust(&cfg, std::slice::from_ref(&profile_cfg), Some(&project), &mut record);
+    assert!(trust::trusted(&trust::load(&default_cfg), &own), "trust stays after login switch");
+    assert_eq!(record.codex_trust, [trust::real(&default_cfg)], "ownership carries forward");
+
+    // Turning it off still removes the entry Codync added.
+    sync_trust(&cfg, std::slice::from_ref(&profile_cfg), None, &mut record);
+    assert!(!trust::trusted(&trust::load(&default_cfg), &own));
+    assert_eq!(record.codex_trust, [] as [PathBuf; 0]);
+}

@@ -186,7 +186,9 @@ fn untrusted(store: &Store, cfg: &BotConfig, project: &Path, record: &Record) ->
     let own = Path::new(&cfg.cwd);
     codex_configs(store, cfg).iter().any(|config| {
         let doc = trust::load(config);
-        let users = trust::trusted(&doc, own) && !record.codex_trust.contains(config);
+        let target = trust::real(config);
+        let ours = record.codex_trust.iter().any(|c| trust::real(c) == target);
+        let users = trust::trusted(&doc, own) && !ours;
         !trust::trusted(&doc, project) && !users
     })
 }
@@ -286,25 +288,32 @@ fn sync_trust(cfg: &BotConfig, configs: &[PathBuf], project: Option<&Path>, reco
     let mut followed = Vec::new();
     if let Some(project) = project {
         for config in configs {
-            let had = record.codex_trust.contains(config);
+            let target = trust::real(config);
+            let had = record.codex_trust.iter().any(|c| trust::real(c) == target);
             match trust::follow(config, project, own, had) {
-                Ok(trust::Followed::Added) => ours.push(config.clone()),
-                Ok(trust::Followed::Trusted) if had => ours.push(config.clone()),
+                Ok(trust::Followed::Added) => ours.push(target.clone()),
+                Ok(trust::Followed::Trusted) if had => ours.push(target.clone()),
                 Ok(_) => {}
                 Err(error) => {
                     warn(&error);
                     if had {
-                        ours.push(config.clone());
+                        ours.push(target.clone());
                     }
                 }
             }
-            followed.push(config);
+            followed.push(target);
         }
     }
-    for config in record.codex_trust.iter().filter(|c| !followed.contains(c)) {
+    let mut forgotten = Vec::new();
+    for config in &record.codex_trust {
+        let target = trust::real(config);
+        if followed.contains(&target) || forgotten.contains(&target) {
+            continue;
+        }
+        forgotten.push(target.clone());
         if let Err(error) = trust::forget(config, own) {
             warn(&error);
-            ours.push(config.clone());
+            ours.push(target);
         }
     }
     record.codex_trust = ours;

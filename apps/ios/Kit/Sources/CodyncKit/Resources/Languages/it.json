@@ -2614,5 +2614,13 @@
   "Thread name": "Nome del thread",
   "R renames": "R rinomina",
   "Show bot threads' status": "Mostra lo stato dei thread dei bot",
-  "Working, needs-you and failed marks on threads your bots started": "Segni di in corso, serve te e non riuscito sui thread avviati dai tuoi bot"
+  "Working, needs-you and failed marks on threads your bots started": "Segni di in corso, serve te e non riuscito sui thread avviati dai tuoi bot",
+  "Import…": "Importa…",
+  "Export bots": "Esporta bot",
+  "Export…": "Esporta…",
+  "Exporting…": "Esportazione…",
+  "From a Codync export, or agents exported from Grok Bot.": "Da un’esportazione di Codync, o agenti esportati da Grok Bot.",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "Ogni bot e chat di gruppo con istruzioni, skill, routine e ricordi, in un solo file .zip.",
+  "Chats, connectors, keys and workspace files stay on this computer.": "Chat, connettori, chiavi e file dello spazio di lavoro restano su questo computer.",
+  "Exported {bots} bots and {groups} group chats to {path}": "Esportati {bots} bot e {groups} chat di gruppo in {path}"
 }

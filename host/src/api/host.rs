@@ -141,6 +141,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
             // the object above is as long as `json!` takes.
             hello["threadAgent"] = true.into();
+            // `exportBots` writes this computer's bots to a file Import bots… reads.
+            hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();

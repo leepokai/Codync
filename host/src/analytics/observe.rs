@@ -206,6 +206,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "importConnectors" => Event::ConnectorsImported,
         "importBots" => Event::BotsImported,
+        "exportBots" => Event::BotsExported,
         "removeConnector" => Event::ConnectorRemoved,
         "updateConnector" => Event::ConnectorUpdated,
         "connectorSignIn" => Event::ConnectorSigninStarted,
@@ -380,6 +381,11 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("source".into(), source.unwrap_or("other").into());
             for key in ["bots", "groups"] {
                 p.insert(key.into(), answer[key].as_array().map_or(0, Vec::len).into());
+            }
+        }
+        Event::BotsExported => {
+            for key in ["bots", "groups"] {
+                p.insert(key.into(), answer[key].as_u64().unwrap_or(0).into());
             }
         }
         // A room or a bot request gets no card (`card` says why); a quiet update refreshes the card it has.

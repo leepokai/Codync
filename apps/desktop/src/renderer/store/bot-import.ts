@@ -15,6 +15,20 @@ export interface ImportResult {
   warnings: string[]
 }
 
+export interface ExportResult {
+  path: string
+  bots: number
+  groups: number
+  warnings: string[]
+}
+
+/** This computer's bots and group chats to a file picked in the save dialog (the host's `exportBots`); null when cancelled. */
+export async function exportBots(store: BotStore): Promise<ExportResult | null> {
+  const path = await window.codync.app.saveExport()
+  if (!path) return null
+  return (await store.ready()).call<ExportResult>('exportBots', { path }, 600_000)
+}
+
 export type ImportStep =
   | { kind: 'start' }
   | { kind: 'review'; path: string; plan: ImportPlan; skipped: string[] }

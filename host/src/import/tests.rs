@@ -189,3 +189,60 @@ async fn an_import_makes_bots_and_one_group_and_rolls_a_failed_bot_back() {
     drop(hub);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn an_export_reads_back_as_the_same_bots() {
+    let dir = std::env::temp_dir().join(format!("codync-export-hub-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = crate::hub::Hub::new(store, "test".into(), identity, "token".into(), 0);
+    let schedules = [
+        json!({"kind": "weekdays", "time": "08:30"}),
+        json!({"kind": "interval", "amount": 2, "unit": "hours"}),
+        json!({"kind": "once", "date": "2031-01-01", "time": "09:00"}),
+    ];
+    let routines: Vec<Value> = schedules
+        .iter()
+        .map(|s| json!({"name": "Digest", "instruction": "Summarize.", "timezone": "Asia/Taipei", "schedule": s}))
+        .collect();
+    let manifest = json!({
+        "format": "codync-bot-import", "version": 1,
+        "agents": [
+            {"key": "a", "name": "研究", "description": "Find sources.", "avatarColor": "cyan", "avatarShape": "hex",
+             "skills": ["agents/a/skills/brief"], "routines": routines, "memories": ["The user reports in EUR."]},
+            {"key": "b", "name": "銷售", "description": "Sell."}
+        ],
+        "channels": [{"key": "desk", "name": "Desk", "members": ["a", "b"], "lead": "b"}]
+    })
+    .to_string();
+    let source = zip(&[
+        ("codync-import.json", manifest.as_bytes()),
+        ("agents/a/skills/brief/SKILL.md", b"---\nname: Brief\ndescription: Write briefs\n---\nDo it."),
+        ("agents/a/skills/brief/ref.md", b"ref"),
+    ]);
+    let done = super::apply(&hub, &json!({"path": source})).await.unwrap();
+    std::fs::remove_file(source).unwrap();
+    assert_eq!(done["bots"].as_array().unwrap().len(), 2, "{done}");
+
+    let out = dir.join("export.zip");
+    let exported = super::export(&hub, &json!({"path": out})).await.unwrap();
+    assert_eq!((exported["bots"].as_u64(), exported["groups"].as_u64()), (Some(2), Some(1)), "{exported}");
+    assert!(!dir.join("export.zip.part").exists());
+    let mut archive = Archive::open(&out).unwrap();
+    let plan = manifest::read(&mut archive, 1_700_000_000_000).unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    let keys: Vec<&str> = plan.bots.iter().map(|b| b.key.as_str()).collect();
+    assert_eq!(keys.len(), 2, "names without ASCII letters still get keys of their own: {keys:?}");
+    let research = plan.bots.iter().find(|b| b.name == "研究").unwrap();
+    assert_eq!(research.description, "Find sources.");
+    assert_eq!((research.avatar_color.as_deref(), research.avatar_shape.as_deref()), (Some("cyan"), Some("hex")));
+    assert_eq!(research.memories, ["The user reports in EUR."]);
+    assert_eq!(research.routines.len(), 3, "each kind of schedule carries over");
+    assert_eq!(research.skills.len(), 1);
+    assert_eq!(archive.under(&research.skills[0]).len(), 2, "the skill's whole folder");
+    let sales = plan.bots.iter().find(|b| b.name == "銷售").unwrap();
+    assert_eq!(plan.groups[0].members[0], sales.key, "the group's lead stays first");
+    drop(hub);
+    let _ = std::fs::remove_dir_all(dir);
+}

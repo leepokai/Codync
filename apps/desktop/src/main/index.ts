@@ -183,6 +183,12 @@ function registerIPC(tray: Tray) {
     const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Bot export', extensions: ['zip'] }] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  ipcMain.handle('app:saveExport', async (e) => {
+    const window = BrowserWindow.fromWebContents(e.sender)
+    const options = { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: [{ name: 'Bot export', extensions: ['zip'] }] }
+    const result = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options))
+    return result.canceled ? null : (result.filePath ?? null)
+  })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
   ipcMain.on('app:traySummary', (_e, summary: TraySummary) => {
     tray.update(summary)

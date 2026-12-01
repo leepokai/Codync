@@ -766,6 +766,8 @@ export interface Hello {
   routineFolder?: boolean
   /** `resetCredentials` can be used on this computer (absent from older hosts, false on a Codync Cloud computer). */
   credentialsReset?: boolean
+  /** `exportBots` writes this computer's bots to a file Import bots reads. Absent from older hosts. */
+  botExport?: boolean
   /** The host can store workflows. Missing means it cannot. */
   workflows?: boolean
   /** Bots have `projects` and `worktreeMode`, and `cwd` is always the bot's own folder. */

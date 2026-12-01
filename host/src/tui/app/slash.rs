@@ -12,6 +12,8 @@ use super::{After, App, Bot, Editor};
 
 /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
 const SIDE_SINCE: &str = "2.55.0";
+/// The first host that reads a `/<skill id>` later in a message, not only at its start.
+const MID_TEXT_SKILL_SINCE: &str = "2.56.3";
 
 /// What picking a command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +168,12 @@ impl App {
             .into_iter()
             .chain(skills)
             .chain(agent)
-            .filter(|c| place == SlashPlace::WholeDraft || c.action == SlashAction::Skill)
+            // Later in the text only skills, and only on a host that reads them there.
+            .filter(|c| {
+                place == SlashPlace::WholeDraft
+                    || (c.action == SlashAction::Skill
+                        && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
+            })
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
                 c.name.to_lowercase().contains(&query)
@@ -341,6 +348,9 @@ mod tests {
         let mut app = app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf"], "fastModeSupport": "offered"}));
         app.drafts.insert("b".into(), super::Editor { text: "merge /p these".into(), cursor: 8 });
         assert_eq!(names(&app), ["pdf"], "only skills mid-text");
+        app.host_version = "2.56.2".into();
+        assert!(names(&app).is_empty(), "an older host reads a skill only at the start");
+        app.host_version = "2.56.3".into();
         assert!(app.slash_key(key(KeyCode::Enter)), "Return picks the skill");
         let draft = app.draft();
         assert_eq!(draft.text, "merge /pdf these");

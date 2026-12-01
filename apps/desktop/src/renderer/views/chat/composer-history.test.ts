@@ -36,3 +36,16 @@ test('a draft replaced from outside forgets the steps', () => {
   history.clear()
   assert.equal(history.undo(at('sent')), null)
 })
+
+test('typing somewhere else, or over a selection, starts a new step', () => {
+  const history = new EditHistory()
+  history.record(at(''), 'h')
+  history.record(at('h'), 'i')
+  history.record(at('hi', 0), 'X')
+  assert.deepEqual(history.undo(at('Xhi', 1)), at('hi', 0), 'the caret moved to the start first')
+  assert.deepEqual(history.undo(at('hi', 0)), at(''))
+  const selected = new EditHistory()
+  selected.record(at(''), 'a')
+  selected.record({ text: 'a', caret: { start: 0, end: 1 } }, 'b')
+  assert.deepEqual(selected.undo(at('b')), { text: 'a', caret: { start: 0, end: 1 } }, 'typing over a selection is its own step')
+})

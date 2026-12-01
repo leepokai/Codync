@@ -15,13 +15,18 @@ const LIMIT = 200
 export class EditHistory {
   private undos: Snapshot[] = []
   private redos: Snapshot[] = []
-  private typing = false
+  /** Where the caret stands after the run of letters being typed; null when no run is going on. */
+  private typing: number | null = null
 
-  /** An edit just replaced `before`; `typed` is what a key typed (null for any other edit: a paste, a pick, a cut). */
+  /**
+   * An edit just replaced `before`; `typed` is what a key typed (null for any other edit: a paste, a pick, a cut). A run
+   * goes on only from where it left the caret with nothing selected: typing elsewhere, or over a selection, starts a step.
+   */
   record(before: Snapshot, typed: string | null) {
-    const typingOn = typed !== null && !/\s/.test(typed)
-    if (!(typingOn && this.typing)) this.undos = [...this.undos, before].slice(-LIMIT)
-    this.typing = typingOn
+    const collapsed = before.caret.start === before.caret.end
+    const letter = typed !== null && !/\s/.test(typed) && collapsed
+    if (!(letter && this.typing === before.caret.start)) this.undos = [...this.undos, before].slice(-LIMIT)
+    this.typing = letter ? before.caret.start + typed.length : null
     this.redos = []
   }
 
@@ -39,14 +44,14 @@ export class EditHistory {
   clear() {
     this.undos = []
     this.redos = []
-    this.typing = false
+    this.typing = null
   }
 
   private step(from: Snapshot[], to: Snapshot[], current: Snapshot): Snapshot | null {
     const next = from.pop()
     if (!next) return null
     to.push(current)
-    this.typing = false
+    this.typing = null
     return next
   }
 }

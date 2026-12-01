@@ -37,13 +37,8 @@
 }
 
 .spinner {
-  animation: spin 0.8s linear infinite;
+  display: inline-flex;
   flex: none;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .progress-ring {
@@ -62,9 +57,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
   .progress-ring-fill {
     transition: none;
   }

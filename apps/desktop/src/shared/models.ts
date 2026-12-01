@@ -2,6 +2,7 @@ import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
+import { fill } from './fill.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -118,6 +119,9 @@ export interface Bot {
   projects: string[]
   /** Whether each of `projects`, in the same order, is in a git repository: where `worktreeMode` matters. */
   projectGitRepos: boolean[]
+  /** The default project's own agent settings and whether the chat uses them; null without a default project, one
+   * with no agent config the chat doesn't use, or from a host before them. Only `setProjectSettings` changes it. */
+  projectSettings: ProjectSettings | null
   /** When its threads get a worktree; null from a host before projects (it has `threadWorktrees`). */
   worktreeMode: WorktreeMode | null
   /** Per project (its path), the folders of its main checkout linked into each new worktree of it (`node_modules`);
@@ -210,6 +214,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
+    projectSettings: raw.projectSettings ?? null,
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
@@ -279,6 +284,28 @@ export const folderName = (b: Bot, tr: (text: string) => string) => {
 
 /** When a bot's threads get a git worktree of their own, in a project that is a git repository. */
 export type WorktreeMode = 'off' | 'sideBySide' | 'always'
+
+/** The default project's agent settings (`docs/features/project-agent-settings.md`): `ask` until the user answers. */
+export interface ProjectSettings {
+  project: string
+  state: 'ask' | 'on' | 'off'
+  files: ProjectSettingsFile[]
+}
+
+/** One of the project's agent files and how it reaches the chat: `linked`, `layered` under the bot's own (linked as
+ * `at`), `kept` out by the bot's own, `untrusted` (Codex doesn't trust the folder yet) or `failed` (its link couldn't
+ * be made); a newer host may send another, shown without a status. */
+export interface ProjectSettingsFile {
+  path: string
+  /** The agent that reads it (`claude`, `codex`…). */
+  agent: string
+  status: 'linked' | 'layered' | 'kept' | 'untrusted' | 'failed' | (string & {})
+  at?: string
+  /** `.mcp.json`'s servers, each with the name the session gets it under. */
+  servers?: { name: string; as: string }[]
+  /** Why `.mcp.json` couldn't be read. */
+  error?: string
+}
 
 /** A subagent, as its launching call reports it: the totals once it finished in the foreground. */
 export interface Subagent {
@@ -448,6 +475,10 @@ export interface EntryData {
   addFallback?: boolean
   /** notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once. */
   continueChain?: boolean
+  /** notice (info): offers the bot's default project's agent settings (this path); answered with `setProjectSettings`. */
+  projectSettings?: string
+  /** The offer's answer, once given: it then offers nothing more. */
+  projectSettingsAnswer?: 'on' | 'off'
   heading?: string
   delegationId?: string
   sourceBotId?: string
@@ -594,6 +625,18 @@ export interface UsageWindow {
   /** A reading that isn't a share of a cap. Shown instead of the percent, and never the tightest limit. */
   text?: string | null
 }
+
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage page and a
+ * thread's ring name it. */
+export function windowTitle(w: { label: string }) {
+  if (w.label === '5-hour') return 'Session'
+  const model = w.label.split(' · ')[1]
+  return model ?? w.label
+}
+
+/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+export const usedText = (percent: number, tr: (text: string) => string) =>
+  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {

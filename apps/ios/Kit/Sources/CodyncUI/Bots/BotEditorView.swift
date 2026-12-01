@@ -265,6 +265,11 @@ struct BotSettingsForm: View {
                 }
             }
 
+            // Under Projects, when the default project has agent config (or it is on), from a host that says.
+            if model.hello?.projects == true, let bot, let settings = bot.projectSettings {
+                ProjectAgentSettings(bot: bot, settings: settings).transition(.opacity)
+            }
+
             CardSection("Activity", fold: "bot.activity") {
                 SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
                           isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
@@ -311,6 +316,7 @@ struct BotSettingsForm: View {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
             }
         }
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.projectSettings == nil)
     }
 }
 

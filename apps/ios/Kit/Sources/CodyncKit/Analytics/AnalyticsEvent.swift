@@ -52,6 +52,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it and whether its
     /// computer shows bot threads' status. `bot` with it off is the folded-heading bug: 0 since its fix.
     case threadsHeadingMark(WorkTask.ThreadOrigin, botStatus: Bool)
+    /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
+    /// is the merged-list bug (Group by computer off): 0 since its fix.
+    case botDragRefused(grouped: Bool)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -289,6 +292,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .settingChanged: "setting_changed"
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
+        case .botDragRefused: "bot_drag_refused"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -353,6 +357,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
+        case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

@@ -52,6 +52,16 @@ pub enum BotKind {
     Group,
 }
 
+/// A bot's answer about one project's agent config (`BotConfig::project_settings`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectChoice {
+    /// The project it was asked about: an answer counts only while it is the default project.
+    pub project: String,
+    /// The chat uses the project's agent config.
+    pub on: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 #[expect(clippy::struct_excessive_bools, reason = "independent user settings stored as plain JSON flags")]
@@ -87,6 +97,10 @@ pub struct BotConfig {
     /// default. Never a thread's or a group's.
     #[serde(default)]
     pub projects: Vec<String>,
+    /// The user's answer to using the default project's own agent config in the chat (`agent::project_settings`):
+    /// for which project, and yes or no. Only the host and `setProjectSettings` change it, never `updateBot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_settings: Option<ProjectChoice>,
     /// Per project (a path in `projects`): the ignored folders of its main checkout, relative to it, that each new
     /// worktree of it links to (`node_modules`), so a thread there doesn't fill them again (`chat::work::fill`).
     #[serde(default)]

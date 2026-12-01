@@ -82,6 +82,7 @@ host answers and sends it once the host is up.
 | `preview_opened` | host `track` (desktop) | A page was opened in the details panel's Browser tab | `from` (`address`: typed; `dev_server`: one of the bot's dev servers) |
 | `list_layout_changed` | host `track` (desktop), iOS, Android | Group by folder, Group by bot, Group by computer, Sort by status or Sort by last active was switched on a list (on the phones, in the Bots or Threads tab's filter menu) | `list` (`bots`, `threads`), `option` (`folder`, `bot`, `computer`, `status`, `activity`), `on` |
 | `threads_heading_mark` | host `track` (desktop), iOS, Android | A folded Threads heading showed a coral mark, once per app session | `source` (`user`: a thread the user started; `bot`: one a bot started), `bot_status` (Show bot threads' status was on for its computer). `source = bot` with `bot_status = false` is the folded-heading bug fixed in 2.56.2 (a heading kept a bot thread's coral dot nobody could clear): it stays at 0 |
+| `bot_drag_refused` | host `track` (desktop), iOS, Android | A bot dragged on the Bots list didn't stay where it was dropped: on the desktop, dropped on another computer's row, which it can't join; on the phones, a drag or move in the merged list that was refused or wouldn't read back as placed (always `grouped = false`) | `grouped` (Group by computer was on). `grouped = false` is the merged-list bug fixed in 2.56.2 (with Group by computer off a bot still couldn't move among another computer's bots, or sprang back next to pinned bots): it stays at 0 |
 | `computer_found_on_network` | iOS, Android | A phone reached a computer in no account at an address it found on the local network | — |
 | `pairing_code_created` | host (`pairing`) | A pairing QR code is made (desktop, terminal UI, `codync-host pair`), including each new one an open pairing screen makes when its code expires: count persons, not events | `client` |
 | `pairing_failed` | iOS, Android | A pairing attempt fails | `reason` (`not_pairing_link`/`outdated_host`/`invalid`/`expired`/`unauthorized`/`unreachable`/`timeout`/`upgrade_required`/`other`) |
@@ -173,6 +174,11 @@ host answers and sends it once the host is up.
 | `worktrees_tidied` | host | At host start, worktrees no task knew any more went because their commits were merged ([worktrees](../features/work.md#worktrees)); sent only when some went | `removed` (how many) |
 | `bot_project_added` | host | Projects were added to a bot, by any app or a managing bot ([where a thread works](../features/work.md#where-a-thread-works)) | `count` (how many); never a path |
 | `bot_project_removed` | host | Projects were taken off a bot | `count` (how many); never a path |
+| `project_settings_set` | host | The user turned a bot's [project agent settings](../features/project-agent-settings.md) on or off | `on`, `via` (`offer` \| `settings`), `files` (how many the project has), `agent` |
+| `project_settings_offered` | host | A bot got a default project with agent config, and its chat offers to use it | `files` |
+| `project_settings_migrated` | host | At host start, once: bots with a project that has agent config started using it; sent only when some did | `count` |
+| `project_settings_link_failed` | host | A project file couldn't be linked into a bot's folder | `reason` (`permission` \| `other`) |
+| `project_mcp_failed` | host | A server of a project's `.mcp.json` didn't start for a bot's chat | `stage` (`start` \| `exit`) |
 | `bot_projects_migrated` | host | At host start, once: bots that worked in a project moved to their own folder, the project kept as their first ([where a thread works](../features/work.md#where-a-thread-works)); sent only when some moved | `count` (how many bots) |
 | `work_held` | host | A thread ended its turn while work it started in the background still ran (a detached command, when its agent doesn't report its background work), so its task stays working and the thread is asked once to wait for it ([work](../features/work.md#background-work-left-running), #634) | `agent` (its thread's backend), `source` (`bot`, `user`, `routine`, `request`) |
 | `thread_background` | host | A thread's agent reported a piece of work it runs in the background, or its end ([work](../features/work.md#background-work-its-agent-reports)) | `agent` (the thread's backend), `kind` (`shell`, `workflow`, `monitor`, `other`), `outcome` (`started`, `completed`, `failed`, `stopped`) |
@@ -275,7 +281,7 @@ host answers and sends it once the host is up.
 | `network` | network sheet (Network on a computer's card in Manage computers) | — (part of `computers`) | network sheet |
 | `thread` | a task's thread: its thread's transcript and the composer, pushed inside the bot's details sheet from the task's row | a task's thread, in the inspector's panel in place of Details | a thread's transcript page with its composer, opened from a task's row |
 | `all_work` | the Threads tab: every bot's work | the Threads page of the window's rail | the Work page (`E` from the roster) |
-| `thread_usage` | a thread's Usage sheet, from its header's context ring | — (the ring only says its tokens on hover) | — |
+| `thread_usage` | a thread's Usage sheet, from its header's plan usage ring | — (the ring only says its window, then the context, on hover) | — |
 
 ## Funnels
 

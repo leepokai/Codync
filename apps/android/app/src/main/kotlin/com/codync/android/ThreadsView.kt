@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
+import com.codync.android.core.MERGED
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
 import com.codync.android.core.NotificationDot
@@ -71,9 +72,21 @@ internal class WorkingBot(val state: AppState, val bot: Bot)
  * each of those computers' box of threads started without a bot, which the roster hides. Each bot's `work` holds its
  * computer's older threads it doesn't ([withOlder]), so the list, search and a thread's page treat them as its own.
  */
-internal fun threadRoster(shown: List<AppState>, sectionOrder: (AppState) -> List<String>): List<WorkingBot> =
-    shown.flatMap { state -> shownBots(roster(state.bots), sectionOrder(state)).map { WorkingBot(state, state.withOlder(it)) } } +
+internal fun threadRoster(shown: List<AppState>, merged: List<String>?, sectionOrder: (String) -> List<String>): List<WorkingBot> =
+    rosterBots(shown, merged, sectionOrder) +
         shown.mapNotNull { state -> state.bots.firstOrNull { it.plain && !it.deleted }?.let { WorkingBot(state, state.withOlder(it)) } }
+
+/** Each computer's bots as its roster shows them; with Group by computer off ([merged]: the saved interleaving), the one merged list's. */
+private fun rosterBots(shown: List<AppState>, merged: List<String>?, sectionOrder: (String) -> List<String>): List<WorkingBot> {
+    if (merged == null || shown.size < 2) return shown.flatMap { state ->
+        shownBots(roster(state.bots), sectionOrder(state.computer.id)).map { WorkingBot(state, state.withOlder(it)) }
+    }
+    val all = MergedList(shown, merged)
+    val states = shown.associateBy { it.computer.id }
+    return shownBots(all.bots, sectionOrder(MERGED)).mapNotNull { bot ->
+        all.owner(bot)?.let { states[it.computerId] }?.let { WorkingBot(it, it.withOlder(bot)) }
+    }
+}
 
 /** The rows of Recent shown before "Show more" (desktop `SHOWN_RECENT`). */
 private const val SHOWN_RECENT = 8

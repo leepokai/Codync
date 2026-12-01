@@ -17,8 +17,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 ### en-US
 - Threads: a plan usage ring, Try again, and a … menu with Rename.
-- Tasks waiting near an agent's usage limit now say so, with Start anyway and a link to the setting.
-- New bot setting under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.
+- Tasks waiting near a usage limit say so, with Start anyway and the setting.
+- New bot setting: Slow down near usage limit (off by default) runs one thread at a time near the limit.
 - Work no longer waits on a usage limit Codync couldn't read (offline) or one that has reset.
 - Effort slider: a visible track and a haptic tick per level.
 - Opening a bot's artifact no longer closes the app on Android 12 and earlier.

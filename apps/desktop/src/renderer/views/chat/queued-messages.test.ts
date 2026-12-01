@@ -56,6 +56,16 @@ test('a scheduled message older than the loaded window still reaches the tray, f
   assert.deepEqual(heldOutside([], 'b', takenBack, new Set(['gone'])), [], 'a taken-back row does not come back')
 })
 
+test('a pending schedule older than the 200-entry history window stays in the tray', () => {
+  // A fresh client's catch-up carries the newest 200 entries; a schedule saved before them is outside it and
+  // reaches the tray only through `hello.held`.
+  const window = Array.from({ length: 200 }, (_, i) => user(`new-${i}`, 'sent'))
+  const old = user('old-schedule', 'scheduled', { notBefore: 1_000 })
+  const shown = [...window, ...heldOutside(window, 'b', [old])]
+  assert.deepEqual(waitingMessages(shown, false).map((e) => e.id), ['old-schedule'], 'the older pending schedule is kept')
+  assert.deepEqual(outsideQueue(shown, false).map((e) => e.id), window.map((e) => e.id), 'and it is not inserted into the chat')
+})
+
 test('a held id the chat list has already dropped never comes back to the tray', () => {
   // `hello.held` is a snapshot, so it still names a row the user took back after it was taken.
   const snapshot = [user('gone', 'scheduled', { notBefore: 1_000 }), user('kept', 'scheduled', { notBefore: 2_000 })]

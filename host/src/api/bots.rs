@@ -144,7 +144,8 @@ fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
         .ok_or_else(|| anyhow!("that message isn't waiting any more"))?;
     // The sheet sends the rev it opened at. A newer edit in another window is refused rather than overwritten. A
     // caller that omits expectedRev keeps the old behavior.
-    if b["expectedRev"].as_i64().is_some_and(|rev| rev != e.rev) {
+    let expected_rev = b["expectedRev"].as_i64();
+    if expected_rev.is_some_and(|rev| rev != e.rev) {
         bail!("that message changed underneath you; take another look");
     }
     Ok(match e.data["status"].as_str() {
@@ -152,7 +153,10 @@ fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
         // follows in the store's events; a hold that finds the message already with the agent or off the queue
         // changes nothing, and the store's next entry event replaces the caller's optimistic text.
         Some("queued") => {
-            hub.send_cmd(bot, Cmd::Hold { entry_id: entry_id.to_owned(), text: text.map(str::to_owned), not_before })?;
+            hub.send_cmd(
+                bot,
+                Cmd::Hold { entry_id: entry_id.to_owned(), text: text.map(str::to_owned), not_before, expected_rev },
+            )?;
             json!({})
         }
         Some("scheduled") => {

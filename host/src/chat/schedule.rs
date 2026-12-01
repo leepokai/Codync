@@ -512,6 +512,103 @@ mod tests {
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 
+    /// Two windows edit the same waiting message from the same revision. The first lands; the second
+    /// carries that now-stale revision and is refused by the actor instead of overwriting the newer words.
+    #[tokio::test]
+    async fn a_second_edit_at_the_same_revision_is_refused_by_the_actor() {
+        let f = Fixture::new();
+        f.send("live now BLOCK").await;
+        f.until(|| f.prompts().len() == 1).await;
+        f.send("first draft").await;
+        let waiting = f
+            .hub
+            .store
+            .history("b", i64::MAX, 50)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.data["text"] == "first draft")
+            .expect("the waiting message is saved");
+        f.until(|| f.status_of(&waiting.id) == "queued").await;
+        let rev = waiting.rev;
+        let hold = |text: &str| crate::agent::bot::Cmd::Hold {
+            entry_id: waiting.id.clone(),
+            text: Some(text.to_owned()),
+            not_before: None,
+            expected_rev: Some(rev),
+        };
+        f.hub.send_cmd("b", hold("first editor")).unwrap();
+        f.until(|| f.hub.store.entry(&waiting.id).unwrap().data["text"] == "first editor").await;
+        let landed = f.hub.store.entry(&waiting.id).unwrap();
+        f.hub.send_cmd("b", hold("stale editor")).unwrap();
+        // The actor handles commands in order: by the time this later command has run, the second hold
+        // has either written or (correctly) been refused.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let now = f.hub.store.entry(&waiting.id).unwrap();
+        assert_eq!(now.data["text"], "first editor", "the stale edit did not overwrite the first");
+        assert_eq!(now.rev, landed.rev, "a refused edit writes nothing");
+        // Release the running turn: the bot receives the words the first editor saved.
+        let root = PathBuf::from(f.hub.store.bot("b").unwrap().unwrap().config.cwd);
+        std::fs::write(root.join("release"), "").unwrap();
+        f.until(|| f.prompts().len() == 2).await;
+        assert!(f.prompts()[1].contains("first editor"), "{:?}", f.prompts());
+        assert!(!f.prompts()[1].contains("stale editor"), "{:?}", f.prompts());
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// A message edited into a `/side` question while it waits is answered off to the side: it leaves the
+    /// live queue instead of reaching the bot's own session as the user's next turn.
+    #[tokio::test]
+    async fn a_waiting_message_edited_into_side_is_answered_off_to_the_side() {
+        let f = Fixture::new();
+        f.send("live now BLOCK").await;
+        f.until(|| f.prompts().len() == 1).await;
+        f.send("a normal message").await;
+        let waiting = f
+            .hub
+            .store
+            .history("b", i64::MAX, 50)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.data["text"] == "a normal message")
+            .expect("the waiting message is saved");
+        f.until(|| f.status_of(&waiting.id) == "queued").await;
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": waiting.id, "text": "/side what did you find so far?"}),
+        )
+        .await
+        .unwrap();
+        // The aside starts its own answer and is marked sent, out of the live queue.
+        f.until(|| f.status_of(&waiting.id) == "sent").await;
+        // Let the live BLOCK turn end while the side answer is still running: a still-queued message would
+        // now reach the bot's own session, which is exactly what this edit must prevent.
+        let root = PathBuf::from(f.hub.store.bot("b").unwrap().unwrap().config.cwd);
+        std::fs::write(root.join("release"), "").unwrap();
+        // The side agent's snapshot quotes the live turn's "BLOCK", and the fixture holds any prompt containing it
+        // until a `release` appears in its own working folder.
+        let background = crate::service::data_dir().join("background");
+        std::fs::create_dir_all(&background).unwrap();
+        let side_release = background.join("release");
+        std::fs::write(&side_release, "").unwrap();
+        f.until(|| f.hub.store.last_of_kind(&Lane::main("b"), EntryKind::Notice, 0).is_some()).await;
+        let notice = f.notice().await.expect("the aside is answered with a notice");
+        let _ = std::fs::remove_file(&side_release);
+        assert_eq!(notice.data["side"], true);
+        assert!(
+            notice.data["text"].as_str().unwrap_or_default().contains("what did you find so far"),
+            "{}",
+            notice.data["text"]
+        );
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
+        assert!(!f.prompts().iter().any(|p| p.contains("what did you find")), "{:?}", f.prompts());
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// `updateScheduled` changes the text and the time; `cancelScheduled` takes it back for good; a fire
     /// after a cancel delivers nothing.
     #[tokio::test]

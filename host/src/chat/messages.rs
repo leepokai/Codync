@@ -19,7 +19,7 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// not a turn of the bot's own, so it isn't queued behind one. Only the user's own typing in a bot's or group's
 /// chat counts: what the host, a call or a card passes on (`from`) and a thread's messages (its brief, words that
 /// reopen it) are never a command.
-fn is_side(cfg: &BotConfig, data: &Value) -> bool {
+pub(crate) fn is_side(cfg: &BotConfig, data: &Value) -> bool {
     data["from"].is_null() && !cfg.is_thread() && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
 }
 

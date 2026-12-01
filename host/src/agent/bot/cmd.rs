@@ -55,11 +55,13 @@ pub enum Cmd {
     },
     /// The user edits a queued message of theirs while it waits, or holds it for a later time
     /// (`updateScheduled`): with `not_before` it leaves the live queue to fire when its time comes
-    /// (`chat::schedule`); without it only the text changes.
+    /// (`chat::schedule`); without it only the text changes. `expected_rev` is the revision the caller read:
+    /// the actor refuses the write when another edit landed since, rather than overwriting it.
     Hold {
         entry_id: String,
         text: Option<String>,
         not_before: Option<i64>,
+        expected_rev: Option<i64>,
     },
     BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.

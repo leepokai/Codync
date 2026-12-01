@@ -326,6 +326,20 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
+    Project {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        /// The server's command and its arguments.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// A remote connector, with its sign-in handled by the host.
     Remote {
         #[arg(long)]
@@ -539,6 +553,10 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
+        }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
     }

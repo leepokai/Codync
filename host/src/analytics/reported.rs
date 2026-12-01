@@ -217,6 +217,11 @@ pub enum Reported {
         source: ThreadSource,
         bot_status: bool,
     },
+    /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
+    /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
+    BotDragRefused {
+        grouped: bool,
+    },
     DesktopNotificationsSet {
         on: bool,
     },
@@ -833,6 +838,7 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

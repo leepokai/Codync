@@ -2,19 +2,12 @@ package com.codync.android.design
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,7 +64,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -178,14 +170,9 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** Loading indicator: a thin arc that turns. */
+/** Loading indicator: the app's own thinking orb, working, in the quiet ink unless [color] says otherwise. */
 @Composable fun Spinner(size: Dp = 14.dp, modifier: Modifier = Modifier, color: Color = Palette.secondary) {
-    val turn by rememberInfiniteTransition(label = "Spinner").animateFloat(0f, 360f,
-        infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "Turn")
-    val width = with(LocalDensity.current) { maxOf(1.5.dp, size / 9).toPx() }
-    Canvas(modifier.size(size).rotate(turn).semantics { contentDescription = "Loading" }) {
-        drawArc(color, 0f, 252f, false, style = Stroke(width, cap = StrokeCap.Round))
-    }
+    Box(modifier.semantics(mergeDescendants = true) { contentDescription = "Loading" }) { ThinkingOrb(size = size, color = color) }
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. */

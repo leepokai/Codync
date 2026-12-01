@@ -155,6 +155,8 @@ impl Actor {
                     || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
+                    // The project's agent config is read when the agent starts (`agent::project_settings`).
+                    || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed;
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;

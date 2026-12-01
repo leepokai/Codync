@@ -58,7 +58,7 @@ export function FolderPicker({ start, onPick }: { start: string | null; onPick: 
     <div className="workspace-footer">
       <Text size="caption" tone="tertiary" truncate grow title={selected || undefined}>{selected || tr('Choose a folder')}</Text>
       <button className="dialog-button" onClick={dismiss}>{tr('Cancel')}</button>
-      <Button onClick={() => void confirm()} disabled={!selected || busy || saving || !online}>{saving ? <Spinner /> : tr('Use this folder')}</Button>
+      <Button onClick={() => void confirm()} disabled={!selected || busy || saving || !online}>{saving ? <Spinner color="currentColor" /> : tr('Use this folder')}</Button>
     </div>
   </SheetPage>
 }

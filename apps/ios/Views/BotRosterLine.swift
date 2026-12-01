@@ -16,7 +16,8 @@ final class LiftItem: NSItemProvider {
 }
 
 /// One row in the roster: a computer's heading or a bot, which the user can drag, or a section's
-/// heading or the "Bots" label on a computer (its id carried along: `id` can't read the main-actor store).
+/// heading or the "Bots" label on a computer, or on the merged list (`MergedRoster.scope`): its id
+/// carried along, as `id` can't read the main-actor store.
 enum RosterLine: Identifiable {
     case computer(ComputerID, BotStore)
     case section(RosterSection, ComputerID, BotStore)
@@ -55,8 +56,8 @@ enum RosterLine: Identifiable {
         }
     }
 
-    func botId(on computerId: ComputerID) -> String? {
-        if case let .bot(item, _) = self, item.ref.computerId == computerId { item.bot.id } else { nil }
+    var botRef: BotReference? {
+        if case let .bot(item, _) = self { item.ref } else { nil }
     }
 }
 

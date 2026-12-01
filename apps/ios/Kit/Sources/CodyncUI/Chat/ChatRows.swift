@@ -70,6 +70,8 @@ struct ChatRow: View {
                 AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
             } else if entry.data.continueChain == true {
                 ContinueChainRow(entry: entry).padding(.top, 10)
+            } else if entry.data.projectSettings != nil {
+                ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
             } else if entry.data.call != nil, let openCall {
                 CallLineRow(entry: entry, open: openCall).padding(.top, 6)
             } else {

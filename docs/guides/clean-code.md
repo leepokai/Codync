@@ -28,9 +28,23 @@ Rules every change follows, in every part of the repository (host, iOS, desktop,
 ## Readability
 
 - **Names say intent**, not type or mechanics (`pendingApprovals`, not `list2` or `dataArray`). Booleans read as questions (`isConnected`, `hasUnread`).
-- **Comments explain why**, never restate what the code does. A comment that explains *what* means the code needs a better name or an extracted function.
+- **Comments explain why**, never restate what the code does. A comment that explains *what* means the code needs a better name or an extracted function. A comment that justifies a workaround ("for now", a timer that waits for something to settle) is an escape hatch: fix the cause, or turn the rule it bends into a [lint rule](#lint-rules).
 - **Delete dead code.** No commented-out code, unused parameters, stale feature flags or `TODO` without a reason. Git keeps the history.
-- **Errors are never swallowed.** Handle, propagate with context, or log with `tracing`/`Logger`; an empty `catch` or `let _ =` on a `Result` needs a comment saying why it is safe.
+- **Errors are never swallowed.** Handle, propagate with context, or log with `tracing`/`Logger`; an empty `catch` or `let _ =` on a `Result` needs a comment saying why it is safe (on the desktop, ESLint rejects an empty `catch` unless its disable comment gives the reason).
+
+## Lint rules
+
+A rule that a tool can check is a lint rule, not a sentence in CLAUDE.md or AGENTS.md: an agent reads the error at the moment it breaks the rule, and the message tells it the fix. When you correct an agent's mistake and could correct it again, add the check instead of the line, and write its message as what to do ("use `LockExt::locked()`"), not only what is wrong.
+
+| Part | Config | Runs in |
+|---|---|---|
+| Host (Rust) | `[lints]` in `host/Cargo.toml` and each crate's `Cargo.toml` (kept per crate: the crates are mirrored and published on their own), `clippy.toml` (`disallowed-methods`) | `cargo clippy --workspace --all-targets -- -D warnings` (CI, pre-commit) |
+| Desktop | `apps/desktop/eslint.config.mjs`: main ↔ renderer imports, empty `catch`, static `style={{}}`, `fetch` in views and components | `npm run lint` (CI, pre-commit) |
+| iPhone | `apps/ios/.swiftlint.yml`: bare `Menu`/`Picker`, system sheets and dialogs, `ProgressView`, `ContentUnavailableView`, `.switch` toggles, `@unchecked Sendable` | `swiftlint lint --strict` (iOS Kit CI, pre-commit when installed) |
+| Android | `apps/android/config/detekt.yml`: Material imports beyond `Text` | `./gradlew :app:detekt` (CI, pre-commit) |
+
+- **A silenced rule says why.** Rust: `#[expect(lint, reason = "…")]` (`#[allow]` without a reason fails clippy; `expect` also fails once the lint stops firing). ESLint: `// eslint-disable-next-line rule -- reason` (an unused one fails). SwiftLint: a comment line with the reason above `// swiftlint:disable:next rule`. A documented exception (the native menus CLAUDE.md lists) goes in the config's `excluded`, not in a disable comment.
+- **Old violations, new rule.** Turn the rule on for new code first, then clean up the old ones. The desktop keeps its existing empty `catch` blocks in `apps/desktop/eslint-suppressions.json` (ESLint bulk suppressions): a file may not gain new ones, and after fixing some, `npx eslint . --prune-suppressions` shrinks the list.
 
 ## Changing existing code
 

@@ -4,7 +4,7 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import { ThreadLine } from './PermissionCard'
 import './permission-card.css'
 

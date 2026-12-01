@@ -1,0 +1,49 @@
+# The iPhone app's UI rules from CLAUDE.md as checks (docs/design/ui-conventions.md), so an agent
+# learns them from the error instead of remembering them. Only these rules run.
+only_rules:
+  - custom_rules
+included:
+  - App
+  - Kit/Sources
+  - NotificationService
+  - Share
+  - Views
+  - Widgets
+custom_rules:
+  bare_menu:
+    name: Bare Menu or Picker
+    regex: '(?<![.\w])(Menu|Picker)\s*[({]'
+    match_kinds: [identifier]
+    excluded: 'MenuItem\.swift$|Controls\.swift$'
+    message: "Tap menus go through DropdownMenu or ChoicePicker (a native Menu inside), long-press menus through .contextActions."
+    severity: error
+  system_presentation:
+    name: System presentation
+    regex: '\.(sheet|fullScreenCover|popover|confirmationDialog|alert)\s*\('
+    match_kinds: [identifier]
+    excluded: 'Chrome\.swift$'
+    message: "Present with .codyncSheet or .codyncDialog (CodyncUI/Chrome.swift): they keep the system sheet and the app's dialog look in one place."
+    severity: error
+  progress_view:
+    name: ProgressView
+    regex: '\bProgressView\s*\('
+    match_kinds: [identifier]
+    excluded: 'FolderPicker\.swift$'
+    message: "Use Spinner (CodyncKit Design/) so every loading state looks the same."
+    severity: error
+  content_unavailable:
+    name: ContentUnavailableView
+    regex: '\bContentUnavailableView\b'
+    match_kinds: [identifier]
+    message: "Use the app's empty-state text (a quiet line, like InstalledView's) instead of ContentUnavailableView."
+    severity: error
+  switch_toggle:
+    name: Switch toggle
+    regex: '\.toggleStyle\(\s*\.switch\s*\)'
+    message: "Use ToggleStyle.codync."
+    severity: error
+  unchecked_sendable:
+    name: Unchecked Sendable
+    regex: '@unchecked\s+Sendable'
+    message: "Make the type Sendable for real (an actor, a Mutex, value types): @unchecked hides data races from Swift 6's checks."
+    severity: error

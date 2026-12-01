@@ -96,7 +96,6 @@ pub fn masked(email: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use ed25519_dalek::SigningKey;
     use serde_json::json;

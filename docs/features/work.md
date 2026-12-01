@@ -1108,8 +1108,10 @@ absent on an older host, where the feature doesn't show.
 
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
-off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old) stays working, and its thread's
-actor resumes the turn; one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
+off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
+works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+turn its agent kept working on through the restart, with no resume prompt ([agents that outlive a host
+restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
 a report the second time. An ended task's undelivered report is sent again: to the bot, or, for a routine's run,
 as its message in the chat (posted once, by its entry id) and its saved outcome. A run the box no longer holds is
 queued again if it waited, and ends `interrupted` if it ran. Thread bots whose bot is gone, or that no
@@ -1217,7 +1219,7 @@ Tests: `host/tests/work_e2e.rs` with `tests/fixtures/work_agent.py` (a brief wit
 from the chat, refusals in a thread from each server, the ceiling and the order, first, drop, cut in from the user and
 from the bot, replace on a waiting and on a working task, `after` in the same session, stop one and all, retry, an
 agent that can't start, a stopped turn dropping the task it added, a deleted bot taking its box and threads, a host
-restart mid-task, cut in on a task that follows working one closing nothing, no `bot` or `entry` event for a thread
+restart mid-task, one its agent keeps working on through the restart reporting once, cut in on a task that follows working one closing nothing, no `bot` or `entry` event for a thread
 bot; a routine's run as a task: its source on the wire, waiting for a free thread, its message posted once in its line's
 turn with no turn of the bot's, `(pass)`, its progress note, the refusals of a run, stop, a deleted routine's waiting
 run, try again, never giving way, an agent that can't start, a host restart mid-run; another bot's request as a

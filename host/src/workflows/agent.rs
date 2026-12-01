@@ -1,7 +1,5 @@
 //! One assistant step is a turn in that bot's chat, in a session of its own.
 
-#![allow(clippy::map_unwrap_or, clippy::needless_pass_by_value)]
-
 use super::limits::STEP_TIMEOUT;
 use super::model::{NodeKind, field_str};
 use super::run;
@@ -84,11 +82,7 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     let graph: super::model::Graph = if let Some(raw) = row.4.as_deref().filter(|raw| !raw.is_empty()) {
         serde_json::from_str(raw)?
     } else {
-        super::store::load(&hub.store, &row.2)?.map(|(_, graph)| graph).unwrap_or_else(|| super::model::Graph {
-            nodes: Vec::new(),
-            edges: Vec::new(),
-            strokes: Vec::new(),
-        })
+        run::live_graph(hub, &row.2)?
     };
     let Some(node) = graph.nodes.into_iter().find(|n| n.id == row.6 && n.kind == NodeKind::Agent) else {
         run::fail_step(hub, step_id, "Choose a bot for this step")?;
@@ -188,13 +182,7 @@ pub struct Settled {
 }
 
 /// The actor finished. Only a step that is still running changes.
-pub fn settle(
-    hub: &Hub,
-    step_id: &str,
-    output: Option<String>,
-    error: Option<String>,
-    stopped: bool,
-) -> Result<Settled> {
+pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> Result<Settled> {
     let status = if stopped {
         "stopped"
     } else if error.is_some() {
@@ -220,7 +208,7 @@ pub fn settle(
     if let Some(run_id) = run.as_deref() {
         if super::script_run::is_script_run(&hub.store, run_id) {
             if status == "done"
-                && let Some(retry) = schema_followup(hub, step_id, output.as_deref())?
+                && let Some(retry) = schema_followup(hub, step_id, output)?
             {
                 let _ = hub.send_cmd(&retry, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
                 keep = true;

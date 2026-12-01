@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { trNow } from './l10n.ts'
+import { trNow } from './tr-now.ts'
 import { fill } from '../../shared/fill.ts'
 import { stepBannerPhrase } from '../../shared/fallbacks.ts'
 import { normalizeBot } from '../../shared/models.ts'

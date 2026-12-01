@@ -61,6 +61,7 @@
   color: white;
 }
 .lead-agent-badge.interactive { cursor: pointer; }
+.lead-agent-star { fill: white; }
 .lead-agent-badge.interactive::after {
   content: '';
   position: absolute;

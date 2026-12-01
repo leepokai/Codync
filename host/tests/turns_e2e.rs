@@ -2,7 +2,7 @@
 //! that a newer group message replaced, a reaction as the whole reply, Fast mode across session resumes, and the
 //! agent mode a bot works in.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

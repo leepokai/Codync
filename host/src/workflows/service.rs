@@ -1,7 +1,5 @@
 //! The lock around a sweep and a person's action, and the methods the API calls.
 
-#![allow(clippy::needless_pass_by_value)]
-
 use super::model::{Graph, StepStatus};
 use super::outline::{self, EditMode};
 use super::run;
@@ -88,7 +86,7 @@ impl Workflows {
         };
         let id = store::create(&hub.store, title, graph, script, owner)?;
         self.changed();
-        emit(hub, "graph", &id, json!({}));
+        emit(hub, "graph", &id, &json!({}));
         detail(hub, &id, false)
     }
 
@@ -100,7 +98,7 @@ impl Workflows {
             }
             Saved::Ok { revision } => {
                 self.changed();
-                emit(hub, "graph", id, json!({}));
+                emit(hub, "graph", id, &json!({}));
                 let workflow = detail(hub, id, false)?["workflow"].clone();
                 Ok(json!({"ok": true, "revision": revision, "workflow": workflow}))
             }
@@ -117,16 +115,16 @@ impl Workflows {
         id: &str,
         base: i64,
         script: Option<&str>,
-        triggers: Option<Graph>,
+        triggers: Option<&Graph>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        match store::save_script(&hub.store, id, base, script, triggers.as_ref())? {
+        match store::save_script(&hub.store, id, base, script, triggers)? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
             Saved::Ok { revision } => {
                 self.changed();
-                emit(hub, "graph", id, json!({}));
+                emit(hub, "graph", id, &json!({}));
                 Ok(json!({"ok": true, "revision": revision, "workflow": detail(hub, id, false)?["workflow"]}))
             }
             Saved::Unchanged { revision } => {
@@ -139,7 +137,7 @@ impl Workflows {
         let _gate = self.gate.locked();
         store::set_enabled(&hub.store, id, enabled)?;
         self.changed();
-        emit(hub, "enabled", id, json!({"enabled": enabled}));
+        emit(hub, "enabled", id, &json!({"enabled": enabled}));
         hub.update_keep_awake();
         Ok(json!({"workflow": summary(hub, id)?}))
     }
@@ -147,7 +145,7 @@ impl Workflows {
     pub fn rename(&self, hub: &Hub, id: &str, title: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         store::rename(&hub.store, id, title)?;
-        emit(hub, "graph", id, json!({}));
+        emit(hub, "graph", id, &json!({}));
         Ok(json!({"workflow": summary(hub, id)?}))
     }
 
@@ -158,11 +156,11 @@ impl Workflows {
         }
         store::remove(&hub.store, id)?;
         self.changed();
-        emit(hub, "deleted", id, json!({}));
+        emit(hub, "deleted", id, &json!({}));
         Ok(json!({}))
     }
 
-    #[allow(clippy::unused_self)]
+    #[expect(clippy::unused_self, reason = "a `Workflows` method like the rest of its API")]
     pub fn start_run(&self, hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
         // `run::start` takes the gate itself and drops it before a script replay.
         let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
@@ -255,19 +253,12 @@ impl Workflows {
         Ok(json!({}))
     }
 
-    #[allow(clippy::unused_self)]
+    #[expect(clippy::unused_self, reason = "a `Workflows` method like the rest of its API")]
     pub fn retry_step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
         run::retry_one(hub, step_id)
     }
 
-    pub fn finish(
-        &self,
-        hub: &Hub,
-        step_id: &str,
-        output: Option<String>,
-        error: Option<String>,
-        stopped: bool,
-    ) -> bool {
+    pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
         let settled = {
             let _gate = self.gate.locked();
             agent::settle(hub, step_id, output, error, stopped)
@@ -329,7 +320,7 @@ pub fn start(hub: &Arc<Hub>) {
             }
         }
     });
-    *hub.workflows.task.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(task);
+    *hub.workflows.task.locked() = Some(task);
 }
 
 fn decide_locked(hub: &Hub, step_id: &str, approved: bool) -> Result<Option<String>> {
@@ -441,7 +432,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted".into()), false)
+            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
                 && let Some(run_id) = settled.replay
             {
                 replay.push(run_id);
@@ -453,7 +444,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
     Ok(replay)
 }
 
-fn emit(hub: &Hub, change: &str, workflow: &str, extra: Value) {
+fn emit(hub: &Hub, change: &str, workflow: &str, extra: &Value) {
     let mut body = json!({"type": "workflow", "change": change, "workflowId": workflow, "runId": Value::Null});
     if let (Some(obj), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
         for (key, value) in extra {
@@ -501,7 +492,7 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();
-            emit(hub, "graph", id, json!({}));
+            emit(hub, "graph", id, &json!({}));
             detail(hub, id, false)
         }
         Ok(Saved::Conflict | Saved::Unchanged { .. }) => bail!("This workflow was edited somewhere else"),
@@ -512,7 +503,7 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
 pub fn clear_bot(hub: &Hub, bot: &str) {
     if let Ok(ids) = store::clear_bot(&hub.store, bot) {
         for id in ids {
-            emit(hub, "graph", &id, json!({}));
+            emit(hub, "graph", &id, &json!({}));
         }
     }
 }

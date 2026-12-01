@@ -1,7 +1,5 @@
 //! Replay a frozen script. Each replay is a new realm. A finished call is not sent again.
 
-#![allow(clippy::too_many_lines, clippy::map_unwrap_or, clippy::needless_pass_by_value, clippy::similar_names)]
-
 use super::graph::BotState;
 use super::limits::{
     MAX_ERROR_CHARS, MAX_INPUT, MAX_PARALLEL, MAX_SCRIPT_CALLS, MAX_STAGES, MAX_TEXT, SCRIPT_JSON_DEPTH,
@@ -140,13 +138,13 @@ fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result
     match body {
         ReplayBody::Idle => Ok(()),
         ReplayBody::Failed(error) => {
-            finish(hub, &row, "failed", Some(error), None)?;
+            finish(hub, &row, "failed", Some(&error), None)?;
             hub.emit_workflow(
                 json!({"type": "workflow", "change": "run", "workflowId": row.workflow, "runId": run_id}),
             );
             Ok(())
         }
-        ReplayBody::Ready(host) => apply(hub, &row, host),
+        ReplayBody::Ready(host) => apply(hub, &row, &host),
     }
 }
 
@@ -202,7 +200,7 @@ fn load_calls(store: &crate::store::Store, run_id: &str) -> Result<HashMap<i64, 
     })
 }
 
-fn interpret_local(script: String, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
+fn interpret_local(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
     let run = || {
         HOST.with(|host| {
             *host.borrow_mut() = Host {
@@ -252,13 +250,13 @@ fn interpret_local(script: String, payload: String, calls: HashMap<i64, Call>) -
 
 /// One replay, in this process. The host command runs this in a child so a script cannot hold the
 /// async runtime or the workflow gate. Tests call it directly.
-fn interpret_here(script: String, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
+fn interpret_here(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
     interpret_local(script, payload, calls)
 }
 
 fn interpret(script: String, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
     if cfg!(test) {
-        return interpret_here(script, payload, calls);
+        return interpret_here(&script, payload, calls);
     }
     let request = WorkerRequest {
         script,
@@ -377,7 +375,7 @@ pub fn worker() -> Result<()> {
             (call.index, Call { status: call.status, output: call.output, error: call.error, schema: call.schema })
         })
         .collect();
-    let reply = match interpret_here(request.script, request.payload, calls) {
+    let reply = match interpret_here(&request.script, request.payload, calls) {
         Ok(host) => WorkerReply {
             fresh: host.fresh.into_iter().map(WorkerFresh::from_fresh).collect(),
             notes: host.notes.into_iter().map(|note| WorkerNote { kind: note.kind, text: note.text }).collect(),
@@ -700,7 +698,7 @@ fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResu
     )
 }
 
-#[allow(clippy::unnecessary_wraps)]
+#[expect(clippy::unnecessary_wraps, reason = "boa's `NativeFunction` signature returns a `JsResult`")]
 fn js_phase(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResult<JsValue> {
     let title = clip(&arg_string(args, 0), 80);
     HOST.with(|host| {
@@ -711,14 +709,14 @@ fn js_phase(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResu
     Ok(JsValue::undefined())
 }
 
-#[allow(clippy::unnecessary_wraps)]
+#[expect(clippy::unnecessary_wraps, reason = "boa's `NativeFunction` signature returns a `JsResult`")]
 fn js_log(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResult<JsValue> {
     let text = clip(&arg_string(args, 0), MAX_TEXT);
     HOST.with(|host| host.borrow_mut().notes.push(Note { kind: "log".into(), text }));
     Ok(JsValue::undefined())
 }
 
-#[allow(clippy::unnecessary_wraps)]
+#[expect(clippy::unnecessary_wraps, reason = "boa's `NativeFunction` signature returns a `JsResult`")]
 fn js_match(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResult<JsValue> {
     let text = arg_string(args, 0);
     let pattern = arg_string(args, 1);
@@ -942,7 +940,11 @@ fn pending_promise(context: &mut Context) -> JsValue {
     JsPromise::new_pending(context).0.into()
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a JS length is clamped to 0..=u32::MAX before the cast"
+)]
 fn js_len(value: f64) -> usize {
     if !value.is_finite() || value <= 0.0 {
         return 0;
@@ -959,7 +961,7 @@ fn script_request(canonical: &str, step: &str, taken: bool) -> String {
     if taken { format!("{canonical}:{step}") } else { canonical.to_owned() }
 }
 
-fn apply(hub: &Hub, run: &RunInfo, host: Host) -> Result<()> {
+fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
     let mut effects = Effects { agents: Vec::new(), pushes: Vec::new() };
     let now = now_ms();
     let mut output_error: Option<String> = None;
@@ -1037,14 +1039,14 @@ fn apply(hub: &Hub, run: &RunInfo, host: Host) -> Result<()> {
         if busy {
             set_status(hub, &run.id, "running")?;
         } else {
-            finish(hub, run, "failed", Some(message), None)?;
+            finish(hub, run, "failed", Some(&message), None)?;
         }
     } else if host.fresh.iter().any(|f| f.kind == "approval" && f.fail.is_none()) {
         set_status(hub, &run.id, "approval")?;
     } else if host.fresh.iter().any(|f| f.kind == "agent" && f.fail.is_none()) || waiting(&hub.store, &run.id)? {
         set_status(hub, &run.id, "running")?;
     } else {
-        finish(hub, run, "done", None, host.output)?;
+        finish(hub, run, "done", None, host.output.as_deref())?;
     }
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);
@@ -1142,7 +1144,7 @@ fn set_status(hub: &Hub, run_id: &str, status: &str) -> Result<()> {
     })
 }
 
-fn finish(hub: &Hub, run: &RunInfo, status: &str, error: Option<String>, output: Option<String>) -> Result<()> {
+fn finish(hub: &Hub, run: &RunInfo, status: &str, error: Option<&str>, output: Option<&str>) -> Result<()> {
     hub.store.with_immediate(|tx| {
         tx.execute(
             "UPDATE workflow_runs SET status = ?2, error = ?3, output = ?4, ended_at = ?5, updated_at = ?5 WHERE id = ?1",
@@ -1310,7 +1312,7 @@ fn matches_schema(schema: &Value, value: &Value) -> bool {
     true
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a run request's fields, the same ones `run::start` hands `start_graph`")]
 pub fn start_script(
     hub: &Hub,
     id: &str,

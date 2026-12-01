@@ -2,7 +2,7 @@
 //! fixture agent: it waits on a choice card even when the bot approves tool requests automatically, the user's answer
 //! goes back as `accept`, Stop as `cancel`, and a form no card can show faithfully is declined.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

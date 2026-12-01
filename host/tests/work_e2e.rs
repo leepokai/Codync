@@ -2,7 +2,7 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 
@@ -1015,6 +1015,26 @@ async fn a_task_cut_off_by_a_host_restart_picks_up_and_still_reports() {
     assert!(relayed.contains("Codync restarted"), "{relayed}");
     assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
     task(&host, &bot, "Next", "done").await;
+}
+
+/// With shims on, a thread's agent works on through the restart: the task finishes in the same turn and reports once.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Long one|HOLD:long").await;
+    let long = task(&host, &bot, "Long one", "working").await;
+    host.reply(&bot, "ADD Next|quick").await;
+
+    host.restart(|_| {}).await;
+    release(&host, &bot, "long");
+    let report = relayed_for(&host, &bot, "Long one").await;
+    assert!(!report.contains("Codync restarted"), "{report}");
+    assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
+    task(&host, &bot, "Next", "done").await;
+    let reports = relayed(&host, &bot).await.into_iter().filter(|t| t.contains("Report Long one:")).count();
+    assert_eq!(reports, 1);
 }
 
 #[tokio::test]

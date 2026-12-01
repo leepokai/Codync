@@ -177,6 +177,7 @@ impl Actor {
                 tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
             })?;
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
+        crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
     }
 

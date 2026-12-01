@@ -1,13 +1,5 @@
 //! Whether a graph may be saved: ports, branches, fields and the size caps.
 
-#![allow(
-    clippy::items_after_statements,
-    clippy::unnecessary_get_then_check,
-    clippy::needless_borrow,
-    clippy::needless_pass_by_value,
-    clippy::map_unwrap_or
-)]
-
 use super::limits::{
     ALIGNS, MAX_COORD, MAX_EDGES, MAX_FIELD_CHARS, MAX_FIELD_KEYS, MAX_GRAPH_BYTES, MAX_KEY_LEN, MAX_NODES, MAX_SIZE,
     MAX_STROKE_POINTS, MAX_STROKES, NOTE_TONES, SHAPES,
@@ -114,7 +106,7 @@ pub fn validate(graph: &Graph, bots: &impl Fn(&str) -> BotState) -> Result<()> {
             (_, Some(_)) => bail!(problem("branch", "Only a condition line has a yes or no")),
             _ => {}
         }
-        if !seen_pair(&graph, edge) {
+        if !seen_pair(graph, edge) {
             bail!(problem("duplicate", "Those steps are already connected"));
         }
     }
@@ -284,14 +276,6 @@ fn check_tone(tone: Option<&str>) -> Result<()> {
 
 /// Edges that return to a step still on the walk. Those don't wait on the upstream step.
 pub fn loop_edges(graph: &Graph) -> HashSet<String> {
-    let mut outs: HashMap<&str, Vec<&super::model::Edge>> = HashMap::new();
-    let mut incoming: HashSet<&str> = HashSet::new();
-    for edge in &graph.edges {
-        outs.entry(edge.from.as_str()).or_default().push(edge);
-        incoming.insert(edge.to.as_str());
-    }
-    let mut back = HashSet::new();
-    let mut state: HashMap<&str, u8> = HashMap::new();
     fn walk<'a>(
         id: &'a str,
         outs: &HashMap<&str, Vec<&'a super::model::Edge>>,
@@ -310,10 +294,18 @@ pub fn loop_edges(graph: &Graph) -> HashSet<String> {
         }
         state.insert(id, 2);
     }
+    let mut outs: HashMap<&str, Vec<&super::model::Edge>> = HashMap::new();
+    let mut incoming: HashSet<&str> = HashSet::new();
+    for edge in &graph.edges {
+        outs.entry(edge.from.as_str()).or_default().push(edge);
+        incoming.insert(edge.to.as_str());
+    }
+    let mut back = HashSet::new();
+    let mut state: HashMap<&str, u8> = HashMap::new();
     let mut starts: Vec<&str> = graph.nodes.iter().map(|n| n.id.as_str()).filter(|id| !incoming.contains(id)).collect();
-    starts.extend(graph.nodes.iter().map(|n| n.id.as_str()).filter(|id| state.get(id).is_none()));
+    starts.extend(graph.nodes.iter().map(|n| n.id.as_str()).filter(|id| !state.contains_key(id)));
     for id in starts {
-        if state.get(id).is_none() {
+        if !state.contains_key(id) {
             walk(id, &outs, &mut state, &mut back);
         }
     }
@@ -339,7 +331,10 @@ mod tests {
     }
 
     fn fields(value: Value) -> Map<String, Value> {
-        value.as_object().cloned().unwrap_or_default()
+        match value {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        }
     }
 
     fn bots(id: &str) -> BotState {

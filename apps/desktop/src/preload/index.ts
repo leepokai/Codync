@@ -33,6 +33,7 @@ if (devOnboarding) {
     if (devOnboarding === 'reset') {
       localStorage.removeItem('macAccountOnboardingCompleted')
       localStorage.removeItem('computerAccessSetup')
+      localStorage.removeItem('accessOnboardingPage')
       localStorage.removeItem('githubStarAsk')
       localStorage.removeItem('whatsNewSeen')
     } else {

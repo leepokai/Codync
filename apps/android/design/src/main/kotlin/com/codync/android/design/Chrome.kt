@@ -106,7 +106,7 @@ import kotlin.math.roundToInt
     else ModalHeader({ heading() }, trailing)
 }
 
-/** A tab's dot at its icon's corner, no number (iOS `.badge` with empty text): its [color], what TalkBack says
+/** A tab's dot at its icon's corner, no number (iOS: `tabDot`, the tab badge's `●` on a clear badge): its [color], what TalkBack says
  *  ([label], translated) and what UI tests find it by ([tag]). */
 class TabDot(val color: Color, val label: String, val tag: String)
 

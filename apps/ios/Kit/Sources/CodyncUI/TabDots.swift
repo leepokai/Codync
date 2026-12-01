@@ -2,9 +2,9 @@ import CodyncKit
 import SwiftUI
 import UIKit
 
-/// The tab dot's diameter, in points: a refined unread dot at the icon's corner (docs/design/notification-dots.md).
-/// It is the badge's text, a `●` set at this font size (the glyph's circle is about 0.8 of it), on a clear badge: the
-/// system bar draws every badge at its own large size whatever its font, so its fill can't be the dot.
+/// The font size of the tab dot's `●`, in points: the glyph's circle is about 0.8 of it, so the dot is 8 points across,
+/// a refined unread dot at the icon's corner (docs/design/notification-dots.md). The dot is the badge's text on a clear
+/// badge: the system bar draws every badge at its own large size whatever its font, so its fill can't be the dot.
 private let dotFontSize: CGFloat = 10
 
 public extension TabContent {
@@ -17,7 +17,8 @@ public extension TabContent {
 public extension View {
     /// Draws the system tab bar's dots (`tabDot`) by the tab's place in the bar: the dot's ink, amber or coral, small.
     /// A dot is the bar item's badge, so its look is the item's own (`UITabBarItem.badgeColor` and badge text
-    /// attributes, and what VoiceOver says, `accessibilityValue`), which SwiftUI's `badge` leaves as it is.
+    /// attributes), which SwiftUI's `badge` leaves as it is. VoiceOver reads the tab's value as the badge's `●`: the
+    /// Liquid Glass bar ignores the item's, its buttons' and the badge text's accessibility label and value.
     func tabDots(_ dots: [Int: NotificationDot?]) -> some View {
         background(TabDots(dots: dots).frame(width: 0, height: 0).accessibilityHidden(true))
     }
@@ -63,8 +64,6 @@ private struct TabDots: UIViewRepresentable {
             for state in [UIControl.State.normal, .selected] {
                 item.setBadgeTextAttributes(attributes, for: state)
             }
-            // The badge's `●` says nothing: VoiceOver hears what the dot means.
-            item.accessibilityValue = dot.map { L10n.tr($0.label) }
         }
 
         private static func tabBar(from controller: UIViewController?) -> UITabBarController? {

@@ -79,7 +79,7 @@ mod tests {
       at async ken (/$bunfs/root/chunks/cli-8745fdg2.js:269:16)
       at async F (/$bunfs/root/omp-darwin-arm64:408:12)
 "#;
-        assert!(tail.lines().count() <= super::super::STDERR_TAIL_LINES);
+        assert!(tail.lines().count() <= super::super::exit::STDERR_TAIL_LINES);
         assert!(lost_race("omp", tail));
         assert!(!lost_race("pi", tail));
         assert!(!lost_race("omp", "Error: not signed in"));

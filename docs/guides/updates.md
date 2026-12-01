@@ -47,6 +47,9 @@ The release it finds is the one the release gate marked latest, so it always wor
 phone apps in the App Store and on Google Play
 ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 
+A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
+
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
 running. If stopping fails, installation pauses with a retry action, and an install that

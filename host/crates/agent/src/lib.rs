@@ -22,6 +22,7 @@ mod proxy;
 pub mod registry;
 mod setup;
 pub mod shell;
+pub mod shim;
 #[cfg(feature = "usage")]
 pub mod usage;
 

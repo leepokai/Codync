@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { contextLine, contextPercent, planLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
@@ -516,6 +516,20 @@ test("a thread's context reads as sent, one without a window or unreadable is le
   assert.equal(contextPercent(a!.context!), 88)
   assert.equal(contextLine(a!.context!, same), '88% full · 176k of 200k tokens')
   assert.deepEqual([b, c, d].map((t) => t?.context), [undefined, undefined, undefined])
+})
+
+test("a thread's ring reads the plan the host picked, and one it can't read is left out", () => {
+  const [a, b, c, d] = normalizeWork([
+    { id: 'a', status: 'working', plan: { id: 'seven_day', label: 'Weekly', percent: 42, level: 'low', resetsAt: 5 } },
+    { id: 'b', status: 'working', plan: { id: 'five_hour', label: '5-hour', percent: 100, level: 'exhausted', outOfDate: true } },
+    { id: 'c', status: 'working', plan: { id: 'x', label: 'X', percent: 1, level: 'newer' } },
+    { id: 'd', status: 'working' },
+  ])
+  assert.deepEqual(a?.plan, { id: 'seven_day', label: 'Weekly', percent: 42, level: 'low', resetsAt: 5, outOfDate: false })
+  assert.equal(planLine(a!.plan!, same), 'Weekly · 42% used')
+  assert.deepEqual([b?.plan?.level, b?.plan?.outOfDate], ['exhausted', true])
+  assert.equal(planLine(b!.plan!, same), 'Session · 100% used', 'named as the Usage page names it')
+  assert.deepEqual([c?.plan, d?.plan], [undefined, undefined], 'a level from a newer host, or none: no ring')
 })
 
 test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {

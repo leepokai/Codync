@@ -113,6 +113,8 @@ export type AnalyticsEvent =
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
+  /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
+  | { event: 'bot_drag_refused'; grouped: boolean }
   | { event: 'desktop_notifications_set'; on: boolean }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
 

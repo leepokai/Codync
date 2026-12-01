@@ -1,6 +1,6 @@
 //! How full a thread's context is, as its agent last reported it (ACP `usage_update`): the tokens in the context and
 //! the window's size, kept per thread so its row carries it (`work[].context`) after its turn, its process and the host
-//! end. The apps draw it as the ring in the thread's header; a thread whose agent never reports one has none. Only a
+//! end. The apps show it in a thread's Usage, under its plan; a thread whose agent never reports one has none. Only a
 //! change of a whole percent (or of the window) is sent, so a turn that streams readings doesn't flood the apps.
 
 use crate::hub::Hub;
@@ -50,9 +50,6 @@ pub fn forget(hub: &Hub, thread: &str) {
         Err(error) => tracing::warn!(thread, error = format!("{error:#}"), "couldn't forget a thread's context use"),
     }
 }
-
-/// Where the ring turns amber: the phones' `nearFull`, the desktop's `CONTEXT_NEAR_FULL`, the terminal's heading.
-pub const NEAR_FULL: u64 = 80;
 
 /// The whole percent of a `size` window that `used` tokens fill, 0 to 100.
 pub fn percent(used: u64, size: u64) -> u64 {

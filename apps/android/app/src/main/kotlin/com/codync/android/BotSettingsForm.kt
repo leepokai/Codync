@@ -1,5 +1,10 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +77,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change, modelReload) { folders = true }
         }
+        ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)
             if (!inDetails) computerUseRow(state, draft, change)
@@ -89,6 +95,18 @@ import androidx.compose.ui.semantics.semantics
         }
     }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
+}
+
+/** Project agent settings, its own card under Workspace once the bot's default project has agent settings; it unfolds
+ *  and folds away as they come and go, keeping the last ones while it folds. */
+@Composable private fun ProjectAgentSettingsCard(state: AppState, store: AppStore, bot: Bot?) {
+    val current = bot?.let { owner -> owner.projectSettings?.let { owner to it } }
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    AnimatedVisibility(current != null, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()),
+        exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
+        shown?.let { (owner, settings) -> ProjectAgentSettings(state, store, owner, settings) }
+    }
 }
 
 @Composable private fun OfflineNote() = Text(tr("Reconnect to this computer to save settings."), style = Type.caption, color = Palette.warning)

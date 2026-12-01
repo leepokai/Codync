@@ -138,6 +138,8 @@ data class Bot(
     @Serializable(with = OutsideSerializer::class)
     val outside: Outside? = null,
     val customIcon: CustomIcon? = null,
+    /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
+    val projectSettings: ProjectSettings? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }

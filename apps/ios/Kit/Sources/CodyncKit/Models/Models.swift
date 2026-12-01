@@ -260,6 +260,14 @@ public struct UsageWindow: Codable, Hashable, Sendable, Identifiable {
         return date
     }
 
+    /// How the Usage tab names a window labeled `label`: "Session" for the 5-hour one, "Opus" for "Weekly · Opus",
+    /// else the label.
+    public static func title(ofLabel label: String) -> String {
+        if label == "5-hour" { return "Session" }
+        if let model = label.split(separator: " · ").dropFirst().first { return String(model) }
+        return label
+    }
+
     /// "resets in 3h 20m" / "resets Sep 26 at 12pm", or nil.
     public var resetDescription: String? {
         if let d = resetDate { return "resets in \(RelativeTime.until(d))" }

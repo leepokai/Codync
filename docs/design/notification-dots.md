@@ -29,8 +29,14 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 | 🔴 **Failed** (a soft coral red) | A thread the user started failed or was stopped, and they haven't looked since | Once it's opened |
 
 - Never a number. When several apply, one shows: **amber > red > white**.
-- The three are one family: the same size and visual weight (a filled circle, 10 points on the phones, 8 on the desktop,
-  no ring or icon), and a thread row's status marks use the same dots.
+- The three are one family: the same size and visual weight (a filled circle, no ring or icon), and a thread row's
+  status marks use the same dots. Size: 10 points in the phones' lists (rows, headings), 8 on a tab (phones) and
+  everywhere on the desktop (rows, headings, rail).
+- A tab's dot is a small unread dot at its icon's top-right corner, clear of the glyph. The iPhone draws it as the tab
+  badge's text, a `●` at a 10-point font (8 points across) on a clear badge (`TabDots.swift`), since the system bar
+  draws a badge's fill at its own large size; Android's tab bar draws an 8 dp circle. VoiceOver reads an iPhone tab's
+  dot as its `●`: the Liquid Glass bar ignores every accessibility label and value set on the item, its buttons or the
+  badge text (TalkBack says the dot's meaning).
 - A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
+use super::project_settings::ProjectSettings;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -128,6 +129,8 @@ pub struct Bot {
     pub worktree_mode: Option<crate::store::WorktreeMode>,
     /// Per git project, the folders linked into each of its new worktrees (`hello.worktreeFill`).
     pub shared_folders: BTreeMap<String, Vec<String>>,
+    /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
+    pub project_settings: Option<ProjectSettings>,
 }
 
 /// A login of a bot's chain (an agent on one of its login profiles, or none: its default one) that rests
@@ -347,6 +350,7 @@ impl Bot {
             project_git_repos: v["projectGitRepos"].as_array().into_iter().flatten().map(|g| *g == true).collect(),
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
+            project_settings: ProjectSettings::parse(&v["projectSettings"]),
         })
     }
 

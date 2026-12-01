@@ -146,6 +146,30 @@ fn content_text_flattens_blocks() {
     assert_eq!(truncate("héllo", 2), "h…");
 }
 
+#[test]
+fn vibe_usage_classification_requires_the_error_code_and_reason() {
+    for (code, data) in [
+        (VIBE_RATE_LIMITED, json!({})),
+        (VIBE_RATE_LIMITED, json!({"reason": "rate_limit"})),
+        (INTERNAL_ERROR, json!({"reason": "usage_limit"})),
+    ] {
+        let error = json!({"code": code, "message": "Request rejected", "data": data});
+        assert_eq!(rpc_error(&error).kind, None, "{error}");
+    }
+}
+
+#[test]
+fn vibe_usage_classification_keeps_the_adapters_category() {
+    for (field, category) in [("errorKind", "overloaded"), ("category", "auth")] {
+        let error = json!({
+            "code": VIBE_RATE_LIMITED,
+            "message": "Vibe budget exhausted.",
+            "data": {"reason": "usage_limit", (field): category},
+        });
+        assert_eq!(rpc_error(&error).kind.as_deref(), Some(category), "{error}");
+    }
+}
+
 #[tokio::test]
 async fn an_error_keeps_the_adapters_category_only_when_it_is_an_identifier() {
     let kind = |data: Value| async move {

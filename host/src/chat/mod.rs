@@ -3,6 +3,7 @@
 
 pub mod artifacts;
 pub mod calls;
+pub mod chat_model;
 pub mod context;
 pub mod decision;
 pub mod fallbacks;

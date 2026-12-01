@@ -107,8 +107,8 @@ internal fun outsideLine(bot: Bot, tr: (String) -> String): String = when {
 internal fun startedByLine(task: WorkTask, tr: (String) -> String): String? =
     task.startedBy?.label?.takeIf { it.isNotEmpty() }?.let { tr("Started by {name} (MCP)").replace("{name}", it) }
 
-/** Why a waiting task waits. */
-internal fun waitText(task: WorkTask, tr: (String) -> String): String {
+/** Why a waiting task waits; [clock] writes when one waiting for a limit to reset goes on. */
+internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String = RelativeTime::clock): String {
     if (task.cutIn) return tr("Was cut in on; starts again")
     val wait = task.wait ?: return tr(WorkStatus.Waiting.title)
     return when (wait.kind) {
@@ -117,6 +117,7 @@ internal fun waitText(task: WorkTask, tr: (String) -> String): String {
         WaitKind.After -> tr("Follows what it works on")
         WaitKind.Usage -> wait.agent?.takeIf { it.isNotEmpty() }?.let { tr("Waiting: {agent} usage near limit").replace("{agent}", it) }
             ?: tr("Waiting: usage near limit")
+        WaitKind.LimitReset -> wait.at?.let { fill(tr("Waiting: resends at {time}"), "time" to clock(it)) } ?: tr("Waiting for a usage limit to reset")
     }
 }
 

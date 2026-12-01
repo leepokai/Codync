@@ -62,6 +62,19 @@ pub enum Event {
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
+    /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
+    /// `agent`, and `onFallback` when the bot ran on a fallback then.
+    ChatModelPicked,
+    /// A conversation went back to the agent heading its chain (`trigger`: `auto` at a turn's start, `manual` for
+    /// Switch back or a pick), from a fallback.
+    AgentReturned,
+    /// An agent failed again within ten minutes of being gone back to, so its rest doubled (`rest::record`).
+    FallbackFlapped,
+    /// A model's own limit moved a turn to the next model on the same login (`from`, `to`: model families).
+    ModelFellBack,
+    /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
+    /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
+    ResendScheduled,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -350,6 +363,11 @@ impl Event {
             Self::TurnStopped => "turn_stopped",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
+            Self::ChatModelPicked => "chat_model_picked",
+            Self::AgentReturned => "agent_returned",
+            Self::FallbackFlapped => "fallback_flapped",
+            Self::ModelFellBack => "model_fell_back",
+            Self::ResendScheduled => "resend",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",

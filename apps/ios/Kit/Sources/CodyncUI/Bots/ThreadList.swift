@@ -184,6 +184,14 @@ public struct ThreadList: View {
             }
             .frame(width: 16, height: 16)
             Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
+            // Its thread runs on a fallback.
+            if item.task.fallback != nil {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Palette.tertiary)
+                    .transition(.opacity)
+                    .accessibilityLabel(L10n.tr("On a fallback"))
+            }
             Spacer(minLength: 8)
             if let pr = item.task.pr { PullRowMark(pr: pr) }
             if let mark = item.mark { ThreadMarkView(mark: mark) }
@@ -224,7 +232,8 @@ public struct ThreadList: View {
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { action in
                 store.run(action, on: task, of: bot, ask: { question = $0 }, settings: { openDetails(item.of, .settings) })
-            }
+            },
+            switchBack: store.switchBack(of: task, botId: bot.id)
         ).items
     }
 

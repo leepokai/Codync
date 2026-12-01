@@ -39,6 +39,7 @@ impl App {
                     .iter()
                     .filter(|(_, _, a)| *a != Action::ResetCredentials || self.credentials_reset)
                     .filter(|(_, _, a)| !matches!(a, Action::ThreadKeep(_)) || self.thread_keep_days.is_some())
+                    .filter(|(_, _, a)| *a != Action::AutoResend || self.auto_resend.is_some())
                     .filter(|(label, _, a)| {
                         let translated = super::palette_label(label, *a);
                         fuzzy(q, &[label, translated.as_ref()])
@@ -66,6 +67,7 @@ impl App {
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
+            Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),

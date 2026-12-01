@@ -334,6 +334,12 @@ impl App {
                 self.focus = Focus::Trace;
             }
             KeyCode::Char('f') => self.open_workflows(),
+            // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
+            KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
+                if let Some(id) = self.selected.clone() {
+                    self.switch_back(&id, None);
+                }
+            }
             KeyCode::Char('b') => self.compact = !self.compact,
             KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
             KeyCode::Char('M') => self.open_memory(),
@@ -356,7 +362,11 @@ impl App {
                         self.call("stop", json!({"botId": id}), After::Nothing);
                         self.flash("Stopping…");
                     } else {
-                        self.flash("Not working right now");
+                        // A turn waiting for a limit to reset is the one to stop.
+                        let id = b.id.clone();
+                        if !self.cancel_resend(&id) {
+                            self.flash("Not working right now");
+                        }
                     }
                 }
             }

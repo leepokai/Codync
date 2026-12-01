@@ -66,6 +66,7 @@ import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.fill
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
@@ -186,6 +187,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
                 // Dropped, the task is gone from the box: nothing is left to show here.
                 if (action == WorkAction.Drop) back()
+            }, switchBack = task.fallback?.let { fallback ->
+                StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
             }) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }

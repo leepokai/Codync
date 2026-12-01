@@ -36,6 +36,7 @@ pub enum Source {
 }
 
 /// One piece of work in a bot's box (`bot.work`).
+#[expect(clippy::struct_excessive_bools, reason = "mirrors the host's work row JSON")]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WorkTask {
     pub id: String,
@@ -49,6 +50,9 @@ pub struct WorkTask {
     pub wait: Option<Wait>,
     /// The agent whose usage limit it waits on (`wait.agent`), from a host that names it.
     pub wait_agent: Option<String>,
+    /// It waits for a usage limit to reset (`wait.kind` `limitReset`): then its messages go out again by themselves, at
+    /// this time (epoch ms).
+    pub limit_reset: Option<i64>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
     pub started_at: Option<i64>,
@@ -85,6 +89,38 @@ pub struct WorkTask {
     pub dot: Option<Dot>,
     /// Who started it (`origin`): only a thread the user started is seen or unseen.
     pub origin: Origin,
+    /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
+    pub pinned: bool,
+    /// The fallback step its thread runs on now; none on its own.
+    pub fallback: Option<ThreadFallback>,
+}
+
+/// A thread on a fallback step (`work[].fallback`): the login it runs on, and the one it fell back from (its head).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ThreadFallback {
+    pub agent: String,
+    pub login_profile: Option<String>,
+    pub head_agent: String,
+    pub head_login_profile: Option<String>,
+    /// How long the head rests, and why; none once it doesn't.
+    pub head_rest: Option<(i64, crate::agent::fallback::Reason)>,
+    /// The head rests no more: the thread's next message goes back to it.
+    pub head_back: bool,
+}
+
+impl ThreadFallback {
+    fn parse(v: &Value) -> Option<Self> {
+        let login = |v: &Value| v["loginProfile"].as_str().map(str::to_owned);
+        let rest = &v["headRest"];
+        Some(Self {
+            agent: v["agent"].as_str()?.to_owned(),
+            login_profile: login(v),
+            head_agent: v["head"]["agent"].as_str()?.to_owned(),
+            head_login_profile: login(&v["head"]),
+            head_rest: rest["until"].as_i64().zip(crate::agent::fallback::Reason::deserialize(&rest["reason"]).ok()),
+            head_back: v["headBack"] == true,
+        })
+    }
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -121,6 +157,7 @@ impl WorkTask {
             thread: v["thread"].as_str().map(str::to_owned),
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
+            limit_reset: (v["wait"]["kind"] == "limitReset").then(|| v["wait"]["at"].as_i64()).flatten(),
             cut_in: v["cutIn"] == true,
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
@@ -146,6 +183,8 @@ impl WorkTask {
             dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
+            pinned: v["pinned"] == true,
+            fallback: ThreadFallback::parse(&v["fallback"]),
         })
     }
 
@@ -175,6 +214,9 @@ impl WorkTask {
         if self.cut_in {
             return tr("Was cut in on; starts again").into_owned();
         }
+        if let Some(at) = self.limit_reset {
+            return fill(&tr("Waiting: resends at {time}"), &[("time", &crate::tui::view::when_future(at))]);
+        }
         match self.wait {
             Some(Wait::Next) => tr("Next up").into_owned(),
             Some(Wait::Behind { ahead }) => fill(&tr("{count} ahead"), &[("count", &ahead.to_string())]),
@@ -191,6 +233,8 @@ impl WorkTask {
     /// says why).
     pub fn line(&self) -> String {
         match self.status {
+            // Its thread may hold it while the limit resets.
+            status if self.limit_reset.is_some() && !status.ended() => self.wait_text(),
             WorkStatus::Waiting => self.wait_text(),
             WorkStatus::Working if !self.activity.is_empty() => tr(&self.activity).into_owned(),
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
@@ -289,7 +333,7 @@ pub fn counts(work: &[WorkTask]) -> String {
 /// that follows unfinished work or waits for usage: a freed thread wouldn't start it.
 pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
     let first = work.iter().find(|i| i.status == WorkStatus::Waiting);
-    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage)))
+    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage)) && first.limit_reset.is_none())
         && work.iter().any(WorkTask::gives_way)
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
@@ -433,6 +477,44 @@ mod tests {
             (7, 6, Threads::Unlimited, AtMost(6))
         );
         assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
+    }
+
+    #[test]
+    fn a_task_waiting_for_a_limit_says_when_it_resends_and_a_pinned_one_on_a_fallback_parses() {
+        let at = crate::store::now_ms() + 3_600_000;
+        let waits = |status: &str| {
+            let mut v = task("a", status);
+            v["wait"] = json!({"kind": "limitReset", "at": at});
+            WorkTask::parse(&v).expect("a task")
+        };
+        let when = crate::tui::view::when_future(at);
+        assert_eq!(waits("waiting").line(), format!("Waiting: resends at {when}"));
+        assert_eq!(waits("working").line(), format!("Waiting: resends at {when}"), "its thread holds it meanwhile");
+        assert_ne!(waits("stopped").line(), waits("waiting").line(), "an ended task says how it ended");
+        let mut boxed = work(&["working", "working", "working"]);
+        boxed.push(waits("waiting"));
+        assert!(!can_cut_in(&boxed, None), "a freed thread wouldn't start it before the reset");
+
+        let mut v = task("p", "working");
+        v["pinned"] = true.into();
+        v["fallback"] = json!({"step": 1, "agent": "codex", "loginProfile": null, "model": null,
+            "head": {"agent": "claude", "loginProfile": "a1"}, "headRest": {"until": at, "reason": "usageLimit"},
+            "headBack": false});
+        let pinned = WorkTask::parse(&v).expect("a task");
+        assert!(pinned.pinned);
+        assert_eq!(
+            pinned.fallback,
+            Some(ThreadFallback {
+                agent: "codex".into(),
+                login_profile: None,
+                head_agent: "claude".into(),
+                head_login_profile: Some("a1".into()),
+                head_rest: Some((at, crate::agent::fallback::Reason::UsageLimit)),
+                head_back: false,
+            })
+        );
+        let own = WorkTask::parse(&task("o", "working")).expect("a task");
+        assert!(!own.pinned && own.fallback.is_none() && own.limit_reset.is_none());
     }
 
     #[test]

@@ -26,23 +26,64 @@ class FallbacksTest {
         assertNull(old.threadAgent); assertNull(old.threadFallbacks)
     }
 
-    @Test fun `a chat on a fallback runs that step, whose model a pick changes`() {
+    @Test fun `a chat runs on its fallback's login and model while on one, else its own`() {
         fun bot(json: String) = HostClient.decode(Json.parseToJsonElement(json).jsonObject)
-        val chain = """"fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}]"""
-        assertEquals(ChatRun.Own, bot("""{"id":"b","name":"S","backend":"claude",$chain}""").chatRun)
-        val onStep = bot("""{"id":"b","name":"S","backend":"claude",$chain,"agentStep":{"step":1,"agent":"antigravity","model":"gemini-4-neon","since":1}}""")
-        assertEquals(ChatRun.Step(0, Login("antigravity")), onStep.chatRun)
-        val gone = bot("""{"id":"b","name":"S","backend":"claude","fallbacks":[],"agentStep":{"step":1,"agent":"antigravity","model":"m","since":1}}""")
-        assertEquals(ChatRun.Gone(Login("antigravity"), "m"), gone.chatRun)
-        val changed = onStep.fallbacks!!.withStepModel(0, "gemini-4-carbon", mapOf("thinking_level" to "low"))
-        assertEquals(Fallback("antigravity", model = "gemini-4-carbon", modelOptions = mapOf("thinking_level" to "low")), changed[0])
+        val own = bot("""{"id":"b","name":"S","backend":"claude","loginProfile":"w","model":"opus","modelOptions":{"effort":"high"}}""")
+        assertEquals(ThreadPick(Login("claude", "w"), ThreadSetup.Model("opus", mapOf("effort" to "high"))), own.chatPick)
+        val onStep = bot("""{"id":"b","name":"S","backend":"claude","model":"opus","agentStep":{"step":1,"agent":"codex","loginProfile":"c1",
+            "model":"gpt-5.5","modelOptions":{"effort":"low"},"since":1,"headBack":true}}""")
+        assertEquals(ThreadPick(Login("codex", "c1"), ThreadSetup.Model("gpt-5.5", mapOf("effort" to "low"))), onStep.chatPick)
+        assertTrue(onStep.agentStep!!.headBack)
+        assertFalse("an older host's step says nothing of its own login", bot("""{"id":"b","name":"S","agentStep":{"step":1,"agent":"codex"}}""").agentStep!!.headBack)
     }
 
-    @Test fun `a login picked on a fallback goes back to it, the bot's own right away`() {
-        val (codex, own) = Login("codex") to Login("claude")
-        assertEquals(FallbackSeatPick.Stay, seatPick(codex, running = codex, own = own))
-        assertEquals(FallbackSeatPick.SwitchBack, seatPick(own, running = codex, own = own))
-        assertEquals(FallbackSeatPick.SaveThenSwitchBack, seatPick(Login("claude", "p1"), running = codex, own = own))
+    @Test fun `a model of a login rests on its own, and its row says when it resets`() {
+        val bot = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"S","backend":"claude",
+            "resting":[{"agent":"claude","until":2000,"reason":"usageLimit","model":"fable"},{"agent":"codex","until":3000,"reason":"usageLimit"}]}""").jsonObject)
+        assertNull("the login itself runs its next model", bot.restOf(Login("claude"), now = 1000))
+        assertEquals("fable", bot.seatRest(Login("claude"), now = 1000)?.model)
+        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("claude"), now = 1000)?.seatLine("3:00 PM"))
+        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("codex"), now = 1000)?.seatLine("3:00 PM"))
+        assertNull(bot.seatRest(Login("claude"), now = 2500))
+    }
+
+    @Test fun `a model menu on a fallback says why, until when, and once its own login is back`() {
+        val clock = { _: Long -> "3:00 PM" }
+        fun line(rest: HeadRest?, back: Boolean = false) = fallbackStatusPhrase("Codex", "Claude Code", rest, back, clock).let { fill(it.key, it.values) }
+        assertEquals("Using Codex: Claude Code reached its usage limit, resets 3:00 PM", line(HeadRest(2000, "usageLimit")))
+        assertEquals("Using Codex while Claude Code is signed out", line(HeadRest(2000, "signedOut")))
+        assertEquals("Using Codex while Claude Code can't answer", line(null))
+        assertEquals("Claude Code has recovered; your next message goes back to it", line(HeadRest(2000, "usageLimit"), back = true))
+    }
+
+    @Test fun `every status line and note a fallback shows has its phrase in the catalog`() {
+        val catalog = Json.parseToJsonElement(java.io.File("../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json").readText()).jsonObject
+        val keys = listOf(HeadRest(1, "usageLimit"), null).map { fallbackStatusPhrase("a", "b", it, false, { "" }).key } +
+            fallbackStatusPhrase("a", "b", null, true, { "" }).key + Resting().seatLine("").key +
+            ModelFallbackNotice("claude", "Fable", "Opus", null).phrase.key
+        for (key in keys) assertTrue(key, key in catalog)
+    }
+
+    @Test fun `a notice says when its waiting turn goes out again, and which model took over`() {
+        fun notice(data: String) = Entry.decode(Json.parseToJsonElement("""{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","data":$data}""").jsonObject)
+        assertEquals(ResendNotice(5000, ResendState.Pending), notice("""{"text":"x","resend":{"at":5000,"state":"pending"}}""").resend)
+        assertEquals(ResendState.Cancelled, notice("""{"resend":{"at":5000,"state":"cancelled"}}""").resend?.state)
+        assertNull("a state this app doesn't know", notice("""{"resend":{"at":5000,"state":"later"}}""").resend)
+        assertNull(notice("""{"text":"x"}""").resend)
+        val model = notice("""{"modelFallback":{"agent":"claude","from":"Fable","to":"Opus","resetsAt":9000}}""").modelFallback
+        assertEquals(ModelFallbackNotice("claude", "Fable", "Opus", 9000), model)
+        assertEquals("Fable reached its weekly limit; Opus carries on", model?.phrase?.let { fill(it.key, it.values) })
+        assertNull(notice("""{"modelFallback":{"agent":"claude","from":"Fable"}}""").modelFallback)
+    }
+
+    @Test fun `a new step suggests the other signed-in logins of the bot's own agent`() {
+        val claude = WireJson.decodeFromString<AgentBackend>("""{"id":"claude","name":"Claude Code","signedIn":true,
+            "loginProfiles":[{"id":"a1","signedIn":true},{"id":"a2","signedIn":false}]}""")
+        assertEquals(listOf(Login("claude"), Login("claude", "a1")), claude.suggestedLogins(Login("claude", "w"), listOf(Login("claude", "w"))))
+        assertEquals(listOf(Login("claude", "a1")), claude.suggestedLogins(Login("claude"), listOf(Login("claude"))))
+        assertEquals("a default login waiting on a sign-in isn't suggested", listOf(Login("claude", "a1")),
+            claude.copy(signedIn = false).suggestedLogins(Login("claude", "w"), listOf(Login("claude", "w"))))
+        assertEquals("another agent's logins aren't", emptyList<Login>(), claude.suggestedLogins(Login("codex"), listOf(Login("codex"))))
     }
 
     @Test fun `bots mix agents when they run more than one, counting a fallback and leaving groups out`() {

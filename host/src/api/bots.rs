@@ -194,12 +194,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "startThread" => {
             let text = str_arg(&b, "text")?.to_owned();
             // One that can't be read is refused: a thread never starts on other approvals than the user chose.
-            let mut setup: work::Setup = match &b["setup"] {
+            let setup: work::Setup = match &b["setup"] {
                 Value::Null => work::Setup::default(),
                 setup => serde_json::from_value(setup.clone()).context("a thread's setup")?,
             };
-            // Only `setThreadModel` picks a fallback step's model, once the thread runs on it.
-            setup.step_models.clear();
             let bot = match b["botId"].as_str() {
                 Some(bot) => bot.to_owned(),
                 None if setup.backend.is_some() => work::plain::owner(hub).await?,
@@ -222,15 +220,21 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // The user switches what one of their threads runs on (`model`: `{id, options}`), as a bot's in its chat, and
         // with `backend` the agent and login (`loginProfile`, none or empty: the agent's default) too.
         "setThreadModel" => {
-            let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
             let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
-            let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
-                backend: backend.to_owned(),
-                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
-            });
+            // `follow`: the bot's own agent heads the thread's chain again.
+            let pick = if b["follow"] == true {
+                work::ThreadPick::Follow
+            } else {
+                let model: work::Model = serde_json::from_value(b["model"].clone()).context("a thread's model")?;
+                let agent = b["backend"].as_str().map(|backend| work::ThreadAgent {
+                    backend: backend.to_owned(),
+                    login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+                });
+                work::ThreadPick::Model(model, agent)
+            };
             let hub = hub.clone();
             let switched =
-                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, model, agent)).await??;
+                tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, &pick)).await??;
             json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str()})
         }
         // The user renames one of their threads (`title`), from its ⋯ menu.
@@ -507,8 +511,35 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.send_cmd(bot, cmd)?;
             json!({})
         }
+        // Back to the agent heading the chain: the bot's chat's own agent, or with `taskId` that task's thread's head.
         "switchBack" => {
-            hub.send_cmd(str_arg(&b, "botId")?, Cmd::SwitchBack)?;
+            match b["taskId"].as_str() {
+                Some(task) => {
+                    let (hub, bot, task) = (hub.clone(), str_arg(&b, "botId")?.to_owned(), task.to_owned());
+                    tokio::task::spawn_blocking(move || work::switch_back(&hub, &bot, &task)).await??;
+                }
+                None => hub.send_cmd(str_arg(&b, "botId")?, Cmd::SwitchBack)?,
+            }
+            json!({})
+        }
+        // What the user picks in a bot chat's message box (`chat::chat_model`): its own agent, login and model.
+        "setChatModel" => {
+            let model: work::Model = serde_json::from_value(b["model"].clone()).context("a model")?;
+            let pick = crate::chat::chat_model::Pick {
+                backend: str_arg(&b, "backend")?.to_owned(),
+                login_profile: b["loginProfile"].as_str().filter(|p| !p.is_empty()).map(str::to_owned),
+                model: model.id,
+                options: model.options,
+            };
+            let (hub, id) = (hub.clone(), str_arg(&b, "botId")?.to_owned());
+            json!({"bot": tokio::task::spawn_blocking(move || crate::chat::chat_model::set(&hub, &id, &pick)).await??})
+        }
+        // A turn waiting for a limit to reset (`resend` on its notice) stays as it is: its messages don't go out again.
+        "cancelResend" => {
+            let (hub, bot) = (hub.clone(), str_arg(&b, "botId")?.to_owned());
+            let task = b["taskId"].as_str().map(str::to_owned);
+            tokio::task::spawn_blocking(move || crate::agent::fallback::resend::cancel(&hub, &bot, task.as_deref()))
+                .await??;
             json!({})
         }
         "newSession" => {

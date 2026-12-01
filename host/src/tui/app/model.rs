@@ -47,6 +47,7 @@ pub enum After {
     },
     Analytics,
     AutoOrder,
+    AutoResend,
     ThreadKeep,
     CredentialsReset,
     History(String),

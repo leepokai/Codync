@@ -332,7 +332,15 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut items: Vec<String> =
                     list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat)).collect();
                 if list.len() < crate::agent::fallback::MAX_FALLBACKS {
-                    items.push("+ add".into());
+                    // The bot's own agent on another login first: it resumes the same session.
+                    let suggested = app.suggested_step(f).filter(|_| active);
+                    items.push(suggested.map_or_else(
+                        || "+ add".to_owned(),
+                        |step| {
+                            let label = super::fallbacks::step_label(app, &step);
+                            format!("+ add {label} · {}", tr("suggested · same session"))
+                        },
+                    ));
                 }
                 let mut x = vx;
                 for (j, item) in items.iter().enumerate() {

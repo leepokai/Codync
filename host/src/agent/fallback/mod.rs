@@ -5,8 +5,10 @@
 //! next agent is told is `carry`. The actor's side is `agent::bot::fallback`. Design: `docs/features/agent-fallback.md`.
 
 pub mod carry;
+pub mod chain;
 pub mod login;
 pub mod reason;
+pub mod resend;
 pub mod rest;
 
 pub use reason::Reason;
@@ -36,11 +38,6 @@ pub fn backend(cfg: &BotConfig, step: usize) -> &str {
     fallback_at(cfg, step).map_or(&cfg.backend, |f| &f.backend)
 }
 
-/// The login profile of step `step`'s fallback; `None` on the bot's own agent and on a fallback's default login.
-pub fn login_profile(cfg: &BotConfig, step: usize) -> Option<&str> {
-    fallback_at(cfg, step).and_then(|f| f.login_profile.as_deref())
-}
-
 /// The bot as step `step` runs it: that step's agent and model, everything else the bot's.
 pub fn effective(cfg: &BotConfig, step: usize) -> BotConfig {
     fallback_at(cfg, step).map_or_else(|| cfg.clone(), |f| on(cfg, f))
@@ -59,23 +56,21 @@ fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
 }
 
 /// The bot as its threads run it: in Advisor mode on its threads' agent (`thread_agent`) and their fallbacks, as a
-/// step on that agent runs, everything else the bot's; otherwise the bot as it is. A picked mode of the chat's agent
-/// becomes Auto on another, as a client's edit makes it, and the chat's Fast mode (a model option) stays with it.
+/// step on that agent runs, everything else the bot's; otherwise the bot as it is. The picked mode carries as it is (an
+/// agent without it runs its stand-in, `Modes::stand_in`), and the chat's Fast mode (a model option) stays with it.
 pub fn threads(cfg: &BotConfig) -> BotConfig {
     let Some(agent) = &cfg.thread_agent else { return cfg.clone() };
     let other = agent.backend != cfg.backend;
-    BotConfig {
-        fast_mode: cfg.fast_mode && !other,
-        mode: mode_on(cfg, &agent.backend),
-        fallbacks: cfg.thread_fallbacks.clone(),
-        ..on(cfg, agent)
-    }
+    BotConfig { fast_mode: cfg.fast_mode && !other, fallbacks: cfg.thread_fallbacks.clone(), ..on(cfg, agent) }
 }
 
-/// Bot `cfg`'s mode on agent `backend`: its own on its agent; on another, whose mode ids are its own, a picked one
-/// becomes Auto (`modes::on_other_agent`), never a freer mode the user didn't pick there.
-pub(crate) fn mode_on(cfg: &BotConfig, backend: &str) -> Option<String> {
-    if backend == cfg.backend { cfg.mode.clone() } else { codync_agent::modes::on_other_agent(cfg.mode.as_deref()) }
+/// Whether the agent heading `cfg`'s chain can answer again: its login and its model aren't resting, so a
+/// conversation on a fallback goes back to it on its next turn (`headBack` on the wire).
+pub fn head_back(store: &Store, cfg: &BotConfig) -> bool {
+    let (login, now) = (login(cfg, 0), crate::store::now_ms());
+    let model = codync_agent::models_chain::family(&cfg.backend, cfg.model.as_deref());
+    rest::get(store, &login, now).is_none()
+        && model.is_none_or(|m| rest::model_resting(store, &login, m, now).is_none())
 }
 
 /// The first step, in order, whose login `passed` doesn't pass over and that isn't resting at `now`.
@@ -126,18 +121,26 @@ pub fn saved_steps<'a>(saved: &'a [Fallback], agents: &[&str]) -> Vec<Option<&'a
     (0..agents.len()).map(|i| saved.iter().filter(|f| f.backend == agents[i]).nth(nth(i))).collect()
 }
 
-/// The agents of `cfg`'s chain that are resting at `now` (`resting` on the bot's wire shape).
+/// The agents of `cfg`'s chain that are resting at `now` (`resting` on the bot's wire shape), and the models resting
+/// on their logins (with `model`: the family, see `rest::record_model`).
 pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     let mut out = Vec::new();
     // Advisor mode's threads' chain as well, so its rows say so too.
     for cfg in chains(cfg) {
         for s in 0..steps(&cfg) {
-            let Some(r) = rest::get(store, &login(&cfg, s), now) else { continue };
+            let on = login(&cfg, s);
             let profile = fallback_at(&cfg, s).map_or(cfg.login_profile.as_ref(), |f| f.login_profile.as_ref());
-            let rests =
-                json!({"agent": backend(&cfg, s), "loginProfile": profile, "until": r.until, "reason": r.reason});
-            if !out.contains(&rests) {
-                out.push(rests);
+            let agent = backend(&cfg, s);
+            let whole = rest::get(store, &on, now).map(|r| (None, r));
+            let models = rest::model_rests(store, &on, now).into_iter().map(|(family, r)| (Some(family), r));
+            for (model, r) in whole.into_iter().chain(models) {
+                let mut rests = json!({"agent": agent, "loginProfile": profile, "until": r.until, "reason": r.reason});
+                if let Some(model) = model {
+                    rests["model"] = model.into();
+                }
+                if !out.contains(&rests) {
+                    out.push(rests);
+                }
             }
         }
     }
@@ -155,8 +158,30 @@ pub fn tell_bots(hub: &Hub, rested: &str) {
     for row in rows.iter().filter(|r| !r.deleted && !r.config.is_group()) {
         if chains(&row.config).any(|cfg| (0..steps(&cfg)).any(|s| login(&cfg, s) == rested)) {
             hub.emit_bot(&row.config.id);
+            // A thread's row, which says how its head rests, is its bot's.
+            if let Some(owner) = &row.config.thread_of {
+                hub.emit_bot(owner);
+            }
         }
     }
+}
+
+/// Every minute, the bots whose agents' rests ended meanwhile show it: the apps mark a conversation on a fallback
+/// whose head is back (`headBack`), and nothing moves until its next turn.
+pub fn watch_rests(hub: &std::sync::Arc<Hub>) {
+    let hub = std::sync::Arc::clone(hub);
+    tokio::spawn(async move {
+        let mut last = crate::store::now_ms();
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            let now = crate::store::now_ms();
+            for login in rest::ended_between(&hub.store, last, now) {
+                tell_bots(&hub, &login);
+            }
+            last = now;
+        }
+    });
 }
 
 /// `login`'s rest is over (it answered, the user asked for it again, it's signed in): bots that use it show it.
@@ -179,7 +204,9 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
 /// (the bot's own included): an agent appears again only on another of its login profiles. Falling back between one
 /// agent's models is that agent's own setting.
 pub fn check(cfg: &BotConfig) -> Result<()> {
-    if cfg.fallbacks.len() > MAX_FALLBACKS {
+    // A thread's head may be a login its bot's chain doesn't have: every step of that chain is behind it (`chain`).
+    let max = MAX_FALLBACKS + usize::from(cfg.thread_of.is_some());
+    if cfg.fallbacks.len() > max {
         bail!("a bot has at most {MAX_FALLBACKS} fallbacks");
     }
     let mut seen = HashSet::from([login::of(cfg)]);
@@ -275,8 +302,8 @@ mod tests {
         let on = threads(&advisor);
         assert_eq!(
             (on.backend.as_str(), on.model.as_deref(), on.mode.as_deref(), on.fast_mode),
-            ("codex", Some("gpt-5"), Some(codync_agent::modes::AUTO), false),
-            "another agent: its own model, Auto for the chat's picked mode, no fast mode"
+            ("codex", Some("gpt-5"), Some("acceptEdits"), false),
+            "another agent: its own model, the chat's picked mode (its stand-in there), no fast mode"
         );
         assert_eq!(on.fallbacks, [step("gemini", "pro")], "the threads' fallbacks, not the chat's");
         let lighter = BotConfig { thread_agent: Some(step("claude", "haiku")), ..base };

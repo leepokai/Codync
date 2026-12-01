@@ -20,13 +20,16 @@ internal class ThreadMenuActions(
     val rename: (() -> Unit)? = null,
     val openLink: (String) -> Unit,
     val run: (WorkAction) -> Unit,
+    /** Back to the login its thread fell back from, while it runs on a fallback: its title names that login, in English
+     *  ("Switch back to Claude Code"), which the menu translates. */
+    val switchBack: StatusAction? = null,
     val copy: (String) -> Unit,
 )
 
 /**
  * What can be done to a thread, in its row's touch-and-hold menu and its page's ⋯ (iOS `ThreadMenu`, the desktop's
  * `threadMenuItems` as far as the phone goes): where it goes (its thread, its pull request in the browser, its bot's chat
- * and details) and renaming it, what its bot's box does with it, what can be copied, and Drop last.
+ * and details) and renaming it, Switch back on a fallback, what its bot's box does with it, what can be copied, and Drop last.
  */
 internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): List<MenuItem> {
     val go = listOfNotNull(
@@ -36,6 +39,7 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
         // The box of threads without a bot has no chat of its own.
         on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
         on.details?.takeIf { !bot.plain }?.let { MenuItem("Details", icon = "sidebar.right", action = it) },
+        on.switchBack?.takeIf { task.fallback != null }?.let { MenuItem(it.title, icon = "arrow.counterclockwise", enabled = on.enabled, action = it.run) },
     )
     val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)
     val inBox = actions.filter { it != WorkAction.Drop }.mapIndexed { index, action ->

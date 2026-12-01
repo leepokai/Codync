@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod auto_resend;
 mod bot_thread_status;
 mod bots;
 mod dot;
@@ -263,6 +264,8 @@ impl Hub {
             }
         }
         crate::chat::work::restore(self);
+        crate::agent::fallback::resend::arm_all(self);
+        crate::agent::fallback::watch_rests(self);
         crate::chat::team::restart::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);

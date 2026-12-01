@@ -70,7 +70,28 @@ class WorkTest {
         assertEquals(WorkWait(WaitKind.Usage), wait("""{"kind":"usage","ahead":null}"""))
         // The agent near its limit, by name; an older host's names none.
         assertEquals(WorkWait(WaitKind.Usage, agent = "Claude Code"), wait("""{"kind":"usage","agent":"Claude Code"}"""))
+        // Every agent of its chain rests: it goes on when the first resets.
+        assertEquals(WorkWait(WaitKind.LimitReset, at = 9000), wait("""{"kind":"limitReset","at":9000}"""))
         for (malformed in listOf("\"next\"", """{"kind":"soon"}""", "{}", "7", """{"kind":"behind","ahead":"two"}""")) assertNull(malformed, wait(malformed))
+    }
+
+    @Test fun `a thread says the fallback it runs on and whether it runs on a pick of its own`() {
+        val row = work("""[{"id":"w1","status":"working","runsOn":"codex","loginProfile":"c1","pinned":true,
+            "fallback":{"step":1,"agent":"codex","loginProfile":"c1","model":"gpt-5.5","head":{"agent":"claude","loginProfile":null},
+            "headRest":{"until":9000,"reason":"usageLimit"},"headBack":false}}]""").single()
+        assertTrue(row.pinned)
+        val fallback = row.fallback!!
+        assertEquals(Login("codex", "c1"), fallback.login)
+        assertEquals(Login("claude"), fallback.head.login)
+        assertEquals(HeadRest(9000, "usageLimit"), fallback.rest)
+        assertFalse(fallback.headBack)
+        val back = work("""[{"id":"w1","status":"working","fallback":{"step":2,"agent":"gemini","head":{"agent":"claude"},"headRest":null,"headBack":true}}]""")
+            .single().fallback
+        assertTrue(back!!.headBack); assertNull(back.rest)
+        // An older host's row, or a fallback this app can't read: on its own agent, no pick of its own; the row stays.
+        val old = work("""[{"id":"w1","status":"working"},{"id":"w2","status":"working","fallback":"codex","pinned":null}]""")
+        assertEquals(listOf(null, null), old.map { it.fallback })
+        assertEquals(listOf(false, false), old.map { it.pinned })
     }
 
     @Test fun `the ceiling stays within one to six, and one this app can't read is none`() {
@@ -146,7 +167,7 @@ class WorkTest {
         assertFalse(canCutIn(two, null))
         assertTrue(canCutIn(two + task("e", WorkStatus.Working), null))
         // A freed place wouldn't start one that follows unfinished work or waits for usage.
-        for (kind in listOf(WaitKind.After, WaitKind.Usage)) {
+        for (kind in listOf(WaitKind.After, WaitKind.Usage, WaitKind.LimitReset)) {
             val held = task("c", WorkStatus.Waiting).copy(wait = WorkWait(kind))
             assertFalse(canCutIn(listOf(task("a", WorkStatus.Working), held), 1))
         }

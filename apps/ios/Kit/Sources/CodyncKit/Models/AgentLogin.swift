@@ -32,6 +32,23 @@ public extension AgentRest {
     var login: AgentLogin { AgentLogin(backend: agent, loginProfile: loginProfile) }
 }
 
+public extension [AgentRest] {
+    /// `login`'s rest while it lasts: one whose time has passed is over, whatever the host last said. A model resting
+    /// on it alone (`AgentRest.model`) doesn't rest the login.
+    func rest(of login: AgentLogin, now: Date = .now) -> AgentRest? {
+        first { $0.login == login && $0.model == nil && Date(milliseconds: $0.until) > now }
+    }
+
+    /// The rest of `model`'s family on `login` while it lasts ("opus" for `claude-opus-4-5`); nil when that model runs.
+    func rest(of login: AgentLogin, model: String?, now: Date = .now) -> AgentRest? {
+        guard let model = model?.lowercased() else { return nil }
+        return first { rest in
+            guard let family = rest.model?.lowercased(), !family.isEmpty else { return false }
+            return rest.login == login && model.contains(family) && Date(milliseconds: rest.until) > now
+        }
+    }
+}
+
 /// A sentence before it's translated: the phrase, and the names to put in once it's read in the app's language.
 public struct FallbackPhrase: Sendable, Hashable {
     public let key: String
@@ -50,10 +67,8 @@ public extension Bot {
     /// The step the bot runs on right now, as a login; nil on its own agent.
     var stepLogin: AgentLogin? { agentStep.map { AgentLogin(backend: $0.agent, loginProfile: $0.loginProfile) } }
 
-    /// `login`'s rest while it lasts: one whose time has passed is over, whatever the host last said.
-    func rest(of login: AgentLogin, now: Date = .now) -> AgentRest? {
-        resting.first { $0.login == login && Date(milliseconds: $0.until) > now }
-    }
+    /// `login`'s rest while it lasts (`[AgentRest].rest(of:)`).
+    func rest(of login: AgentLogin, now: Date = .now) -> AgentRest? { resting.rest(of: login, now: now) }
 
     /// The Agent card's first line while the bot runs on a fallback, as a phrase and its names; nil on its own agent.
     /// `name` says what to call a login ("Claude Code (Work)" on a login profile); `own` asks for the computer's own
@@ -83,6 +98,13 @@ public extension Backend {
     func freeLogins(taken: [AgentLogin]) -> [String?] {
         let all: [String?] = [nil] + (loginProfiles ?? []).filter(\.signedIn).map(\.id)
         return all.filter { !taken.contains(AgentLogin(backend: id, loginProfile: $0)) }
+    }
+
+    /// The fallbacks the editor's + suggests first when this is the chain's own agent: its other signed-in logins the
+    /// chain doesn't have (`taken`). Another login of the same agent picks up the same session, so nothing is lost.
+    func suggestedLogins(taken: [AgentLogin]) -> [String?] {
+        guard available else { return [] }
+        return freeLogins(taken: taken).filter { $0 != nil || signedIn != false }
     }
 
     /// The logins a chat's box can switch to (the desktop's `readySeats`): a default login still waiting on a sign-in is

@@ -84,6 +84,32 @@ struct AgentSwitchRow: View {
     }
 }
 
+/// Every agent of the chain was out of usage: the message goes out again when a limit resets, with Cancel until then.
+struct ResendRow: View {
+    let entry: Entry
+    let resend: Resend
+    let line: String
+    @Environment(BotStore.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label(line, systemImage: "clock.arrow.circlepath")
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+            Spacer(minLength: 8)
+            if resend.state == .pending {
+                Button(L10n.tr("Cancel")) { model.cancelResend(entry.botId) }
+                    .buttonStyle(.secondary)
+                    .disabled(model.isOffline)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: resend.state)
+        .accessibilityIdentifier("resend-notice")
+    }
+}
+
 /// The user moved the bot to another login: a divider saying its next message carries the conversation, and once it
 /// went, one that unfolds to what was carried.
 struct UserSwitchRow: View {

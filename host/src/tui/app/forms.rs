@@ -164,7 +164,7 @@ impl App {
             }
             // The bot's own agent again, while it runs on a fallback.
             KeyCode::Char('b') if field == Field::Agent && self.on_fallback(&f.bot_id) => {
-                self.call("switchBack", json!({"botId": f.bot_id}), After::Nothing);
+                self.switch_back(&f.bot_id, None);
             }
             KeyCode::Char('i') if field == Field::Skills => {
                 let id = f.skills.get(f.sub).map(|t| t.id.clone());
@@ -227,8 +227,6 @@ impl App {
                             f.login_profile = None;
                             let own = f.backend.clone();
                             f.fallbacks.retain(|x| x.backend != own || x.login_profile.is_some());
-                            // Nor its mode ids: a picked mode becomes the new agent's Auto mode (or, without one, asking).
-                            f.mode = codync_agent::modes::on_other_agent(f.mode.as_deref());
                             self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }
@@ -334,7 +332,7 @@ impl App {
 
     /// Whether bot `id` runs on a fallback now.
     pub(in crate::tui) fn on_fallback(&self, id: &str) -> bool {
-        self.bots.get(id).is_some_and(|b| b.agent_step.is_some())
+        self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
     /// Agents a bot can switch to: runnable ones on this computer first.

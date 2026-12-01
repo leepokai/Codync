@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::super::app::{App, Bot};
+use super::super::app::{App, Bot, WorkTask};
 use super::time::now_ms;
 use super::usage::when_future;
 use crate::agent::fallback::Reason;
@@ -55,17 +55,76 @@ pub(in crate::tui) fn rest_phrase(reason: Reason) -> &'static str {
 pub(in crate::tui) fn using_line(app: &App, bot: &Bot) -> Option<String> {
     let step = bot.agent_step.as_deref()?;
     let same = step == bot.backend;
-    let name = |agent: &str, login_profile: Option<&str>| {
-        let on = login_profile
-            .map(|id| app.login_profile_name(agent, id))
-            .or_else(|| same.then(|| app.default_login_profile_name(agent)));
-        on.map_or_else(|| app.agent_name(agent), |on| format!("{} ({on})", app.agent_name(agent)))
-    };
-    let (own, using) =
-        (name(&bot.backend, bot.login_profile.as_deref()), name(step, bot.step_login_profile.as_deref()));
+    let own = login_name(app, &bot.backend, bot.login_profile.as_deref(), same);
+    let using = login_name(app, step, bot.step_login_profile.as_deref(), same);
     let rest = bot.rests(&bot.backend, bot.login_profile.as_deref(), now_ms());
     let time = rest.map(|r| when_future(r.until)).unwrap_or_default();
     Some(fill(&tr(&using_phrase(rest.map(|r| r.reason))), &[("to", &using), ("own", &own), ("time", &time)]))
+}
+
+/// A login on a fallback's title: its agent, by its login profile when it runs on one, and by the default one when
+/// the other login of the title is the same agent ("Claude Code (Work)", "Claude Code (Default login profile)").
+fn login_name(app: &App, agent: &str, login_profile: Option<&str>, same: bool) -> String {
+    let on = login_profile
+        .map(|id| app.login_profile_name(agent, id))
+        .or_else(|| same.then(|| app.default_login_profile_name(agent)));
+    on.map_or_else(|| app.agent_name(agent), |on| format!("{} ({on})", app.agent_name(agent)))
+}
+
+/// A chat or a thread on a fallback: the login it runs `on`, the `head` it fell back from, how long that rests and why
+/// (`None`: it doesn't, or the host didn't say), and whether the head is back (`back`).
+pub(in crate::tui) struct OnStep<'a> {
+    pub on: (&'a str, Option<&'a str>),
+    pub head: (&'a str, Option<&'a str>),
+    pub rest: Option<(i64, Reason)>,
+    pub back: bool,
+}
+
+/// The chat's or a thread's title while it runs on a fallback, in the interface language, worded like the other apps'
+/// message box: "↪ Using Codex: Claude Code reached its usage limit, resets 15:00", "↪ Using Codex while Claude Code is
+/// signed out", "↪ Codex" (no rest known); once the head rests no more, "Claude Code has recovered; your next message
+/// goes back to it".
+pub(in crate::tui) fn step_title(app: &App, step: &OnStep<'_>) -> String {
+    let same = step.on.0 == step.head.0;
+    let own = login_name(app, step.head.0, step.head.1, same);
+    if step.back {
+        return fill(&tr("{own} has recovered; your next message goes back to it"), &[("own", &own)]);
+    }
+    let to = login_name(app, step.on.0, step.on.1, same);
+    let note = match step.rest {
+        Some((until, Reason::UsageLimit)) => fill(
+            &tr("Using {to}: {own} reached its usage limit, resets {time}"),
+            &[("to", &to), ("own", &own), ("time", &when_future(until))],
+        ),
+        Some((_, reason)) => fill(&tr(&using_phrase(Some(reason))), &[("to", &to), ("own", &own)]),
+        None => to,
+    };
+    format!("↪ {note}")
+}
+
+/// Bot `bot`'s chat title while it runs on a fallback ([`step_title`]); none on its own agent.
+pub(in crate::tui) fn chat_step_title(app: &App, bot: &Bot) -> Option<String> {
+    let step = bot.agent_step.as_deref()?;
+    let rest = bot.rests(&bot.backend, bot.login_profile.as_deref(), now_ms()).map(|r| (r.until, r.reason));
+    let on = OnStep {
+        on: (step, bot.step_login_profile.as_deref()),
+        head: (&bot.backend, bot.login_profile.as_deref()),
+        rest,
+        back: bot.head_back,
+    };
+    Some(step_title(app, &on))
+}
+
+/// A thread's page title while its thread runs on a fallback ([`step_title`]); none on its own.
+pub(in crate::tui) fn thread_step_title(app: &App, task: &WorkTask) -> Option<String> {
+    let f = task.fallback.as_ref()?;
+    let on = OnStep {
+        on: (&f.agent, f.login_profile.as_deref()),
+        head: (&f.head_agent, f.head_login_profile.as_deref()),
+        rest: f.head_rest.filter(|(until, _)| *until > now_ms()),
+        back: f.head_back,
+    };
+    Some(step_title(app, &on))
 }
 
 /// The Settings page line's phrase before it's translated, for why the bot's own login rests (none: it can't answer);
@@ -99,6 +158,53 @@ mod tests {
             Some("Using Claude Code (Work) while Claude Code (Default login profile) can't answer")
         );
         assert_eq!(line(json!({"agent": "codex"})).as_deref(), Some("Using Codex while Claude Code can't answer"));
+    }
+
+    #[tokio::test]
+    async fn the_chat_and_a_thread_title_say_what_they_run_on_and_when_the_head_is_back() {
+        let mut app = test_app();
+        app.backends = vec![json!({"id": "claude", "name": "Claude Code"}), json!({"id": "codex", "name": "Codex"})];
+        let soon = now_ms() + 3_600_000;
+        let chat = |step: serde_json::Value, resting: serde_json::Value| {
+            let bot = json!({"id": "b", "name": "B", "backend": "claude", "agentStep": step, "resting": resting});
+            chat_step_title(&app, &Bot::parse(&bot).expect("a bot"))
+        };
+        let limit = json!([{"agent": "claude", "until": soon, "reason": "usageLimit"}]);
+        let title = chat(json!({"agent": "codex"}), limit).expect("on a fallback");
+        assert_eq!(title, format!("↪ Using Codex: Claude Code reached its usage limit, resets {}", when_future(soon)));
+        let signed_out = json!([{"agent": "claude", "until": soon, "reason": "signedOut"}]);
+        assert_eq!(
+            chat(json!({"agent": "codex"}), signed_out).as_deref(),
+            Some("↪ Using Codex while Claude Code is signed out")
+        );
+        let model_only = json!([{"agent": "claude", "until": soon, "reason": "usageLimit", "model": "fable"}]);
+        assert_eq!(
+            chat(json!({"agent": "codex"}), model_only).as_deref(),
+            Some("↪ Codex"),
+            "one model's rest isn't the login's"
+        );
+        assert_eq!(
+            chat(json!({"agent": "codex", "headBack": true}), json!([])).as_deref(),
+            Some("Claude Code has recovered; your next message goes back to it")
+        );
+        let bot = Bot::parse(&json!({"id": "b", "name": "B", "backend": "claude"})).expect("a bot");
+        assert!(chat_step_title(&app, &bot).is_none(), "on its own agent");
+
+        let task = |fallback: serde_json::Value| {
+            WorkTask::parse(&json!({"id": "t", "status": "working", "fallback": fallback})).expect("a task")
+        };
+        let on = task(json!({"step": 1, "agent": "codex", "head": {"agent": "claude"},
+            "headRest": {"until": soon, "reason": "usageLimit"}, "headBack": false}));
+        assert_eq!(
+            thread_step_title(&app, &on),
+            Some(format!("↪ Using Codex: Claude Code reached its usage limit, resets {}", when_future(soon)))
+        );
+        let back = task(json!({"step": 1, "agent": "codex", "head": {"agent": "claude"}, "headBack": true}));
+        assert_eq!(
+            thread_step_title(&app, &back).as_deref(),
+            Some("Claude Code has recovered; your next message goes back to it")
+        );
+        assert!(thread_step_title(&app, &task(serde_json::Value::Null)).is_none());
     }
 
     #[tokio::test]

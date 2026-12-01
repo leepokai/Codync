@@ -81,7 +81,6 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
         approval: Some(work::Approval { permission: approval.permission(), mode }),
         workflow: None,
         place,
-        step_models: std::collections::BTreeMap::new(),
     };
     Ok((approval, setup))
 }

@@ -147,10 +147,6 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
-    /// The models picked for fallback steps its thread ran on (`setThreadModel` on a fallback), by the step's login
-    /// (`fallback::login`): kept over the bot's chain, which its thread takes again on each change (`bot_changed`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub step_models: BTreeMap<String, Model>,
 }
 
 /// A model with its own settings (`BotConfig::model`, `model_options`): they go together, as in a bot's setup.
@@ -191,22 +187,25 @@ impl Setup {
         *self == Self::default()
     }
 
-    /// `cfg` with what this changes.
+    /// `cfg` with what this changes. An agent or login of its own heads the thread's chain, with `cfg`'s chain behind
+    /// it (`fallback::chain`).
     pub fn over(&self, cfg: &BotConfig) -> BotConfig {
+        let chain = cfg;
         let mut cfg = cfg.clone();
-        // Another agent runs on its own login, without the bot's fallbacks, command or Fast mode.
+        // Another agent runs on its own login and model, without the bot's command or Fast mode.
         if let Some(backend) = self.backend.as_ref().filter(|b| **b != cfg.backend) {
-            cfg.mode = crate::agent::fallback::mode_on(&cfg, backend);
             backend.clone_into(&mut cfg.backend);
             cfg.login_profile = None;
             cfg.command = None;
             cfg.fast_mode = false;
-            cfg.fallbacks.clear();
+            cfg.model = None;
+            cfg.model_options.clear();
         }
-        // A login the bot's chain falls back to is the thread's own now: that step goes.
         if let Some(profile) = &self.login_profile {
             cfg.login_profile = Some(profile.clone()).filter(|p| !p.is_empty());
-            crate::agent::fallback::tidy(&mut cfg);
+        }
+        if self.pinned() {
+            crate::agent::fallback::chain::follow(&mut cfg, chain);
         }
         if let Some(cwd) = &self.cwd {
             cfg.cwd.clone_from(cwd);
@@ -225,15 +224,15 @@ impl Setup {
         cfg
     }
 
-    /// Puts the models picked for its thread's fallback steps (`step_models`) on `thread`'s chain.
-    pub fn keep_step_models(&self, thread: &mut BotConfig) {
-        for step in 1..=thread.fallbacks.len() {
-            if let Some(model) = self.step_models.get(&crate::agent::fallback::login(thread, step)) {
-                let on = &mut thread.fallbacks[step - 1];
-                on.model.clone_from(&model.id);
-                on.model_options.clone_from(&model.options);
-            }
-        }
+    /// Whether its thread runs on an agent, login or model of its own (picked when it started, or in it since), which
+    /// heads its chain rather than its bot's own: "Follow the bot" (`follow`) clears it.
+    pub fn pinned(&self) -> bool {
+        self.backend.is_some() || self.login_profile.is_some() || self.model.is_some()
+    }
+
+    /// The thread follows its bot again: its bot's agent, login and model head its chain.
+    pub fn unpin(&mut self) {
+        (self.backend, self.login_profile, self.model) = (None, None, None);
     }
 }
 
@@ -243,10 +242,7 @@ impl Setup {
 /// (`work::bot_changed`).
 pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
     let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
-    own.unwrap_or_else(|| Approval {
-        permission: cfg.permission,
-        mode: crate::agent::fallback::mode_on(cfg, &thread.backend),
-    })
+    own.unwrap_or_else(|| Approval { permission: cfg.permission, mode: cfg.mode.clone() })
 }
 
 /// One piece of work in a bot's box.
@@ -466,6 +462,11 @@ pub(super) fn bots(store: &Store) -> Vec<String> {
     store.kv_prefix(PREFIX).iter().filter_map(|key| key.strip_prefix(PREFIX)).map(str::to_owned).collect()
 }
 
+/// The thread bot of `bot`'s task `task`, once it has one.
+pub fn thread_of_task(store: &Store, bot: &str, task: &str) -> Option<String> {
+    load(store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread)
+}
+
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
 }
@@ -662,6 +663,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         .into_iter()
         .map(|Shown { task, status, activity, wait, background, dot }| {
             let task_id = task.id.clone();
+            let task_thread = task.thread.clone();
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
@@ -673,7 +675,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 // A task waiting for its thread already knows the agent and model that thread will start on.
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan }
+                Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None }
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
@@ -685,6 +687,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 row["dot"] = json!(dot);
             }
             on.put(&mut row);
+            // Every agent of its chain rests: it waits to go out again when the first recovers.
+            if let Some(at) =
+                task_thread.as_deref().and_then(|t| crate::agent::fallback::resend::pending(&hub.store, t))
+            {
+                row["wait"] = json!({"kind": "limitReset", "at": at});
+            }
             if !background.is_empty() {
                 row["background"] = json!(background);
             }
@@ -715,6 +723,8 @@ pub(super) struct Runs<'a> {
     pub on: Cow<'a, BotConfig>,
     /// The login and model whose plan its header ring reads ([`super::plan_ring`]).
     pub plan: super::plan_ring::Key,
+    /// While it runs on a fallback step: that step and the head it fell back from (`fallback` on its row).
+    pub fallback: Option<Value>,
 }
 
 impl Runs<'_> {
@@ -725,6 +735,9 @@ impl Runs<'_> {
         if let Some(profile) = &self.on.login_profile {
             row["loginProfile"] = profile.clone().into();
         }
+        if let Some(fallback) = &self.fallback {
+            row["fallback"] = fallback.clone();
+        }
     }
 }
 
@@ -733,7 +746,23 @@ pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
     let on =
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
-    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on }
+    let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
+    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback }
+}
+
+/// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
+/// that rests, and whether it is back (`headBack`: its next turn goes back to it).
+fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -> Value {
+    let head_rest = crate::agent::fallback::rest::get(store, &crate::agent::fallback::login(thread, 0), now_ms());
+    json!({
+        "step": step,
+        "agent": on.backend,
+        "loginProfile": on.login_profile,
+        "model": on.model,
+        "head": {"agent": thread.backend, "loginProfile": thread.login_profile},
+        "headRest": head_rest.map(|r| json!({"until": r.until, "reason": r.reason})),
+        "headBack": head_rest.is_none(),
+    })
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent
@@ -783,6 +812,10 @@ pub(super) fn row(
     }
     if let Some(pull) = &task.pull {
         row["pr"] = json!(pull);
+    }
+    // It runs on an agent, login or model the user picked for it, which heads its chain: "Follow the bot" clears it.
+    if task.setup.pinned() {
+        row["pinned"] = true.into();
     }
     // The agent a thread the user started runs on, where it isn't its bot's (always without a bot).
     if let Some(agent) = &task.setup.backend {
@@ -1010,7 +1043,8 @@ mod tests {
         let on =
             |login: &str| Setup { login_profile: Some(login.to_owned()), ..Setup::default() }.over(&bot).login_profile;
         assert_eq!((on("work"), on("")), (Some("work".to_owned()), None), "a login profile, or the default login");
-        // The login it picks leaves the bot's chain; another agent leaves the bot's Fast mode too.
+        // The login it picks heads the chain, the bot's own login behind it in that step's place; another agent leaves
+        // the bot's Fast mode, model and command too, with the bot's whole chain behind it.
         let chained = BotConfig {
             fast_mode: true,
             fallbacks: vec![
@@ -1019,9 +1053,13 @@ mod tests {
             ..bot.clone()
         };
         let work = Setup { login_profile: Some("work".into()), ..Setup::default() }.over(&chained);
-        assert!(work.fallbacks.is_empty() && work.fast_mode, "{work:?}");
+        let behind =
+            |cfg: &BotConfig| cfg.fallbacks.iter().map(crate::agent::fallback::chain::login_of).collect::<Vec<_>>();
+        assert!(work.fast_mode, "{work:?}");
+        assert_eq!(behind(&work), ["claude"]);
         let codex = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&chained);
-        assert!(!codex.fast_mode && codex.fallbacks.is_empty());
+        assert!(!codex.fast_mode && codex.model.is_none());
+        assert_eq!(behind(&codex), ["claude", "claude#profile-work"]);
         assert_eq!(serde_json::to_value(Setup::default().over(&bot)).ok(), serde_json::to_value(&bot).ok());
     }
 
@@ -1048,11 +1086,11 @@ mod tests {
         let bypass = Approval { permission: Permission::Ask, mode: Some("bypassPermissions".into()) };
         assert_eq!(of("t1", "claude"), bypass, "a thread of the bot's own work");
         assert_eq!(of("t2", "claude"), Approval { permission: Permission::Auto, mode: Some("plan".into()) });
-        // Another agent's mode ids are its own: Bypass Permissions there is its Auto, never its freest mode.
-        assert_eq!(of("t3", "codex").mode.as_deref(), Some("auto"));
+        // The mode carries as is: Codex runs Bypass Permissions as its stand-in, Full access.
+        assert_eq!(of("t3", "codex").mode.as_deref(), Some("bypassPermissions"));
         assert_eq!(of("gone", "claude"), bypass, "a thread whose task left the box");
         let started = Setup { backend: Some("codex".into()), ..Setup::default() }.over(&bot);
-        assert_eq!(started.mode.as_deref(), Some("auto"), "it starts the way it goes on");
+        assert_eq!(started.mode.as_deref(), Some("bypassPermissions"), "it starts the way it goes on");
     }
 
     #[test]

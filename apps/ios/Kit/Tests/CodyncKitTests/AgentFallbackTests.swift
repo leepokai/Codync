@@ -295,25 +295,82 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(draft.fallbacks?.map(\.login) == [AgentLogin(backend: "codex", loginProfile: "a1"), AgentLogin(backend: "gemini")])
 }
 
-@Test func aChatOnAFallbackRunsThatStep() throws {
-    let own = try bot(#"{"id":"b","backend":"claude","fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}]}"#)
-    #expect(own.chatRun == .own)
+@Test func aChatOnAFallbackRunsThatStepAndKnowsWhenItsOwnRecovered() throws {
+    let own = try bot(#"{"id":"b","backend":"claude","model":"opus","modelOptions":{"effort":"high"}}"#)
+    #expect(own.chatPick == ThreadPick(login: AgentLogin(backend: "claude"), model: ThreadSetup.Model(id: "opus", options: ["effort": "high"])))
+    #expect(own.fallbackRun == nil)
     let onStep = try bot("""
-    {"id":"b","backend":"claude","fallbacks":[{"backend":"antigravity","model":"gemini-4-neon"}],
-     "agentStep":{"step":1,"agent":"antigravity","model":"gemini-4-neon","since":1,"reason":"usageLimit"}}
+    {"id":"b","backend":"claude","model":"opus","fallbacks":[{"backend":"codex","loginProfile":"w","model":"gpt-5.5"}],
+     "agentStep":{"step":1,"agent":"codex","loginProfile":"w","model":"gpt-5.5","modelOptions":{"effort":"low"},"since":1,"reason":"usageLimit","headBack":true}}
     """)
-    #expect(onStep.chatRun == .step(at: 0, login: AgentLogin(backend: "antigravity")))
-    #expect(onStep.runningAgent == "antigravity")
-    // A step the chain no longer has still runs until the bot moves off it.
-    let gone = try bot(#"{"id":"b","backend":"claude","fallbacks":[],"agentStep":{"step":1,"agent":"antigravity","model":"m","since":1}}"#)
-    #expect(gone.chatRun == .gone(login: AgentLogin(backend: "antigravity"), model: "m"))
+    // The message box shows (and picks from) what actually runs.
+    #expect(onStep.chatPick == ThreadPick(login: AgentLogin(backend: "codex", loginProfile: "w"),
+                                          model: ThreadSetup.Model(id: "gpt-5.5", options: ["effort": "low"])))
+    #expect(onStep.runningAgent == "codex")
+    #expect(onStep.fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"), headBack: true))
+    // An older host's step: no settings, never recovered.
+    let older = try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1}}"#)
+    #expect(older.agentStep?.modelOptions == [:] && older.agentStep?.headBack == false)
 }
 
-@Test func aLoginPickedOnAFallbackGoesBackToIt() {
-    let run = ChatRun.step(at: 0, login: AgentLogin(backend: "codex"))
-    let own = AgentLogin(backend: "claude")
-    #expect(run.seatPick(AgentLogin(backend: "codex"), own: own) == .stay)
-    // The bot's own login has nothing to save: it switches back right away.
-    #expect(run.seatPick(own, own: own) == .switchBack)
-    #expect(run.seatPick(AgentLogin(backend: "claude", loginProfile: "p1"), own: own) == .saveThenSwitchBack)
+@Test func theStatusRowSaysWhyAndWhenTheHeadComesBack() {
+    let soon = Date.now.addingTimeInterval(3600)
+    let ms = Int64(soon.timeIntervalSince1970 * 1000)
+    let name = { (login: AgentLogin, _: Bool) in login.backend }
+    let english = { (phrase: FallbackPhrase) in L10n.fill(phrase.key, phrase.values) }
+    let on = AgentLogin(backend: "codex"), head = AgentLogin(backend: "claude")
+    let limit = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "usageLimit"))
+    #expect(english(limit.status(name: name)) == "Using codex: claude reached its usage limit, resets \(RelativeTime.clock(soon))")
+    let signedOut = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "signedOut"))
+    #expect(english(signedOut.status(name: name)) == "Using codex while claude is signed out")
+    // Recovered: the host says so, or the rest it named is over.
+    let back = FallbackRun(on: on, head: head, headBack: true)
+    #expect(english(back.status(name: name)) == "claude has recovered; your next message goes back to it")
+    let over = FallbackRun(on: on, head: head, headRest: HeadRest(until: 1, reason: "usageLimit"))
+    #expect(over.status(name: name) == back.status(name: name))
+    #expect(english(FallbackRun(on: on, head: head).status(name: name)) == "Using codex while claude can't answer")
+}
+
+@Test func aModelRestingOnItsOwnLeavesTheLoginRunning() throws {
+    let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    let b = try bot("""
+    {"id":"b","backend":"claude","resting":[{"agent":"claude","until":\(soon),"reason":"usageLimit","model":"opus"}]}
+    """)
+    let claude = AgentLogin(backend: "claude")
+    #expect(b.rest(of: claude) == nil)
+    #expect(b.resting.rest(of: claude, model: "claude-opus-4-5")?.model == "opus")
+    #expect(b.resting.rest(of: claude, model: "claude-sonnet-4-5") == nil)
+    #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: "claude-opus-4-5") == nil)
+    #expect(b.resting.rest(of: claude, model: nil) == nil)
+}
+
+@Test func resendAndModelFallbackNoticesDecodeLeniently() throws {
+    func entry(_ data: String) throws -> Entry {
+        try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","turn":1,"createdAt":0,"updatedAt":0,"data":\#(data)}"#.utf8))
+    }
+    let at = Date.now.addingTimeInterval(3600)
+    let ms = Int64(at.timeIntervalSince1970 * 1000)
+    let pending = try entry(#"{"text":"x","resend":{"at":\#(ms),"state":"pending"}}"#)
+    #expect(pending.data.resend == Resend(at: ms, state: .pending))
+    #expect(pending.data.resend?.line { $0 } == "Will resend at \(RelativeTime.clock(at))")
+    #expect(try entry(#"{"resend":{"at":\#(ms),"state":"cancelled"}}"#).data.resend?.line { $0 } == "Resend cancelled")
+    // A state a newer host adds still reads, without Cancel; one with no time shows as a plain notice.
+    #expect(try entry(#"{"resend":{"at":\#(ms),"state":"later"}}"#).data.resend?.state == nil)
+    #expect(try entry(#"{"resend":{"state":"pending"}}"#).data.resend?.line() == nil)
+    #expect(try entry(#"{"resend":7}"#).data.resend?.at == nil)
+    let model = try entry(#"{"modelFallback":{"agent":"claude","from":"Fable","to":"Opus","resetsAt":1}}"#)
+    #expect(model.data.modelFallback?.line { $0 } == "Fable reached its weekly limit; Opus carries on")
+    #expect(try entry(#"{"modelFallback":{"from":"Fable"}}"#).data.modelFallback?.line() == nil)
+}
+
+@Test func theOwnAgentsOtherSignedInLoginsAreSuggestedFirst() throws {
+    let agent = try JSONDecoder().decode(Backend.self, from: Data("""
+    {"id":"claude","name":"Claude Code","available":true,"command":"claude","installHint":"","signedIn":true,
+     "loginProfiles":[{"id":"w","name":"Work","signedIn":true},{"id":"x","name":"Old","signedIn":false}]}
+    """.utf8))
+    #expect(agent.suggestedLogins(taken: [AgentLogin(backend: "claude")]) == ["w"])
+    #expect(agent.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]) == [nil])
+    var signedOut = agent
+    signedOut.signedIn = false
+    #expect(signedOut.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]).isEmpty)
 }

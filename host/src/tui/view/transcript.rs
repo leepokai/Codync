@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Outcome, Status, group};
+use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::u;
 use super::chat::with_bg;
@@ -12,6 +13,7 @@ use super::permission::{background_line, chosen_line, decided_line, decision_car
 use super::roster::plain;
 use super::style::{FACE, bot_color, face_style, person, spin, theme};
 use super::time::clock;
+use super::usage::when_future;
 
 #[derive(Default)]
 pub(super) struct Built {
@@ -322,6 +324,12 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             } else if e.call().is_some() {
                 // A voice call's line: its title and length; `o` shows the conversation.
                 format!("{} · o shows the call", e.notice_text())
+            } else if let Some(line) = model_fallback_line(e) {
+                line
+            } else if let Some(resend) = resend_line(e) {
+                // A turn every agent rested for, going out again by itself when a limit resets.
+                let add = if app.fallback_owner(&b.id, e).is_some() { " · A adds a fallback" } else { "" };
+                format!("{} · {resend}{add}", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
                 format!("{} · A adds a fallback", e.notice_text())
             } else if e.retries() {
@@ -374,6 +382,33 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         _ => {}
     }
+}
+
+/// A notice of one model of a login reaching its own limit while the login carries on with the next one
+/// (`modelFallback`), in the interface language: "Fable reached its weekly limit; Opus carries on", and when the
+/// limit resets.
+pub(super) fn model_fallback_line(e: &Entry) -> Option<String> {
+    let switch = &e.data["modelFallback"];
+    let (from, to) = (switch["from"].as_str()?, switch["to"].as_str()?);
+    let line = fill(&tr("{from} reached its weekly limit; {to} carries on"), &[("from", from), ("to", to)]);
+    Some(match switch["resetsAt"].as_i64() {
+        Some(at) => format!("{line} · {}", fill(&tr("Usage resets {time}"), &[("time", &when_future(at))])),
+        None => line,
+    })
+}
+
+/// How a turn waiting for a limit to reset stands (`resend`), in the interface language: "Will resend at 15:00 ·
+/// s cancels" while it waits, then "Resent at 15:00" or "Resend cancelled".
+pub(super) fn resend_line(e: &Entry) -> Option<String> {
+    let resend = &e.data["resend"];
+    let at = resend["at"].as_i64()?;
+    let time = when_future(at);
+    Some(match resend["state"].as_str()? {
+        "pending" => format!("{} · {}", fill(&tr("Will resend at {time}"), &[("time", &time)]), tr("s cancels")),
+        "sent" => fill(&tr("Resent at {time}"), &[("time", &time)]),
+        "cancelled" => tr("Resend cancelled").into_owned(),
+        _ => return None,
+    })
 }
 
 /// A voice call's conversation, oldest first: what was said (the voice's transcript) and the messages the call

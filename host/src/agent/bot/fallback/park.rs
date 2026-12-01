@@ -110,7 +110,9 @@ impl Actor {
             s.agent == self.cfg.backend && s.login_profile == self.cfg.login_profile && s.model == self.cfg.model
         });
         let reason = self.relay.stopped.map(|(r, _)| r);
-        let on = (step > 0).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
+        // On another model of its own login too, while its own model's limit is used up (`settle_model`).
+        let other_model = self.cfg.model != fallback::effective(&self.base, step).model;
+        let on = (step > 0 || other_model).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
         self.hub.set_runtime(&bot, |r| r.agent_step = on);
     }
 

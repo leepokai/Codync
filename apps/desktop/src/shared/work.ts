@@ -6,14 +6,16 @@ import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
-import { usedText, windowTitle, type Bot, type Entry } from './models.ts'
+import { clockTime } from './clock-time.ts'
+import type { FallbackState } from './fallbacks.ts'
+import { usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
 
 /** The six words for work, the same on the wire and in every client. */
 export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' | 'stopped'
 
 const STATUSES: readonly string[] = ['waiting', 'working', 'needsYou', 'done', 'failed', 'stopped'] satisfies WorkStatus[]
-const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage'] satisfies WorkWait['kind'][]
+const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage', 'limitReset'] satisfies WorkWait['kind'][]
 
 /** The most threads a bot may run at once. */
 export const MAX_THREADS = 6
@@ -27,13 +29,28 @@ export const UNLIMITED_STEP = MAX_THREADS + 1
 export const threadsStep = (draft: number | null) => draft ?? UNLIMITED_STEP
 export const threadsOfStep = (step: number) => (step > MAX_THREADS ? null : step)
 
-/** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, or the agent's usage limit. */
+/** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, the agent's usage limit, or (every
+ *  agent of its chain resting) a limit to reset, when its messages go out again. */
 export interface WorkWait {
-  kind: 'next' | 'behind' | 'after' | 'usage'
+  kind: 'next' | 'behind' | 'after' | 'usage' | 'limitReset'
   /** `behind`: how many are ahead. */
   ahead: number
   /** `usage`: the agent near its limit; absent from a host before it named one. */
   agent?: string
+  /** `limitReset`: when the limit resets and its messages go out again. */
+  at?: number
+}
+
+/** The fallback step a thread runs on, while it runs on one: the step's agent, login and model, the login heading its
+ *  chain, that one's rest, and whether it is back (the thread's next message goes back to it). */
+export interface WorkFallback {
+  step: number
+  agent: string
+  loginProfile: string | null
+  model: string | null
+  head: { agent: string; loginProfile: string | null }
+  headRest: { until: number; reason: FallbackReason } | null
+  headBack: boolean
 }
 
 /** Where a task came from when the bot didn't add it itself: a run of the routine `id`, or a request from the bot
@@ -91,6 +108,10 @@ export interface WorkTask {
   model?: ThreadModel
   /** Its agent's login profile; undefined for the default login, and from an older host. */
   loginProfile?: string
+  /** It runs on an agent, login or model the user picked for it, not its bot's: it may follow the bot again. */
+  pinned?: boolean
+  /** The fallback step its thread runs on (`runsOn`, `model` and `loginProfile` are that step's); absent on its own. */
+  fallback?: WorkFallback
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
    * does), and from an older host. */
   context?: WorkContext
@@ -151,6 +172,33 @@ export function contextLine(context: WorkContext, tr: Translate): string {
   const full = tr('{percent}% full').replace('{percent}', String(contextPercent(context)))
   const tokens = tr('{used} of {size} tokens').replace('{used}', compactCount(context.used)).replace('{size}', compactCount(context.size))
   return `${full} · ${tokens}`
+}
+
+/** A work row's `fallback`, spread into the task: left out when it doesn't read. */
+function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
+  if (!raw || typeof raw !== 'object') return {}
+  const f = raw as Record<string, unknown>
+  const head = f.head as { agent?: unknown; loginProfile?: unknown } | null | undefined
+  if (typeof f.agent !== 'string' || typeof head?.agent !== 'string') return {}
+  const rest = f.headRest as { until?: unknown; reason?: unknown } | null | undefined
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  return {
+    fallback: {
+      step: typeof f.step === 'number' ? f.step : 1,
+      agent: f.agent,
+      loginProfile: text(f.loginProfile),
+      model: text(f.model),
+      head: { agent: head.agent, loginProfile: text(head.loginProfile) },
+      headRest: typeof rest?.until === 'number' ? { until: rest.until, reason: typeof rest.reason === 'string' ? rest.reason : '' } : null,
+      headBack: f.headBack === true,
+    },
+  }
+}
+
+/** A thread on a fallback, as a `FallbackState`; null on its own. */
+export function threadFallback(task: WorkTask): FallbackState | null {
+  const f = task.fallback
+  return f ? { step: { backend: f.agent, loginProfile: f.loginProfile }, head: { backend: f.head.agent, loginProfile: f.head.loginProfile }, headRest: f.headRest, headBack: f.headBack } : null
 }
 
 /** A work row's `context`, spread into the task: left out when it doesn't read or has no window. */
@@ -217,7 +265,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -231,7 +279,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           status: t.status as WorkStatus,
           activity: t.activity ?? '',
           thread: t.thread ?? null,
-          wait: t.wait && WAITS.includes(t.wait.kind ?? '') ? { kind: t.wait.kind as WorkWait['kind'], ahead: t.wait.ahead ?? 1, ...(t.wait.agent ? { agent: t.wait.agent } : {}) } : null,
+          wait: t.wait && WAITS.includes(t.wait.kind ?? '') ? { kind: t.wait.kind as WorkWait['kind'], ahead: t.wait.ahead ?? 1, ...(t.wait.agent ? { agent: t.wait.agent } : {}), ...(typeof t.wait.at === 'number' ? { at: t.wait.at } : {}) } : null,
           cutIn: t.cutIn ?? false,
           createdAt: t.createdAt ?? 0,
           startedAt: t.startedAt ?? null,
@@ -255,6 +303,8 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...(typeof t.loginProfile === 'string' && t.loginProfile ? { loginProfile: t.loginProfile } : {}),
           ...contextOf(t.context),
           ...planOf(t.plan),
+          ...(t.pinned === true ? { pinned: true } : {}),
+          ...fallbackOf(t.fallback),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
         }]
@@ -534,7 +584,7 @@ export function workStatusWord(status: WorkStatus): string {
 }
 
 /** Why a waiting task waits. */
-export function waitText(task: WorkTask, tr: Translate): string {
+export function waitText(task: WorkTask, tr: Translate, now = Date.now()): string {
   if (task.cutIn) return tr('Was cut in on; starts again')
   switch (task.wait?.kind) {
     case 'next':
@@ -545,6 +595,8 @@ export function waitText(task: WorkTask, tr: Translate): string {
       return tr('Follows what it works on')
     case 'usage':
       return task.wait.agent ? fill(tr('Waiting: {agent} usage near limit'), { agent: task.wait.agent }) : tr('Waiting: usage near limit')
+    case 'limitReset':
+      return task.wait.at ? fill(tr('Waiting: resends at {time}'), { time: clockTime(task.wait.at, now) }) : tr('Waiting for a usage limit to reset')
     default:
       return tr('Waiting')
   }

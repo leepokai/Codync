@@ -321,9 +321,14 @@ bot's chat switches the bot's: the model with its settings (effort…), and with
 its rail (desktop) or agent menu (phones) every installed agent's signed-in logins, as a bot's chat does: another login
 of the same agent is a choice of its own there ("Claude Code · Work"), for a thread that hit one account's usage limit.
 Another agent starts on its default model; another login of the same agent keeps the model. Only that thread changes:
-the task's `setup` takes it (`backend`, `loginProfile`, `model`), so a thread still waiting starts on it, and a
-thread already there is saved (`Setup::over`: another agent runs without the bot's fallbacks, command or Fast mode)
-and reconfigured, which starts its agent again on it after a turn that runs. The conversation goes on:
+the task's `setup` takes it (`backend`, `loginProfile`, `model`, kept across a host restart), so a thread still waiting
+starts on it, and a thread already there is saved and reconfigured, which starts its agent again on it after a turn
+that runs. The pick **heads the thread's chain**, with the bot's chain behind it (`Setup::over`, `fallback::chain`:
+the bot's own agent first, then its fallbacks, the pick's login left out; another agent runs without the bot's command
+or Fast mode): a pick that hits a limit falls back along the bot's chain and comes back to the pick once it recovers.
+**Follow the bot** (`setThreadModel {botId, taskId, follow: true}`, `hello.threadFollow`, offered while the row says
+`pinned`) drops the pick: the bot's own agent, login and model head the thread's chain again. The conversation goes
+on:
 
 - **Another model on the same login**: a new session told the thread so far as its own (`Change::Model`).
 - **Another agent**: a new session told a recap of the thread (the user's words, what it did, the ledger), as a bot's
@@ -346,15 +351,16 @@ another agent. A thread that ended over a week ago comes back from the archive f
 task's row names the model its thread runs on, or will (`model`, `loginProfile`), an older thread's row too
 (`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
 takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent shows that
-step: its row's `model` and `loginProfile` are the step's (with `runsOn`). Another model of that login is the step's
-(the thread's own setup stays); another agent or login, a profile of its own agent included, becomes the thread's own
-and the thread goes back to it, that login's rest ended as **Switch back** ends it (a running actor gets
-`Cmd::SwitchBack` and moves after a turn that runs; with none, it starts again there, told what the fallback did). The switch is saved under the box's lock, and a new thread
+step: its row's `model` and `loginProfile` are the step's (with `runsOn` and `fallback`). A pick there heads its chain
+like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
+**Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
+with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)
+moves it back to its head. The switch is saved under the box's lock, and a new thread
 starts from its row as saved under that lock (`dispatch::begin`), so a switch made while it starts reaches it. The
 terminal shows no model chip in a thread, as it shows none in a bot's chat: a bot's model is set in its setup form
-there, and a thread has none. A step's model picked in a thread is kept in its task's setup (`stepModels`, by the
-step's login) and laid over the bot's chain each time `bot_changed` gives the thread that chain again. Event:
-`thread_model_switched` (with `agentChanged`, `loginChanged`, `onFallback`).
+there, and a thread has none (it shows the step and its head in the thread page's header, `b` switches back, `F`
+follows the bot). Event: `thread_model_switched` (with `agentChanged`, `loginChanged`, `onFallback`: `no`, `stepModel`
+for a pick of the fallback's own login, `left` for another, and `follow`).
 
 ## How a thread's session begins
 
@@ -486,9 +492,9 @@ runs switches its session's mode there and then (`Actor::mode_changed`: Claude C
 an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
 stopped for it); what still asks follows the new `permission` at once. Exceptions, on purpose: a thread the user
 started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
-keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) gets
-`modes::on_other_agent` (a picked mode becomes that agent's Auto, never its freest one), as Advisor mode's threads
-always have. A waiting card stops only its thread; the chat goes on.
+keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) keeps the
+bot's mode as is, which that agent runs in its stand-in where it lacks it (`Modes::stand_in`: never freer than the
+picked mode, [agent fallback](agent-fallback.md)), as Advisor mode's threads always have. A waiting card stops only its thread; the chat goes on.
 
 ## Fallbacks and sign-in
 
@@ -496,9 +502,12 @@ A thread runs its bot's [fallback chain](agent-fallback.md) with the same actor 
 out of usage, is rate limited, signed out or won't start, the same turn goes on with the next agent. Rests are the
 computer's, so the chat and every thread skip a resting login together.
 
-- **The chain is the bot's** (its threads' own in [Advisor mode](#advisor-mode)). A thread copies it when it starts; a
-  change reaches its threads at once (`work::bot_changed`, from `Hub::update_bot`), for their next agent: each
-  gets the chain that starts at the agent it started on, and one that started on another keeps its own.
+- **The chain is the bot's** (its threads' own in [Advisor mode](#advisor-mode)), behind the thread's head ([a
+  thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
+  (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
+- **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
+  the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
+  {kind: "limitReset", at}` and its transcript the notice with Cancel (`cancelResend {botId, taskId}` stops the task).
 - **A new session on another agent hears the thread's own work.** When a thread falls back to a new session
   elsewhere, that agent is told the recap of the thread's own transcript, never the chat.
 - **What the user must do is asked in the bot's chat** (`agent::bot::sign_in`). A thread's agent sign-in card goes to
@@ -948,9 +957,9 @@ only recalled, never listed.
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
   in the last 24 hours (newest first, at most 20), and past those a thread the user started whose dot they haven't
   cleared, kept until they look and for a day after ([read state](../design/notification-dots.md#read-state)). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, runsOnLogin?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
+  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, runsOnLogin?, model?, loginProfile?, pinned?, fallback?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
-  start on, and `loginProfile` its agent's login, left out for the default one; while its thread runs on a fallback, that step's ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host; `runsOnLogin` only from an older host, whose `loginProfile` left a fallback out: the login profile of the fallback step it runs on, which the phones' **Usage** sheet reads before `loginProfile`. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  start on, and `loginProfile` its agent's login, left out for the default one; while its thread runs on a fallback, that step's ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); `pinned` a pick of its own heads its chain (offer **Follow the bot**); `fallback` while it runs on a fallback step: `{step, agent, loginProfile, model, head: {agent, loginProfile}, headRest, headBack}` ([agent fallback](agent-fallback.md#wire)); absent before a thread took it and on an older host; `runsOnLogin` only from an older host, whose `loginProfile` left a fallback out: the login profile of the fallback step it runs on, which the phones' **Usage** sheet reads before `loginProfile`. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is

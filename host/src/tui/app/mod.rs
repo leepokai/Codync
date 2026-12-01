@@ -3,6 +3,7 @@
 mod analytics;
 mod approvals;
 mod auto_order;
+mod auto_resend;
 mod bot;
 mod computer_name;
 mod credentials;
@@ -19,6 +20,7 @@ mod login_profiles;
 mod model;
 mod navigate;
 mod new_bot;
+mod on_fallback;
 mod overlay_keys;
 mod pair;
 mod projects;
@@ -198,6 +200,9 @@ pub struct App {
     pub analytics: Option<bool>,
     /// Whether a bot with a new message moves to the top of the roster (`None`: before `hello`, or an older host).
     pub auto_order: Option<bool>,
+    /// Whether a turn every agent rested for goes out again when a limit resets (`None`: before `hello`, or an older
+    /// host).
+    pub auto_resend: Option<bool>,
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
@@ -293,6 +298,7 @@ impl App {
             hint: None,
             analytics: None,
             auto_order: None,
+            auto_resend: None,
             thread_keep_days: None,
             workflows: false,
             credentials_reset: false,

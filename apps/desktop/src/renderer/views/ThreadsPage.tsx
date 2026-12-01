@@ -88,6 +88,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
             : undefined,
           stop: () => setAsking({ of, task, kind: 'stop' }),
           cutIn: () => setAsking({ of, task, kind: 'cutIn' }),
+          switchBack: () => of.store.switchBack(of.bot.id, task.id),
           startAnyway: () => of.store.workStartAnyway(of.bot.id, task.id),
           openSettings: () => editBot(of),
           first: () => of.store.workFirst(of.bot.id, task.id),
@@ -179,7 +180,7 @@ function ListEnd({ reached }: { reached: () => void }) {
   return <div ref={end} aria-hidden />
 }
 
-/** One thread of the list: the coding agent it runs on, its title (a routine's run: when it started), its pull request
+/** One thread of the list: the coding agent it runs on (↪ while on a fallback), its title (a routine's run: when it started), its pull request
  * (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
  * for one a bot started unless its computer shows bot threads' status), whose
  * place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
@@ -194,6 +195,7 @@ function ThreadRow({ flip, task, mark, agent, label, selected, open, items }: { 
     <div className={`thread-item ${more || context.open ? 'menu-open' : ''}`} data-flip={flip} onContextMenu={context.onContextMenu}>
       <Open className={`thread-row ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
+        {task.fallback ? <span className="thread-fallback fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
         <Text tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><ThreadStatusMark mark={mark} /></span>

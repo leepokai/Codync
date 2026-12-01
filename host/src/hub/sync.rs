@@ -65,6 +65,13 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            if let Some(step) = &rt.agent_step {
+                // The step's model settings, for the message box's model panel; and whether the agent heading the
+                // chain stopped resting (`headBack`): its next turn goes back to it.
+                let on = crate::agent::fallback::effective(cfg, step.step);
+                v["agentStep"]["modelOptions"] = json!(on.model_options);
+                v["agentStep"]["headBack"] = crate::agent::fallback::head_back(&self.store, cfg).into();
+            }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
         v["fastModeIssue"] = rt.fast_mode.issue().into();

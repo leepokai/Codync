@@ -31,7 +31,7 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 7] = [
+const SETTINGS: [(&str, &str); 8] = [
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
     ("setHostAutomaticUpdates", "automatic_updates"),
@@ -39,6 +39,7 @@ const SETTINGS: [(&str, &str); 7] = [
     ("setAssistants", "cloud_assistants"),
     ("setAutoOrder", "auto_order"),
     ("setBotThreadStatus", "bot_thread_status"),
+    ("setAutoResend", "auto_resend"),
 ];
 
 /// `setVoiceServer`'s setting, the one switch whose failure is reported (`failed`).
@@ -135,6 +136,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         // Never the model's name: whether it went back to the agent's default, and how many settings it carries.
         "setThreadModel" => {
+            // Follow the bot: the thread drops its own pick.
+            p.insert("follow".into(), (b["follow"] == true).into());
             p.insert("default".into(), b["model"]["id"].as_str().is_none_or(str::is_empty).into());
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched

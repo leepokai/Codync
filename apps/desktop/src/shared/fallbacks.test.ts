@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatRun, clockTime, modelPicked, freeLogins, mixesAgents, moveFallback, restLine, restOf, restPhrase, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withStepModel, withThreadBackend } from './fallbacks.ts'
+import { clockTime } from './clock-time.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, seatRest, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -53,7 +54,7 @@ test('the banner names the fallback, and when the own agent is back if it says',
     `${name(login.backend)}${login.loginProfile ? ' (Work)' : own ? ' (Default login profile)' : ''}`
   assert.equal(stepBanner(normalizeBot({ id: 'b', backend: 'claude' }), called, now), null)
   const resting = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: at3, reason: 'usageLimit' }] })
-  assert.equal(stepBanner(resting, called, now), `Using Codex until Claude Code resets at ${time(at3)}`)
+  assert.equal(stepBanner(resting, called, now), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   const failing = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: now - 1, reason: 'usageLimit' }] })
   assert.equal(stepBanner(failing, called, now), "Using Codex while Claude Code can't answer")
   // Two logins of one agent go by their login profiles.
@@ -66,7 +67,7 @@ test('only a usage limit gives the banner a reset time; other rests name their r
   const called = (login: { backend: string }) => name(login.backend)
   const resting = (reason: string) =>
     normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: at3, reason }] })
-  assert.equal(stepBanner(resting('usageLimit'), called, now), `Using Codex until Claude Code resets at ${time(at3)}`)
+  assert.equal(stepBanner(resting('usageLimit'), called, now), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   for (const reason of ['signedOut', 'rateLimited', 'outOfCredits', 'overloaded', 'notStarting']) {
     assert.doesNotMatch(stepBanner(resting(reason), called, now) ?? '', /resets/, reason)
   }
@@ -177,35 +178,66 @@ test('a step picked in place takes a free login, and gets its own back on its ow
   assert.deepEqual(stepAgents([claude, codex], [{ backend: 'claude' }, { backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }, { backend: 'claude', loginProfile: 'a2' }], [own]), [])
 })
 
-test("a chat on a fallback shows that step's agent, login and model, not its own", () => {
-  const fallbacks = [{ backend: 'antigravity', loginProfile: null, model: 'gemini-4-neon', modelOptions: { thinking_level: 'high' } }]
-  const own = normalizeBot({ id: 'b', backend: 'claude', loginProfile: 'p1', model: 'default', modelOptions: { effort: 'medium' }, fallbacks })
-  assert.deepEqual(chatRun(own), { kind: 'own', login: { backend: 'claude', loginProfile: 'p1' }, model: { id: 'default', options: { effort: 'medium' } } })
-  const onStep = normalizeBot({ ...own, agentStep: { step: 1, agent: 'antigravity', loginProfile: null, model: 'gemini-4-neon', since: 0, reason: 'usageLimit' } })
-  assert.deepEqual(chatRun(onStep), { kind: 'step', at: 0, login: { backend: 'antigravity', loginProfile: null }, model: { id: 'gemini-4-neon', options: { thinking_level: 'high' } } })
-  // A step the chain no longer has is still what runs, until the bot moves off it.
-  const gone = normalizeBot({ ...onStep, fallbacks: [] })
-  assert.equal(chatRun(gone).kind, 'gone')
-  assert.equal(chatRun(gone).login.backend, 'antigravity')
+test("a chat on a fallback shows that step's agent, login, model and settings, not its own", () => {
+  const own = normalizeBot({ id: 'b', backend: 'claude', loginProfile: 'p1', model: 'default', modelOptions: { effort: 'medium' } })
+  assert.deepEqual(chatRun(own), { login: { backend: 'claude', loginProfile: 'p1' }, model: { id: 'default', options: { effort: 'medium' } }, fallback: false })
+  const step = { step: 1, agent: 'antigravity', loginProfile: null, model: 'gemini-4-neon', modelOptions: { thinking_level: 'high' }, since: 0, reason: 'usageLimit' }
+  assert.deepEqual(chatRun(normalizeBot({ ...own, agentStep: step })), { login: { backend: 'antigravity', loginProfile: null }, model: { id: 'gemini-4-neon', options: { thinking_level: 'high' } }, fallback: true })
+  // An older host sends no settings with the step.
+  const { modelOptions: _, ...older } = step
+  assert.deepEqual(chatRun(normalizeBot({ ...own, agentStep: older })).model, { id: 'gemini-4-neon', options: {} })
 })
 
-test("a model picked on a fallback is that step's", () => {
-  const fallbacks = [
-    { backend: 'antigravity', loginProfile: null, model: null, modelOptions: {} },
-    { backend: 'codex', loginProfile: null, model: 'gpt', modelOptions: {} },
-  ]
-  const changed = withStepModel(fallbacks, 0, { id: 'gemini-4-carbon', options: { thinking_level: 'low' } })
-  assert.deepEqual(changed[0], { backend: 'antigravity', loginProfile: null, model: 'gemini-4-carbon', modelOptions: { thinking_level: 'low' } })
-  assert.equal(changed[1], fallbacks[1])
+test("the status row says the head is back, and the next message goes back to it", () => {
+  const called = (login: { backend: string }) => name(login.backend)
+  const bot = normalizeBot({ id: 'b', backend: 'claude', agentStep: { step: 1, agent: 'codex', model: null, since: now, reason: 'usageLimit', headBack: true } })
+  const state = chatFallback(bot, now)
+  assert.deepEqual(state, { step: { backend: 'codex', loginProfile: undefined }, head: bot, headRest: null, headBack: true })
+  const phrase = fallbackPhrase(state!, called, now)
+  assert.equal(fill(phrase.key, phrase.values), 'Claude Code has recovered; your next message goes back to it')
+  assert.equal(chatFallback(normalizeBot({ id: 'b', backend: 'claude' }), now), null)
+  // A thread's head and its rest come with its row.
+  const thread = { step: { backend: 'codex' }, head: { backend: 'claude' }, headRest: { until: at3, reason: 'usageLimit' }, headBack: false }
+  const resets = fallbackPhrase(thread, called, now)
+  assert.equal(fill(resets.key, resets.values), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
+  const over = fallbackPhrase(thread, called, at3 + 1)
+  assert.equal(over.key, "Using {to} while {own} can't answer", 'a rest that ended says no time')
 })
 
-test("a model picked in the message box is the bot's own, the step's, or nowhere on a step the chain no longer has", () => {
-  const fallbacks = [{ backend: 'codex', loginProfile: null, model: 'gpt', modelOptions: {} }]
-  const own = normalizeBot({ id: 'b', backend: 'claude', model: 'opus', fallbacks })
-  const o4 = { id: 'o4', options: { effort: 'low' } }
-  assert.deepEqual(modelPicked(own, chatRun(own), o4), { model: 'o4', modelOptions: { effort: 'low' } })
-  const onStep = normalizeBot({ ...own, agentStep: { step: 1, agent: 'codex', loginProfile: null, model: 'gpt', since: 0, reason: 'usageLimit' } })
-  assert.deepEqual(modelPicked(onStep, chatRun(onStep), o4), { fallbacks: [{ ...fallbacks[0], model: 'o4', modelOptions: { effort: 'low' } }] })
-  const gone = normalizeBot({ ...onStep, fallbacks: [] })
-  assert.equal(modelPicked(gone, chatRun(gone), o4), null, "the bot's own model stays")
+test("a model's own rest leaves its login free, and the seat says when that model resets", () => {
+  const login = { backend: 'claude' }
+  const fable = { agent: 'claude', until: at3, reason: 'usageLimit', model: 'fable' }
+  const bot = normalizeBot({ id: 'b', resting: [fable] })
+  assert.equal(restOf(bot, login, now), null)
+  const said = seatRest(bot.resting, login, now)
+  assert.deepEqual(said, { key: 'Resets {time}', values: { time: time(at3) }, model: 'Fable' })
+  const whole = { agent: 'claude', until: at3 + 60_000, reason: 'usageLimit' }
+  assert.deepEqual(seatRest([fable, whole], login, now), { key: 'Resets {time}', values: { time: time(at3 + 60_000) } }, "the whole login's rest says more")
+  assert.equal(seatRest([{ ...whole, reason: 'signedOut' }], login, now)?.key, 'Resting until {time}')
+  assert.equal(seatRest([fable], { backend: 'claude', loginProfile: 'w' }, now), null, "another login's")
+  assert.equal(seatRest([fable], login, at3 + 1), null, 'once it reset')
+  assert.equal(familyName('opus'), 'Opus')
+})
+
+test('a resend notice says when it goes out, then that it went or was cancelled; a model fallback names both models', () => {
+  assert.deepEqual(resendPhrase({ at: at3, state: 'pending' }, now), { key: 'Will resend at {time}', values: { time: time(at3) } })
+  assert.deepEqual(resendPhrase({ at: at3, state: 'sent' }, now), { key: 'Resent at {time}', values: { time: time(at3) } })
+  assert.equal(resendPhrase({ at: at3, state: 'cancelled' }, now).key, 'Resend cancelled')
+  const phrase = modelFallbackPhrase({ agent: 'claude', from: 'Fable', to: 'Opus' })
+  assert.equal(fill(phrase.key, phrase.values), 'Fable reached its weekly limit; Opus carries on')
+})
+
+test("the fallback editor's + suggests the head's other signed-in logins first, on its model, then the other agents", () => {
+  const claude: Backend = { id: 'claude', name: 'Claude Code', available: true, command: '', installHint: '',
+    loginProfiles: [{ id: 'w', kind: 'account', name: 'Work', signedIn: true }, { id: 'x', kind: 'account', name: 'Old', signedIn: false }] }
+  const codex: Backend = { id: 'codex', name: 'Codex', available: true, command: '', installHint: '' }
+  const kiro: Backend = { id: 'kiro', name: 'Kiro', available: false, command: '', installHint: '' }
+  const head = { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: { effort: 'high' } }
+  const choices = addChoices([claude, codex, kiro], head, [head])
+  assert.deepEqual(choices.map((c) => [c.step.backend, c.step.loginProfile, c.suggested]), [['claude', 'w', true], ['codex', null, false]])
+  assert.deepEqual([choices[0]?.step.model, choices[0]?.step.modelOptions], ['opus', { effort: 'high' }], "the head's model")
+  // The computer's own login of the head's agent is suggested only while it's signed in.
+  const onWork = { ...head, loginProfile: 'w' }
+  assert.deepEqual(addChoices([claude, codex], onWork, [onWork]).map((c) => c.step.loginProfile), [null, null])
+  assert.deepEqual(addChoices([{ ...claude, signedIn: false }, codex], onWork, [onWork]).map((c) => c.step.backend), ['codex'])
 })

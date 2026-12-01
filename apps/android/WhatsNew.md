@@ -7,7 +7,7 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.56.3
 ### zh-Hant
 - Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
 - Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。

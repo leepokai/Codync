@@ -264,6 +264,9 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(on) = on {
                 on.put(&mut row);
+                if let Some(ring) = super::plan_ring::ring(hub, &on.plan) {
+                    row["plan"] = serde_json::json!(ring);
+                }
             }
             if let Some(context) = context {
                 row["context"] = context;

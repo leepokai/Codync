@@ -7,10 +7,12 @@
 
 mod claude;
 mod reading;
+mod ring;
 mod services;
 
 pub use claude::{ingest_claude_rate_limit, ingest_statusline};
 pub use codync_agent::usage::Window;
+pub use ring::{Level, Ring};
 pub use services::{bots_changed, login_profiles_changed, set_order, set_shown};
 
 use crate::LockExt;
@@ -234,6 +236,14 @@ impl Usage {
     }
 }
 
+#[cfg(test)]
+impl Usage {
+    /// `id`'s default login read `windows`, all it shows.
+    pub fn land_for_test(&mut self, id: &str, windows: Vec<Window>) {
+        tests::land(self, id, "claude", None, Reading::All(windows));
+    }
+}
+
 /// How a reading changes the windows a login already shows.
 enum Reading {
     /// Some windows at a time, for Claude's status line and rate-limit events. The others stay.
@@ -379,7 +389,7 @@ mod tests {
         services::reader(id).expect("a reader")
     }
 
-    fn land(usage: &mut Usage, id: &str, source: &'static str, profile: Option<&str>, reading: Reading) {
+    pub(super) fn land(usage: &mut Usage, id: &str, source: &'static str, profile: Option<&str>, reading: Reading) {
         usage.land(reader(id), source, profile, reading);
     }
 

@@ -329,7 +329,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     }
 }
 
-/** The header's capsule: Try again after a failure, the context ring, and ⋯. */
+/** The header's capsule: Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
 @Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
@@ -339,9 +339,9 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
             }
         }
-        task.context?.let { context ->
+        task.plan?.let { plan ->
             Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
-                ContextRing(context)
+                UsageRing(plan)
             }
         }
         DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {

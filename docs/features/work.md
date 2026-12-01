@@ -19,7 +19,7 @@ How this fits with the chat, groups, locks and the rest: [bots, threads and work
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, replace, stop, drop, retry; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs and other bots' requests as tasks; `thread.rs`: the user's messages to a task's thread;
-`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
+`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
 `prompts.rs`: the words); the actor's side is in `host/src/agent/bot/` (`session.rs` for its session, `turn.rs` for the box in the prompt, the worktree
 and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_work.rs` and `background_tasks.rs` for [background work](#background-work-left-running)). Git is run through `host/src/git.rs`.
 
@@ -1051,18 +1051,30 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
   action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
   the folder path its where line, and the pull request its glyph, so nothing shows twice.
-- **The context ring**: how full the thread's conversation is, the percent inside, ink (`Palette.text`) while there is
-  room and amber (`Palette.attention`) from 80% (`nearFull`); never red. It comes from the thread's agent: each ACP
-  `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
-  `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes;
-  a new session forgets it (`Actor::set_session`, and `owe_switch` for an idle thread moved to an agent that can't
-  reopen its session), and so does deleting the thread. An agent that never reports one (or a host before
-  `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
-  `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
-  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on (on a fallback, its `runsOnLogin`; **Out of date** under them when the computer couldn't refresh them), as the computer reads them
-  for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
-  "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
-  setting, not this sheet's.
+- **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
+  picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
+  (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
+  for that model; notes and windows that reset since left out) on the login it runs on (its login profile, on a
+  fallback that fallback's login), the **weekly** one (Claude's `seven_day`, Codex's week-long window, `weekly`), unless
+  another window is past the usage guard's 75% (`HEADROOM_PERCENT`) and fuller than the week, which is then what will
+  stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
+  fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
+  glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
+  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
+  100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
+  dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host): no
+  ring. The rows follow the readings: when one lands (`Hub::update_usage`), each bot one of whose rows' ring now reads
+  otherwise sends its `work` again (`plan_ring::usage_changed`, from the rings its `work` last carried); a reading that
+  moves no whole percent sends nothing. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
+  that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
+  computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
+  couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):
+  each ACP `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
+  `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes; a
+  new session forgets it (`Actor::set_session`, and `owe_switch` for an idle thread moved to an agent that can't reopen
+  its session), and so does deleting the thread; Claude Code and Codex report it, the fixture agent's
+  `CONTEXT:<used>/<size>` too; and, while a task of the bot waits for usage (`wait: usage`), "Running one thread at a
+  time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
   as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
   again as its box allows; Copy title and Copy folder path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
@@ -1072,11 +1084,12 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
-The desktop shows the same ring after the pull request in the window's bar, its tokens on hover, and keeps its
+The desktop shows the same ring after the pull request in the window's bar (`UsageRing`), on hover its window
+(`Weekly · 42% used`) and then the thread's context, and keeps its
 thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the
 panel. Its ring stays a tooltip rather than the Usage sheet: the desktop's plan windows are on its Usage page and in
-the menu bar/tray, a click away at all times. The terminal adds `Context 88% full` (amber from 80%) to the thread's
-heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
+the menu bar/tray, a click away at all times. The terminal adds `Weekly 42% used` (amber near the limit, coral used up,
+`(out of date)` after a stale one) and then `Context 88% full` to the thread's heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
 bot's Details page too, its paged row taking the new name).
 
 ## Stored data from before the rename

@@ -177,16 +177,17 @@ struct ThreadChatView: View {
         model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
     }
 
-    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how full its
-    /// conversation is (when its agent says; a tap explains it), and ⋯ with the rest of what can be done to it.
+    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
+    /// its account has used (when the computer reads that plan; a tap opens every window and its context), and ⋯ with
+    /// the rest of what can be done to it.
     @ViewBuilder private func barActions(_ task: WorkTask) -> some View {
         if let bot, let quick = WorkSections(bot.work).quickAction(for: task, maxThreads: bot.maxThreads) {
             Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
                 .disabled(model.isOffline)
                 .accessibilityIdentifier("thread-quick-action")
         }
-        if let context = task.context {
-            Button { showingUsage = true } label: { ContextRing(context: context) }
+        if let plan = task.plan {
+            Button { showingUsage = true } label: { UsageRing(plan: plan) }
                 .accessibilityIdentifier("thread-usage")
         }
         DropdownMenu(items: { menu(task) }) {

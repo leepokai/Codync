@@ -641,7 +641,8 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     };
     // The agent whose limit tasks wait on, for "Waiting: Claude Code usage near limit".
     let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
-    Value::Array(
+    let mut rings = Vec::new();
+    let work = Value::Array(
         shown
             .into_iter()
             .map(|Shown { task, status, activity, wait, background, dot }| {
@@ -655,8 +656,11 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 } else {
                     // A task waiting for its thread already knows the agent and model that thread will start on.
                     planned = task.setup.over(&crate::agent::fallback::threads(cfg));
-                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None }
+                    let plan = super::plan_ring::Key::of(&hub.store, &planned);
+                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
                 };
+                let ring = super::plan_ring::ring(hub, &on.plan);
+                rings.push((on.plan.clone(), ring.clone()));
                 let near_limit = wait == Some(Wait::Usage);
                 let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
                 if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
@@ -673,10 +677,16 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 if let Some(context) = context {
                     row["context"] = context;
                 }
+                // How much of its plan the account it runs on has used: its header's ring.
+                if let Some(ring) = ring {
+                    row["plan"] = json!(ring);
+                }
                 row
             })
             .collect(),
-    )
+    );
+    hub.work.rings.sent(&cfg.id, rings);
+    work
 }
 
 /// What a thread runs on, as its work row shows it.
@@ -690,6 +700,8 @@ pub(super) struct Runs<'a> {
     /// The login profile of the fallback it is on, whose plan its usage reads; none on its own agent (whose login its
     /// model carries) and on a fallback's default login.
     pub fallback_login: Option<String>,
+    /// The login and model whose plan its header ring reads ([`super::plan_ring`]).
+    pub plan: super::plan_ring::Key,
 }
 
 impl Runs<'_> {
@@ -712,11 +724,16 @@ impl Runs<'_> {
 /// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
 pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
-    Runs {
-        agent: crate::agent::fallback::backend(thread, step).to_owned(),
-        model: (step == 0).then_some(thread),
-        fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
-    }
+    let agent = crate::agent::fallback::backend(thread, step).to_owned();
+    let fallback_login = crate::agent::fallback::login_profile(thread, step).map(str::to_owned);
+    let login = if step == 0 {
+        crate::agent::login_profiles::of_bot(store, &agent, thread).map(str::to_owned)
+    } else {
+        fallback_login.clone()
+    };
+    let model = crate::agent::fallback::model(thread, step).unwrap_or_default().to_owned();
+    let plan = super::plan_ring::Key { backend: agent.clone(), login, model };
+    Runs { agent, model: (step == 0).then_some(thread), fallback_login, plan }
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent

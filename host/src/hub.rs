@@ -627,9 +627,13 @@ impl Hub {
         let mut usage = self.usage.locked();
         let before = usage.clone();
         change(&mut usage);
-        if *usage != before {
-            let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        if *usage == before {
+            return;
         }
+        let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        drop(usage);
+        // A thread's header ring reads the plan: the boxes whose rings moved go out again.
+        crate::chat::work::plan_ring::usage_changed(self);
     }
 
     // MARK: devices

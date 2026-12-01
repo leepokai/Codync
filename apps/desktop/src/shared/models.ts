@@ -591,6 +591,14 @@ export interface UsageWindow {
   text?: string | null
 }
 
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage page and a
+ * thread's ring name it. */
+export function windowTitle(w: { label: string }) {
+  if (w.label === '5-hour') return 'Session'
+  const model = w.label.split(' · ')[1]
+  return model ?? w.label
+}
+
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {
   id: string

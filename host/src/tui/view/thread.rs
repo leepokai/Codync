@@ -20,8 +20,8 @@ use super::time::elapsed;
 use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
-use crate::chat::work::context_use;
 use crate::chat::work::pull::{Checks, Pull, State};
+use crate::usage::Level;
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
@@ -183,11 +183,27 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 Span::styled(format!(" {state}"), secondary),
             ]);
         }
-        // How full its conversation is (the phones' header ring), amber near the window's end.
+        // How much of its plan its account has used (the phones' header ring): amber near the limit, coral used up.
+        if let Some(plan) = &task.plan {
+            let used = format!(
+                "{} {}",
+                tr(&plan.label),
+                fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())])
+            );
+            let style = match plan.level {
+                Level::Low => secondary,
+                Level::Near => t.amber.patch(t.panel),
+                Level::Exhausted => t.dot_failed.patch(t.panel),
+            };
+            line.extend([Span::styled(" · ", secondary), Span::styled(used, style)]);
+            if plan.out_of_date {
+                line.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
+            }
+        }
+        // How full its conversation is: what the phones' Usage sheet adds under the plan, here after it.
         if let Some(percent) = task.context_percent() {
             let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
-            let style = if percent >= context_use::NEAR_FULL { t.amber.patch(t.panel) } else { secondary };
-            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), style)]);
+            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), secondary)]);
         }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
@@ -499,15 +515,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_heading_says_how_full_the_threads_context_is_amber_near_its_end() {
+    async fn the_heading_says_how_much_of_its_plan_is_used_amber_near_the_limit_then_its_context() {
         let mut app = test_app();
-        let task = |id: &str, used: u64| {
+        let task = |id: &str, percent: u8, level: &str| {
             json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
-                "context": {"used": used, "size": 200_000}})
+                "plan": {"id": "seven_day", "label": "Weekly", "percent": percent, "level": level},
+                "context": {"used": 176_000, "size": 200_000}})
         };
+        let stale = json!({"id": "stale", "title": "Fix login", "status": "working", "thread": "stale",
+            "plan": {"id": "five_hour", "label": "5-hour", "percent": 100, "level": "exhausted", "outOfDate": true}});
         bot(
             &mut app,
-            &json!([task("low", 30_000), task("high", 176_000), {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
+            &json!([task("low", 15, "low"), task("high", 88, "near"), stale,
+                {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
         );
         let heading = |id: &str| {
             let area = Rect::new(0, 0, 100, 20);
@@ -518,17 +538,20 @@ mod tests {
                 .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
                 .expect("how it stands");
             let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
-            let at = row.find("Context").map(|at| row[..at].chars().count());
+            let at = row.find("Weekly").or_else(|| row.find("5-hour")).map(|at| row[..at].chars().count());
             (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
         };
         let t = theme();
         let (low, fg) = heading("low");
-        assert_eq!(low, "◷ Working · Context 15% full");
+        assert_eq!(low, "◷ Working · Weekly 15% used · Context 88% full");
         assert_eq!(fg, t.secondary.patch(t.panel).fg);
         let (high, fg) = heading("high");
-        assert_eq!(high, "◷ Working · Context 88% full");
-        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near its end");
-        assert_eq!(heading("none").0, "◷ Working", "an agent that says nothing shows nothing");
+        assert_eq!(high, "◷ Working · Weekly 88% used · Context 88% full");
+        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near the limit");
+        let (stale, fg) = heading("stale");
+        assert_eq!(stale, "◷ Working · 5-hour 100% used (out of date)");
+        assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
+        assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
     }
 
     #[tokio::test]

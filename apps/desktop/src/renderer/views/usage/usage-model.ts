@@ -28,12 +28,7 @@ export function windowReading(w: UsageWindow, tr: (text: string) => string) {
   return w.text || usedText(w.percent, tr)
 }
 
-/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label. */
-export function windowTitle(w: UsageWindow) {
-  if (w.label === '5-hour') return 'Session'
-  const model = w.label.split(' · ')[1]
-  return model ?? w.label
-}
+export { windowTitle } from '@shared/models'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

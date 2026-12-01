@@ -814,7 +814,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     let work = try bot(#","work":[{"id":"a","title":"A","status":"done","context":{"used":176000,"size":200000}},{"id":"b","title":"B","status":"done","context":{"used":5,"size":0}},{"id":"c","title":"C","status":"done","context":"full"},{"id":"d","title":"D","status":"done"}]"#).work
     let context = try #require(work[0].context)
     #expect(context.percent == 88)
-    #expect(context.isNearFull)
     #expect(context.line(english) == "176k of 200k tokens")
     #expect(work.dropFirst().allSatisfy { $0.context == nil }, "no window, unreadable, an older host: none")
     #expect(work.count == 4, "the task itself still reads")
@@ -825,10 +824,22 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(work.map(\.runningLogin) == ["work", "home", nil])
 }
 
-@Test func aContextTurnsAmberNearItsEnd() {
-    #expect(!WorkTask.Context(used: 159_000, size: 200_000).isNearFull)
-    #expect(WorkTask.Context(used: 160_000, size: 200_000).isNearFull)
+@Test func aContextNeverReadsPastFull() {
     #expect(WorkTask.Context(used: 300_000, size: 200_000).percent == 100)
+}
+
+@Test func aThreadsRingReadsThePlanTheHostPickedAndOneItCantReadIsNone() throws {
+    let work = try bot(#","work":[{"id":"a","title":"A","status":"working","plan":{"id":"seven_day","label":"Weekly","percent":42,"level":"low","resetsAt":5}},{"id":"b","title":"B","status":"working","plan":{"id":"five_hour","label":"5-hour","percent":100,"level":"exhausted","outOfDate":true}},{"id":"c","title":"C","status":"working","plan":{"id":"x","label":"X","percent":1,"level":"newer"}},{"id":"d","title":"D","status":"working"}]"#).work
+    #expect(work[0].plan == PlanRing(id: "seven_day", label: "Weekly", percent: 42, level: .low, resetsAt: 5))
+    #expect(work[0].plan?.line(english) == "Weekly · 42% used")
+    #expect(work[1].plan?.level == .exhausted && work[1].plan?.outOfDate == true)
+    #expect(work[1].plan?.line(english) == "Session · 100% used", "named as the Usage tab names it")
+    #expect(work[2].plan == nil && work[3].plan == nil, "a level from a newer host, or none: no ring")
+    #expect(work.count == 4)
+}
+
+@Test func aPlanWindowsColorFollowsTheUsageGuard() {
+    #expect([75.0, 75.5, 99.9, 100].map(PlanRing.Level.init(percent:)) == [.low, .near, .near, .exhausted])
 }
 
 @Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRoutinesAndRequestsKeepTheirNames() {

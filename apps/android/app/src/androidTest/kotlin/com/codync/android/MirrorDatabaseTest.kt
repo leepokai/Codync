@@ -1067,24 +1067,6 @@ class MirrorDatabaseTest {
         assertTrue("a stubbed final reply stays a chat row in its thread", kept.isChat)
     }
 
-    @Test fun aWholeRowReadKeepsTheWholeMessage() {
-        armAnalytics()
-        val long = Entry("once-whole", 1, "bot", rev = 1, kind = "user", data = buildJsonObject {
-            put("text", "W".repeat(PER_MESSAGE_CHARS + 8_000))
-        })
-        storeRaw(long, WireJson.encodeToString(long))
-        val store = previewStore()
-        store.database = mirror
-        // The sheet reads its bound, and says that is what it read.
-        val bounded = store.storedMessageText(long)
-        assertTrue("the sheet reads at most one message's characters", bounded.length <= PER_MESSAGE_CHARS)
-        assertEquals(STORED_CUT_MARK, bounded.takeLast(1))
-        // A caller that wants the row itself gets all of it.
-        val whole = store.storedMessageText(long, whole = true)
-        assertEquals("the whole row is readable when the caller asks for it", long.text, whole)
-        assertEquals("a row that opened either way reports nothing", 0, reported("stored_message_read_failed"))
-    }
-
     private fun armAnalytics() {
         ReadFailureReports.reset()
         Analytics.start(context)

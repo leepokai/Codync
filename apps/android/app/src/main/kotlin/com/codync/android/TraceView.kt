@@ -39,6 +39,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+/**
+ * Title of one Full conversation turn before translation. A stored user message contributes
+ * its sentence, never the id `stored-stub` in [Entry.text]. [turnFallback] is already translated.
+ */
+internal fun traceTurnHeading(user: Entry?, turnFallback: String): String =
+    user?.storedStubSentence() ?: user?.text ?: turnFallback
+
 /** "Full conversation": everything the agent did, grouped by turn (iOS `TraceView`). */
 @Composable internal fun TraceView(bot: Bot, state: AppState) {
     val all = state.entries.filter { it.botId == bot.id }
@@ -54,7 +61,10 @@ import kotlinx.serialization.json.longOrNull
             if (turns.isEmpty()) item { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }
             items(turns, key = { it.first }) { (turn, entries) ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entries.firstOrNull { it.kind == "user" }?.text ?: tr("Turn {turn}").replace("{turn}", turn.toString()), Modifier.padding(start = 4.dp),
+                    val user = entries.firstOrNull { it.kind == "user" }
+                    val fallback = tr("Turn {turn}").replace("{turn}", turn.toString())
+                    val heading = if (user?.storedStubSentence() != null) user.stubLabel() else traceTurnHeading(user, fallback)
+                    Text(heading, Modifier.padding(start = 4.dp),
                         style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     CardSection { for ((entry, depth) in nestedSteps(entries)) row { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = turn == running) } } }
                 }

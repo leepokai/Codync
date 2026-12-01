@@ -962,6 +962,46 @@ class HistoryPagingTest {
         assertTrue("the marker survives the whole-row read", kept.single().entry.isBeyondWindow)
     }
 
+    @Test fun `a pending approval that fits is read whole through answerableRows`() {
+        val stub = Entry("ask", 1, "a", rev = 1, kind = "permission", data = buildJsonObject {
+            put("storedOnly", true)
+            put("text", STORED_STUB_ID)
+            put("storedChars", 40)
+            put("status", "pending")
+        })
+        val full = Entry("ask", 1, "a", rev = 1, kind = "permission", data = buildJsonObject {
+            put("status", "pending")
+            put("title", "npm test")
+            put("text", "the whole request")
+        })
+        val payload = WireJson.encodeToString(full)
+        var reads = 0
+        val kept = answerableRows(listOf(KeptRow(stub, 60)), 480_000) { bot, id ->
+            reads++
+            check(bot == "a" && id == "ask")
+            payload
+        }
+        assertEquals("the whole row is read once through answerableRows", 1, reads)
+        assertFalse("the stub is replaced by the row that was read", kept.single().entry.isStoredStub)
+        assertEquals("the whole request", kept.single().entry.text)
+        assertEquals("npm test", kept.single().entry.data["title"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `a pending card that is not a stored stub is not read whole`() {
+        val inline = Entry("say", 1, "a", rev = 1, kind = "permission", data = buildJsonObject {
+            put("text", "inline")
+            put("status", "pending")
+            put("title", "npm test")
+        })
+        var reads = 0
+        val kept = answerableRows(listOf(KeptRow(inline, 60)), 480_000) { _, _ ->
+            reads++
+            WireJson.encodeToString(inline)
+        }
+        assertEquals("only a stored approval stub is read whole", 0, reads)
+        assertEquals("inline", kept.single().entry.text)
+    }
+
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)
 
     /** One stored payload as the mirror's query hands it over: whole when short, its two slices when not. */

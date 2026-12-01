@@ -62,13 +62,12 @@ fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = sh
  * The text of one stored row, for the sheet its stub opens. Call off the main thread. Does not change the
  * resident snapshot. Throws when the row is gone or can't be read, so the tap says so instead of doing nothing.
  * Reads only the row's first [PER_MESSAGE_CHARS] characters (`storedSlice`), so opening a message larger than the
- * sheet shows costs that bound, not the whole row. A caller that needs the whole row asks for it with [whole], which
- * reads the row itself (`storedPayload`, the read approvals use); the sheet does not.
+ * sheet shows costs that bound, not the whole row. A whole approval is read by [answerableRows] through
+ * `storedPayload`, not here.
  */
-internal fun AppStore.storedMessageText(entry: Entry, whole: Boolean = false): String {
+internal fun AppStore.storedMessageText(entry: Entry): String {
     val slice = try {
-        if (whole) database?.storedPayload(entry.botId, entry.id)?.let { StoredSlice(it, complete = true) }
-        else database?.storedSlice(entry.botId, entry.id)
+        database?.storedSlice(entry.botId, entry.id)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -58,5 +59,28 @@ class TraceTest {
         assertNull(line("""{}"""))
         assertEquals(listOf("1.2k tokens", "2k tokens", "123k tokens", "1.2M tokens"),
             listOf(1150, 2000, 123456, 1200000).map { line("""{"subagent": {"tokens": $it}}""") })
+    }
+
+    @Test fun `a stored stub turn heading is the sentence, not the stored id`() {
+        val stub = Entry("u", 1, "bot", 1, "user", turn = 1, data = buildJsonObject {
+            put("text", STORED_STUB_ID)
+            put("storedChars", 12000)
+            put("storedOnly", true)
+        })
+        val shown = traceTurnHeading(stub, "Turn 1")
+        assertEquals("Large message kept in storage (12000 characters).", shown)
+        assertFalse(shown.contains("stored-stub"))
+        val plain = entry("u", 1, text = "ship it")
+        assertEquals("ship it", traceTurnHeading(plain, "Turn 1"))
+        assertEquals("Turn 4", traceTurnHeading(null, "Turn 4"))
+    }
+
+    @Test fun `a stored count on a message that carries its text is not a stub heading`() {
+        val readable = Entry("u", 2, "bot", 1, "user", turn = 2, data = buildJsonObject {
+            put("text", "ship it")
+            put("storedChars", 9000)
+        })
+        assertEquals("ship it", traceTurnHeading(readable, "Turn 2"))
+        assertFalse(traceTurnHeading(readable, "Turn 2").contains(STORED_STUB_ID))
     }
 }

@@ -36,10 +36,11 @@ pub struct Ring {
     pub out_of_date: bool,
 }
 
-/// Whether `w` is a plan's whole week: Claude's `seven_day`, Gemini's `weekly`/`weekly_all`, Codex's window that
-/// lasts a week (named by its length, either `primary` or `secondary`). A model's own week is not the whole plan's.
+/// Whether `w` is a plan's whole week: Claude's `seven_day`, Gemini's `weekly`/`weekly_all`, Antigravity's week of the
+/// limit Claude and GPT models share (`claude_seven_day`; its Gemini week is `seven_day`), Codex's window that lasts a
+/// week (named by its length, either `primary` or `secondary`). A model's own week is not the whole plan's.
 fn weekly(w: &Window) -> bool {
-    matches!(w.id.as_str(), "seven_day" | "weekly" | "weekly_all") || w.label == "Weekly"
+    matches!(w.id.as_str(), "seven_day" | "claude_seven_day" | "weekly" | "weekly_all") || w.label == "Weekly"
 }
 
 impl Usage {
@@ -117,6 +118,8 @@ mod tests {
     fn codex_names_its_week_by_length_and_an_agent_without_one_shows_its_tightest() {
         let codex = [w("primary", "5-hour", 12.0), w("secondary", "Weekly", 21.0)];
         assert_eq!(shown(&codex).map(|s| s.0), Some("secondary".into()));
+        let antigravity = [w("claude_five_hour", "Claude 5h", 60.0), w("claude_seven_day", "Claude 7d", 20.0)];
+        assert_eq!(shown(&antigravity).map(|s| s.0), Some("claude_seven_day".into()), "Antigravity's Claude week");
         assert_eq!(
             shown(&[w("monthly", "Monthly", 30.0), w("daily", "Daily", 50.0)]).map(|s| s.0),
             Some("daily".into())

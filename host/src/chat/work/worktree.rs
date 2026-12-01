@@ -336,18 +336,17 @@ async fn remove_if_done(worktree: &Worktree) -> Result<Left> {
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
     // From the repository itself: a worktree can't remove the folder it is run in.
-    let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).await?;
-    let repo = Path::new(&common);
+    let repo = dir.join(git(&["rev-parse", "--git-common-dir"]).await?);
     // Commits of its own stay until the repository's own checkout has them (the user merged them).
     if tip != worktree.base
-        && crate::git::run(repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
+        && crate::git::run(&repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
     {
         return Ok(Left::Kept);
     }
-    super::fill::unlink(dir, repo.parent().unwrap_or(repo)).await?;
+    super::fill::unlink(dir, repo.parent().unwrap_or(&repo)).await?;
     // Without --force: git refuses a worktree that changed meanwhile, and a branch that isn't merged.
-    crate::git::run(repo, &["worktree", "remove", &worktree.path], LIMIT).await?;
-    if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
+    crate::git::run(&repo, &["worktree", "remove", &worktree.path], LIMIT).await?;
+    if let Err(error) = crate::git::run(&repo, &["branch", "-d", &worktree.branch], LIMIT).await {
         tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
     }
     Ok(Left::Removed)
@@ -805,9 +804,7 @@ mod tests {
         }
         let made = create(&project, BOT, &task(), "Fill").await.expect("a worktree");
         let new = Path::new(&made.path);
-        let exclude =
-            crate::git::run(new, &["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], LIMIT);
-        let exclude = PathBuf::from(exclude.await.expect("its exclude file"));
+        let exclude = fill::exclude_file(new).await.expect("its exclude file");
         assert!(fill::place(&repo, new, &copies, &links, &exclude).is_empty());
         assert_eq!(std::fs::read_to_string(new.join(".env")).expect("copied"), "KEY=1");
         assert!(new.join("secret/key").exists() && !new.join("notes.txt").exists());

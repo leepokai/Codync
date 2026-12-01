@@ -196,17 +196,20 @@ impl Fixture {
 }
 
 /// The host writes its JSON lines as UTF-8, and a real agent reads them as UTF-8 whatever a Windows console's code
-/// page is. Windows Python without UTF-8 mode decodes a pipe in the ANSI code page instead: a curly quote or an em dash
-/// in a bot's opening reached this fixture as a lone surrogate, and writing that line back to `requests.jsonl` ended
-/// the process mid-turn (#537, the windows-latest run: the agent's start failed and the test saw only its own wait time
-/// out). `steer_agent.py` now reads and writes UTF-8 itself, as `team_agent.py` and `send_cli_agent.py` already do.
+/// page is. Windows Python without UTF-8 mode decodes a pipe in the ANSI code page, where a byte that page leaves
+/// undefined becomes a lone surrogate: a right curly quote in a bot's opening carries 0x9D, which the page has no
+/// character for, and writing that line back to `requests.jsonl` ended this fixture mid-turn (#537, the windows-latest
+/// run: the agent's start failed and the test saw only its own wait time out). `steer_agent.py` now reads and writes
+/// UTF-8 itself, as `team_agent.py` and `send_cli_agent.py` already do.
 #[tokio::test]
 async fn a_fixture_agent_reads_the_hosts_text_as_utf8() {
     let f = Fixture::new();
     let bot = f.steerable("plain 1");
-    let said = "it’s — an em dash";
+    // Every character here has a byte the ANSI code page leaves undefined: the test does not lean on whatever the
+    // host composes around the message.
+    let said = "it’s — a “quoted” line";
     f.send_to(&bot, said).await;
-    f.until_named("the fixture takes its first prompt", || f.asked(&bot, "session/prompt") == 1).await;
+    f.until_started("the fixture takes its first prompt", || f.asked(&bot, "session/prompt") == 1).await;
     f.until_named("the fixture's turn ends", || f.idle(&bot)).await;
     let log = std::fs::read(f.dir.join(&bot).join("requests.jsonl")).unwrap();
     let log = String::from_utf8(log).expect("the fixture writes the host's UTF-8 back as UTF-8");

@@ -19,9 +19,9 @@ import sys
 import threading
 import time
 
-# ACP carries UTF-8 JSON even when Windows' console code page is not UTF-8: a curly quote or an em dash in a bot's
-# opening would otherwise reach this agent as a lone surrogate, and writing the line back to `requests.jsonl` would
-# end it mid-turn (#537).
+# ACP carries UTF-8 JSON even when Windows' console code page is not UTF-8: a character whose UTF-8 carries a byte that
+# code page leaves undefined (a right curly quote's 0x9D, say) would otherwise reach this agent as a lone surrogate, and
+# writing the line back to `requests.jsonl` would end it mid-turn (#537).
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
 

@@ -280,7 +280,8 @@ export class BotMirror extends Observable {
   hostVersionLine(now = Date.now()): HostVersionLine | null {
     if (!this.hello) return null
     return hostVersionLine(this.hello.version, this.hello.latestVersion, this.mismatch,
-      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null)
+      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null,
+      this.hello.keepsWork === true)
   }
 
   /** Out of reach while an update asked from here installs: the computer restarts on its own, so it

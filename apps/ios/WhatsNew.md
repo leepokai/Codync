@@ -13,6 +13,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
+- 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 
 ### en-US
 - A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how full the conversation's context is (when its agent reports it, amber from 80%), which opens the tokens used, the plan usage of the agent's account, and whether your computer is running one thread at a time near a usage limit; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
@@ -20,6 +21,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - New in a bot's settings, under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.
 - Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
 - The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
+- In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
 
 ## 2.55.0
 ### zh-Hant

@@ -82,9 +82,12 @@ internal data class HostVersionLine(val version: String, val detail: List<String
     }
 }
 
-/** `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud computer. */
+/**
+ * `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud
+ * computer; `keepsWork`: its bots keep working through the update (`hello.keepsWork`).
+ */
 internal fun hostVersionLine(version: String, latest: String?, mismatch: VersionMismatch?, canUpdate: Boolean,
-    update: HostUpdate?, host: String, os: String?, now: Long, cloud: Boolean = false): HostVersionLine {
+    update: HostUpdate?, host: String, os: String?, now: Long, cloud: Boolean = false, keepsWork: Boolean = false): HostVersionLine {
     if (update.updating(now)) return HostVersionLine(version, listOf(updatingText(host)), accessory = HostVersionLine.Accessory.Updating)
     val minimum = (mismatch as? VersionMismatch.UpdateHost)?.minimum
     val available = latest?.takeIf { AppVersion.isBelow(version, it) }
@@ -95,7 +98,8 @@ internal fun hostVersionLine(version: String, latest: String?, mismatch: Version
     return when (update) {
         is HostUpdate.Failed -> HostVersionLine(version, listOf(update.message), warns = true, accessory = tryAgain)
         is HostUpdate.Requested -> HostVersionLine(version, listOf(notUpdatedText(host)), warns = true, accessory = tryAgain)
-        null -> HostVersionLine(version, listOf(due), warns = minimum != null, accessory = HostVersionLine.Accessory.Button("Update"))
+        null -> HostVersionLine(version, listOfNotNull(due, "Bots and threads won't be interrupted.".takeIf { keepsWork }),
+            warns = minimum != null, accessory = HostVersionLine.Accessory.Button("Update"))
     }
 }
 
@@ -104,7 +108,7 @@ internal fun AppState.hostVersionLine(now: Long): HostVersionLine? {
     val hello = hello ?: return null
     val version = hello.text("version") ?: return null
     return hostVersionLine(version, hello.text("latestVersion"), mismatch, canUpdateHost, hostUpdate, hostName, hello.text("os"), now,
-        cloudHosting != null)
+        cloudHosting != null, hello["keepsWork"]?.jsonPrimitive?.booleanOrNull == true)
 }
 
 /** Asks a computer that's behind to install the latest release (the update card's Update now). */

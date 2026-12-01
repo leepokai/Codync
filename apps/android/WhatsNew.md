@@ -15,6 +15,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
+- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
 ### en-US
 - Threads: a context ring, Try again, and a … menu with Rename.
 - Tasks waiting near an agent's usage limit now say so, with Start anyway and a link to the setting.
@@ -22,6 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Work no longer waits on a usage limit Codync couldn't read (offline) or one that has reset.
 - Effort slider: a visible track and a haptic tick per level.
 - Opening a bot's artifact no longer closes the app on Android 12 and earlier.
+- Mac and Linux updates now say bots and threads won't be interrupted.
 
 ## 2.55.0
 ### zh-Hant

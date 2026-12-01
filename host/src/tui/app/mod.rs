@@ -215,6 +215,8 @@ pub struct App {
     pub unlimited_threads: bool,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
+    pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -299,6 +301,7 @@ impl App {
             worktree_fill: false,
             unlimited_threads: false,
             rename_threads: false,
+            keeps_work: false,
             seen: analytics::Seen::default(),
         }
     }

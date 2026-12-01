@@ -47,6 +47,7 @@ const LOCAL_ONLY: &[&str] = &[
     // An export file is a path on this computer.
     "previewImport",
     "importBots",
+    "exportBots",
     "pairing",
     "computerCall",
     "computerTools",

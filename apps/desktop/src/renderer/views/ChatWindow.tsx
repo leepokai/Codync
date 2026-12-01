@@ -21,6 +21,7 @@ import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
+import { errorText } from '../lib/error-text'
 import { refKey, sameRef, parseRef, type AppModel, type BotRef } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
@@ -565,6 +566,11 @@ function ChatSplitView() {
     ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.autoOrder != null && s.shownConnection.kind === 'online')
     : []
   const byActivity = ordering.length > 0 && ordering.every((s) => s.autoOrder)
+  // The computers shown that keep *Show bot threads' status* (hosts before it don't): theirs to keep, for the account.
+  const statusKeepers = page === 'threads'
+    ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.botThreadStatus != null && s.shownConnection.kind === 'online')
+    : []
+  const botStatus = statusKeepers.length > 0 && statusKeepers.every((s) => s.botThreadStatus)
   const listOptions: MenuItem[] = [
     ...(page === 'threads'
       ? [
@@ -572,6 +578,11 @@ function ChatSplitView() {
           // Beside the grouping: how the rows of each group are ordered.
           { title: 'Sort by status', divider: true, selected: threadsByStatus, keepsOpen: true, action: () => sortThreads('status', !threadsByStatus) },
           { title: 'Sort by last active', selected: threadsByActivity, keepsOpen: true, action: () => sortThreads('activity', !threadsByActivity) },
+          ...(statusKeepers.length ? [{
+            title: "Show bot threads' status", detail: "Working, needs-you and failed marks on threads your bots started",
+            divider: true, selected: botStatus, keepsOpen: true,
+            action: () => { for (const store of statusKeepers) void store.setBotThreadStatus(!botStatus).catch((e: unknown) => store.setError(errorText(e))) },
+          }] : []),
         ]
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
@@ -586,7 +597,7 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>

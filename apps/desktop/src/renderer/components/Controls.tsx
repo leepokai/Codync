@@ -239,7 +239,8 @@ export function CardForm({ children }: { children: ReactNode }) {
 
 /**
  * A titled group of rows (ChatGPT's desktop settings): a small bold heading over a filled,
- * rounded group whose rows are split by inset hairlines.
+ * rounded group whose rows are split by inset hairlines. Each direct child is one row: a component
+ * that renders several rows (a fragment) lands in a single row, so put such rows here directly.
  */
 export function CardSection({ title, footer, accessory, fold, children }: { title?: ReactNode; footer?: ReactNode; accessory?: ReactNode; fold?: string; children: ReactNode }) {
   const tr = useTr()

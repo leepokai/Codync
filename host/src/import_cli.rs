@@ -1,4 +1,5 @@
-//! `codync-host import`: bots from another app's export file (see `import`).
+//! `codync-host import`: bots from another app's export file; `codync-host export`: this computer's bots to one
+//! (see `import`).
 
 use crate::local_api::local_call_for;
 use anyhow::{Context, Result};
@@ -54,6 +55,23 @@ pub async fn run(args: ImportArgs) -> Result<()> {
     for group in list(&v["groups"]) {
         println!("Imported the group {}", text(group, "name"));
     }
+    warnings(&v["warnings"]);
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub struct ExportArgs {
+    /// The file to write (.zip).
+    file: PathBuf,
+    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    port: u16,
+}
+
+pub async fn export(args: ExportArgs) -> Result<()> {
+    let path = std::path::absolute(&args.file)?;
+    let body = json!({"path": path.to_string_lossy()});
+    let v = local_call_for(args.port, "exportBots", body, Duration::from_mins(10)).await?;
+    println!("Exported {} bots and {} group chats to {}", v["bots"], v["groups"], path.display());
     warnings(&v["warnings"]);
     Ok(())
 }

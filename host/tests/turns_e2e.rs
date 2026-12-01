@@ -2,8 +2,9 @@
 //! that a newer group message replaced, a reaction as the whole reply, Fast mode across session resumes, and the
 //! agent mode a bot works in.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use serde_json::{Value, json};

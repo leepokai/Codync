@@ -321,7 +321,7 @@ the **queue** and the bot's **view**.
 | Where the task lives | The bot's box | Same box, same `Task`, `source: user` |
 | Counts toward `maxThreads` | Yes | **No** |
 | Waits for the bot's own turn | Yes (`chat_free`) | **No**: nothing of that turn is in it, and stopping that turn can't drop it |
-| Near the usage limit | One thread at a time (unless Slow down near usage limit is off) | Unchanged |
+| Near the usage limit | One thread at a time, on a bot with Slow down near usage limit on (off unless turned on) | Unchanged |
 | Counts for side by side (worktrees) | Yes | Yes: two threads in one repository still need two folders |
 | In the bot's box summary, `work_status`, `recall_task` | Yes | **No** |
 | `steer_task` / `tell_thread` / `ask_thread` from the bot | Allowed | Refused: not the bot's |

@@ -128,7 +128,6 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     const RETURN: u32 = 0xff0d;

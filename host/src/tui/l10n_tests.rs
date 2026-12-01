@@ -351,3 +351,14 @@ fn pairing_reads_pair_phone_like_the_other_apps() {
         "用 Codync App 掃描，或在手機上打開："
     );
 }
+
+#[test]
+fn the_update_check_that_keeps_work_reads_translated() {
+    assert_eq!(
+        translate_with(
+            "Version 2.57.0 is available: run codync-host update. Bots and threads won't be interrupted.",
+            &HANS
+        ),
+        "已有 2.57.0：请运行 codync-host update。机器人和 thread 不会中断。"
+    );
+}

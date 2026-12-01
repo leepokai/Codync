@@ -122,7 +122,7 @@ fn fan_out(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
 
     #[test]

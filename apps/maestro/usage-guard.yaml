@@ -1,6 +1,6 @@
 # The usage guard on the phones: near Claude Code's usage limit (91% of its five-hour window) a second task waits saying
 # why (`Waiting: Claude Code usage near limit`), Start anyway (the row's button) starts it beside the first, and the next
-# one's Slow down near usage limit (touch and hold) opens the bot's Settings at that switch, on by default; turned off,
+# one's Slow down near usage limit (touch and hold) opens the bot's Settings at that switch, which tasks.js turned on; turned off,
 # the waiting task starts. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot with tasks.js:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \

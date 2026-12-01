@@ -283,6 +283,7 @@
     "hello.icons": "object",
     "hello.iconsRevision": "number",
     "hello.joinAccount": "bool",
+    "hello.keepsWork": "bool",
     "hello.latestVersion": "null",
     "hello.mcpAccess": "bool",
     "hello.minApp": "string",

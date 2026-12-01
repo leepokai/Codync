@@ -1,8 +1,9 @@
 //! The Usage chooser on the wire: a choice or an order reaches every client, and what they get leaves
 //! out the agents the user hides, also when one reconnects.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

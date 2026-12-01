@@ -86,7 +86,7 @@ export default function Install() {
                   <Image src="/app-store-badge.svg" alt="Download on the App Store" width={120} height={40} className="h-11 w-auto" />
                 </a>
                 <a href={GOOGLE_PLAY} target="_blank" rel="noopener noreferrer" className="inline-flex transition hover:opacity-80 active:scale-[0.98]">
-                  <Image src="/google-play-badge.svg" alt="Get it on Google Play" width={180} height={53} className="h-11 w-auto" />
+                  <Image src="/google-play-badge.svg" alt="Get it on Google Play" width={120} height={40} className="h-11 w-auto" />
                 </a>
               </div>
             </div>

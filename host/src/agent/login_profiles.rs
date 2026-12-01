@@ -172,6 +172,11 @@ impl Running {
         RUNNING.locked().push(id.to_owned());
         Self(id.to_owned())
     }
+
+    /// The login profile held.
+    pub(crate) fn id(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The login profiles being removed: gone already for a bot that would be set to one, or a process started on it.

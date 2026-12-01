@@ -160,12 +160,12 @@ struct RootView: View {
                         }
                 }
             }
-            .badge(botsDot == nil ? nil : Text(verbatim: ""))
+            .tabDot(botsDot)
             Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
                 ThreadsTab(roster: threads)
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
-            .badge(threadsDot == nil ? nil : Text(verbatim: ""))
+            .tabDot(threadsDot)
             Tab(L10n.tr("Workflows"), image: "workflow", value: AppTab.workflows) {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
@@ -176,7 +176,7 @@ struct RootView: View {
             }
         }
         .tint(Palette.text)
-        .tabDotColors([0: botsDot, 1: threadsDot])
+        .tabDots([0: botsDot, 1: threadsDot])
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in

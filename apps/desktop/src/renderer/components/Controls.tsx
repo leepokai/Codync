@@ -43,7 +43,10 @@ export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: numb
 
 /** Determinate progress (`value` 0...1): a ring that fills clockwise, in the color around it. */
 export function ProgressRing({ value, size = 14 }: { value: number; size?: number }) {
-  const { w, r, c, center } = ring(size)
+  const w = Math.max(1.5, size / 9)
+  const r = (size - w) / 2
+  const c = 2 * Math.PI * r
+  const center = size / 2
   return (
     <svg className="progress-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
       <circle className="progress-ring-track" cx={center} cy={center} r={r} strokeWidth={w} />
@@ -59,13 +62,6 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
       />
     </svg>
   )
-}
-
-/** The ring `ProgressRing` draws: stroke width, radius, circumference. */
-function ring(size: number) {
-  const w = Math.max(1.5, size / 9)
-  const r = (size - w) / 2
-  return { w, r, c: 2 * Math.PI * r, center: size / 2 }
 }
 
 /** On/off switch: label on the left, a flat capsule track on the right. */

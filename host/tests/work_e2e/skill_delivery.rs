@@ -149,6 +149,24 @@ async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
 }
 
 #[tokio::test]
+async fn a_compacted_task_clears_its_last_disabled_skill() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release COMPACT_AGAIN").await;
+    let done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    assert!(text(&opening).contains(SKILL), "{opening}");
+
+    disable_skills(&host, &bot).await;
+    let resume = "continue the compacted task";
+    assert_eq!(tell(&host, &bot, &done, resume).await["reopened"], true);
+    let resumed = prompt(&host, &bot, resume).await;
+    assert_eq!(resumed["session"], opening["session"]);
+    assert!(text(&resumed).contains("\nSkills: none.\n</skills_update>"), "{resumed}");
+}
+
+#[tokio::test]
 async fn a_task_revokes_an_unacknowledged_skill_after_a_host_crash() {
     let mut host = Host::start().await;
     let (bot, done, opening) = setup_task(&host).await;

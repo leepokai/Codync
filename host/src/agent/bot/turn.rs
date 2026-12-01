@@ -78,7 +78,9 @@ impl Actor {
                 snapshot.announced = snapshot.system_identity.clone();
                 PROFILE_AGAIN
             } else {
-                snapshot.announced.skills_brief.clone_from(&snapshot.system_identity.skills_brief);
+                if !snapshot.system_identity.skills_brief.is_empty() {
+                    snapshot.announced.skills_brief.clone_from(&snapshot.system_identity.skills_brief);
+                }
                 TASK_AGAIN
             };
             self.announce = Some((snapshot.clone(), snapshot.announced.clone()));

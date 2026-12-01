@@ -43,8 +43,8 @@ pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
     let profile = crate::agent::login_profiles::of_bot(&hub.store, &cfg.backend, cfg);
     let model = cfg.model.as_deref().unwrap_or_default();
     let usage = hub.usage.locked();
-    let windows = usage.plan(&cfg.backend, profile).map(|(windows, checked)| (for_model(windows, model), checked));
-    windows.is_some_and(|(windows, checked)| over_headroom(&windows, checked, crate::store::now_ms()))
+    let plan = usage.plan_for(&cfg.backend, profile, model);
+    plan.is_some_and(|(windows, checked)| over_headroom(&windows, checked, crate::store::now_ms()))
 }
 
 /// The windows that hold back `model`: a model's own weekly window (Claude's `seven_day_opus`, `seven_day_sonnet`,
@@ -56,10 +56,15 @@ fn for_model(windows: &[Window], model: &str) -> Vec<Window> {
     windows.iter().filter(applies).cloned().collect()
 }
 
+/// Whether `w` is a limit still running at `now`: not a note (today's tokens, a dollar balance), nor a window that has
+/// reset since it was read. The usage guard and the header ring count only these.
+fn running(w: &Window, now: i64) -> bool {
+    w.text.is_none() && w.resets_at.is_none_or(|at| at > now)
+}
+
 fn over_headroom(windows: &[Window], checked: Checked, now: i64) -> bool {
     let stale = checked.updated_at == 0 || (checked.failed_at.is_some() && now - checked.updated_at >= STALE_AFTER_MS);
-    let counts = |w: &&Window| w.text.is_none() && w.resets_at.is_none_or(|at| at > now);
-    !stale && windows.iter().filter(counts).any(|w| w.percent > HEADROOM_PERCENT)
+    !stale && windows.iter().filter(|w| running(w, now)).any(|w| w.percent > HEADROOM_PERCENT)
 }
 
 /// Everything the apps show about limits (wire shape of the `usage` event).
@@ -153,10 +158,9 @@ impl Checked {
 impl Usage {
     /// What the apps get: without the readings of the agents the user doesn't show.
     pub fn visible(&self) -> Self {
-        let hidden = |id: &str| self.services.iter().any(|service| service.id == id && !service.shown);
         let rank = |id: &str| self.services.iter().position(|service| service.id == id).unwrap_or(usize::MAX);
         let mut providers: Vec<Provider> =
-            self.providers.iter().filter(|provider| !hidden(provider.id)).cloned().collect();
+            self.providers.iter().filter(|provider| !self.hidden(provider.id)).cloned().collect();
         providers.sort_by_key(|provider| rank(provider.id));
         Self { providers, services: self.services.clone() }
     }
@@ -164,6 +168,16 @@ impl Usage {
     /// The windows of `backend`'s login: `profile`'s, or the default one's.
     pub fn windows(&self, backend: &str, profile: Option<&str>) -> Option<&[Window]> {
         self.plan(backend, profile).map(|(windows, _)| windows)
+    }
+
+    /// Whether the user turned agent `id`'s usage off: the apps get none of its readings.
+    fn hidden(&self, id: &str) -> bool {
+        self.services.iter().any(|service| service.id == id && !service.shown)
+    }
+
+    /// The windows of `backend`'s login `profile` that hold back `model` ([`for_model`]), with when they were read.
+    fn plan_for(&self, backend: &str, profile: Option<&str>, model: &str) -> Option<(Vec<Window>, Checked)> {
+        self.plan(backend, profile).map(|(windows, checked)| (for_model(windows, model), checked))
     }
 
     /// [`Self::windows`], with when they were read.
@@ -286,6 +300,7 @@ impl Provider {
 pub async fn poll(hub: Arc<Hub>) {
     loop {
         read_all(&hub).await;
+        crate::chat::work::plan_ring::resend_moved(&hub, hub.usage.locked());
         let next = tokio::time::Instant::now() + POLL_EVERY;
         // An agent that just became wanted (a new bot's, one the user turned on) reads right away.
         while tokio::time::timeout_at(next, hub.usage_wake.notified()).await.is_ok() {

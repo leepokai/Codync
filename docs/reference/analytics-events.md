@@ -272,7 +272,7 @@ host answers and sends it once the host is up.
 | `network` | network sheet (Network on a computer's card in Manage computers) | — (part of `computers`) | network sheet |
 | `thread` | a task's thread: its thread's transcript and the composer, pushed inside the bot's details sheet from the task's row | a task's thread, in the inspector's panel in place of Details | a thread's transcript page with its composer, opened from a task's row |
 | `all_work` | the Threads tab: every bot's work | the Threads page of the window's rail | the Work page (`E` from the roster) |
-| `thread_usage` | a thread's Usage sheet, from its header's context ring | — (the ring only says its tokens on hover) | — |
+| `thread_usage` | a thread's Usage sheet, from its header's plan usage ring | — (the ring only says its window, then the context, on hover) | — |
 
 ## Funnels
 

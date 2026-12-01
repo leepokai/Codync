@@ -1062,10 +1062,13 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
   amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
   100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
-  dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host): no
-  ring. The rows follow the readings: when one lands (`Hub::update_usage`), each bot one of whose rows' ring now reads
-  otherwise sends its `work` again (`plan_ring::usage_changed`, from the rings its `work` last carried); a reading that
-  moves no whole percent sends nothing. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
+  dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
+  agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no ring, and
+  with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
+  still says it in the heading). The rows follow the readings: when one lands (`Hub::update_usage`), and on each poll
+  (a window that resets drops out with no new reading), each bot one of whose rows' ring now reads otherwise sends its
+  `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock);
+  a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
   that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
   computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
   couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):

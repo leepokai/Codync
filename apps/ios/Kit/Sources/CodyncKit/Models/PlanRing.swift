@@ -56,7 +56,6 @@ public struct PlanRing: Codable, Hashable, Sendable {
     /// What it says out loud: "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the
     /// 5-hour one).
     public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        let title = UsageWindow(id: id, label: label, percent: Double(percent), resetsAt: resetsAt).title
-        return "\(tr(title)) · \(L10n.fill(tr("{percent}% used"), ["percent": String(percent)]))"
+        "\(tr(UsageWindow.title(ofLabel: label))) · \(L10n.fill(tr("{percent}% used"), ["percent": String(percent)]))"
     }
 }

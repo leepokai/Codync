@@ -6,7 +6,7 @@ import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
-import { windowTitle, type Bot, type Entry } from './models.ts'
+import { usedText, windowTitle, type Bot, type Entry } from './models.ts'
 import { isTold } from './threads.ts'
 
 /** The six words for work, the same on the wire and in every client. */
@@ -128,7 +128,7 @@ export interface PlanRing {
 
 /** `Weekly · 42% used`, the window named as the Usage page names it (`Session` for the 5-hour one). */
 export function planLine(plan: PlanRing, tr: Translate): string {
-  return `${tr(windowTitle(plan))} · ${tr('{percent}% used').replace('{percent}', String(plan.percent))}`
+  return `${tr(windowTitle(plan))} · ${usedText(plan.percent, tr)}`
 }
 
 /** A work row's `plan`, spread into the task: left out when it doesn't read (a level a newer host adds). */

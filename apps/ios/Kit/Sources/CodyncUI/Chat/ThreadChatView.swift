@@ -76,7 +76,7 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot
 /// (a thread without a bot: its agent) and the title over how it stands, its pull request (a tap opens it), and one
-/// capsule with Try again after a failure, the ring of how full its conversation is, and ⋯ (Rename, Details, Stop,
+/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
 /// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
 /// another bot's request, why it is read only, and Stop while it runs.

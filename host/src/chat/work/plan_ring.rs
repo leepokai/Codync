@@ -3,33 +3,36 @@
 //! ring a bot's rows last carried, that bot's `work` goes out again; a reading that changes no ring sends nothing.
 
 use crate::LockExt;
+use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
-use crate::usage::Ring;
+use crate::usage::{Ring, Usage};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
-/// Whose plan a ring reads: the agent a thread runs on, its login profile (none: the default login) and its model
-/// (empty: its agent's default), which picks a model's own weekly window.
+/// Whose plan a ring reads: the login a thread runs on and its model (empty: its agent's default), which picks a
+/// model's own weekly window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Key {
-    pub backend: String,
-    pub login: Option<String>,
+    pub login: Login,
     pub model: String,
 }
 
 impl Key {
-    /// What `cfg` runs on: its agent, its login profile where that is one of the agent's, and its model.
+    /// What `cfg` runs on: its login ([`Login::of`]) and its model.
     pub fn of(store: &Store, cfg: &BotConfig) -> Self {
-        let login = crate::agent::login_profiles::of_bot(store, &cfg.backend, cfg).map(str::to_owned);
-        Self { backend: cfg.backend.clone(), login, model: cfg.model.clone().unwrap_or_default() }
+        Self { login: Login::of(store, cfg), model: cfg.model.clone().unwrap_or_default() }
+    }
+
+    /// Its ring in `usage`, now; none without a reading of its plan.
+    fn ring_in(&self, usage: &Usage) -> Option<Ring> {
+        usage.ring(&self.login.backend, self.login.profile.as_deref(), &self.model, crate::store::now_ms())
     }
 }
 
 /// The ring of the plan `key` reads, now; none without a reading of it.
 pub fn ring(hub: &Hub, key: &Key) -> Option<Ring> {
-    let usage = hub.usage.locked();
-    usage.ring(&key.backend, key.login.as_deref(), &key.model, crate::store::now_ms())
+    key.ring_in(&hub.usage.locked())
 }
 
 /// The rings of a bot's `work` rows, each with whose plan it read.
@@ -49,17 +52,27 @@ impl Rings {
             all.insert(bot.to_owned(), rings);
         }
     }
+
+    /// `bot` is gone: no reading sends its `work` again.
+    pub fn forget(&self, bot: &str) {
+        self.0.locked().remove(bot);
+    }
+
+    /// The bots one of whose rings reads otherwise in `usage` now.
+    fn moved(&self, usage: &Usage) -> Vec<String> {
+        let moved = |rings: &Sent| rings.iter().any(|(key, was)| key.ring_in(usage) != *was);
+        self.0.locked().iter().filter(|(_, rings)| moved(rings)).map(|(bot, _)| bot.clone()).collect()
+    }
 }
 
-/// The usage changed: each bot one of whose rings now reads otherwise sends its `work` again. Called without the usage
-/// lock, which [`ring`] takes.
-pub fn usage_changed(hub: &Hub) {
-    let sent: Vec<(String, Sent)> =
-        hub.work.rings.0.locked().iter().map(|(bot, rings)| (bot.clone(), rings.clone())).collect();
-    for (bot, rings) in sent {
-        if rings.iter().any(|(key, was)| ring(hub, key) != *was) {
-            hub.emit_bot(&bot);
-        }
+/// Each bot one of whose rings now reads otherwise sends its `work` again: after the usage changed, and on each poll,
+/// since a window that resets drops out of its ring with no new reading. `usage` is the locked usage, compared while
+/// still held so a `work` built after the change can't hide it; it is released before the bots go out.
+pub fn resend_moved(hub: &Hub, usage: MutexGuard<'_, Usage>) {
+    let moved = hub.work.rings.moved(&usage);
+    drop(usage);
+    for bot in moved {
+        hub.emit_bot(&bot);
     }
 }
 
@@ -73,7 +86,7 @@ mod tests {
     fn a_reading_that_moves_a_ring_sends_its_bots_work_again_and_one_that_doesnt_sends_nothing() {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let key = Key { backend: "claude".into(), login: None, model: String::new() };
+        let key = Key { login: Login { backend: "claude".into(), profile: None }, model: String::new() };
         hub.work.rings.sent("b1", vec![(key.clone(), None)]);
         let mut events = hub.events.subscribe();
         let read = |percent: f64| {
@@ -109,5 +122,61 @@ mod tests {
         hub.update_usage(|u| u.land_for_test("claude", windows));
         let plan = &super::super::tasks::wire(&hub, &cfg())[0]["plan"];
         assert_eq!(plan, &serde_json::json!({"id": "five_hour", "label": "5-hour", "percent": 91, "level": "near"}));
+    }
+
+    /// A thread of `b1` (on Opus) that runs on `cfg`'s login and fallbacks, kept on step `step` of its chain.
+    fn thread_on(hub: &Hub, cfg: BotConfig, step: usize) -> Key {
+        let thread = BotConfig { thread_of: Some("b1".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        if step > 0 {
+            hub.store
+                .kv_set(&format!("fallback.on.{}", thread.id), &crate::agent::fallback::login(&thread, step))
+                .expect("kept");
+        }
+        super::super::tasks::runs(&hub.store, &thread).plan
+    }
+
+    #[test]
+    fn a_thread_reads_the_plan_of_its_login_profile_or_of_the_fallback_step_it_is_on() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        crate::agent::login_profiles::tests::insert(&hub.store, &[("a1", "claude"), ("c1", "codex")]);
+        let on_profile = BotConfig { login_profile: Some("a1".into()), ..bot("t1", "Mika", "/tmp") };
+        let key = thread_on(&hub, on_profile, 0);
+        assert_eq!(key.login, Login { backend: "claude".into(), profile: Some("a1".into()) });
+        assert_eq!(key.model, "opus");
+        let fallback = crate::store::Fallback {
+            backend: "codex".into(),
+            login_profile: Some("c1".into()),
+            model: Some("gpt-5".into()),
+            ..Default::default()
+        };
+        let chained = BotConfig { fallbacks: vec![fallback], ..bot("t2", "Mika", "/tmp") };
+        let key = thread_on(&hub, chained, 1);
+        assert_eq!(
+            (key.login, key.model.as_str()),
+            (Login { backend: "codex".into(), profile: Some("c1".into()) }, "gpt-5"),
+            "the fallback's own login and model"
+        );
+    }
+
+    #[test]
+    fn an_agent_whose_usage_the_user_hides_shows_no_ring_and_a_deleted_bot_sends_nothing() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let key = Key::of(&hub.store, &bot("b1", "Mika", "/tmp"));
+        hub.update_usage(|u| u.land_for_test("claude", vec![Window::new("seven_day", "Weekly", 40.0, None)]));
+        let read = ring(&hub, &key);
+        assert!(read.is_some());
+        hub.work.rings.sent("b1", vec![(key.clone(), read)]);
+        let mut events = hub.events.subscribe();
+        crate::usage::set_shown(&hub, "claude", false).expect("hidden");
+        assert_eq!(ring(&hub, &key), None, "as the Usage tab shows none of it");
+        let bots = std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "bot").count();
+        assert_eq!(bots, 1, "its ring went");
+        hub.work.rings.sent("b1", vec![(key, None)]);
+        super::super::forget(&hub, "b1");
+        crate::usage::set_shown(&hub, "claude", true).expect("shown");
+        assert!(std::iter::from_fn(|| events.try_recv().ok()).all(|e| e["type"] != "bot"), "a gone bot's box is out");
     }
 }

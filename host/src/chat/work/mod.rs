@@ -672,6 +672,7 @@ pub fn forget(hub: &Hub, bot: &str) {
     plain::forget_folders(&tasks);
     tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);
+    hub.work.rings.forget(bot);
 }
 
 /// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive.

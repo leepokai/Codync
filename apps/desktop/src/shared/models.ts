@@ -2,6 +2,7 @@ import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
+import { fill } from './fill.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -598,6 +599,10 @@ export function windowTitle(w: { label: string }) {
   const model = w.label.split(' · ')[1]
   return model ?? w.label
 }
+
+/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+export const usedText = (percent: number, tr: (text: string) => string) =>
+  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {

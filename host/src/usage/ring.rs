@@ -3,7 +3,7 @@
 //! glance; but once another window that holds the thread back (the 5-hour one, the model's own week) is past
 //! [`HEADROOM_PERCENT`] and fuller than the week, that one, since it is what will stop the thread first.
 
-use super::{Checked, HEADROOM_PERCENT, Usage, Window, for_model};
+use super::{Checked, HEADROOM_PERCENT, Usage, Window, running};
 use serde::{Deserialize, Serialize};
 
 /// How close the ring's window is to its limit, which its color follows: ink, amber, coral.
@@ -44,16 +44,19 @@ fn weekly(w: &Window) -> bool {
 
 impl Usage {
     /// The ring of a thread running `model` on `backend`'s login `profile` (none: the default one), at `now`; none
-    /// when the computer has no reading of that login's plan, or none that is a limit still running.
+    /// when the computer has no reading of that login's plan, none that is a limit still running, or the user turned
+    /// the agent's usage off (as the Usage tab and the thread's Usage sheet then show none of it).
     pub fn ring(&self, backend: &str, profile: Option<&str>, model: &str, now: i64) -> Option<Ring> {
-        let (windows, checked) = self.plan(backend, profile)?;
-        ring_of(&for_model(windows, model), checked, now)
+        if self.hidden(codync_agent::backends::agent_id(backend)) {
+            return None;
+        }
+        let (windows, checked) = self.plan_for(backend, profile, model)?;
+        ring_of(&windows, checked, now)
     }
 }
 
 fn ring_of(windows: &[Window], checked: Checked, now: i64) -> Option<Ring> {
-    let limits: Vec<&Window> =
-        windows.iter().filter(|w| w.text.is_none() && w.resets_at.is_none_or(|at| at > now)).collect();
+    let limits: Vec<&Window> = windows.iter().filter(|w| running(w, now)).collect();
     let tightest = limits.iter().copied().max_by(|a, b| a.percent.total_cmp(&b.percent))?;
     let week = limits.iter().copied().find(|w| weekly(w));
     let shown = match week {

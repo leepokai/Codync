@@ -21,7 +21,25 @@ use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
-use crate::usage::Level;
+use crate::usage::{Level, Ring};
+
+/// A thread's plan ring as the heading says it, "Weekly 42% used": amber near the limit, coral used up, then
+/// "(out of date)" when its agent's checks fail.
+fn plan_spans(plan: &Ring) -> Vec<Span<'static>> {
+    let t = theme();
+    let secondary = t.secondary.patch(t.panel);
+    let style = match plan.level {
+        Level::Low => secondary,
+        Level::Near => t.amber.patch(t.panel),
+        Level::Exhausted => t.dot_failed.patch(t.panel),
+    };
+    let used = fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())]);
+    let mut spans = vec![Span::styled(format!("{} {used}", tr(&plan.label)), style)];
+    if plan.out_of_date {
+        spans.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
+    }
+    spans
+}
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
@@ -183,22 +201,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 Span::styled(format!(" {state}"), secondary),
             ]);
         }
-        // How much of its plan its account has used (the phones' header ring): amber near the limit, coral used up.
+        // How much of its plan its account has used (the phones' header ring).
         if let Some(plan) = &task.plan {
-            let used = format!(
-                "{} {}",
-                tr(&plan.label),
-                fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())])
-            );
-            let style = match plan.level {
-                Level::Low => secondary,
-                Level::Near => t.amber.patch(t.panel),
-                Level::Exhausted => t.dot_failed.patch(t.panel),
-            };
-            line.extend([Span::styled(" · ", secondary), Span::styled(used, style)]);
-            if plan.out_of_date {
-                line.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
-            }
+            line.push(Span::styled(" · ", secondary));
+            line.extend(plan_spans(plan));
         }
         // How full its conversation is: what the phones' Usage sheet adds under the plan, here after it.
         if let Some(percent) = task.context_percent() {

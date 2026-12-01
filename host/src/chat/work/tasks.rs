@@ -724,16 +724,12 @@ impl Runs<'_> {
 /// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
 pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
-    let agent = crate::agent::fallback::backend(thread, step).to_owned();
-    let fallback_login = crate::agent::fallback::login_profile(thread, step).map(str::to_owned);
-    let login = if step == 0 {
-        crate::agent::login_profiles::of_bot(store, &agent, thread).map(str::to_owned)
-    } else {
-        fallback_login.clone()
-    };
-    let model = crate::agent::fallback::model(thread, step).unwrap_or_default().to_owned();
-    let plan = super::plan_ring::Key { backend: agent.clone(), login, model };
-    Runs { agent, model: (step == 0).then_some(thread), fallback_login, plan }
+    Runs {
+        agent: crate::agent::fallback::backend(thread, step).to_owned(),
+        model: (step == 0).then_some(thread),
+        fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
+        plan: super::plan_ring::Key::of(store, &crate::agent::fallback::effective(thread, step)),
+    }
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent

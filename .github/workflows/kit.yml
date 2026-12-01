@@ -3,7 +3,7 @@ name: iOS Kit
 # The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens.
 on:
   pull_request:
-    paths: ["apps/ios/Kit/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/kit.yml"]
+    paths: ["apps/ios/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/kit.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag runs always finish.
 concurrency:
@@ -18,6 +18,11 @@ jobs:
         working-directory: apps/ios/Kit
     steps:
       - uses: actions/checkout@v4
+      - name: Lint the app's UI rules (apps/ios/.swiftlint.yml)
+        working-directory: apps/ios
+        run: |
+          command -v swiftlint >/dev/null || brew install swiftlint
+          swiftlint lint --strict --quiet
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable

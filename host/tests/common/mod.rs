@@ -44,6 +44,8 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_AGENT_CHECKS", "off")
             // And the computer's credential store: its key goes with `home`, so no test can leave one behind.
             .env("CODYNC_VAULT", "folder")
+            // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
+            .env("CODYNC_AGENT_SHIMS", "off")
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))

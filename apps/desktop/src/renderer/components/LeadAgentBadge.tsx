@@ -9,7 +9,7 @@ const leadAgentDescription = 'Your lead agent is your first point of contact. It
 export function LeadAgentBadge({ size, interactive = false }: { size: number; interactive?: boolean }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
-  const star = <Icon name="star.fill" size={size * 0.58} color="white" style={{ fill: 'white' }} scaled={false} />
+  const star = <Icon name="star.fill" size={size * 0.58} color="white" className="lead-agent-star" scaled={false} />
   const style = { width: size, height: size }
   if (!interactive) return <span className="lead-agent-badge" style={style} role="img" aria-label={tr('Lead agent')}>{star}</span>
   return <>

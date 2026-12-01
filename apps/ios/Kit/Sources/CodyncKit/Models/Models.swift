@@ -185,6 +185,16 @@ public extension UsageProvider {
     }
 }
 
+public extension Usage {
+    /// The reading of `agent`'s login `profile` (nil: its default login), and the agent: what a thread on it may still
+    /// use of its plan. Nil when the host shows no reading for that agent.
+    func login(agent: String, profile: String?) -> (provider: UsageProvider, login: UsageLogin)? {
+        guard let provider = providers.first(where: { $0.id == agent || $0.registry == agent }),
+              let login = provider.logins.first(where: { $0.id == profile }) else { return nil }
+        return (provider, login)
+    }
+}
+
 /// One of an agent's logins with what it has used. The default login has no id, and no name unless the host knows it.
 public struct UsageLogin: Identifiable, Hashable, Sendable {
     public var id: String?
@@ -390,6 +400,9 @@ public struct Hello: Codable, Sendable {
     public var threadModel: Bool?
     /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.
     public var threadAgent: Bool?
+    /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
+    /// Missing on older hosts.
+    public var renameThreads: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?

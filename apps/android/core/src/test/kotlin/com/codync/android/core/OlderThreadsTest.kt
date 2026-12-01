@@ -48,6 +48,14 @@ class OlderThreadsTest {
         assertEquals(emptyList<WorkTask>(), dropped.keep("b1", listOf(task("t1", 90)), emptyList()).of("b1"))
     }
 
+    @Test fun aRenamedOlderThreadTakesItsNameHere() {
+        val list = OlderThreads(listOf(OlderThread("b1", task("t1", 50)), OlderThread("b2", task("t1", 40))), more = true)
+            .keep("b1", listOf(task("t2", 90)), emptyList())
+            .retitle("b1", "t1", " New\n  name ").retitle("b1", "t2", "Also new")
+        assertEquals("as the computer saved it, on one line", listOf("New name", "Task t1"), list.threads.map { it.task.title })
+        assertEquals(listOf("Also new"), list.kept.map { it.task.title })
+    }
+
     @Test fun theBotsOwnRowWins() {
         val own = WorkTask("t1", "Reopened", WorkStatus.Working)
         val merged = mergedWork(listOf(own), listOf(task("t1", 100), task("t2", 50)))

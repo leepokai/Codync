@@ -240,8 +240,11 @@ impl Display {
     /// Agent image size for this display.
     fn shot_size(&self) -> (u32, u32) {
         let s = self.shot_scale();
-        // Display sizes are a few thousand points: always in range.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "display sizes are a few thousand points: always in range"
+        )]
         ((self.width * s).round() as u32, (self.height * s).round() as u32)
     }
 

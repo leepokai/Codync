@@ -2,3 +2,8 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 doc-valid-idents = ["OpenCode", "JSON-RPC", "ChatGPT", ".."]
+
+# A poisoned std mutex still holds good data: one panicking agent task must not wedge the rest.
+disallowed-methods = [
+    { path = "std::sync::Mutex::lock", reason = "use LockExt::locked(), which recovers a poisoned lock" },
+]

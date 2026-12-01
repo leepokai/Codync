@@ -9,11 +9,19 @@ use serde::Deserialize;
 pub enum Event {
     AppOpened,
     WindowOpened,
+    /// A `PageUp` in the desktop message box found the conversation's view keyboard-scrollable: the
+    /// composer-scroll bug has returned (the fix clips the hidden measuring copy).
+    ComposerPageupScrolledChat,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
+    /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
+    TurnKept,
     OnboardingCompleted,
     ComputerAccessFinished,
+    /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
+    ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
     SignedIn,
@@ -170,6 +178,8 @@ pub enum Event {
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
     ThreadModelSwitched,
+    /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
+    ThreadRenamed,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -194,6 +204,8 @@ pub enum Event {
     RemoteScreenFinished,
     ScreenTakenOver,
     ConnectorInstalled,
+    /// `installConnector` failed: its `error` category, never the message.
+    ConnectorInstallFailed,
     ConnectorsImported,
     BotsImported,
     ConnectorRemoved,
@@ -296,10 +308,13 @@ impl Event {
         match self {
             Self::AppOpened => "app_opened",
             Self::WindowOpened => "window_opened",
+            Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
+            Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
@@ -396,6 +411,7 @@ impl Event {
             Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
+            Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -410,6 +426,7 @@ impl Event {
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",
             Self::ConnectorInstalled => "connector_installed",
+            Self::ConnectorInstallFailed => "connector_install_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
             Self::ConnectorRemoved => "connector_removed",

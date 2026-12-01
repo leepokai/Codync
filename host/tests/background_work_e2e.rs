@@ -2,7 +2,7 @@
 //! fixture agent: a permission request it makes then gets the answer the bot's permission setting gives without a
 //! card, only for the bot's own session and not after the user stopped the turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

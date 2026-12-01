@@ -3,6 +3,7 @@
 // never content.
 
 import type { AlertAnalyticsKind } from './alerts'
+import type { AccessPage } from './computer-access'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -64,8 +65,11 @@ export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
+  | { event: 'composer_pageup_scrolled_chat' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
+  /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
+  | { event: 'computer_access_resumed'; page: AccessPage; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
   | { event: 'signed_in'; provider?: SignInProvider }

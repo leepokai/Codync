@@ -47,6 +47,9 @@ The release it finds is the one the release gate marked latest, so it always wor
 phone apps in the App Store and on Google Play
 ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 
+A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
+
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
 running. If stopping fails, installation pauses with a retry action, and an install that
@@ -126,7 +129,7 @@ be reinstalled on the Mac mini, not on the computer displaying its SSH entry.
 
 ### Desktop updater regression tests
 
-Run `cd apps/desktop && npm run typecheck && npm test`. The updater tests load the
+Run `cd apps/desktop && npm run typecheck && npm run lint && npm test`. The updater tests load the
 actual main-process modules with fake Electron, service commands, network and
 timers; they never stop a real host or replace an installed app. Coverage includes
 manual and idle installation, renderer state broadcasts, download errors, repeated

@@ -24,7 +24,7 @@ import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
@@ -298,6 +298,11 @@ export class BotStore extends BotSync {
   /** An existing thread's agent and login can be switched here too (`setThreadModel` with `backend`). */
   get switchesThreadAgents() {
     return this.hello?.threadAgent === true
+  }
+
+  /** A thread can be renamed here (`renameWork`). */
+  get renamesThreads() {
+    return this.hello?.renameThreads === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -720,6 +725,13 @@ export class BotStore extends BotSync {
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
     this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+  }
+
+  /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
+  renameWork(botId: string, taskId: string, title: string) {
+    void this.perform((c) => c.call('renameWork', { botId, taskId, title })).then((saved) => {
+      if (saved) this.olderThreads.retitle(botId, taskId, title)
+    })
   }
 
   /** Puts a stopped or failed task back in the box, last. */

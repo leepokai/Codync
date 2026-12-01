@@ -1,0 +1,80 @@
+package com.codync.android
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.codync.android.core.Bot
+import com.codync.android.core.UsageReport
+import com.codync.android.core.UsageWindow
+import com.codync.android.core.WorkContext
+import com.codync.android.core.WorkTask
+import com.codync.android.core.fill
+import com.codync.android.core.heldByUsage
+import com.codync.android.design.*
+
+/**
+ * What the thread's ring stands for, from a tap on it (iOS `ThreadUsageSheet`): how full its conversation is, what its
+ * agent's plan has left (when the computer reads it), and whether the computer holds the bot to one thread at a time for it.
+ */
+@Composable internal fun ThreadUsageSheet(bot: Bot, task: WorkTask, state: AppState) {
+    AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.ThreadUsage))
+    val report = remember(state.usage) { runCatching { UsageReport.decode(state.usage) }.getOrNull() ?: UsageReport() }
+    val reading = task.agentOf(bot)?.let { report.login(it, task.runningLogin) }?.takeIf { it.second.limits.isNotEmpty() }
+    Column {
+        ModalHeader("Usage")
+        CardForm(padding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+            task.context?.let { context ->
+                CardSection("Context") {
+                    row {
+                        Row(Modifier.fillMaxWidth().testTag("thread-usage-context").semantics(mergeDescendants = true) {},
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            ContextRing(context, 52.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(fill(tr("{percent}% full"), "percent" to context.percent.toString()), style = Type.body.semibold, color = Palette.text)
+                                Text(context.line(translator()), style = Type.footnote, color = Palette.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            reading?.let { (provider, login) ->
+                // A reading the computer couldn't refresh says so, as the Usage tab does.
+                CardSection(fill(tr("{agent} plan"), "agent" to provider.name), footer = "Out of date".takeIf { login.isOutOfDate }) {
+                    for (window in login.limits) row { PlanWindow(window) }
+                }
+            }
+            // ponytail: links to the usage guard's off switch once that setting ships.
+            if (heldByUsage(bot.work)) Row(Modifier.testTag("thread-usage-held"), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Symbol("pause.circle", size = 15.dp, tint = Palette.secondary)
+                Text(tr("Running one thread at a time: near the usage limit"), style = Type.footnote, color = Palette.secondary)
+            }
+        }
+    }
+}
+
+/** One plan window: its name and how much is used, the ticks, and when it resets. */
+@Composable private fun PlanWindow(window: UsageWindow) {
+    val percent = window.reportedPercent
+    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr(window.title), Modifier.weight(1f), style = Type.subheadline.medium, color = Palette.text, maxLines = 1)
+            Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
+        }
+        percent?.let {
+            val tint = if (it >= WorkContext.NEAR_FULL) Palette.attention else Palette.text
+            UsageTicks(it, tint, 10.dp, full = Palette.attention)
+        }
+        window.resetsShort()?.let { Text(resetLine(it), style = Type.caption, color = Palette.tertiary) }
+    }
+}

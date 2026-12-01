@@ -93,15 +93,9 @@ impl Actor {
         Ok(prompt)
     }
 
-    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
-    pub(super) async fn start_turn(
-        &mut self,
-        lane: Lane,
-        entry_ids: &[String],
-        text: &str,
-        hidden: bool,
-        done_tx: &mpsc::UnboundedSender<Done>,
-    ) -> Result<()> {
+    /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
+    /// routine run, by its time limit from now.
+    pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
             // Another computer's request holds the thread's turn to its ceiling, as it holds a turn in the chat.
@@ -113,6 +107,18 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
+    pub(super) async fn start_turn(
+        &mut self,
+        lane: Lane,
+        entry_ids: &[String],
+        text: &str,
+        hidden: bool,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) -> Result<()> {
+        self.begin_task_source();
         // A routine run keeps the turn its notice took when it began (`Routines::begin`).
         let run_turn = self
             .active_routine
@@ -323,6 +329,7 @@ impl Actor {
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
         let answer = acp.session(&sid).prompt(prompt).await?;
+        self.prompt_id = Some(answer.id());
         // The agent heard the prompt: the turn reached the model, so the spent carry is used. Any failure from
         // here is the turn's own end, not a failed start.
         self.spent_carry = false;
@@ -432,6 +439,7 @@ impl Actor {
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.announce = None;
         self.first_prompt = None;
@@ -563,7 +571,7 @@ impl Actor {
             self.routine_deadline = None;
             self.routine_timed_out = false;
             self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output, error, stopped_step);
+            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
             if !keep {
                 let slot = crate::workflows::session_slot(&step);
                 self.set_session(Some(&slot), None);

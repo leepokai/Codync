@@ -1,6 +1,6 @@
 // Loaded into the running window by e2e/update-card.spec.ts (through the dev server): the app's own
 // update cards over the window, for a version mismatch and an app floor a sandbox never reaches.
-import type { AppLanguage } from '../src/renderer/lib/l10n'
+import type { AppLanguage } from '../src/shared/l10n'
 import { Observable } from '../src/renderer/lib/observable'
 import { prefs } from '../src/renderer/lib/prefs'
 import type { AppModel } from '../src/renderer/store/app-model'

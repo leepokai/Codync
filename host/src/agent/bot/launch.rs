@@ -4,12 +4,14 @@
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Acp, Capabilities};
+use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends;
 use codync_agent::registry::{Candidate, Cmd};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 /// ACP's `systemPrompt`: the bot's instructions added to the agent's own.
 pub(crate) fn system_prompt(system: &str) -> Value {
@@ -185,7 +187,10 @@ pub(crate) async fn start_agent(
     background: Background,
 ) -> Result<Conn> {
     let turn = acp::first_session::turn(backend).await;
-    let (acp, mut rx) = Acp::spawn(command, cwd, env)?;
+    let (acp, mut rx) = match crate::agent::shim::shim() {
+        Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
+        None => Acp::spawn(command, cwd, env)?,
+    };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
@@ -229,25 +234,34 @@ pub(crate) async fn start_agent(
             return Err(acp::Failure::error(acp::FailureKind::Timeout, message));
         }
     };
-    let sessions = Capabilities::from_initialize(&init);
-    Ok(Conn {
-        acp,
-        rx,
-        servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
-        sessions,
-        loaded: HashMap::new(),
-        spent: false,
-        started: Instant::now(),
-        opening: false,
-        fast_options: HashMap::new(),
-        modes: HashMap::new(),
-        mode_set: HashSet::new(),
-        reports_compaction: false,
-        usage: HashMap::new(),
-        renamed: HashMap::new(),
-        on_profile: None,
-        codex_home: None,
-    })
+    Ok(Conn::new(acp, rx, init, command))
+}
+
+impl Conn {
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`.
+    pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
+        let sessions = Capabilities::from_initialize(&init);
+        Self {
+            acp,
+            rx,
+            init,
+            command: command.to_owned(),
+            servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
+            sessions,
+            loaded: HashMap::new(),
+            spent: false,
+            started: Instant::now(),
+            opening: false,
+            fast_options: HashMap::new(),
+            modes: HashMap::new(),
+            mode_set: HashSet::new(),
+            reports_compaction: false,
+            usage: HashMap::new(),
+            renamed: HashMap::new(),
+            on_profile: None,
+            codex_home: None,
+        }
+    }
 }
 
 #[cfg(test)]

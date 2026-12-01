@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { ComputerAccess } from '../../store/computer-access'
-import type { AccessPage } from '../../lib/access-onboarding'
+import type { AccessPage } from '../../../shared/computer-access'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { useTr } from '../../lib/use-language'

@@ -650,6 +650,22 @@ class HistoryPagingTest {
             settled = true, visible = true, loading = false, shown = shown, floor = 1L, askedShown = shown, askedFloor = 1L))
     }
 
+    @Test fun `removed in-window rows do not freeze paging when the store floor moved`() {
+        // The raw window keeps a reserved card and the removed rows that fill it. The screen drops the removed
+        // rows, so it is left with only the card, and that card is not a floor. The store's floor still moves.
+        val card = row(1, "permission").copy(data = buildJsonObject { put("beyondWindow", true) })
+        val removed = (163L..242L).map { seq -> row(seq, "user").copy(data = buildJsonObject { put("removed", true) }) }
+        val raw = listOf(card) + removed
+        assertEquals("the raw window's floor still counts the removed rows", 163L, raw.windowFloor())
+        assertNull("the removal-filtered window has no floor", withRemovals(raw, emptyMap()).windowFloor())
+        assertFalse("a floor taken from that filtered window never asks again", pageEarlier(
+            settled = true, visible = true, loading = false, shown = 1, floor = Long.MAX_VALUE, askedShown = 1, askedFloor = Long.MAX_VALUE))
+        val wider = listOf(card) + (83L..242L).map { seq -> row(seq, "user").copy(data = buildJsonObject { put("removed", true) }) }
+        assertEquals("a wider raw window moves the store floor back", 83L, wider.windowFloor())
+        assertTrue("the store floor moving asks for the next page", pageEarlier(
+            settled = true, visible = true, loading = false, shown = 1, floor = 83L, askedShown = 1, askedFloor = 163L))
+    }
+
     @Test fun `an approval whose status sits in the middle the walk cannot read is still a candidate`() {
         // The host writes `status` after `command`, `detail` and `diffs`, then the thread marker, so a long request
         // followed by a long marker leaves `status` in neither the head nor the tail the bounded walk keeps.

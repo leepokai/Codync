@@ -386,9 +386,10 @@ private fun AppState.chatItems(bot: Bot) =
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
     // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it.
     val shown = entries.size
-    // The chat's own oldest row, not a stub kept past the window's edge: that one sits below every page that loads,
-    // so its seq would pin this floor and stop the earlier-messages row from asking for more.
-    val floor = state.entries.windowFloor(bot.id) ?: Long.MAX_VALUE
+    // The store's floor, which is windowFloor of the raw snapshot: a reserved card past the window's edge does not
+    // pin it. Removal-filtered entries can be only that card, so a floor taken from them never moves and paging stops
+    // while the store's floor keeps moving back. publishSnapshot writes floors before it publishes state.
+    val floor = store.floors[bot.id] ?: Long.MAX_VALUE
     val more = Residency.needsEarlier(shown, bot.id in state.historyEnd)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()

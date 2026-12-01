@@ -75,5 +75,6 @@ function installId() {
 
 /** Sends an event through the host, best effort: the host may be down or restarting. */
 export function track(host: HostController, event: AnalyticsEvent) {
+  // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
   host.call('track', trackBody(event)).catch(() => {})
 }

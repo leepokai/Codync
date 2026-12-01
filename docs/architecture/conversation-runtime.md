@@ -63,7 +63,7 @@ A bot with computer use or Manage the team still takes its routine runs and requ
 **Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
 changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
-free, the bot's own turn is over, and the agent is not near its usage limit (near it, one thread at a time); the
+free, the bot's own turn is over, and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
 rest wait with a reason on the wire (`wait`). A thread waiting on the user keeps its seat, and a task that follows
 goes on in its idle thread only when a seat is free: only a message the user writes to an ended thread, or a lowered ceiling, can leave the
 count above it ([the dispatcher](../features/work.md#the-dispatcher)).

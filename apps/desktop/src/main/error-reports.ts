@@ -12,6 +12,7 @@ const ENDED_FROM_OUTSIDE = new Set(['clean-exit', 'killed'])
  */
 export function registerErrorReports(host: HostController): (report: ErrorReport) => void {
   const send = (report: ErrorReport) => {
+    // eslint-disable-next-line no-restricted-syntax -- a report that cannot reach the host has nowhere else to go
     host.call('reportError', report).catch(() => {})
   }
   // The monitor only watches: Electron still handles the error as before.

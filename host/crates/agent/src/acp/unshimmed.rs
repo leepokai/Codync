@@ -1,5 +1,5 @@
 //! Windows has no shim (`crate::shim`): the same calls, with agents that end with the app.
-#![allow(clippy::unused_async, clippy::unused_async_trait_impl, reason = "the same signatures as on Unix")]
+#![expect(clippy::unused_async, clippy::unused_async_trait_impl, reason = "the same signatures as on Unix")]
 
 use super::{Acp, Attached, Incoming};
 use anyhow::Result;

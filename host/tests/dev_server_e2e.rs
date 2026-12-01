@@ -1,8 +1,9 @@
 //! Dev servers through a real host: it runs them, so they outlive the agent; clients see their ports and can stop them;
 //! what a bot leaves running through its shell only shows.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 #[path = "dev_server_e2e/cards.rs"]

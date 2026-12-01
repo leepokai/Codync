@@ -38,5 +38,5 @@ export function newestRead<A extends unknown[], T>(read: (...args: A) => Promise
 /** Runs each call once the one before it has settled, in the order they came, so a later choice is never overtaken. */
 export function serially<A extends unknown[]>(run: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
   let last: Promise<void> = Promise.resolve()
-  return (...args) => (last = last.catch(() => {}).then(() => run(...args)))
+  return (...args) => (last = Promise.allSettled([last]).then(() => run(...args)))
 }

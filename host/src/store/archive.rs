@@ -316,6 +316,23 @@ impl Store {
         Ok(config.map(|config| serde_json::from_str(&config)).transpose()?)
     }
 
+    /// Reads a thread's parent across live and parked rows in one snapshot.
+    pub(crate) fn thread_parent(&self, id: &str) -> Result<Option<String>> {
+        let config: Option<String> = self
+            .db
+            .locked()
+            .query_row(
+                "SELECT config FROM bots WHERE id = ?1
+                 UNION ALL SELECT config FROM parked_threads WHERE id = ?1 LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(config) = config else { return Ok(None) };
+        let cfg: BotConfig = serde_json::from_str(&config).map_err(|_| anyhow::anyhow!("unreadable bot config"))?;
+        Ok(cfg.thread_of)
+    }
+
     /// Puts parked thread bot `id` back in `bots`, as it was: its agent goes on in the same session.
     pub(crate) fn unpark_thread(&self, id: &str) -> Result<Option<BotConfig>, UnparkError> {
         let mut c = self.db.locked();

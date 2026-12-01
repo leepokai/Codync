@@ -314,7 +314,6 @@ pub fn add_custom_skill(
 pub(crate) enum SkillSaveError {
     Invalid(String),
     NotOwner(String),
-    ParkedThreadOwner(String),
     Enable(anyhow::Error),
 }
 
@@ -323,7 +322,6 @@ impl SkillSaveError {
         match self {
             Self::Invalid(_) => "invalid",
             Self::NotOwner(_) => "not_owner",
-            Self::ParkedThreadOwner(_) => "parked_thread_owner",
             Self::Enable(_) => "enable",
         }
     }
@@ -333,9 +331,7 @@ impl fmt::Display for SkillSaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(message) => f.write_str(message),
-            Self::NotOwner(name) | Self::ParkedThreadOwner(name) => {
-                write!(f, "{name} wasn't saved by you: only skills you saved can be changed")
-            }
+            Self::NotOwner(name) => write!(f, "{name} wasn't saved by you: only skills you saved can be changed"),
             Self::Enable(error) => write!(f, "{error}"),
         }
     }
@@ -365,19 +361,12 @@ pub fn update_custom_skill(
             .iter_mut()
             .find(|s| s.id == id)
             .ok_or_else(|| SkillSaveError::Invalid(format!("There's no skill with the id {id}")))?;
-        let owner = s.written_by.as_deref().map(|writer| crate::chat::work::owner(store, writer));
+        let owner = match s.written_by.as_deref() {
+            Some(writer) => Some(store.thread_parent(writer)?.unwrap_or_else(|| writer.to_owned())),
+            None => None,
+        };
         if owner.as_deref() != Some(bot) {
-            let parked_owner = s.written_by.as_deref().is_some_and(|writer| {
-                crate::store::is_thread_id(writer)
-                    && matches!(store.bot(writer), Ok(None))
-                    && matches!(store.parked_thread(writer), Ok(Some(cfg)) if cfg.thread_of.as_deref() == Some(bot))
-            });
-            return Err(if parked_owner {
-                SkillSaveError::ParkedThreadOwner(s.name.clone())
-            } else {
-                SkillSaveError::NotOwner(s.name.clone())
-            }
-            .into());
+            return Err(SkillSaveError::NotOwner(s.name.clone()).into());
         }
         // Keep legacy thread authorship until startup transfers it together with enablement.
         s.name = one_line(name);
@@ -824,6 +813,12 @@ mod tests {
         assert!(update_custom_skill(&store, "b", &direct_id, "Direct", "x", "body").is_err());
         let updated =
             update_custom_skill(&store, "a", &direct_id, "Direct", "x", "body").expect("owner updates legacy skill");
+        store.park_thread(&restored_thread).expect("park the author again");
+        assert!(update_custom_skill(&store, "b", &direct_id, "Direct", "x", "body").is_err());
+        let edited = update_custom_skill(&store, "a", &direct_id, "Direct", "x", "second body")
+            .expect("the same owner can still edit while the author is parked");
+        assert_eq!(edited.written_by, Some(restored_thread.id));
+        assert!(std::fs::read_to_string(edited.dir().join("SKILL.md")).unwrap().ends_with("second body\n"));
         let _ = std::fs::remove_dir_all(updated.dir());
 
         adopt_thread_skills(&store).expect("adopt");

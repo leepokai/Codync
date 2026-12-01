@@ -170,13 +170,15 @@ mod tests {
         let hub =
             Hub::new(store, "archived-skills-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         let rewrite = json!({"id": legacy.id, "name": name, "description": "Adopted skill.", "instructions": "New."});
-        assert!(call(&hub, parent, &rewrite).await.is_err(), "runtime cannot claim a parked author's skill");
+        let read_parent = || hub.store.bot(parent).unwrap().unwrap().config;
+        let author = || market::skills(&hub.store).pop().unwrap().written_by;
+        call(&hub, parent, &rewrite).await.unwrap();
+        assert_eq!(author().as_deref(), Some(thread.id.as_str()));
+        assert!(read_parent().skills.is_empty(), "editing leaves enablement to startup");
         hub.start().unwrap();
 
-        let read_parent = || hub.store.bot(parent).unwrap().unwrap().config;
         let mut adopted = read_parent();
         assert_eq!(adopted.skills, [legacy.id.as_str()], "startup enables the parked thread's skill for its parent");
-        let author = || market::skills(&hub.store).pop().unwrap().written_by;
         assert_eq!(author().as_deref(), Some(parent));
         assert_eq!(hub.store.bot("other").unwrap().unwrap().config.skills, Vec::<String>::new());
 

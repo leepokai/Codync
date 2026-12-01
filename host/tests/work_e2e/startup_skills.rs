@@ -62,7 +62,9 @@ async fn startup_retries_an_uncommitted_skill(trigger: &str) {
     assert_eq!(bot(&host.snapshot().await, &parent)["skills"], json!(["healthy"]));
     assert_author(&host, "blocked", "thread-blocked");
     assert_author(&host, "healthy", &parent);
-    assert!(host.refused("chatCall", rewrite(&parent)).await.contains("wasn't saved by you"));
+    assert_eq!(host.call("chatCall", rewrite(&parent)).await["skill"]["id"], "blocked");
+    assert_author(&host, "blocked", "thread-blocked");
+    assert_eq!(bot(&host.snapshot().await, &parent)["skills"], json!(["healthy"]));
     assert!(host.refused("chatCall", rewrite(&other)).await.contains("wasn't saved by you"));
     assert_eq!(host.call("updateBot", json!({"id": parent, "skills": []})).await["bot"]["skills"], json!([]));
 

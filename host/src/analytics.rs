@@ -506,8 +506,10 @@ mod tests {
         for id in ["fixture-owner", "fixture-other"] {
             store.save_bot(&config(id)).unwrap();
         }
-        let mut parked = config("thread-parked-fixture");
-        parked.thread_of = Some("fixture-owner".into());
+        let mut active = config("thread-active-fixture");
+        active.thread_of = Some("fixture-owner".into());
+        store.save_bot(&active).unwrap();
+        let parked = BotConfig { id: "thread-parked-fixture".into(), ..active.clone() };
         store.save_bot(&parked).unwrap();
         store.park_thread(&parked).unwrap();
         let legacy =
@@ -569,11 +571,18 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         expect_event("skill_written", json!({"change": "update", "client": "local"}));
 
-        for (bot, skill, category) in [
-            ("fixture-owner", &legacy, "parked_thread_owner"),
-            ("fixture-other", &legacy, "not_owner"),
-            ("fixture-owner", &unknown, "not_owner"),
-        ] {
+        let response = save(&active.id, args.clone()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        expect_event("thread_tool_refused", json!({"tool": "save_skill"}));
+
+        let mut update_legacy = rewrite(&legacy.id);
+        update_legacy["name"] = json!(legacy.name);
+        let response = save("fixture-owner", update_legacy).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "the parked author still belongs to the same bot");
+        assert_eq!(response.json::<Value>().await.unwrap()["skill"]["id"], legacy.id);
+        expect_event("skill_written", json!({"change": "update", "client": "local"}));
+
+        for (bot, skill) in [("fixture-other", &legacy), ("fixture-owner", &unknown)] {
             let response = save(bot, rewrite(&skill.id)).await.unwrap();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
             let body: Value = response.json().await.unwrap();
@@ -581,7 +590,7 @@ mod tests {
                 body["error"],
                 format!("{} wasn't saved by you: only skills you saved can be changed", skill.name)
             );
-            expect_event("skill_save_failed", json!({"change": "update", "client": "local", "error": category}));
+            expect_event("skill_save_failed", json!({"change": "update", "client": "local", "error": "not_owner"}));
         }
         let response = save("fixture-owner", json!({"name": " "})).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);

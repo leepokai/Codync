@@ -476,6 +476,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("error".into(), category.into());
             Some((event, p))
         }
+        Event::SkillWritten if error.is::<crate::chat::work::ThreadRefused>() => None,
         Event::SkillWritten => {
             use crate::market::SkillSaveError;
             let category = error.downcast_ref::<SkillSaveError>().map_or("other", SkillSaveError::category);

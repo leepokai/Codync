@@ -96,6 +96,9 @@ two cards next to each other read as one family:
 - Hover and press are fills (`field`), never outlines or color shifts; disabled is 40 % opacity.
 - Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing
   moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).
+- Every loading state is `Spinner`, which draws the app's own thinking orb (working, `secondary` ink), never a
+  system spinner or a turning arc: `Controls.tsx` on the desktop, CodyncKit `Design/Spinner.swift`, the `design`
+  module's `Spinner` on Android. The terminal can't draw the orb and keeps its braille spinner.
 
 ## Review
 

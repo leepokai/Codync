@@ -6,6 +6,7 @@ import { HStack, Spacer, VStack } from './Stack'
 import { prefs, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
 import { Text } from './Text'
+import { ThinkingOrb } from './ThinkingOrb'
 import './controls.css'
 
 // Codync's own controls (kit Controls.swift): never the stock ones.
@@ -31,13 +32,12 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
   )
 }
 
-/** Loading indicator: a thin arc that turns. */
-export function Spinner({ size = 14 }: { size?: number }) {
-  const { w, r, c, center } = ring(size)
+/** Loading indicator: the app's own thinking orb, working, in the quiet ink unless `color` says otherwise. */
+export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
-    <svg className="spinner" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={useTr()('Loading')} role="img">
-      <circle cx={center} cy={center} r={r} fill="none" stroke="var(--secondary)" strokeWidth={w} strokeLinecap="round" strokeDasharray={`${c * 0.7} ${c}`} />
-    </svg>
+    <span className="spinner" role="img" aria-label={useTr()('Loading')}>
+      <ThinkingOrb size={size} color={color} />
+    </span>
   )
 }
 
@@ -61,7 +61,7 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
   )
 }
 
-/** The geometry `Spinner` and `ProgressRing` share: stroke width, radius, circumference. */
+/** The ring `ProgressRing` draws: stroke width, radius, circumference. */
 function ring(size: number) {
   const w = Math.max(1.5, size / 9)
   const r = (size - w) / 2

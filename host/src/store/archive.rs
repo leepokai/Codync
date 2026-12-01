@@ -59,6 +59,12 @@ struct ArchivedTaskThread {
     thread: Option<String>,
 }
 
+impl ArchivedTaskThread {
+    fn from_json(data: &str) -> Option<String> {
+        serde_json::from_str::<Self>(data).ok()?.thread
+    }
+}
+
 /// Leaves out the tasks whose thread is gone (a host from before the archive deleted it a week after it ended): they
 /// can't be opened any more, only recalled.
 const THREAD_KEPT: &str = "(thread IS NULL OR thread IN (SELECT id FROM parked_threads)
@@ -194,11 +200,7 @@ impl Store {
                 let data = row.get_ref(2)?.as_str();
                 let Ok(thread) = row.get_ref(1)?.as_str_or_null() else {
                     tracing::warn!(category = "storage", "couldn't read an expired archived task's thread");
-                    if let Ok(data) = data
-                        && let Ok(ArchivedTaskThread { thread }) = serde_json::from_str(data)
-                    {
-                        kept_threads.extend(thread);
-                    }
+                    kept_threads.extend(data.ok().and_then(ArchivedTaskThread::from_json));
                     continue;
                 };
                 let thread = thread.map(str::to_owned);
@@ -221,14 +223,30 @@ impl Store {
                  ORDER BY old.thread",
             )?;
             let mut rows = st.query([before])?;
-            let mut candidates = Vec::new();
+            let mut candidates = BTreeSet::new();
             while let Some(row) = rows.next()? {
                 if let Ok(id) = row.get_ref(0)?.as_str() {
-                    candidates.push(id.to_owned());
+                    candidates.insert(id.to_owned());
                 }
             }
             candidates
         };
+        if !candidates.is_empty() {
+            let mut st =
+                tx.prepare("SELECT rowid, thread FROM thread_archive WHERE ended_at >= ?1 AND thread IS NOT NULL")?;
+            let mut data = tx.prepare("SELECT data FROM thread_archive WHERE rowid = ?1")?;
+            let mut rows = st.query([before])?;
+            while let Some(row) = rows.next()? {
+                if row.get_ref(1)?.as_str().is_ok() {
+                    continue;
+                }
+                tracing::warn!(category = "storage", "couldn't read a retained archived task's thread");
+                let thread = data.query_row([row.get::<_, i64>(0)?], |archived| {
+                    Ok(archived.get_ref(0)?.as_str().ok().and_then(ArchivedTaskThread::from_json))
+                })?;
+                kept_threads.extend(thread.filter(|id| candidates.contains(id)));
+            }
+        }
         let mut threads = Vec::new();
         for id in candidates {
             if kept_threads.contains(&id) {
@@ -375,40 +393,49 @@ mod tests {
 
     #[test]
     fn an_unreadable_archived_thread_keeps_its_session_without_blocking_other_expiry() {
-        let s = Store::open(std::path::Path::new(":memory:")).expect("store");
-        let shared = thread("thread-shared");
-        let unrelated = thread("thread-expired");
-        for cfg in [&shared, &unrelated] {
-            s.save_bot(cfg).expect("saved");
-            s.set_session(&cfg.id, Some("s1")).expect("session");
-            s.park_thread(cfg).expect("parked");
-        }
-        let bad_data = serde_json::json!({"thread": shared.id}).to_string();
-        s.archive_tasks(
-            "b1",
-            &[
-                ("bad".to_owned(), None, 10, bad_data.clone()),
-                ("shared".to_owned(), Some(shared.id.clone()), 10, "\"shared\"".to_owned()),
-                ("good".to_owned(), Some(unrelated.id.clone()), 10, "\"good\"".to_owned()),
-            ],
-        )
-        .expect("archived");
-        s.db.locked()
-            .execute("UPDATE thread_archive SET thread = x'ff' WHERE bot = 'b1' AND task = 'bad'", [])
-            .expect("unreadable thread ID");
+        for (unreadable_ended_at, unreadable_column, json_field) in
+            [(30, "x'ff'", "thread"), (20, "CAST(x'ff' AS TEXT)", "task"), (10, "x'ff'", "thread")]
+        {
+            let s = Store::open(std::path::Path::new(":memory:")).expect("store");
+            let shared = thread("thread-shared");
+            let unrelated = thread("thread-expired");
+            for cfg in [&shared, &unrelated] {
+                s.save_bot(cfg).expect("saved");
+                s.set_session(&cfg.id, Some("s1")).expect("session");
+                s.park_thread(cfg).expect("parked");
+            }
+            let bad_data = serde_json::json!({(json_field): shared.id}).to_string();
+            s.archive_tasks(
+                "b1",
+                &[
+                    ("bad".to_owned(), None, unreadable_ended_at, bad_data.clone()),
+                    ("shared".to_owned(), Some(shared.id.clone()), 10, "\"shared\"".to_owned()),
+                    ("good".to_owned(), Some(unrelated.id.clone()), 10, "\"good\"".to_owned()),
+                ],
+            )
+            .expect("archived");
+            s.db.locked()
+                .execute(
+                    &format!(
+                        "UPDATE thread_archive SET thread = {unreadable_column} WHERE bot = 'b1' AND task = 'bad'"
+                    ),
+                    [],
+                )
+                .expect("unreadable thread ID");
 
-        let expired = s
-            .drop_archived_before(20, |data| serde_json::from_str::<serde_json::Value>(data))
-            .expect("expired valid rows");
-        assert_eq!(expired.tasks, [serde_json::json!("good")]);
-        let [(id, result)] = expired.threads.as_slice() else { panic!("expected one expired thread") };
-        assert_eq!(id, &unrelated.id);
-        assert!(result.is_ok(), "{result:?}");
-        assert_eq!(s.archived_task("b1", "bad").expect("read"), Some(bad_data));
-        assert_eq!(s.archived_task("b1", "shared").expect("read").as_deref(), Some("\"shared\""));
-        assert_eq!(s.archived_task("b1", "good").expect("read"), None);
-        assert!(s.unpark_thread(&shared.id).expect("restore parked thread").is_some());
-        assert_eq!(s.bot(&shared.id).expect("read").unwrap().session_id.as_deref(), Some("s1"));
+            let expired = s
+                .drop_archived_before(20, |data| serde_json::from_str::<serde_json::Value>(data))
+                .expect("expired valid rows");
+            assert_eq!(expired.tasks, [serde_json::json!("good")], "unreadable task ended at {unreadable_ended_at}");
+            let [(id, result)] = expired.threads.as_slice() else { panic!("expected one expired thread") };
+            assert_eq!(id, &unrelated.id);
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(s.archived_task("b1", "bad").expect("read"), Some(bad_data));
+            assert_eq!(s.archived_task("b1", "shared").expect("read").as_deref(), Some("\"shared\""));
+            assert_eq!(s.archived_task("b1", "good").expect("read"), None);
+            assert!(s.unpark_thread(&shared.id).expect("restore parked thread").is_some());
+            assert_eq!(s.bot(&shared.id).expect("read").unwrap().session_id.as_deref(), Some("s1"));
+        }
     }
 
     #[test]

@@ -32,18 +32,18 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.56.0
 ### zh-Hant
-- ΘÇÜτƒÑµö╣µêÉσ░Åσ£ôΘ╗₧∩╝ÜτÖ╜Φë▓µÿ»µû░σ¢₧Φªå∩╝îτÉÑτÅÇΦë▓τ¡ëΣ╜áσ¢₧µçë∩╝îτÅèτæÜτ┤àµÿ» thread σñ▒µòù∩╝¢σÅ¬µ£ëΣ╜áΘûïτÜä thread µ£âΘÇÜτƒÑπÇé
-- Thread σÅ»Σ╕¡ΘÇöµÅ¢ agent µêûτÖ╗σàÑ∩╝¢τäí bot τÜäµû░ thread µ▓┐τö¿Σ╕èµ¼íτÜäΘü╕µôçπÇé
-- Thread σÅ│Σ╕èΦºÆ∩╝ÜΣ╕èΣ╕ïµûçσ£ôτÆ░πÇüπÇîσåìΦ⌐ªΣ╕Çµ¼íπÇìσÆîσÉ½πÇîΘçìµû░σæ╜σÉìπÇìτÜäπÇîΓÇªπÇìΘü╕σû«πÇé
-- µÄÑΦ┐æ agent τö¿ΘçÅΣ╕èΘÖÉΦÇîτ¡ëσ╛àτÜäσ╖ÑΣ╜£µ£âσ»½σç║σÄƒσ¢á∩╝îΣ╕ªµ£ëπÇîΣ╗ìτä╢ΘûïσºïπÇìπÇé
-- bot Φ¿¡σ«Üµû░σó₧πÇîµÄÑΦ┐æτö¿ΘçÅΣ╕èΘÖÉµÖéµö╛µàóπÇì∩╝îσÅ»Θù£ΘûëπÇé
-- Φ«ÇΣ╕ìσê░τö¿ΘçÅµêûτö¿ΘçÅσ╖▓Θçìτ╜«µÖé∩╝îσ╖ÑΣ╜£Σ╕ìσåìσìíΣ╜ÅπÇé
-- πÇîµÄ¿τÉåσ╝╖σ║ªπÇìµ╗æµí┐Φ╗îΘüôτ£ïσ╛ùΦªïΣ║å∩╝îµ»Åτ┤Üµ£ëΦº╕µäƒσ¢₧ΘÑïπÇé
-- Android 12 Σ╗ÑΣ╕ïµëôΘûï artifact Σ╕ìσåìΘûâΘÇÇπÇé
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是 thread 失敗；只有你開的 thread 會通知。
+- Thread 可中途換 agent 或登入；無 bot 的新 thread 沿用上次的選擇。
+- Thread 右上角：上下文圓環、「再試一次」和含「重新命名」的「…」選單。
+- 接近 agent 用量上限而等待的工作會寫出原因，並有「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，可關閉。
+- 讀不到用量或用量已重置時，工作不再卡住。
+- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
 ### en-US
 - One dot, no numbers: white new, amber waits on you, coral failed; only your threads notify.
 - Switch a thread's agent or login; bot-less threads reuse your last choice.
-- Threads: context ring, Try again, ΓÇª menu with Rename.
+- Threads: context ring, Try again, … menu with Rename.
 - Tasks waiting near a usage limit say so, with Start anyway.
 - New bot setting: Slow down near usage limit.
 - No more waiting on an unread or reset usage limit.
@@ -52,16 +52,16 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.55.0
 ### zh-Hant
-- ΘÇÜτƒÑµö╣µêÉσ░Åσ£ôΘ╗₧∩╝ÜτÖ╜Φë▓µÿ»µû░σ¢₧Φªå∩╝îτÉÑτÅÇΦë▓τ¡ëΣ╜áσ¢₧µçë∩╝îτÅèτæÜτ┤àµÿ»Σ╜áΘûïτÜä thread σñ▒µòù∩╝¢σÅ¬µ£ëΣ╜áΘûïτÜä thread µ£âΘÇÜτƒÑπÇé
-- Thread τÜä GitHub PR Σ╛¥τïÇµàïΣ╕èΦë▓Θí»τñ║∩╝îΘ╗₧Σ╕ÇΣ╕ïµëôΘûïπÇé
-- µû░ thread σÅ»Θü╕Φ│çµûÖσñ╛∩╝îΣ╣ƒΦâ╜µÅ¢µ¿íσ₧ïπÇüagentπÇüτÖ╗σàÑ∩╝¢τäí bot τÜä thread µ▓┐τö¿Σ╕èµ¼íτÜä agent σÆîµ¿íσ₧ïπÇé
-- ΦâîµÖ»σ╖ÑΣ╜£Θí»τñ║σ£¿Φ╝╕σàÑµíåΣ╕èµû╣πÇé
-- Φ│çµûÖσñ╛Θü╕µôçσÖ¿µ£ëµ£ÇΦ┐æΦ│çµûÖσñ╛σÆîπÇîσÅûµ╢êπÇì∩╝¢πÇîσ┐½ΘÇƒµ¿íσ╝ÅπÇìµö╣µêÉΘûïΘù£πÇé
-- τäí bot τÜä thread µ¡╕σ£¿πÇîNo botπÇì∩╝¢µû░Φ¿èµü»Σ╕ìσåìσÆîΦ╝╕σàÑµíåΘçìτûèπÇé
-- µô┤σààσÑùΣ╗╢σñÜΣ║åπÇîτÖ╗σàÑΦ¿¡σ«ÜπÇì∩╝¢`/side` σÅ»σòÅσ┐Öτóî bot τÜäΘÇ▓σ║ªπÇé
-- σ«ëΦú¥σ£¿ΦâîµÖ»τ╣╝τ║î∩╝îσñ▒µòùσÅ»ΘçìΦ⌐ª∩╝¢Routine Φ¿¡σ«Üµ¢┤τ░íσû«∩╝¢πÇîσÉîµÖéσ╣╛σÇï threadπÇìσÅ»Φ¿¡πÇîΣ╕ìΘÖÉπÇìπÇé
-- MCP ΘûïσºïτÜä thread µ¿Öτñ║Σ╛åµ║É App∩╝îµëïµ⌐ƒσÅ»µÆñΘè╖ MCP AppπÇé
-- πÇîτ╢▓Φ╖»πÇìΘáüσêùσç║Θ¢▓τ½»σè⌐τÉåπÇüσ«âτÜäΣ┐íΦêçσ¡ÿσÅûΦªÅσëçπÇé
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。
+- Thread 的 GitHub PR 依狀態上色顯示，點一下打開。
+- 新 thread 可選資料夾，也能換模型、agent、登入；無 bot 的 thread 沿用上次的 agent 和模型。
+- 背景工作顯示在輸入框上方。
+- 資料夾選擇器有最近資料夾和「取消」；「快速模式」改成開關。
+- 無 bot 的 thread 歸在「No bot」；新訊息不再和輸入框重疊。
+- 擴充套件多了「登入設定」；`/side` 可問忙碌 bot 的進度。
+- 安裝在背景繼續，失敗可重試；Routine 設定更簡單；「同時幾個 thread」可設「不限」。
+- MCP 開始的 thread 標示來源 App，手機可撤銷 MCP App。
+- 「網路」頁列出雲端助理、它的信與存取規則。
 
 ### en-US
 - Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.

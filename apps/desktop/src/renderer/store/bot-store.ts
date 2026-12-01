@@ -15,17 +15,20 @@ import {
   type SharedFile,
   type Usage,
 } from '@shared/models'
+import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
+import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
@@ -63,6 +66,7 @@ export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }
 
@@ -70,6 +74,14 @@ export class BotStore extends BotSync {
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
+
+  /** A new MCP app's command, with the token shown only once: kept here, so leaving Computers while it's made never loses it. */
+  mcpCommand: string | null = null
+
+  setMcpCommand(command: string | null) {
+    this.mcpCommand = command
+    this.changed()
+  }
 
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
     const trimmed = text.trim()
@@ -265,6 +277,11 @@ export class BotStore extends BotSync {
     return this.hello?.threadPlace === true
   }
 
+  /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
+  get unlimitedThreads() {
+    return this.hello?.unlimitedThreads === true
+  }
+
   /** Bots have shared folders here, linked into each new worktree of a project. */
   get fillsWorktrees() {
     return this.hello?.worktreeFill === true
@@ -275,9 +292,30 @@ export class BotStore extends BotSync {
     return this.hello?.threadFolders === true
   }
 
+  /** An existing thread's model can be switched here (`setThreadModel`; its work row names it). */
+  get switchesThreadModels() {
+    return this.hello?.threadModel === true
+  }
+
+  /** An existing thread's agent and login can be switched here too (`setThreadModel` with `backend`). */
+  get switchesThreadAgents() {
+    return this.hello?.threadAgent === true
+  }
+
+  /** A thread can be renamed here (`renameWork`). */
+  get renamesThreads() {
+    return this.hello?.renameThreads === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true
+  }
+
+  /** What the last thread without a bot started on here (agent, login, model, approvals), for the next one to start
+   *  on; null when there was none or it can't run now. A host before it doesn't know the call: the app's own default. */
+  lastPlainThread(): Promise<ThreadSetup | null> {
+    return this.ready().then((c) => c.call<{ setup: ThreadSetup | null }>('lastPlainThread', {})).then((r) => r.setup, () => null)
   }
 
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
@@ -305,6 +343,18 @@ export class BotStore extends BotSync {
       await (await this.ready()).call('setAutoOrder', { enabled })
     } catch (e) {
       this.showAutoOrder(!enabled)
+      throw e
+    }
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setBotThreadStatus(enabled: boolean) {
+    const before = this.botThreadStatus
+    this.showBotThreadStatus(enabled)
+    try {
+      await (await this.ready()).call('setBotThreadStatus', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showBotThreadStatus(before)
       throw e
     }
   }
@@ -520,7 +570,7 @@ export class BotStore extends BotSync {
   markAllRead(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot || unseen(bot) <= 0) return
-    this.bots.set(botId, { ...bot, unread: bot.waiting })
+    this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
     this.perform((c) => c.call('markRead', { botId }), true)
   }
@@ -636,20 +686,50 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
+  /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
+   *  running thread restarts its agent on it after the current turn, keeping the conversation (another agent hears a
+   *  recap of it; another login of the same one reopens its session where it can). */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
+    const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
+    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    const key = `${botId}/${taskId}`
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    this.threadSaves.set(key, saved)
+    return saved
+  }
+
+  /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
+  private threadSaves = new Map<string, Promise<boolean>>()
+
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
-  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later. */
-  workCutIn(botId: string, taskId: string, insteadOf: string) {
-    this.perform((c) => c.call('workCutIn', { botId, taskId, insteadOf }))
+  /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
+   * gives way to it. */
+  workStartAnyway(botId: string, taskId: string) {
+    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+  }
+
+  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
+   * the one that started last). */
+  workCutIn(botId: string, taskId: string, insteadOf?: string) {
+    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
     this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+  }
+
+  /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
+  renameWork(botId: string, taskId: string, title: string) {
+    void this.perform((c) => c.call('renameWork', { botId, taskId, title })).then((saved) => {
+      if (saved) this.olderThreads.retitle(botId, taskId, title)
+    })
   }
 
   /** Puts a stopped or failed task back in the box, last. */
@@ -688,11 +768,17 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
+  protected override setupFinished() {
+    void this.refreshBackends()
+  }
+
   async refreshBackends() {
     if (!this.client || !this.hello) return
     try {
       this.showBackends((await this.client.call<{ backends: Hello['backends'] }>('refreshBackends', {}, 60_000)).backends)
-    } catch {}
+    } catch (error) {
+      console.warn('refreshBackends failed', error)
+    }
   }
 
   /** A new login profile for agent `backend`. An `account` one is signed out (a `login` setup with it signs it in); an `apiKey` one has no key yet. */
@@ -756,7 +842,9 @@ export class BotStore extends BotSync {
     try {
       this.usage = await this.client.call<Usage>('usage', { refresh: true })
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('usage refresh failed', error)
+    }
   }
 
   async loadOlder(botId: string) {
@@ -768,7 +856,18 @@ export class BotStore extends BotSync {
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('history failed', error)
+    }
+  }
+
+  /** Asks the host to look a shown thread's pull request up again: it comes in the bot's `work[].pr` and in the
+   * answer, which an older thread (past `work`) shows. Undefined when there is no answer: offline, or a host from
+   * before pull requests, which doesn't know the call. */
+  async refreshThreadPr(botId: string, threadId: string): Promise<PullRequest | null | undefined> {
+    if (this.retired || this.isOffline) return undefined
+    const answer = await this.withLink((c) => c.call<{ pr?: unknown }>('refreshThreadPr', { botId, threadId })).catch(() => undefined)
+    return answer && normalizePullRequest(answer.pr)
   }
 
   /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded

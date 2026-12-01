@@ -185,6 +185,16 @@ public extension UsageProvider {
     }
 }
 
+public extension Usage {
+    /// The reading of `agent`'s login `profile` (nil: its default login), and the agent: what a thread on it may still
+    /// use of its plan. Nil when the host shows no reading for that agent.
+    func login(agent: String, profile: String?) -> (provider: UsageProvider, login: UsageLogin)? {
+        guard let provider = providers.first(where: { $0.id == agent || $0.registry == agent }),
+              let login = provider.logins.first(where: { $0.id == profile }) else { return nil }
+        return (provider, login)
+    }
+}
+
 /// One of an agent's logins with what it has used. The default login has no id, and no name unless the host knows it.
 public struct UsageLogin: Identifiable, Hashable, Sendable {
     public var id: String?
@@ -364,10 +374,15 @@ public struct Hello: Codable, Sendable {
     public var canUpdate: Bool?
     /// The latest release the computer found; nil while unknown (development builds, older hosts).
     public var latestVersion: String?
+    /// Bots' agents outlive the host, so an update doesn't interrupt them (missing from older hosts: it does).
+    public var keepsWork: Bool?
     /// The computer could join an account: a signed-in phone may offer to add it (`HostClient.joinAccount`).
     public var canJoinAccount: Bool?
     /// A bot with a new message moves to the top of the roster (missing from older hosts).
     public var autoOrder: Bool?
+    /// The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Missing from
+    /// older hosts, which hide nothing.
+    public var botThreadStatus: Bool?
     /// This host serves workflows. Missing on older hosts, which is the same as false.
     public var workflows: Bool?
     /// This host starts a thread the user asks for (`startThread`). Missing on older hosts: it doesn't.
@@ -382,9 +397,20 @@ public struct Hello: Codable, Sendable {
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.
     public var threadFolders: Bool?
+    /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
+    public var unlimitedThreads: Bool?
+    /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
+    public var threadModel: Bool?
+    /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.
+    public var threadAgent: Bool?
+    /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
+    /// Missing on older hosts.
+    public var renameThreads: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?
+    /// The apps given MCP access can be listed and revoked here (`mcpClients`, `mcpClientRevoke`). Missing on older hosts.
+    public var mcpAccess: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {
@@ -476,9 +502,11 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
-    public var maxThreads: Int?
+    public var maxThreads: ThreadLimit?
     /// Nil where the host has no such setting, so it isn't sent.
     public var threadWorktrees: Bool?
+    /// Nil where the host has no such setting, so it isn't sent.
+    public var slowNearLimit: Bool?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -530,6 +558,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         compaction = bot.compaction
         maxThreads = bot.maxThreads
         threadWorktrees = bot.threadWorktrees
+        slowNearLimit = bot.slowNearLimit
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -595,7 +624,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         return draft
     }

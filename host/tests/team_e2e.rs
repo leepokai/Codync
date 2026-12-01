@@ -1,14 +1,18 @@
 //! A real host and built-in MCP process, with deterministic ACP agents instead
 //! of paid providers. Exercises discovery, messages, approval and the reply's way back.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
+
+/// How long a team flow may take: a chain of 8 handoffs each way runs close to 20 s on Windows CI.
+const FLOW: Duration = Duration::from_mins(1);
 
 struct Host {
     child: Child,
@@ -65,7 +69,7 @@ impl Host {
     }
 
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::time::timeout(FLOW, async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
                 if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
@@ -79,7 +83,7 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        let completed = tokio::time::timeout(Duration::from_secs(20), async {
+        let completed = tokio::time::timeout(FLOW, async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 let mut notices =

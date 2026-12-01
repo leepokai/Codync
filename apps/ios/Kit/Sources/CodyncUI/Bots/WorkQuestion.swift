@@ -13,11 +13,14 @@ struct WorkQuestion: Identifiable {
 }
 
 extension BotStore {
-    /// Does `action` on `task` of `bot`'s; Stop and Cut in ask first (`ask`, answered by `workQuestion`).
-    func run(_ action: WorkAction, on task: WorkTask, of bot: Bot, ask: (WorkQuestion) -> Void) {
+    /// Does `action` on `task` of `bot`'s; Stop and Cut in ask first (`ask`, answered by `workQuestion`), and the
+    /// usage setting opens the bot's settings (`settings`).
+    func run(_ action: WorkAction, on task: WorkTask, of bot: Bot, ask: (WorkQuestion) -> Void, settings: () -> Void) {
         switch action {
         case .stop: ask(WorkQuestion(kind: .stop, task: task, bot: bot, store: self))
         case .cutIn: ask(WorkQuestion(kind: .cutIn, task: task, bot: bot, store: self))
+        case .startAnyway: workStartAnyway(bot.id, task: task.id)
+        case .settings: settings()
         case .first: workFirst(bot.id, task: task.id)
         case .drop: dropWork(bot.id, task: task.id)
         case .retry: retryWork(bot.id, task: task.id)

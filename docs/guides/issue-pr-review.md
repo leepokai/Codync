@@ -17,7 +17,10 @@ it returns drafts, and the session reads them, checks each claim against the cod
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
-until it is; only bots' PRs are skipped. Release PRs into `main` pass the same way (the `release-pr` workflow
+until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
+that hold them on purpose (`MEDIA_HOMES` in the script: screenshots go in the PR description, pasted or dragged, never
+committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
+tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
 ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
 script, and the pre-commit hook runs it when the script or the template changes. A ticked box is the author's claim, not proof: the review still

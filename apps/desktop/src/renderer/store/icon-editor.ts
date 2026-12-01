@@ -2,7 +2,7 @@ import { account } from './account'
 import type { CustomIcons } from '@shared/custom-icons'
 import { Observable } from '../lib/observable'
 import type { BotStore } from './bot-store'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 export class IconEditor extends Observable {
   busy = false

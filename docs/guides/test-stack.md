@@ -1,6 +1,6 @@
 # Test stack
 
-How the end-to-end (e2e) checks drive the apps: Playwright for the desktop app, Maestro for the iPhone and Android apps, and Computer Use only for the native steps neither can reach. Unit and component tests stay as they are (`npm run typecheck && npm test`, `cargo test`, the Swift tests in `apps/ios/Kit`, the Gradle checks).
+How the end-to-end (e2e) checks drive the apps: Playwright for the desktop app, Maestro for the iPhone and Android apps, and Computer Use only for the native steps neither can reach. Unit and component tests stay as they are (`npm run typecheck && npm run lint && npm test`, `cargo test`, the Swift tests in `apps/ios/Kit`, the Gradle checks).
 
 ## Headless by default
 
@@ -22,7 +22,7 @@ Screenshots and traces work the same headless: `page.screenshot()` and `trace: '
 
 ## Host tests
 
-`host/tests` drive real hosts against fake agents (the Python scripts in `tests/fixtures`). `tests/common` starts every test host with `CODYNC_AGENT_CHECKS=off`, as do `cloud/test/e2e/relay.e2e.ts` and `tools/check-connectors.py`, so it never runs the computer's agent CLIs for their sign-in and usage checks and never touches your logins. A test of those checks turns them back on (`tests/agent_checks_e2e.rs`). `tests/common` also sets `CODYNC_VAULT=folder`, so a test's credential key stays out of the system's credential store and goes with its data; `tools/check-connectors.py` keeps a real Keychain key on purpose.
+`host/tests` drive real hosts against fake agents (the Python scripts in `tests/fixtures`). `tests/common` starts every test host with `CODYNC_AGENT_CHECKS=off`, as do `cloud/test/e2e/relay.e2e.ts` and `tools/check-connectors.py`, so it never runs the computer's agent CLIs for their sign-in and usage checks and never touches your logins. A test of those checks turns them back on (`tests/agent_checks_e2e.rs`). `tests/common` also sets `CODYNC_VAULT=folder`, so a test's credential key stays out of the system's credential store and goes with its data; `tools/check-connectors.py` keeps a real Keychain key on purpose. All three set `CODYNC_AGENT_SHIMS=off` too: a test host's agents stay its children, so a host stopped mid-turn leaves no agent running and its turn resumes the way a crash's does; `tests/agent_kept_e2e.rs` turns shims on to test [agents that outlive a host restart](../architecture/agent-shim.md).
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
@@ -64,6 +64,16 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 ```
 
 `e2e/sandbox.ts` finds the sandbox from its `sandbox.json` and attaches to its main window; `e2e/smoke.spec.ts` checks the app renders and runs against the sandbox's own host. A spec reaches the main process only through the `window.codync` bridge, as the renderer does. Keys sent over the DevTools protocol never reach the app menu's shortcuts (⌘F, ⌘G): `e2e/find.spec.ts` picks those menu items through System Events instead, so it runs on macOS only and needs Accessibility access for the terminal running Playwright. Every unpackaged sandbox app is a process named "Electron", so it picks the attached app by the process ID its DevTools protocol reports (`SystemInfo.getProcessInfo`), never by name. One worker per worktree, since one app runs per sandbox; worktrees run in parallel with each other.
+
+A spec never assumes what an earlier one left in the sandbox. The details panel's layout (`prefs.panelLayout`) is shared by every bot and a new panel opens on its chooser alone, so a spec opens a view with `showView` (its tab when the pane has one, else the chooser) or `openDetails` (the panel, then a view), never by clicking a tab it expects to be there. A sandbox in no account (no Clerk test account, as in CI) would open on the welcome, so `attach()` goes on without one as its "Continue without an account" does; a signed-in sandbox clears that again. A login profile a spec made is removed with `dropLoginProfile`, which first leaves an open sign-in and then waits until the host lets go of it, so a failed run leaves nothing for the next one.
+### In CI
+
+`.github/workflows/desktop-e2e.yml` runs the whole suite (`npm run e2e`) on a macOS runner, the way a worktree does: it builds the host the commit has (`tools/native-host.mjs dev`, cached), starts a headless `npm run dev -- --sandbox --cdp` (the checkout is a main checkout, so `--sandbox`; no Clerk key and no `--cloud`, so the sandbox is in no account and the specs that need the dev cloud or a real agent skip themselves), and when it fails prints the sandbox log and the host log's last 200 lines and uploads the Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report`). It runs:
+
+- on pull requests that change `apps/desktop/`, the stand-in agents (`host/tests/fixtures/`) or the workflow: the specs live there, and a UI change that breaks one shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 15 minutes of wall time (alongside the other checks) and one of the account's macOS runners.
+- nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): host changes reach every client, so the nightly run catches what a host-only PR broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
+
+The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it run in a 1024 × 674 window.
 
 ### Stand-in agents
 

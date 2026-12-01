@@ -1,7 +1,8 @@
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeWork, type OutsideStatus, type WorkTask } from './work.ts'
+import { chatDot, type Dot } from './dot.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -100,11 +101,14 @@ export interface Bot {
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
   work: WorkTask[]
-  /** The most threads it runs at once, 1 to 6; null from a host before the box. */
-  maxThreads: number | null
+  /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
+  maxThreads: MaxThreads
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
+  /** Over 75% of its agent's usage limit it runs one thread at a time (waiting tasks say `wait.kind` usage); off, up
+   * to `maxThreads`. Null from a host before the setting. */
+  slowNearLimit: boolean | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -122,8 +126,11 @@ export interface Bot {
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
-  /** How many of `unread` are cards waiting on the user: the badge turns amber. 0 from an older host. */
+  /** How many of `unread` are cards waiting on the user. 0 from an older host. */
   waiting: number
+  /** The chat's one notification dot (`dot.ts`): amber while a card waits, else the ink while something is unread;
+   * from a host before dots, read from `unread` and `waiting`. */
+  dot: Dot | null
   lastMessage?: string | null
   lastAt: number
 }
@@ -195,6 +202,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
     threadWorktrees: raw.threadWorktrees ?? null,
+    slowNearLimit: raw.slowNearLimit ?? null,
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -204,6 +212,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,
+    dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
     lastAt: raw.lastAt ?? createdAt,
   }
@@ -413,6 +422,8 @@ export interface AgentSwitch {
   manual?: boolean
   /** Where a switch the user made is: its next message hasn't gone yet, it carried the conversation, or nothing. */
   state?: 'pending' | 'handedOff' | 'switched'
+  /** Switched to another login of the same agent, which reopened the session it was in: nothing was carried. */
+  resumed?: boolean
   /** What the chat calls each side: the agent, with its login profile ("Claude Code (Work)"). */
   fromName?: string
   toName?: string
@@ -728,11 +739,16 @@ export interface Hello {
   canUpdate?: boolean
   /** The latest release the computer found; null while unknown (development builds, Homebrew, Windows; absent from older hosts). */
   latestVersion?: string | null
+  /** Bots' agents outlive the host, so an update doesn't interrupt them (absent from older hosts: it does). */
+  keepsWork?: boolean
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
+  /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
+   * older hosts, which hide nothing. */
+  botThreadStatus?: boolean
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number
@@ -750,6 +766,8 @@ export interface Hello {
   routineFolder?: boolean
   /** `resetCredentials` can be used on this computer (absent from older hosts, false on a Codync Cloud computer). */
   credentialsReset?: boolean
+  /** `exportBots` writes this computer's bots to a file Import bots reads. Absent from older hosts. */
+  botExport?: boolean
   /** The host can store workflows. Missing means it cannot. */
   workflows?: boolean
   /** Bots have `projects` and `worktreeMode`, and `cwd` is always the bot's own folder. */
@@ -760,6 +778,14 @@ export interface Hello {
   worktreeFill?: boolean
   /** A thread without a bot sent no `cwd` gets a folder of its own (an older host: the home folder). */
   threadFolders?: boolean
+  /** A bot's `maxThreads` may be null: no limit on its threads at once. */
+  unlimitedThreads?: boolean
+  /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
+  threadModel?: boolean
+  /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
+  threadAgent?: boolean
+  /** A thread can be renamed (`renameWork`). */
+  renameThreads?: boolean
 }
 
 export interface PairingInfo {
@@ -919,10 +945,12 @@ export interface BotDraft {
   harnessMemory?: boolean
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6; left out for a host before the box. */
-  maxThreads?: number
+  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
+  /** Left out for a host before the setting. */
+  slowNearLimit?: boolean
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -960,7 +988,8 @@ export function draftOf(bot: Bot): BotDraft {
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
-    maxThreads: bot.maxThreads ?? undefined,
+    maxThreads: wireMaxThreads(bot.maxThreads),
+    slowNearLimit: bot.slowNearLimit ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

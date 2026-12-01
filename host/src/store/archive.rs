@@ -137,27 +137,37 @@ impl Store {
         Ok(st.query_map(params![bot, since, limit], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Moves an archived task and its thread into a box that the caller holds locked.
+    pub(crate) fn archived_task(&self, bot: &str, task: &str) -> Result<Option<String>> {
+        archived_task(&self.db.locked(), bot, task)
+    }
+
+    /// Restores the archived task in the locked box and returns its thread ID, if any.
     pub(crate) fn restore_archived_task(
         &self,
         bot: &str,
         task: &str,
         box_key: &str,
         restore: impl FnOnce(&str) -> Result<(Option<String>, String)>,
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         self.with_immediate(|tx| {
-            let Some(data) = archived_task(tx, bot, task)? else { return Ok(()) };
+            let Some(data) = archived_task(tx, bot, task)? else { return Ok(None) };
             let (thread, box_data) = restore(&data)?;
-            if let Some(thread) = thread {
-                unpark(tx, &thread)?;
+            if let Some(thread) = thread.as_deref() {
+                unpark(tx, thread)?;
             }
             tx.execute("DELETE FROM thread_archive WHERE bot = ?1 AND task = ?2", [bot, task])?;
             tx.execute(
                 "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2",
                 params![box_key, box_data],
             )?;
-            Ok(())
+            Ok(thread)
         })
+    }
+
+    /// Writes `bot`'s archived task `task` anew, only while it is still archived: whether it was.
+    pub fn update_archived_task(&self, bot: &str, task: &str, data: &str) -> Result<bool> {
+        let c = self.db.locked();
+        Ok(c.execute("UPDATE thread_archive SET data = ?3 WHERE bot = ?1 AND task = ?2", [bot, task, data])? > 0)
     }
 
     /// Takes expired tasks out of the archive after decoding them, keeping threads with unreadable tasks or configs.
@@ -300,10 +310,6 @@ fn unpark_failure(id: &str, error: UnparkError) -> Option<&'static str> {
 
 #[cfg(test)]
 impl Store {
-    pub(crate) fn archived_task(&self, bot: &str, task: &str) -> Result<Option<String>> {
-        archived_task(&self.db.locked(), bot, task)
-    }
-
     pub(crate) fn with_unpark_failures<T>(
         read: &'static str,
         decode: &'static str,

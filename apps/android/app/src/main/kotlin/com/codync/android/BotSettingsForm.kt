@@ -31,6 +31,8 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.MAX_THREADS
+import com.codync.android.core.threadsOfStep
+import com.codync.android.core.threadsStep
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
@@ -172,7 +174,21 @@ private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft
     if (state.botProjects) projectRows(state.bots.firstOrNull { it.id == draft.id }, draft, state.worktreeFill, change, chooseFolder) else workspaceRows(state, draft, change, chooseFolder)
     // Only from a host that has the box (its bots say).
     draft.maxThreads?.let { count ->
-        row { ValueRow("Threads at once") { Stepper(count, 1..MAX_THREADS, { change(draft.copy(maxThreads = it)) }) } }
+        // Unlimited is the step past six, from a host that has it.
+        val top = if (state.unlimitedThreads) MAX_THREADS + 1 else MAX_THREADS
+        row {
+            ValueRow("Threads at once") {
+                Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
+                    label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
+            }
+        }
+    }
+    // From a host that has the setting (its bots say).
+    draft.slowNearLimit?.let { on ->
+        row {
+            SwitchRow("Slow down near usage limit", "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.", on,
+                { change(draft.copy(slowNearLimit = it)) })
+        }
     }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
     // place) and the host has it.

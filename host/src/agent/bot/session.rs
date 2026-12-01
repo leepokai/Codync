@@ -48,6 +48,10 @@ impl Actor {
 
     pub(super) fn set_session(&mut self, slot: Option<&str>, sid: Option<&str>) {
         let Some(slot) = slot else {
+            // A thread's new conversation starts empty: its header's ring goes until its agent reports again.
+            if self.session_id.as_deref() != sid && crate::store::is_thread_id(&self.cfg.id) {
+                crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
+            }
             self.session_id = sid.map(str::to_owned);
             if let Err(error) = self.hub.store.set_session(&self.cfg.id, sid) {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the session");
@@ -173,6 +177,7 @@ impl Actor {
                 tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
             })?;
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
+        crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
     }
 
@@ -414,7 +419,7 @@ impl Actor {
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
         let conn = self.conn.as_mut().ok_or_else(|| anyhow!("agent not running"))?;
-        let opens = matches!(method, "session/new" | "session/load" | "session/resume");
+        let opens = acp::opens_session(method);
         if opens {
             conn.opening = true;
         }

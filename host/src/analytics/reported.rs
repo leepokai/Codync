@@ -44,6 +44,8 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
+    ComposerPageupScrolledChat,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -52,6 +54,11 @@ pub enum Reported {
         /// Screen recording and control granted.
         ready: bool,
         onboarding: bool,
+    },
+    ComputerAccessResumed {
+        page: AccessPage,
+        /// Its permission was granted meanwhile, so setup moved on to the next page.
+        advanced: bool,
     },
     SignInStarted {
         provider: Provider,
@@ -123,6 +130,7 @@ pub enum Reported {
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
     },
+    SshStepAfterDisconnect,
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -203,6 +211,12 @@ pub enum Reported {
         option: ListOption,
         on: bool,
     },
+    /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it (`user` | `bot`)
+    /// and whether *Show bot threads' status* was on. `bot` with it off is the folded-heading bug fixed in 2.56.2 (always 0).
+    ThreadsHeadingMark {
+        source: ThreadSource,
+        bot_status: bool,
+    },
     DesktopNotificationsSet {
         on: bool,
     },
@@ -256,6 +270,20 @@ pub enum SignInFailure {
     Other,
 }
 
+/// A page of the desktop's computer access setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessPage {
+    Helper,
+    Capture,
+    Input,
+    Portal,
+    Control,
+    Star,
+    #[serde(other)]
+    Other,
+}
+
 /// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -280,6 +308,8 @@ pub enum Link {
     Support,
     InstallCommand,
     WhatsNewFilm,
+    /// A thread's pull request, from its header or its row's menu.
+    PullRequest,
     #[serde(other)]
     Other,
 }
@@ -370,6 +400,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// Who started the thread behind a folded heading's mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadSource {
+    User,
+    Bot,
     #[serde(other)]
     Other,
 }
@@ -665,6 +705,7 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -672,6 +713,10 @@ mod tests {
             (
                 json!({"event": "computer_access_finished", "app": "desktop", "ready": true, "onboarding": false}),
                 Event::ComputerAccessFinished,
+            ),
+            (
+                json!({"event": "computer_access_resumed", "app": "desktop", "page": "input", "advanced": true}),
+                Event::ComputerAccessResumed,
             ),
             (json!({"event": "sign_in_started", "app": "desktop", "provider": "apple"}), Event::SignInStarted),
             (
@@ -726,6 +771,7 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded"}), Event::WindowRecovery),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
+            (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),
             (json!({"event": "kofi_invite_shown", "app": "tui", "ask": 2}), Event::KofiInviteShown),
@@ -750,6 +796,10 @@ mod tests {
             (
                 json!({"event": "list_layout_changed", "app": "desktop", "list": "threads", "option": "computer", "on": true}),
                 Event::ListLayoutChanged,
+            ),
+            (
+                json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
+                Event::ThreadsHeadingMark,
             ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),

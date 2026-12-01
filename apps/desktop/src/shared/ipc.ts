@@ -130,7 +130,7 @@ export interface TraySummary {
 export type WindowCommand =
   | { kind: 'openBot'; ref: string }
   /** A system notification was clicked: opens its workflow, or else its bot (`desktop_notification_opened`). */
-  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string }
+  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string; threadId?: string }
   | { kind: 'stopBot'; ref: string }
   | { kind: 'reviewApprovals' }
   | { kind: 'confirmReset' }
@@ -329,6 +329,8 @@ export interface CodyncBridge {
     pickFiles(): Promise<PickedFile[]>
     /** A bot export (.zip) picked in the system dialog: its path on this computer, or null. */
     pickExport(): Promise<string | null>
+    /** Where to write a bot export (.zip), chosen in the system save dialog: a path on this computer, or null. */
+    saveExport(): Promise<string | null>
     readClipboardFiles(): Promise<PickedFile[]>
     setTraySummary(summary: TraySummary): void
     /** Brings the chat window forward (a phone waits for this computer to let it in). */

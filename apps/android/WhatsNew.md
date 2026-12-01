@@ -7,13 +7,47 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.56.2
+### zh-Hant
+- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
+- Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。
+- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
+- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
+- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
+- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
+- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
+### en-US
+- Bot threads show no status by default (no stuck coral dot); Show bot threads' status brings it back.
+- Threads: context ring, Try again, … menu with Rename.
+- Tasks waiting near a limit say so, with Start anyway.
+- New bot setting, off by default: Slow down near usage limit.
+- Work no longer waits on an unreadable or reset limit.
+- Effort slider: a visible track and haptic ticks.
+- Artifacts no longer crash Android 12 and earlier.
+- Mac and Linux updates say bots and threads keep working.
+
 ## 2.55.0
 ### zh-Hant
-- 在 thread 裡，Claude Code 在背景執行的指令、workflow 和監看會顯示在輸入框上方的膠囊：「背景 ·」加上正在跑的項目（例如 workflow 的名稱和目前步驟）與時間。背景工作跑完前，這個工作會一直保持進行中，跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
-- 選擇工作資料夾時，最近使用的資料夾集中在一張卡片裡，「使用此資料夾」旁邊多了「取消」按鈕。
-- 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，現在會顯示為「專屬資料夾」而不是一串 ID；在 Threads 依資料夾分組時，這些 thread 都會集中在同一個「專屬資料夾」群組。
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是你開的 thread 失敗；只有你開的 thread 會通知。
+- Thread 的 GitHub PR 依狀態上色顯示，點一下打開。
+- 新 thread 可選資料夾，也能換模型、agent、登入；無 bot 的 thread 沿用上次的 agent 和模型。
+- 背景工作顯示在輸入框上方。
+- 資料夾選擇器有最近資料夾和「取消」；「快速模式」改成開關。
+- 無 bot 的 thread 歸在「No bot」；新訊息不再和輸入框重疊。
+- 擴充套件多了「登入設定」；`/side` 可問忙碌 bot 的進度。
+- 安裝在背景繼續，失敗可重試；Routine 設定更簡單；「同時幾個 thread」可設「不限」。
+- MCP 開始的 thread 標示來源 App，手機可撤銷 MCP App。
+- 「網路」頁列出雲端助理、它的信與存取規則。
 
 ### en-US
-- In a thread, what Claude Code runs in the background (a command, a workflow, a monitor) shows in a capsule above the message box: Background · what runs, such as the workflow's name and its current step, with the time. The task stays in progress until that work finishes; then Claude Code picks it up by itself, and its last reply is the task's report.
-- The workspace folder picker groups your recent folders in one card and has a Cancel button beside Use this folder.
-- A thread without a bot that works in the folder Codync made for it now shows Own folder instead of an ID, and grouped by folder, all such threads sit together in one Own folder group.
+- Dots, not numbers: white for a reply, amber waits on you, coral for a failed thread; only your threads notify.
+- Threads show their PR by state; tap to open.
+- Threads: pick folder, model, agent, login.
+- Background work shows above the box.
+- Folder recents, Cancel; Fast mode switch.
+- No bot threads: one group, last agent/model.
+- Login profiles; `/side` for busy bots.
+- Background installs; simple routines; no thread cap.
+- MCP threads name their app.
+- Network: assistants, mail, access.

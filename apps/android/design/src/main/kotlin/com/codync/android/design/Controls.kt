@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -164,11 +165,15 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A whole number with − and + beside it, kept within [range]: the replacement for `Stepper`. */
-@Composable fun Stepper(value: Int, range: IntRange, change: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+/**
+ * A whole number with − and + beside it, kept within [range]: the replacement for `Stepper`.
+ * @param label what a step shows instead of its number (Unlimited past six threads).
+ */
+@Composable fun Stepper(value: Int, range: IntRange, change: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    label: @Composable (Int) -> String = { "$it" }) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton("Decrease", "minus", enabled = enabled && value > range.first) { change(value - 1) }
-        Text("$value", Modifier.widthIn(min = 24.dp), style = Type.body.monospacedDigit, color = Palette.text, textAlign = TextAlign.Center)
+        Text(label(value), Modifier.widthIn(min = 24.dp), style = Type.body.monospacedDigit, color = Palette.text, textAlign = TextAlign.Center)
         IconButton("Increase", "plus", enabled = enabled && value < range.last) { change(value + 1) }
     }
 }
@@ -198,6 +203,22 @@ import com.kyant.shapes.RoundedRectangle
                     Text(tr(label), style = Type.subheadline.medium, color = if (on) Palette.text else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Picks one of a few short values shown all at once, as chips that wrap onto more lines when the width runs out (a
+ * routine's Repeat and weekday): the chosen one on a filled capsule. iOS `ChipChoice`, the desktop's `ChipChoice`.
+ */
+@Composable fun <T> ChipChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((id, label) in options) {
+            val on = id == selection
+            val fill by animateColorAsState(if (on) Palette.bubbleUser else Color.Transparent, Motion.morph(), label = "Chip")
+            Text(tr(label), Modifier.clip(Capsule()).background(fill).selectable(on, role = Role.RadioButton) { select(id) }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+                style = if (on) Type.subheadline.medium else Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
         }
     }
 }

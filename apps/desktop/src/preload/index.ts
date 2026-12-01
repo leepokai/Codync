@@ -33,6 +33,7 @@ if (devOnboarding) {
     if (devOnboarding === 'reset') {
       localStorage.removeItem('macAccountOnboardingCompleted')
       localStorage.removeItem('computerAccessSetup')
+      localStorage.removeItem('accessOnboardingPage')
       localStorage.removeItem('githubStarAsk')
       localStorage.removeItem('whatsNewSeen')
     } else {
@@ -173,6 +174,7 @@ const bridge: CodyncBridge = {
     remoteKeyboard: (on) => ipcRenderer.send('app:remoteKeyboard', on),
     pickFiles: () => ipcRenderer.invoke('app:pickFiles'),
     pickExport: () => ipcRenderer.invoke('app:pickExport'),
+    saveExport: () => ipcRenderer.invoke('app:saveExport'),
     readClipboardFiles: () => ipcRenderer.invoke('app:clipboardFiles'),
     setTraySummary: (summary: TraySummary) => ipcRenderer.send('app:traySummary', summary),
     showWindow: () => ipcRenderer.send('app:showWindow'),

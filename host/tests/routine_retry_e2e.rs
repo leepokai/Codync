@@ -1,8 +1,9 @@
 //! Failed routine runs, through a real host and a fixture agent: one that failed before changing
 //! anything is tried again on its own; one that acted waits for the user's retry, with its event.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

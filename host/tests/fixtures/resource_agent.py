@@ -17,6 +17,14 @@ sessions = json.loads(state_file.read_text()) if state_file.exists() else {}
 workers = {}
 
 
+def save_sessions():
+    # Several of these agents share the workspace: a plain write_text would let one starting up read a half-written
+    # (empty) file.
+    tmp = state_file.with_name(f'{state_file.name}.{os.getpid()}')
+    tmp.write_text(json.dumps(sessions))
+    os.replace(tmp, state_file)
+
+
 def log(event, **fields):
     with (root / 'resources.jsonl').open('a') as f:
         f.write(json.dumps(dict(event=event, pid=os.getpid(), **fields)) + '\n')
@@ -49,7 +57,7 @@ for line in sys.stdin:
     elif method in ('session/new', 'session/load', 'session/resume'):
         sid = params.get('sessionId') or str(uuid.uuid4())
         sessions.setdefault(sid, [])
-        state_file.write_text(json.dumps(sessions))
+        save_sessions()
         allocate(sid)
         log(method, session=sid)
         answer(req, dict(sessionId=sid) if method == 'session/new' else {})
@@ -66,7 +74,7 @@ for line in sys.stdin:
         sid = params['sessionId']
         text = params['prompt'][0]['text']
         sessions[sid].append(text)
-        state_file.write_text(json.dumps(sessions))
+        save_sessions()
         log('prompt', session=sid, count=len(sessions[sid]), text=text)
         while 'HOLD' in text and not (root / 'release').exists():
             time.sleep(0.05)

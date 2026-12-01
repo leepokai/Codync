@@ -5,7 +5,7 @@ use serde_json::Value;
 
 /// An agent's capabilities, from its `initialize` answer.
 // Each flag is one capability the agent advertised, independent of the others.
-#[allow(clippy::struct_excessive_bools, reason = "independent facts the agent advertised")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts the agent advertised")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Capabilities {
@@ -75,6 +75,11 @@ impl Capabilities {
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }
+}
+
+/// Whether `method` opens a session.
+pub fn opens_session(method: &str) -> bool {
+    method == "session/new" || [Reopen::Load, Reopen::Resume].iter().any(|r| r.method() == method)
 }
 
 /// How a session reopens.

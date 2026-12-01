@@ -3,8 +3,8 @@ import CodyncUI
 import SwiftUI
 
 /// A user-made section's heading in the roster, in `ComputerSection`'s look (name, bot count, a
-/// trailing chevron): tap folds its bots away on this device; folded, it shows how many unread
-/// messages its bots hold.
+/// trailing chevron): tap folds its bots away on this device; folded, it shows the highest dot of
+/// its bots' chats.
 struct RosterSectionHeader: View {
     let section: RosterSection
     /// Whether touch and hold opens its menu (rename, remove): not on a computer without sections.
@@ -13,11 +13,12 @@ struct RosterSectionHeader: View {
     var moving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var showsUnread: Bool { (section.folded || moving) && section.unread > 0 }
+    /// The dot it shows: only while its rows, which show their own, are folded away.
+    private var shownDot: NotificationDot? { section.folded || moving ? section.dot : nil }
 
     var body: some View {
         HStack(spacing: 6) {
-            // The name gives way first: the count, badge and chevron keep their room.
+            // The name gives way first: the count, dot and chevron keep their room.
             Text(section.name)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Palette.secondary)
@@ -29,9 +30,9 @@ struct RosterSectionHeader: View {
             Spacer(minLength: 8)
             // Fades however it changes: a message arriving while folded isn't animated by the store.
             ZStack {
-                if showsUnread { UnreadBadge(count: section.unread, waiting: section.waiting).transition(.opacity) }
+                if let shownDot { NotificationDotView(shownDot).transition(.opacity) }
             }
-            .animation(Motion.reduced(Motion.fade, reduceMotion), value: showsUnread)
+            .animation(Motion.reduced(Motion.fade, reduceMotion), value: shownDot)
             .layoutPriority(1)
             Image(systemName: "chevron.down")
                 .font(.caption.weight(.semibold))
@@ -54,21 +55,14 @@ struct RosterSectionHeader: View {
         .accessibilityAction(.default) { toggle() }
     }
 
-    /// "Work, 2 bots, 3 unread" (", Needs approval" while a bot in it waits on a card): what the count and the badge stand for, its phrase translated
-    /// before the name goes in.
+    /// "Work, 2 bots, Unread": what the count and the dot stand for, its phrase translated before the name goes in.
     private var spoken: String {
-        let phrase = switch (section.count == 1, showsUnread) {
-        case (true, false): L10n.tr("{name}, 1 bot")
-        case (false, false): L10n.tr("{name}, {count} bots")
-        case (true, true): L10n.tr("{name}, 1 bot, {unread} unread")
-        case (false, true): L10n.tr("{name}, {count} bots, {unread} unread")
-        }
+        let phrase = section.count == 1 ? L10n.tr("{name}, 1 bot") : L10n.tr("{name}, {count} bots")
         // The name goes in last, so one that reads "{count}" stays as the user typed it.
         let counted = phrase.replacingOccurrences(of: "{count}", with: String(section.count))
-            .replacingOccurrences(of: "{unread}", with: String(section.unread))
             .replacingOccurrences(of: "{name}", with: section.name)
-        // The amber badge, said: its rows, which would say it, are folded away.
-        return showsUnread && section.waiting ? counted + ", " + L10n.tr("Needs approval") : counted
+        // The dot, said: its rows, which would say it, are folded away.
+        return shownDot.map { counted + ", " + L10n.tr($0.label) } ?? counted
     }
 }
 

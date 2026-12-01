@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// The details sheet's pages, as on the desktop inspector.
-enum DetailsTab: Hashable {
+public enum DetailsTab: Hashable, Sendable {
     case details, computer, library, memory, settings
 }
 
@@ -35,6 +35,7 @@ struct BotDetailsView: View {
     @State var tab: DetailsTab
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: BotDraft?
     @State private var saveError: String?
     /// Off once the page closes: a save that fails after that shows over the app instead.
@@ -119,8 +120,8 @@ struct BotDetailsView: View {
                 .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .help(title)
+        .accessibilityLabel(L10n.tr(title))
+        .help(L10n.tr(title))
     }
 
     /// The bot's avatar and name, and what runs it.
@@ -147,7 +148,9 @@ struct BotDetailsView: View {
         switch tab {
         case .details:
             if let bot {
-                WorkTimeline(bot: bot, openCard: openCard, openThread: { thread = $0 }) {
+                WorkTimeline(bot: bot, openCard: openCard, openThread: { thread = $0 }, openSettings: {
+                    withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { tab = .settings }
+                }) {
                     RoutinesView(botId: botId, initialId: routineId)
                     if !bot.devServers.isEmpty { DevServersSection(bot: bot) }
                 }

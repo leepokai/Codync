@@ -97,7 +97,8 @@ impl Actor {
         let mark = crate::chat::work::mark(&self.hub.store, &self.cfg);
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
-            None => (self.cfg.id.as_str(), self.lane.clone()),
+            // A group reply thread asks in its room, as its bot.
+            None => (self.author(), self.lane.clone()),
         };
         if let Err(error) = agent_sign_in::invite(&self.hub, bot, &lane, login, entries, mark.as_ref()) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't ask to sign in");
@@ -134,7 +135,7 @@ impl Actor {
             let title = format!("{} needs you", self.cfg.name);
             push::notify(
                 &self.hub,
-                &chat.config,
+                &self.alert_target(chat.config),
                 None,
                 &title,
                 &held.needs().unwrap_or_default(),

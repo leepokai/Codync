@@ -55,6 +55,7 @@ pub(crate) async fn start_with(
                 continue;
             }
         };
+        let turn = acp::first_session::turn(backend).await;
         let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), &env) {
             Ok(v) => v,
             Err(e) => {
@@ -62,6 +63,7 @@ pub(crate) async fn start_with(
                 continue;
             }
         };
+        acp.until_session(turn);
         let init = acp.request(
             "initialize",
             json!({

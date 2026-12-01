@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { maySendSetupFailure } from '../shared/analytics'
+import { maySendSetupFailure, trackBody, type AnalyticsEvent } from '../shared/analytics'
 import { identity } from './environment'
-import { baseURL, dataDir, prefs } from './host-controller'
+import { baseURL, dataDir, prefs, type HostController } from './host-controller'
 
 // `host_setup_failed`: the one event the desktop app sends to PostHog itself, since without a
 // working host there's nothing to report through. Everything else goes through the host
@@ -71,4 +71,10 @@ function installId() {
   const id = randomUUID()
   prefs.set(INSTALL_ID, id)
   return id
+}
+
+/** Sends an event through the host, best effort: the host may be down or restarting. */
+export function track(host: HostController, event: AnalyticsEvent) {
+  // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
+  host.call('track', trackBody(event)).catch(() => {})
 }

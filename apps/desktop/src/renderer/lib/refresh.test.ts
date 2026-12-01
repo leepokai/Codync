@@ -121,6 +121,32 @@ test("another device's auto order switch shows here", async () => {
   store.retire()
 })
 
+test("Show bot threads' status switched on another device shows here; an older host hides nothing", async () => {
+  let send!: (event: object) => void
+  const ready = deferred()
+  const store = sync({
+    call: async () => ({ version: '2.57.0', name: 'Test', backends: [], botThreadStatus: false }),
+    stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
+  })
+  store.start()
+  await ready.promise
+  assert.equal(store.botThreadStatus, false, 'off by default')
+  assert.equal(store.showsBotThreadStatus, false)
+  send({ type: 'botThreadStatus', enabled: true })
+  assert.equal(store.showsBotThreadStatus, true)
+  send({ type: 'botThreadStatus', enabled: false })
+  assert.equal(store.showsBotThreadStatus, false)
+  store.retire()
+  const opened = deferred()
+  const older = sync({ call: async () => ({ version: '2.56.0', name: 'Old', backends: [] }), stream: () => { opened.resolve(); return () => {} } })
+  assert.equal(older.showsBotThreadStatus, false, 'hidden until its hello says')
+  older.start()
+  await opened.promise
+  assert.equal(older.botThreadStatus, undefined, 'no switch to offer')
+  assert.equal(older.showsBotThreadStatus, true, 'its threads show as before')
+  older.retire()
+})
+
 test("another device's choice of when old threads are deleted shows here", async () => {
   let send!: (event: object) => void
   const ready = deferred()
@@ -162,14 +188,14 @@ function syncOverStaleCache(stamp = 'older/2.0.0', hello: object = {}) {
 }
 
 test('an app update keeps the cursor of a copy synced under the same host schema', async () => {
-  const { store, nextStream } = syncOverStaleCache('2:schema 8', { version: '2.30.0', schema: 8 })
+  const { store, nextStream } = syncOverStaleCache('4:schema 8', { version: '2.30.0', schema: 8 })
   store.start()
   assert.match((await nextStream()).path, /since=77&/)
   store.retire()
 })
 
 test('a host that sends no schema keeps the cursor only within its version', async () => {
-  for (const [stamp, since] of [['2:2.29.0', 77], ['2:2.28.0', 0]] as const) {
+  for (const [stamp, since] of [['4:2.29.0', 77], ['4:2.28.0', 0]] as const) {
     const { store, nextStream } = syncOverStaleCache(stamp)
     store.start()
     assert.match((await nextStream()).path, new RegExp(`since=${since}&`), stamp)
@@ -178,7 +204,7 @@ test('a host that sends no schema keeps the cursor only within its version', asy
 })
 
 test('a new host schema refetches', async () => {
-  const { store, nextStream } = syncOverStaleCache('2:schema 8', { schema: 9 })
+  const { store, nextStream } = syncOverStaleCache('4:schema 8', { schema: 9 })
   store.start()
   assert.match((await nextStream()).path, /since=0&/)
   store.retire()
@@ -214,7 +240,7 @@ test('a refetch the link cut short starts over', async () => {
   assert.deepEqual(ids(), ['gone', 'kept', 'local-x'])
   second.send({ type: 'hello', hostId: 'h1', rev: 80 })
   assert.deepEqual(ids(), ['local-x'], "a host that doesn't say how long its catch-up is: the held entries go at its hello")
-  assert.equal(savedStamp(), '2:2.29.0')
+  assert.equal(savedStamp(), '4:2.29.0')
   store.retire()
 })
 

@@ -69,10 +69,11 @@ pub enum Action {
     Language,
     ThinkingDetails,
     Keys,
+    McpAccess,
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 27] = [
+pub const ACTIONS: [(&str, &str, Action); 28] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -90,6 +91,7 @@ pub const ACTIONS: [(&str, &str, Action); 27] = [
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
+    ("MCP access: apps that drive this computer…", "", Action::McpAccess),
     ("Usage", "U", Action::Usage),
     ("Check for updates", "", Action::CheckUpdate),
     ("Share usage analytics", "", Action::Analytics),
@@ -224,6 +226,8 @@ pub enum Field {
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
+    /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
+    SlowNearLimit,
     Approvals,
     Compaction,
     Notify,
@@ -237,7 +241,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 29] = [
+pub const FIELDS: [Field; 30] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -256,6 +260,7 @@ pub const FIELDS: [Field; 29] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
+    Field::SlowNearLimit,
     Field::ThreadWorktrees,
     Field::Approvals,
     Field::Notify,
@@ -275,7 +280,7 @@ pub struct Toggle {
     pub on: bool,
 }
 
-#[allow(clippy::struct_excessive_bools, reason = "independent bot settings and save state")]
+#[expect(clippy::struct_excessive_bools, reason = "independent bot settings and save state")]
 pub struct Form {
     pub bot_id: String,
     pub name: Editor,
@@ -297,10 +302,12 @@ pub struct Form {
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
-    pub max_threads: Option<u8>,
+    pub max_threads: Option<super::Threads>,
     /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
+    /// One thread at a time near the agent's usage limit; `None`: the host doesn't have the setting.
+    pub slow_near_limit: Option<bool>,
     /// Its projects, the first its default; `None`: the host has no projects.
     pub projects: Option<Vec<String>>,
     pub worktree_mode: crate::store::WorktreeMode,
@@ -448,6 +455,7 @@ pub enum Overlay {
     Skill(SkillSheet),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),
+    Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),

@@ -75,7 +75,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["ceiling"] = access.word().into();
     }
     // A thread's turn: where the task it works came from, so the work a bot gave away is told from its chat.
-    if bot.is_thread() {
+    if bot.in_box() {
         p["work"] = work.into();
     }
     if let Some((kind, rpc)) = failure {
@@ -107,8 +107,8 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `agent_switched_by_user`: the user moved a bot with a conversation to `agent` (`login_profile`: on a login
-/// profile, never which), and its next message carries a recap.
+/// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
+/// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
     let p = on_login_profile(json!({"agent": agent}), login_profile);
     capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());
@@ -130,6 +130,8 @@ pub enum Carried {
     Recap,
     /// A new session after the user moved the bot to another folder: the conversation so far, told as its own.
     Move,
+    /// A new session after the user switched the bot's model: the conversation so far, told as its own.
+    Model,
     /// A session it had before: what happened since it left.
     CatchUp,
 }
@@ -206,13 +208,15 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
 fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
     use crate::agent::fallback::{Reason, reason};
     use codync_agent::acp::{Failure, FailureKind, RpcError};
-    if let Some(f) = e.chain().find_map(|c| c.downcast_ref::<Failure>()) {
+    // `downcast_ref` rather than the chain: it finds a `Failure` added as context too (`FailureKind::StartRace`).
+    if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
+            FailureKind::StartRace => "start_race",
         };
         return (kind, None);
     }
@@ -243,6 +247,9 @@ fn reason_of(message: &str) -> &'static str {
         ("quota", &["quota", "usage limit", "credit balance", "billing", "insufficient", "402"]),
         ("overloaded", &["overloaded", "529", "503", "unavailable", "capacity"]),
         ("context", &["context length", "context window", "maximum context", "too long", "token limit"]),
+        // Before `network`: an agent whose own connection went to the user's proxy ("connecting through a SOCKS
+        // proxy requires python-socks").
+        ("proxy", &["proxy"]),
         (
             "network",
             &[
@@ -284,6 +291,10 @@ mod tests {
         assert_eq!(code(&setup), ("not_installed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
+        let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))
+            .context(Failure::new(FailureKind::StartRace, "table settings already exists"))
+            .context("starting");
+        assert_eq!(code(&raced.expect_err("failed")), ("start_race", None));
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "/Users/me/bin/agent");
         let spawn = Err::<(), _>(missing).context("starting `/Users/me/bin/agent`");
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
@@ -342,6 +353,7 @@ mod tests {
         assert_eq!(reason_of("429 Too Many Requests: rate limit reached for model x"), "rate_limit");
         assert_eq!(reason_of("Your credit balance is too low"), "quota");
         assert_eq!(reason_of("Overloaded"), "overloaded");
+        assert_eq!(reason_of("Internal error (connecting through a SOCKS proxy requires python-socks)"), "proxy");
         assert_eq!(reason_of("prompt is too long: 210000 tokens"), "context");
         assert_eq!(reason_of("prompt is too long: 205290 tokens > 200000 maximum"), "context", "529 inside a count");
         assert_eq!(reason_of("Error 503 Service Unavailable"), "overloaded");

@@ -8,7 +8,7 @@ import { drawCharacter, moodOf } from '../components/Avatar'
 import { fallbackPath } from '../components/icon-fallbacks'
 import { botsTemplate, presenceTitle, roleTitle } from '../lib/network-copy'
 import { useModels } from '../lib/observable'
-import { resetLine, resolvedLanguage, systemLanguage, translate } from '../lib/l10n'
+import { resetLine, resolvedLanguage, systemLanguage, translate } from '../../shared/l10n'
 import { prefs, usePref } from '../lib/prefs'
 import { avatarColor, isDark, palette } from '../lib/theme'
 import type { AppModel } from '../store/app-model'
@@ -49,13 +49,15 @@ function canvasImage(key: string, width: number, height: number, draw: (ctx: Can
 
 function avatarIcon(bot: Bot) {
   const bitmap = iconBitmap(bot.customIcon)?.image
-  // The dot follows how the bot stands outside its chat: a task waiting on the user shows it too.
-  const asks = outsideStatus(bot) === 'needsInput'
-  const key = `bot|${asks}|${bot.customIcon?.dataUrl ?? ""}|${bot.customIcon?.tinted}|${bitmap?.complete}|${bot.id}|${bot.avatarShape}|${bot.avatarColor}|${bot.status}|${bot.unread > 0}`
+  // The dot follows how the bot stands outside its chat (a task waiting on the user shows it too), else its chat's
+  // notification dot: amber, or the ink while unread. Never a count.
+  const asks = outsideStatus(bot) === 'needsInput' || bot.dot === 'needsYou'
+  const unread = bot.dot === 'unread'
+  const key = `bot|${asks}|${bot.customIcon?.dataUrl ?? ""}|${bot.customIcon?.tinted}|${bitmap?.complete}|${bot.id}|${bot.avatarShape}|${bot.avatarColor}|${bot.status}|${unread}`
   return canvasImage(key, 20, 20, (ctx) => {
     const dark = isDark()
     if (!drawIconBitmap(ctx, bot.customIcon, 20, avatarColor(bot.avatarColor))) drawCharacter(ctx, { shape: bot.avatarShape, fill: avatarColor(bot.avatarColor), size: 20, mood: moodOf(bot, false), dark, t: 0, still: true })
-    const badge = asks ? palette(dark).warning : bot.unread > 0 ? (dark ? '#FFFFFF' : '#000000') : null
+    const badge = asks ? palette(dark).warning : unread ? (dark ? '#FFFFFF' : '#000000') : null
     if (badge) {
       const r = asks ? 3.6 : 2.8
       ctx.beginPath()

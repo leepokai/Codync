@@ -95,6 +95,18 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// The apps given MCP access here, as last read (`nil`: not read yet).
+    public internal(set) var mcpApps: [McpApp]?
+    /// The latest read of `mcpApps` started: an older one's reply is dropped.
+    @ObservationIgnored var mcpAppsRead = 0
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    public internal(set) var agentSetups: [AgentSetup] = []
+    /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one
+    /// ends it when its terminal closes.
+    var runsSetups = false
+    /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
+    /// put away.
+    public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
     public internal(set) var installedSkills: [InstalledSkill] = []
@@ -113,8 +125,9 @@ public final class BotStore {
     /// The remote screen viewer (iPhone); `codync://screen` opens it.
     public var screenRequest: ScreenRequest?
 
-    /// A bot whose details its conversation should open (from the view of all bots' work), consumed by it.
-    public internal(set) var detailsRequest: String?
+    /// A bot whose details its conversation should open (from the view of all bots' work), on which page, consumed
+    /// by it.
+    public internal(set) var detailsRequest: (botId: String, tab: DetailsTab)?
 
     /// A task whose card its bot's conversation should bring into view, consumed by it.
     public internal(set) var cardRequest: (botId: String, task: WorkTask)?

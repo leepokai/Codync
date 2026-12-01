@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { restLine, restOf, withAdvisor, withBackend } from '@shared/fallbacks'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
-import { MAX_THREADS } from '@shared/work'
+import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STEP } from '@shared/work'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -263,8 +263,24 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {/* Only from a host that has the box (its bots say). */}
           {saved && saved.maxThreads !== null ? (
             <ValueRow label="Threads at once">
-              <Stepper label="Threads at once" value={draft.maxThreads ?? saved.maxThreads} min={1} max={MAX_THREADS} onChange={(count) => set('maxThreads', count)} />
+              <Stepper
+                label="Threads at once"
+                value={threadsStep(draft.maxThreads === undefined ? DEFAULT_THREADS : draft.maxThreads)}
+                min={1}
+                max={store.unlimitedThreads ? UNLIMITED_STEP : MAX_THREADS}
+                format={(step) => (threadsOfStep(step) === null ? tr('Unlimited') : String(step))}
+                onChange={(step) => set('maxThreads', threadsOfStep(step))}
+              />
             </ValueRow>
+          ) : null}
+          {/* Only from a host that has the usage guard (its bots say). */}
+          {saved && saved.slowNearLimit !== null ? (
+            <SwitchRow
+              title="Slow down near usage limit"
+              detail="Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once."
+              on={draft.slowNearLimit ?? saved.slowNearLimit}
+              onChange={(on) => set('slowNearLimit', on)}
+            />
           ) : null}
           {/* Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in
               one place), from a host that has it and no projects. */}

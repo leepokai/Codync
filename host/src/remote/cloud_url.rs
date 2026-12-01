@@ -215,12 +215,13 @@ fn restart(hub: &Hub) -> CloudStatus {
     let address = current(&hub.store);
     cloud::update_status(hub, |s| show(s, address.as_ref()));
     hub.cloud.config.send_modify(|g| *g += 1);
+    // The Network page's cloud assistants show only while the account's cloud can be reached.
+    crate::network::emit(hub);
     hub.cloud.status()
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use serde_json::json;

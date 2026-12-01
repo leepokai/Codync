@@ -6,13 +6,15 @@
 mod handoff;
 mod park;
 
-pub(crate) use handoff::owe_move;
+pub(super) use handoff::carries_session;
+pub(crate) use handoff::{owe_move, owe_switch};
 pub(crate) use park::kept_step;
 pub(super) use park::resume_step;
 
 use super::sign_in::Held;
 use super::{Actor, Done, NoticeStyle};
 use crate::LockExt;
+use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
@@ -155,13 +157,20 @@ impl Actor {
     pub(super) fn carry_in(&mut self) {
         let mut carried = Vec::new();
         let mut owed = None;
+        let mut resumed = false;
         if self.slot().is_none() {
             // A host restart drops `relay.recap`; what the user's switch or move owes is kept.
             let kept = self.owed();
             let recap = self.relay.recap.take().or_else(|| kept.as_ref().map(|o| (o.from.clone(), o.session.clone())));
             if let Some((agent, session)) = recap {
-                let moved = kept.as_ref().is_some_and(|o| o.moved(&fallback::login::of(&self.cfg)));
-                carried.extend(self.recap(&agent, session.as_deref(), moved));
+                // Another login of the agent reopened the session it left (the main session is still that one, not one
+                // opened for this message or since): it knows the conversation already.
+                let reopened = |o: &handoff::Owed| o.session.is_some() && o.session == self.session_id;
+                resumed = !self.session_fresh && kept.as_ref().is_some_and(|o| o.resume && reopened(o));
+                if !resumed {
+                    let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
+                    carried.extend(self.recap(&agent, session.as_deref(), change));
+                }
                 owed = kept;
             }
         }
@@ -174,6 +183,9 @@ impl Actor {
         for id in moved.iter().chain(&user_switch) {
             if let Some(mut line) = self.hub.store.entry(id) {
                 line.data["agentSwitch"]["carried"] = excerpt.clone().into();
+                if resumed && user_switch.as_ref() == Some(id) {
+                    line.data["agentSwitch"]["resumed"] = true.into();
+                }
                 self.hub.set_entry(id, &line.data);
             }
         }
@@ -190,11 +202,7 @@ impl Actor {
 
     /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none).
     pub(super) fn named(&self, backend: &str, login_profile: Option<&str>) -> String {
-        let agent = fallback::name(backend);
-        match crate::agent::login_profiles::name_of(&self.hub.store, backend, login_profile) {
-            Some(profile) => format!("{agent} ({profile})"),
-            None => agent,
-        }
+        fallback::named(&self.hub.store, backend, login_profile)
     }
 
     /// The chat line for a move from the agent `from` ran on to step `target`'s (`carry_in` adds what the new agent
@@ -258,9 +266,8 @@ impl Actor {
 
     /// What the agent the main session just moved to should hear first: a catch-up when it resumed its own
     /// session, a recap of the conversation when it started a new one. Only the user's messages and the bot's
-    /// replies count, never from before the user last started a new session. `moved`: the same agent, moved by the
-    /// user to another folder.
-    fn recap(&self, from: &str, from_session: Option<&str>, moved: bool) -> Option<String> {
+    /// replies count, never from before the user last started a new session. `change`: what the user changed.
+    fn recap(&self, from: &str, from_session: Option<&str>, change: Change) -> Option<String> {
         // A session the agent never left is new, also one an agent's `/command` opened before this message.
         let left = self.left().filter(|_| !self.session_fresh);
         let (kind, room, text) = if let Some(left) = left {
@@ -268,8 +275,12 @@ impl Actor {
             (Carried::CatchUp, None, self.catch_up_text(left)?)
         } else {
             let room = self.agent_window().map(carry::room);
-            let kind = if moved { Carried::Move } else { Carried::Recap };
-            (kind, room, self.recap_text(from, from_session, room, moved)?)
+            let kind = match change {
+                Change::Agent => Carried::Recap,
+                Change::Folder => Carried::Move,
+                Change::Model => Carried::Model,
+            };
+            (kind, room, self.recap_text(from, from_session, room, change)?)
         };
         let on_profile = Login::of(&self.hub.store, &self.cfg).profile.is_some();
         crate::analytics::handoff_carried(&self.hub, &self.cfg.backend, on_profile, kind, text.len(), room.is_some());
@@ -303,8 +314,14 @@ impl Actor {
     }
 
     /// For an agent in a new session: the conversation so far with agent `from` (in its session `from_session`),
-    /// within `room` bytes; `moved`: told as the same agent in another folder.
-    fn recap_text(&self, from: &str, from_session: Option<&str>, room: Option<usize>, moved: bool) -> Option<String> {
+    /// within `room` bytes, told as what the user `change`d.
+    fn recap_text(
+        &self,
+        from: &str,
+        from_session: Option<&str>,
+        room: Option<usize>,
+        change: Change,
+    ) -> Option<String> {
         let bot = &self.base.id;
         let fresh = self.fresh();
         let entries = self.main_messages(fresh)?;
@@ -327,10 +344,11 @@ impl Actor {
             summary: summary.as_deref(),
             said: &said,
             plan: plan.as_deref(),
-            bookmark: entries.last().map(|e| e.id.as_str()),
+            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with.
+            bookmark: entries.last().filter(|_| !self.cfg.plain).map(|e| e.id.as_str()),
             ledger: ledger.as_deref(),
             room,
-            moved,
+            change,
         };
         Some(recap.text())
     }
@@ -498,7 +516,7 @@ impl Actor {
         // A thread's offer to add a fallback is the user's to take, in its bot's chat; its own transcript keeps the
         // failure.
         // There it ends no turn of the bot's own: no `stopReason` (`codync-host send --wait` reads one as its end).
-        if self.cfg.is_thread()
+        if self.cfg.in_box()
             && let Some(offer) = data.as_object_mut().and_then(|d| d.remove("addFallback"))
         {
             self.add_for_user(

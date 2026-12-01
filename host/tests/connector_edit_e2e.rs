@@ -2,8 +2,14 @@
 //! a fixture agent and a stateful MCP server: the agent starts again with a recap of the chat, and its next tool call
 //! reaches the server with the new key.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests can't reach the host binary's LockExt; a panic is the test's failure report"
+)]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use axum::{Json, Router, http::HeaderMap, http::StatusCode, response::IntoResponse, routing};

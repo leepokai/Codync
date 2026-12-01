@@ -12,15 +12,16 @@ import { Timer } from './WorkingIndicator'
  * waits), then `children` (what it does later and on a schedule), then **Recent** (tasks that ended in the last
  * day: Try again for one that didn't finish, unless another bot asked for it; Drop). A section with no task is left out. A row of a task a thread has
  * or had opens its thread in the inspector (`openThread`); one that needs the user opens the chat at its card (`openCard`).
+ * `openSettings` shows the bot's Settings.
  */
-export function WorkTimeline({ bot, openCard, openThread, children }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; children: ReactNode }) {
+export function WorkTimeline({ bot, openCard, openThread, openSettings, children }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; children: ReactNode }) {
   const tr = useTr()
   const store = useStore()
   const { recent } = workSections(bot.work, bot.maxThreads)
   const offline = store.isOffline
   return (
     <>
-      <LiveWork bot={bot} openCard={openCard} openThread={openThread} />
+      <LiveWork bot={bot} openCard={openCard} openThread={openThread} openSettings={openSettings} />
       {children}
       <WorkSection title="Recent" shown={recent.length > 0}>
         {recent.map((task) => (

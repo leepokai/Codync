@@ -1,8 +1,9 @@
 //! Voice calls on a real host driving scripted agents: what a call hands the bot, and the replies to it, are the
 //! call's while it lasts; a reply to a typed message, or one after the call ended, shows in the chat as usual.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

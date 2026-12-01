@@ -30,8 +30,8 @@ On the built-in `routines` MCP server every agent has:
   ([below](#in-details)).
 - `list_routines` also answers `followUps`, the ones still waiting.
 
-`follow_up` works only from a turn in the bot's own chat. In a group room, or while the bot answers another bot's
-`message_bot` request, it is refused (`own_chat`: the running turn's lane is another chat, or the team's turn is
+`follow_up` works only from a turn in the bot's own chat. A group room's turn runs in the bot's reply thread there,
+which has no `routines` server; while the bot answers another bot's `message_bot` request in its chat, it is refused (`own_chat`: the running turn's lane is another chat, or the team's turn is
 a request): the line and the later turn go to the bot's own chat, where the room or the asking bot would never
 see them. The refusal tells the bot to say in its reply that it can't check back from there. A turn a network rule holds to a
 [ceiling](codync-network.md#ceilings-auto-and-ask) can't call it either (the API refuses it with every tool that
@@ -89,7 +89,9 @@ The routine scheduler's one-second tick (`routines/runner.rs`) hands each due fo
   and alerts no one, for a look that found nothing yet; the bot sets another follow-up to keep watching.
 - **It is a host turn** (`HostTurn::FollowUp`, analytics source `follow_up`), not the user's: memory may only gain
   lines, and `request_decision` isn't available.
-- **Restart mid-turn:** resumed, since the follow-up is already gone, and as the follow-up it is: the running
+- **Restart mid-turn:** on macOS and Linux, a host that stops normally leaves the turn running in its agent, and the
+  next host carries it on in the same agent ([agents that outlive a host restart](../architecture/agent-shim.md)).
+  After a crash, or when it can't be carried on, it is resumed, since the follow-up is already gone, and as the follow-up it is: the running
   turn's mark (`turn.inflight`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
   prompt allows `(pass)` again, a pass still alerts no one, `turn_finished` still reports `follow_up`, and a
   follow-up set after the restart continues the chain, so a restart never resets the limit on a watch.

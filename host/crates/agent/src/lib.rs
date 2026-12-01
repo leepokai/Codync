@@ -1,7 +1,8 @@
 //! Coding agents on one computer, for an app that runs them: which are installed and how to install, start and
 //! sign in to each ([`backends`], [`registry`], [`node`]), ACP over stdio ([`acp`]) with what they say as typed
-//! [`events`] and the process tree each one starts ([`process`]), their permission modes ([`modes`]), and more than
-//! one login per agent ([`accounts`]). With the `usage` feature, `usage` reads each agent's plan limits.
+//! [`events`] and the process tree each one starts ([`process`]), the proxy variables each starts with, their
+//! permission modes ([`modes`]), and more than one login per agent ([`accounts`]). With the `usage` feature, `usage`
+//! reads each agent's plan limits.
 //!
 //! The app calls [`init`] once at start, before any agent runs.
 
@@ -17,9 +18,11 @@ pub mod node;
 pub mod own_memory;
 pub mod pi;
 pub mod process;
+mod proxy;
 pub mod registry;
 mod setup;
 pub mod shell;
+pub mod shim;
 #[cfg(feature = "usage")]
 pub mod usage;
 
@@ -38,6 +41,7 @@ trait LockExt<T> {
 }
 
 impl<T> LockExt<T> for Mutex<T> {
+    #[expect(clippy::disallowed_methods, reason = "the one place that locks a std mutex directly")]
     fn locked(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
     }

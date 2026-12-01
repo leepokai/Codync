@@ -6,8 +6,6 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct Recorded {
-    #[allow(dead_code)]
-    pub id: String,
     pub node_id: String,
     pub status: StepStatus,
     pub output: String,
@@ -219,16 +217,9 @@ mod tests {
             start,
             vec![Action::Start { node_id: "t".into(), input: String::new(), truncated: false, passes: 1 }]
         );
-        let trigger = Recorded {
-            id: "s1".into(),
-            node_id: "t".into(),
-            status: StepStatus::Done,
-            output: "go".into(),
-            branch: None,
-            ended_at: 1,
-        };
+        let trigger =
+            Recorded { node_id: "t".into(), status: StepStatus::Done, output: "go".into(), branch: None, ended_at: 1 };
         let cond = Recorded {
-            id: "s2".into(),
             node_id: "c".into(),
             status: StepStatus::Done,
             output: "go".into(),
@@ -250,7 +241,6 @@ mod tests {
         let scope = HashSet::from(["a".into(), "b".into()]);
         let mut steps: Vec<_> = (0..20)
             .map(|i| Recorded {
-                id: format!("s{i}"),
                 node_id: "a".into(),
                 status: StepStatus::Done,
                 output: String::new(),
@@ -259,7 +249,6 @@ mod tests {
             })
             .collect();
         steps.push(Recorded {
-            id: "b1".into(),
             node_id: "b".into(),
             status: StepStatus::Done,
             output: "again".into(),
@@ -277,7 +266,6 @@ mod tests {
         let scope = HashSet::from(["a".into()]);
         let steps = vec![
             Recorded {
-                id: "done".into(),
                 node_id: "a".into(),
                 status: StepStatus::Done,
                 output: "first".into(),
@@ -285,7 +273,6 @@ mod tests {
                 ended_at: 50,
             },
             Recorded {
-                id: "open".into(),
                 node_id: "a".into(),
                 status: StepStatus::Running,
                 output: String::new(),
@@ -298,14 +285,7 @@ mod tests {
     }
 
     fn done(node: &str, branch: Option<Branch>, ended_at: i64) -> Recorded {
-        Recorded {
-            id: format!("{node}{ended_at}"),
-            node_id: node.into(),
-            status: StepStatus::Done,
-            output: "x".into(),
-            branch,
-            ended_at,
-        }
+        Recorded { node_id: node.into(), status: StepStatus::Done, output: "x".into(), branch, ended_at }
     }
 
     #[test]
@@ -375,7 +355,6 @@ mod tests {
         };
         let scope = HashSet::from(["c".into(), "o".into()]);
         let steps = vec![Recorded {
-            id: "s".into(),
             node_id: "c".into(),
             status: StepStatus::Done,
             output: "no".into(),

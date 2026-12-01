@@ -59,7 +59,7 @@ private fun AppStore.moveSections(ids: List<String>, section: String?, method: S
     }) { pendingSectionMoves.removeAll(moves) }
 }
 
-private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withMoves(mirrorBots, pendingSectionMoves)) }
+private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withSeenThreads(withMoves(mirrorBots, pendingSectionMoves), seenThreads)) }
 
 fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
     val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body())
@@ -279,6 +279,28 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 /** The automatic order switch as the computer has it: switched here, or its `autoOrder` event (switched from another device). */
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
+
+/** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
+internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
+
+/** Whether this computer's bot-started threads show their status marks (iOS `showsBotThreadStatus`): its switch, always on an
+ *  older host, which has none and hides nothing, and hidden until its hello says which. */
+internal fun showsBotThreadStatus(hello: JsonObject?): Boolean = hello?.let { botThreadStatus(it) ?: true } ?: false
+
+/** Turns *Show bot threads' status* on or off for every device of the account, shown at once and put back if the computer refuses. */
+internal fun AppStore.setBotThreadStatus(on: Boolean) {
+    val was = botThreadStatus(state.value.hello) ?: return
+    if (was == on) return
+    showBotThreadStatus(on)
+    command("setBotThreadStatus", buildJsonObject { put("enabled", on) }, "botThreadStatus", onFailure = { showBotThreadStatus(was) })
+}
+
+/** The switch as the computer has it: switched here, or its `botThreadStatus` event (switched from another device). */
+internal fun AppStore.showBotThreadStatus(on: Boolean) = mutableState.update { it.withBotThreadStatus(on) }
+
+/** This state with the computer's *Show bot threads' status* at [on]; unchanged before its `hello`. */
+internal fun AppState.withBotThreadStatus(on: Boolean): AppState =
+    hello?.let { copy(hello = JsonObject(it + ("botThreadStatus" to JsonPrimitive(on)))) } ?: this
 
 /** How many days after a thread last finished the computer deletes it, 0 for never (iOS `threadKeepDays`); missing from older hosts. */
 internal fun threadKeepDays(hello: JsonObject?): Int? = hello?.get("threadKeepDays")?.jsonPrimitive?.intOrNull

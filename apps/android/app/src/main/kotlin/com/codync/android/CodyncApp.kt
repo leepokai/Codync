@@ -85,6 +85,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             tab = when (app.navigationPage) {
                 LinkPage.Usage -> AppTab.Settings
                 LinkPage.Workflows -> AppTab.Workflows
+                LinkPage.Threads -> AppTab.Threads
                 else -> AppTab.Bots
             }
             showUsage = app.navigationPage == LinkPage.Usage

@@ -1,7 +1,8 @@
 //! A real host and fake ACP agent exercised through the non-interactive CLI.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 #[path = "send_cli_e2e/support.rs"]
 mod support;

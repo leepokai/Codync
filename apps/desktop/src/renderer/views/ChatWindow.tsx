@@ -5,7 +5,7 @@ import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { detailMinWidth, frameInset, railWidth, sidebarMinWidth } from '@shared/chat-layout'
 import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
-import { isLive, threadSections } from '@shared/work'
+import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
@@ -17,9 +17,11 @@ import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
 import { Text } from '../components/Text'
 import { useModels } from '../lib/observable'
 import { prefs, stepTextSize, usePref, DEFAULT_TEXT_SIZE } from '../lib/prefs'
+import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
+import { errorText } from '../lib/error-text'
 import { refKey, sameRef, parseRef, type AppModel, type BotRef } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
@@ -124,8 +126,8 @@ export function ChatWindow() {
             return openRef(app, c.ref)
           case 'openAlert':
             analytics.track({ event: 'desktop_notification_opened', kind: alertAnalyticsKind(c.alert) })
-            // A workflow's alert is opened on its page (ChatSplitView); any other, in its bot's chat.
-            return alertWorkflow(c) ? undefined : openRef(app, c.ref)
+            // A workflow's alert is opened on its page, a thread's on Threads (ChatSplitView); any other, in its bot's chat.
+            return alertWorkflow(c) || c.threadId ? undefined : openRef(app, c.ref)
           case 'stopBot': {
             const ref = parseRef(c.ref)
             const store = ref && app.store(ref.computerId)
@@ -298,7 +300,22 @@ function ChatSplitView() {
   const visibleRoster = roster.items
   // The Threads page lists the boxes of threads without a bot too, of the computers shown, and their older threads.
   const threadRoster = withOlderThreads([...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))], (of) => of.store.olderThreads.shown)
-  const threads = threadSections(threadRoster, threadsGroup, (of) => refKey(of.ref), (of) => of.store.hostName, { status: threadsByStatus, active: threadsByActivity })
+  // The rail's dots: the bots' chats, the threads the user started, an install that failed.
+  const railDots = {
+    bots: chatsDot(visibleRoster.map((i) => i.bot)),
+    threads: threadsDot(threadRoster.flatMap((of) => of.bot.work)),
+    extensions: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
+  }
+  /** The thread `threadId` of the bot `ref` names (a key), on the Threads page: a clicked alert of a thread's. Looked
+   * for among the threads the list has (its older ones too), else in the bot's work on a computer the list hides. */
+  const openThread = (key: string, threadId: string) => {
+    const ref = parseRef(key)
+    const ofThread = (work: readonly WorkTask[] | undefined) => work?.find((t) => t.thread === threadId)
+    const task = ofThread(threadRoster.find((of) => refKey(of.ref) === key)?.bot.work)
+      ?? (ref ? ofThread(app.store(ref.computerId)?.bots.get(ref.botId)?.work) : undefined)
+    if (ref && task) setPicked({ ref, taskId: task.id })
+    setPage('threads')
+  }
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -374,6 +391,7 @@ function ChatSplitView() {
         if (c.kind === 'openAlert') {
           const workflow = alertWorkflow(c)
           if (workflow) openWorkflows(workflow.computerId, workflow.workflowId)
+          else if (c.threadId) openThread(c.ref, c.threadId)
           else setPage('bots')
         }
         if (c.kind === 'voiceKey') {
@@ -544,6 +562,11 @@ function ChatSplitView() {
     ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.autoOrder != null && s.shownConnection.kind === 'online')
     : []
   const byActivity = ordering.length > 0 && ordering.every((s) => s.autoOrder)
+  // The computers shown that keep *Show bot threads' status* (hosts before it don't): theirs to keep, for the account.
+  const statusKeepers = page === 'threads'
+    ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.botThreadStatus != null && s.shownConnection.kind === 'online')
+    : []
+  const botStatus = statusKeepers.length > 0 && statusKeepers.every((s) => s.botThreadStatus)
   const listOptions: MenuItem[] = [
     ...(page === 'threads'
       ? [
@@ -551,6 +574,11 @@ function ChatSplitView() {
           // Beside the grouping: how the rows of each group are ordered.
           { title: 'Sort by status', divider: true, selected: threadsByStatus, keepsOpen: true, action: () => sortThreads('status', !threadsByStatus) },
           { title: 'Sort by last active', selected: threadsByActivity, keepsOpen: true, action: () => sortThreads('activity', !threadsByActivity) },
+          ...(statusKeepers.length ? [{
+            title: "Show bot threads' status", detail: "Working, needs-you and failed marks on threads your bots started",
+            divider: true, selected: botStatus, keepsOpen: true,
+            action: () => { for (const store of statusKeepers) void store.setBotThreadStatus(!botStatus).catch((e: unknown) => store.setError(errorText(e))) },
+          }] : []),
         ]
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
@@ -565,7 +593,7 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>
@@ -577,7 +605,7 @@ function ChatSplitView() {
         setTitle={setBarTitle}
         setEnd={setBarEnd}
       />
-      <NavRail page={page} go={go} working={threads.working} approvals={app.approvals.length} workflows={!!workflowStore} />
+      <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
       <div className="page-frame">
       {list ? (
         <>
@@ -618,7 +646,14 @@ function ChatSplitView() {
                 </div>
               ) : (
                 <div className="roster">
-                  <ThreadList roster={threadRoster} picked={picked} pick={setPicked} start={startThread} openChat={(ref) => { app.select(ref); setPage('bots') }} />
+                  <ThreadList
+                    roster={threadRoster}
+                    picked={picked}
+                    pick={setPicked}
+                    start={startThread}
+                    openChat={(ref) => { app.select(ref); setPage('bots') }}
+                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                  />
                 </div>
               )}
             </div>

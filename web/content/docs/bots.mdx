@@ -33,6 +33,8 @@ The host on your computer runs every bot. A bot's agent starts when you send it 
 - **Name:** shown in the bot list, the chat and notifications. If you create a bot without a name, it's called "New Bot" until Codync names it after its first few conversations.
 - **Standing instructions:** rules that always apply, such as "Reviews PRs. Never pushes without asking." Put one-off requests in the chat instead. The bot gets your changes with its next message, and the conversation continues.
 
+What Codync tells the bot is a default: where your own instructions and agent settings (a project's `CLAUDE.md` or `AGENTS.md`, your agent's own settings, skills, hooks and memory rules) say nothing, the bot follows Codync's; where they disagree, yours win, and the steps they ask for (a check to run after a change, how to commit and merge) are part of the work. This covers how the bot works, not where it may work or what it's allowed to do. Its threads say in their report which of those steps ran and which couldn't.
+
 You can also ask a bot in its chat to rename itself or change its own instructions. It makes the same change as an edit in its settings, and the chat shows a notice such as "Instructions updated". A name you set, by hand or by asking, ends automatic naming.
 
 ## Agent and model
@@ -109,6 +111,7 @@ The **Permissions** setting decides how much the agent does on its own before it
 | **Ask me** | For an agent without modes, or a bot that keeps the agent's default mode: every request it makes appears as an approval card. |
 | **Approve automatically** | Codync allows each request for you, choosing the agent's "allow once" option when it offers one. |
 
+- **While the bot replies:** a change applies to the reply in progress too, from the agent's next action (an agent that can't switch mid-reply does so before its next one).
 - **An agent without an Auto mode:** a new bot asks you about every request (**Ask me**).
 - **A model without Claude Code's Auto mode:** Claude Code works in **Accept edits** instead and says so in the chat.
 - **Another agent:** when you change the bot's agent, a mode you picked becomes the new agent's Auto mode.
@@ -164,7 +167,7 @@ Each bot keeps a long-term memory across sessions, which you can read on its **M
   - **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap the eye button (**Unhide**) beside the bot under **Hidden bots**.
   - **Desktop:** open **Settings → General** and click the eye button (**Unhide**) beside the bot under **Hidden bots**.
   - **Terminal UI:** press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
-- **Mark as read:** clears a bot's unread badge, from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting stays counted until you answer it.
+- **Mark as read:** clears a bot's [dot](/docs/conversations#dots), from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting keeps it amber until you answer it.
 
 ### Sections
 
@@ -172,7 +175,7 @@ Sections group a computer's bots under headings you name, such as Work and Perso
 
 - **Move a bot into a section:** open the bot's menu (iPhone: touch and hold it; Desktop: right-click it) and choose **Move to section**, then a section, **New section…** or **Remove from section**. On Desktop, hover over **Move to section** to open its submenu; clicking it or pressing `→` also opens it. Terminal UI: `w`, then type the section's name, or leave it empty to take the bot out.
 - **Reorder sections:** drag a heading up or down (iPhone: touch and hold, then drag). Move custom sections above or below **Bots**; pinned bots stay on top. Each device remembers its own order. On Desktop, focus a heading and press `Alt+↑` or `Alt+↓`. Terminal UI: select a bot in the section and press `Alt+↑` or `Alt+↓`; its order lasts until you quit.
-- **Fold a section:** tap or click its heading to fold its bots away. A folded heading shows their unread count, in amber while one of them waits on an approval card. Each device keeps its own folds. Terminal UI: `z`, or click the section's label; its folds last until you quit.
+- **Fold a section:** tap or click its heading to fold its bots away. A folded heading shows their highest [dot](/docs/conversations#dots): amber while one of them waits on an approval card, else the ink while one has unread messages. Each device keeps its own folds. Terminal UI: `z`, or click the section's label; its folds last until you quit.
 - **Rename or remove a section:** touch and hold its heading (Desktop: right-click it) and choose **Rename section…** or **Remove section**. Its bots stay, without a section. Renaming it to another section's name merges the two. Terminal UI: `W`; an empty name removes the section.
 - Pinned bots stay on top, outside sections. A pinned bot goes back to its section when you unpin it. Bots in no section sit under a **Bots** label, and dragging moves a bot only within its section.
 
@@ -207,13 +210,17 @@ On the iPhone details sheet or the desktop details panel, **Create template** sh
 
 Bring your Grok Bot agents over without setting each one up again. Each agent becomes a bot with its instructions, avatar, skills, scheduled tasks (as routines), memories and, if you choose, its workspace files; group chats become groups.
 
-1. In the desktop app, click **+** and choose **Import bots…**, then **Copy export skill**.
+1. In the desktop app, click **+** and choose **Import bots…** (or **Settings → General → Bots → Import…**), then **Copy export skill**.
 2. In Grok Bot, paste it as a skill of one agent (or into its instructions) and send that agent: *Export my agents for Codync*. It asks which agents to include and whether to add workspace files, then saves `codync-export-<date>.zip` to Downloads.
 3. Back in Codync, click **Choose file…**, pick that file, turn off any bot or group chat you don't want, and click **Import**.
 
 Chats aren't copied: the export keeps what matters in them as memories. The file is read on your computer and isn't uploaded. Codync leaves out secrets it finds in the file (`.env` files, private keys) and anything it can't read, and lists what it left out. An avatar picture needs the computer signed in, like any [custom icon](#custom-icons); otherwise the bot keeps a Codync character. A group chat's routines and memories go to its lead bot.
 
 Exports other apps make from Grok Bot, and their own transfer files, import the same way. From a terminal: `codync-host import <file>` (`--dry-run` lists what the file holds, `--skill` prints the export skill).
+
+## Move bots to another computer
+
+In the desktop app, open **Settings → General → Bots** and click **Export…**, then choose where to save the `.zip`. It holds every bot and group chat on this computer with its instructions, agent, look and avatar picture, section, skills, routines and memories. On the other computer, import it with **Import…** in the same place (or **+ → Import bots…**). Chats, connectors, keys, workspace files and memory notes other than the bot's main memory stay behind, and so do webhook and event routines and one-time runs already past. From a terminal: `codync-host export <file>`.
 
 ## Custom icons
 

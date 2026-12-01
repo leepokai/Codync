@@ -1,6 +1,7 @@
 package com.codync.android.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -40,6 +41,11 @@ class WorkTest {
         assertNull("the box of threads without a bot has no agent of its own", owner.work[1].agentOf(owner.copy(plain = true)))
     }
 
+    @Test fun `a thread an outside app started names that app`() {
+        val work = work("""[{"id":"a","status":"working","startedBy":{"label":"Cursor","client":"c1","level":"ask"}},{"id":"b","status":"working"}]""")
+        assertEquals(listOf("Cursor", null), work.map { it.startedBy?.label })
+    }
+
     @Test fun `a host from before the box has no work and no ceiling`() {
         assertEquals(emptyList<WorkTask>(), bot().work)
         assertNull(bot().maxThreads)
@@ -62,6 +68,8 @@ class WorkTest {
         assertEquals(WorkWait(WaitKind.Next), wait("""{"kind":"next"}"""))
         assertEquals(WorkWait(WaitKind.Behind, 1), wait("""{"kind":"behind"}"""))
         assertEquals(WorkWait(WaitKind.Usage), wait("""{"kind":"usage","ahead":null}"""))
+        // The agent near its limit, by name; an older host's names none.
+        assertEquals(WorkWait(WaitKind.Usage, agent = "Claude Code"), wait("""{"kind":"usage","agent":"Claude Code"}"""))
         for (malformed in listOf("\"next\"", """{"kind":"soon"}""", "{}", "7", """{"kind":"behind","ahead":"two"}""")) assertNull(malformed, wait(malformed))
     }
 
@@ -69,7 +77,21 @@ class WorkTest {
         assertEquals(1, bot(""","maxThreads":0""").maxThreads)
         assertEquals(6, bot(""","maxThreads":9""").maxThreads)
         assertEquals(3, bot(""","maxThreads":3.0""").maxThreads)
-        for (malformed in listOf("null", "\"3\"", "true", "[3]", "{}")) assertNull(malformed, bot(""","maxThreads":$malformed""").maxThreads)
+        for (malformed in listOf("\"3\"", "true", "[3]", "{}")) assertNull(malformed, bot(""","maxThreads":$malformed""").maxThreads)
+    }
+
+    @Test fun `null is no ceiling, never a host without the box, and goes back as null`() {
+        val unlimited = bot(""","maxThreads":null""")
+        assertEquals(UNLIMITED_THREADS, unlimited.maxThreads)
+        assertNull("no field: a host before the box", bot().maxThreads)
+        assertEquals(JsonNull, BotDraft.from(unlimited).body()["maxThreads"])
+        assertEquals(UNLIMITED_THREADS, BotDraft.from(unlimited).rebased(BotDraft.from(unlimited), BotDraft.from(unlimited)).maxThreads)
+        assertEquals(listOf(MAX_THREADS + 1, 6), listOf(threadsStep(UNLIMITED_THREADS), threadsStep(6)))
+        assertEquals(listOf(UNLIMITED_THREADS, 6), listOf(threadsOfStep(MAX_THREADS + 1), threadsOfStep(6)))
+        val busy = listOf("a", "b", "c", "d").map { task(it, WorkStatus.Working) } + task("w", WorkStatus.Waiting)
+        val sections = workSections(busy, UNLIMITED_THREADS)
+        assertEquals(listOf<Int?>(null, 0), listOf(sections.atOnce, sections.free))
+        assertFalse("never full", canCutIn(busy, UNLIMITED_THREADS))
     }
 
     @Test fun `the ceiling is saved with the bot's other settings`() {
@@ -93,7 +115,13 @@ class WorkTest {
         assertEquals(0 to 3, workSections(work, null).let { it.free to it.atOnce })
     }
 
-    @Test fun `a thread waiting on the user gives its seat up, as the host says`() {
+    @Test fun `the seats in use are what the host says`() {
+        // A thread waiting on the user keeps its seat: both take one, none is free, and the first in line may cut in.
+        val now = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":true},{"id":"c","status":"waiting","seat":false}]""")
+        val full = workSections(now, 2)
+        assertEquals(Triple(2, 2, 0), Triple(full.threads.size, full.inUse, full.free))
+        assertTrue(canCutIn(now, 2))
+        // An older host that lent the asking thread's seat says so, and is believed.
         val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":false},{"id":"c","status":"waiting","seat":false}]""")
         val sections = workSections(work, 2)
         assertEquals(Triple(2, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))
@@ -140,6 +168,33 @@ class WorkTest {
         assertEquals(listOf(WorkAction.Stop, WorkAction.Drop), WorkAction.entries.filter { it.destructive })
     }
 
+    @Test fun `a task waiting for usage starts anyway or opens the setting, first in line or not`() {
+        val first = task("u", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage, agent = "Claude Code"))
+        val behind = task("v", WorkStatus.Waiting).copy(wait = WorkWait(WaitKind.Usage))
+        val work = listOf(task("a", WorkStatus.Working), first, behind)
+        for (maxThreads in listOf(1, 3, UNLIMITED_THREADS)) {
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.Drop), workActions(first, work, maxThreads, true))
+            // Behind another, it may still go first.
+            assertEquals(listOf(WorkAction.StartAnyway, WorkAction.Settings, WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads, false))
+            // An older host has neither (its cut-in would close a thread): the row offers what any waiting one does.
+            assertEquals(listOf(WorkAction.Drop), workActions(first, work, maxThreads))
+            assertEquals(listOf(WorkAction.First, WorkAction.Drop), workActions(behind, work, maxThreads))
+        }
+        assertEquals("play.fill", WorkAction.StartAnyway.symbol)
+        assertEquals("gearshape", WorkAction.Settings.symbol)
+    }
+
+    @Test fun `slowing down near the usage limit is the bot's setting, never sent to a host without it`() {
+        assertNull(bot().slowNearLimit)
+        assertNull(BotDraft.from(bot()).slowNearLimit)
+        assertFalse("slowNearLimit" in BotDraft.from(bot()).body())
+        val slow = bot(""","slowNearLimit":true""")
+        assertEquals(true, slow.slowNearLimit)
+        assertEquals("false", BotDraft.from(slow).copy(slowNearLimit = false).body().getValue("slowNearLimit").toString())
+        val base = BotDraft.from(slow)
+        assertEquals(false, base.rebased(base, BotDraft.from(bot(""","slowNearLimit":false"""))).slowNearLimit)
+    }
+
     @Test fun `the threads list puts what needs you first, groups folders and routines, and keeps the rest newest first`() {
         val home = bot(""","cwd":"/home/me/app"""").copy(work = listOf(
             WorkTask("old", "Old", WorkStatus.Done, createdAt = 1),
@@ -172,6 +227,11 @@ class WorkTest {
             WorkTask("y", "y", WorkStatus.Done, createdAt = 2, folder = "/home/me/.codync/threads/2", ownFolder = true)))
         val alone = threadSections(listOf(box), { it }, { it.id }, { "Mac" }, ThreadGrouping.Folder).groups
         assertEquals(listOf(Triple(OWN_FOLDER_GROUP, "Own folder", listOf("y", "x"))), alone.map { Triple(it.key, it.title, it.rows.map { r -> r.task.id }) })
+        // By bot, every computer's threads without a bot in one "No bot" group, newest first, where the first box comes.
+        val boxes = listOf("mac/box" to box, "mini/box" to box.copy(work = listOf(WorkTask("z", "z", WorkStatus.Working, createdAt = 3))))
+        val byBot = threadSections(listOf("mac/a" to home) + boxes, { it.second }, { it.first }, { "Mac" }, ThreadGrouping.Bot).groups
+        assertEquals(listOf("bot:mac/a" to home.name, NO_BOT_GROUP to "No bot"), byBot.map { it.key to it.title })
+        assertEquals(listOf("z", "y", "x"), byBot[1].rows.map { it.task.id })
     }
 
     @Test fun `the threads search finds threads by title or bot name, newest first, and never a plain box by its name`() {
@@ -406,5 +466,81 @@ class WorkTest {
             bot.work.single().background)
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
         assertTrue(work("""[{"id":"w","status":"working"}]""").single().background.isEmpty())
+    }
+
+    @Test fun `a thread's pull request decodes, one it can't read is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[
+            {"id":"a","status":"done","pr":{"number":684,"url":"https://github.com/o/r/pull/684","state":"merged","checks":"passing","review":"approved"}},
+            {"id":"b","status":"done","pr":{"number":7,"url":"https://github.com/o/r/pull/7","state":"draft","checks":"weird"}},
+            {"id":"c","status":"done","pr":{"number":8,"url":"javascript:x","state":"open"}},
+            {"id":"d","status":"done","pr":{"number":9,"url":"https://github.com/o/r/pull/9","state":"reopened"}},
+            {"id":"e","status":"done"}]""")
+        assertEquals(PullRequest(684, "https://github.com/o/r/pull/684", PullState.Merged, PullChecks.Passing, PullReview.Approved), bot.work[0].pr)
+        assertEquals(PullRequest(7, "https://github.com/o/r/pull/7", PullState.Draft), bot.work[1].pr)
+        assertTrue("a link that isn't https, an unknown state and an older host: none", bot.work.drop(2).all { it.pr == null })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+
+    @Test fun `a pull request's label names its state, checks and review`() {
+        val pr = PullRequest(7, "https://github.com/o/r/pull/7", PullState.Open, PullChecks.Failing, PullReview.ChangesRequested)
+        assertEquals("Pull request #7, In review, Checks failing, Changes requested", pr.label { it })
+        assertEquals("Pull request #8, Merged", pr.copy(number = 8, state = PullState.Merged, checks = null, review = null).label { it })
+    }
+
+    @Test fun `refreshThreadPr's answer gives the pull request, none, or none it can't read`() {
+        val answer = { json: String -> shownPull(Json.parseToJsonElement(json)) }
+        assert(answer("""{"pr":{"number":3,"url":"https://github.com/o/r/pull/3","state":"closed"}}""") == ShownPull(PullRequest(3, "https://github.com/o/r/pull/3", PullState.Closed)))
+        assertNull(answer("""{"pr":null}""").pr)
+        assertNull(answer("""{"pr":{"number":3,"url":"http://x","state":"open"}}""").pr)
+    }
+
+    @Test fun `a thread's context decodes, one without a window or unreadable is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[
+            {"id":"a","status":"done","context":{"used":176000,"size":200000}},
+            {"id":"b","status":"done","context":{"used":5,"size":0}},
+            {"id":"c","status":"done","context":"full"},
+            {"id":"d","status":"done"}]""")
+        val context = requireNotNull(bot.work[0].context)
+        assertEquals(88, context.percent)
+        assertTrue(context.nearFull)
+        assertEquals("176k of 200k tokens", context.line { it })
+        assertTrue("no window, unreadable, an older host: none", bot.work.drop(1).all { it.context == null })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+
+    @Test fun `a thread on a fallback reads the login it runs on`() {
+        val tasks = work("""[{"id":"a","title":"A","status":"working","runsOn":"claude","runsOnLogin":"work"},
+            {"id":"b","title":"B","status":"working","runsOn":"claude","model":{"id":"opus","options":{}},"loginProfile":"home"},
+            {"id":"c","title":"C","status":"working","runsOn":"claude"}]""")
+        assertEquals(listOf("work", "home", null), tasks.map { it.runningLogin })
+    }
+
+    @Test fun `a context turns amber near its end`() {
+        assertFalse(WorkContext(159_000, 200_000).nearFull)
+        assertTrue(WorkContext(160_000, 200_000).nearFull)
+        assertEquals(100, WorkContext(300_000, 200_000).percent)
+    }
+
+    @Test fun `a thread's header offers Try again after a failure, and only routines and requests keep their names`() {
+        val failed = task("a", WorkStatus.Failed)
+        assertEquals(WorkAction.Retry, quickAction(failed, listOf(failed), null))
+        val working = task("b", WorkStatus.Working)
+        assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
+        assertTrue(failed.canRename)
+        assertFalse(failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
+    }
+
+    @Test fun `a box held for usage says so`() {
+        val waiting = task("a", WorkStatus.Waiting)
+        assertFalse(heldByUsage(listOf(waiting.copy(wait = WorkWait(WaitKind.Next)))))
+        assertTrue(heldByUsage(listOf(waiting.copy(wait = WorkWait(WaitKind.Usage)))))
+    }
+
+    @Test fun `a thread's plan reading is its agent's login`() {
+        val report = UsageReport(listOf(UsageProvider("claude", "Claude Code", listOf(UsageWindow("seven_day", "Weekly", 92.0)),
+            loginProfiles = listOf(UsageLoginProfile("work", "Work", listOf(UsageWindow("seven_day", "Weekly", 10.0)))))))
+        assertEquals(92.0, report.login("claude", null)?.second?.limits?.single()?.percent)
+        assertEquals(10.0, report.login("claude", "work")?.second?.limits?.single()?.percent)
+        assertNull(report.login("codex", null))
     }
 }

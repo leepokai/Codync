@@ -132,11 +132,17 @@ impl Actor {
     }
 
     /// No prompt answers a turn the agent began by itself, so it ends here, with `own`: one it began with no turn of
-    /// the thread's running; one it joined ends as the prompt did, once that has (still none while the prompt runs).
+    /// the thread's running; one it joined ends as the prompt did, once that has (still none while the prompt runs),
+    /// failed when it failed (`joined_failure`).
     fn end_agent_turn(&mut self, own: Done) {
         let done = match self.agent_turn.take() {
             Some(AgentTurn::Own(_)) => Some(own),
-            Some(AgentTurn::Joined(_)) => self.held_done.take(),
+            Some(AgentTurn::Joined(_)) => {
+                if let Err(error) = own {
+                    self.joined_failure.get_or_insert(error);
+                }
+                self.held_done.take()
+            }
             None => None,
         };
         if let (Some(done), Some(done_tx)) = (done, &self.done_tx) {
@@ -164,6 +170,14 @@ impl Actor {
     }
 }
 
+/// How a prompt that a turn of the agent's own joined ended: failed when either did.
+pub(super) fn joined_end(prompt: Done, joined_failure: Option<anyhow::Error>) -> Done {
+    match (prompt, joined_failure) {
+        (Ok(_), Some(error)) => Err(error),
+        (prompt, _) => prompt,
+    }
+}
+
 fn kind_of(kind: TaskKind) -> BackgroundKind {
     match kind {
         TaskKind::Shell => BackgroundKind::Shell,
@@ -178,5 +192,20 @@ fn outcome(end: TaskEnd) -> &'static str {
         TaskEnd::Completed => "completed",
         TaskEnd::Failed => "failed",
         TaskEnd::Stopped => "stopped",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_joined_turn_that_failed_fails_the_prompt_it_joined() {
+        let ok = || Ok(json!({"stopReason": "end_turn"}));
+        let failed = joined_end(ok(), Some(anyhow::anyhow!("its agent's turn failed")));
+        assert_eq!(failed.unwrap_err().to_string(), "its agent's turn failed");
+        assert_eq!(joined_end(ok(), None).unwrap()["stopReason"], "end_turn");
+        let prompt_failed = joined_end(Err(anyhow::anyhow!("prompt")), Some(anyhow::anyhow!("joined")));
+        assert_eq!(prompt_failed.unwrap_err().to_string(), "prompt", "the prompt's own failure stays");
     }
 }

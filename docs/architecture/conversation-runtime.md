@@ -1,13 +1,105 @@
 # Conversation runtime
 
-- **Chat ≠ session**: a bot is one endless transcript (SQLite `entries`, ordered by `seq`); the ACP session underneath is reopened with `session/load`, or `session/resume` on an agent without it (DeepSeek Harness), or replaced by *New session* (the bot's menu). The chat never says when the session underneath changes (New session, a model or folder change, a failed resume); only a rollover's handoff card mentions a fresh conversation ([context and memory](../features/context-and-memory.md)), and one line says when another agent takes over or the bot's own comes back, or when the user moves the bot to another agent or login profile (its next message carries a recap: [agent fallbacks](../features/agent-fallback.md)); a move to another folder carries the same recap with no line.
+- **Chat ≠ session**: a bot is one endless transcript (SQLite `entries`, ordered by `seq`); the ACP session underneath is reopened with `session/load`, or `session/resume` on an agent without it (DeepSeek Harness), or replaced by *New session* (the bot's menu). The chat never says when the session underneath changes (New session, a model or folder change, a failed resume); only a rollover's handoff card mentions a fresh conversation ([context and memory](../features/context-and-memory.md)), and one line says when another agent takes over or the bot's own comes back, or when the user moves the bot to another agent or login profile (its next message carries a recap: [agent fallbacks](../features/agent-fallback.md)); a move to another folder, or a switch of model on a bot or thread whose actor holds a session, carries the same recap with no line.
 - **Agent fallbacks**: when the bot's agent can't answer (out of usage, rate limited, signed out, won't start), the next agent in its list carries the same turn on, told what the last one did; each agent keeps its own session, parked while another answers, and agents rest computer-wide until they recover: [docs/features/agent-fallback.md](../features/agent-fallback.md).
 - **Agent processes**: a bot's agent starts on its first message and keeps its sessions loaded between messages. A session unused for 30 minutes is closed (agents with `session/close`; a routine run's session as soon as the run ends), and once all of them are idle the agent stops with everything it started, as it does right after a routine run when no other session is open; the next message starts it again and reopens the session (`agent/bot/lifecycle.rs`). A routine run's session the agent can't close (Cursor has no `session/close`, or the close failed) goes with the agent instead: it stops as soon as nothing runs or waits, even with the bot's own chat open, and that chat reopens its session on its next turn; otherwise every run would keep a set of MCP servers until the bot sat idle for 30 minutes, which a bot on a short schedule never does. Nothing is released mid-turn or while a queue, approval or request waits, nor while the agent reports work still running in the background ([work](../features/work.md#background-work-its-agent-reports)). On macOS and Linux an agent leads a session of its own, and stopping it ends every process group in that session, so an MCP server in a group of its own (Codex starts each one so) stops with it (`crates/agent/src/process.rs`). Agents that can't reopen sessions stay, and so do agents with something running detached in a session of its own, like a dev server from Claude Code's shell tool (stopping the agent would orphan it); MCP servers don't count, even in a process group of their own as Codex starts them, and neither does a session the agent's own program or one of Codync's MCP servers leads, with what runs in it, or a process the agent's program starts to lead a session of its own, without what that one starts (OpenCode 2.x starts its engine, `opencode serve --stdio`, each MCP server and its terminal daemon, `opencode-pty daemon`, that way; they end with the agent). A background command from OpenCode's shell tool runs under that daemon and still holds the agent. A shell or an interpreter as the agent's program (`node`) exempts nothing, and what an MCP server from the user's own agent config starts still holds the agent. Codex keeps a closed session's MCP servers until the agent stops, and codex-acp never closes the thread it titles each new session in ([codex-acp#628](https://github.com/agentclientprotocol/codex-acp/issues/628)), so on Codex only the agent stopping gives them back. Windows has no sessions to tell a dev server from an MCP server, so there the agent's job is checked instead: anything that isn't the agent or Codync's MCP servers holds it, which also keeps an agent with an MCP server from the user's own config or a shell it keeps open, and one with no MCP server left, whose own last process can't be told from a dev server (`agent/bot/background_work.rs`). A dev server the bot starts with `start_dev_server` belongs to the host and doesn't hold the agent ([dev servers](../features/dev-servers.md)). Before a turn on a session an OpenCode 2.x agent already holds, the host checks that one of Codync's MCP servers still runs under it, once it has seen them there: OpenCode drops them after an idle hour, and none left stops the agent and reopens the session in a new process, unless (macOS, Linux) it runs something detached, which keeps it without them until that work ends (`agent/bot/session.rs`, [OpenCode](../upstream-agents/opencode.md)).
-- **Group chats and replies** are host features every client drives through the same methods (`send` with `replyTo`, `createBot {kind: group}`); clients never route, parse mentions or build quotes themselves. A group is a roster row whose members answer in their own sessions (Grok Bot's room turns); a reply stays in its chat and session, its quote read before its text: [docs/features/groups-and-replies.md](../features/groups-and-replies.md).
+- **Group chats and replies** are host features every client drives through the same methods (`send` with `replyTo`, `createBot {kind: group}`); clients never route, parse mentions or build quotes themselves. A group is a roster row whose members answer from a reply thread each, outside their own chat and box (Grok Bot's room turns); a reply stays in its chat and session, its quote read before its text: [docs/features/groups-and-replies.md](../features/groups-and-replies.md).
 - **A session that fails** with an internal error its agent gives no category (JSON-RPC `-32603` without `data.errorKind`) is closed right after the turn, when the agent can close and reopen sessions: Claude's adapter otherwise answers every later prompt on it with "The Claude Agent session has ended". The next message reopens it and the conversation carries on (`acp::may_end_session`).
 - **Lead bot**: the host makes the first one per computer (`chat/lead.rs`), and the user may pick another (`setLead`) or delete it; on top of every roster, never hidden; its instructions ask for initiative, the *Check in* routine made with the first runs twice a day, and it opens a call with a turn of its own (`Cmd::Prompt`, no user message): [docs/features/lead-bot.md](../features/lead-bot.md).
 - **Follow-ups**: a bot sets itself one later turn in its own chat (`follow_up` on the `routines` MCP server), to look at something again; when it is due the host starts that turn in the chat's session with the bot's note, and `(pass)` keeps it silent. Routines are the user's standing work, done by a thread of the bot away from the chat, each with a progress note its next run reads: [follow-ups](../features/follow-ups.md), [routines](../features/routines.md#progress-note).
-- **Work**: a bot puts long work in its event box as tasks (`add_task` on the `chat` MCP server); threads take them in order, up to the bot's `maxThreads` at once. A thread is where the bot does tasks away from the chat: like the chat it has its own actor, agent process and session (a thread bot, `BotConfig::thread_of`), its session new and told its task and nothing of the chat (`chat::context::Profile`). The chat keeps answering; a thread's approval and choice cards, files and artifacts appear in the chat, and its last message on a task comes back as a turn there (`Cmd::TaskReport`). A routine's run and another bot's request are tasks too (unless the bot uses the computer or manages the team): a run's last message is the routine's message in the chat, a request's is the asking bot's reply. The bot itself lives in its own folder; the user's folders it sends work to are its projects (the first its default), where its own tasks and the user's threads work unless they name another folder (`add_task` `folder`), each in a git worktree by the bot's worktree mode (off, side by side in one checkout, always): [docs/features/work.md](../features/work.md#where-a-thread-works).
+- **Work**: a bot hands long work to threads of its own through its event box, so its chat keeps answering; how the chat, its threads, the box, seats, locks and reports fit together is [below](#bots-threads-and-work), every rule in [docs/features/work.md](../features/work.md).
 - Bot collaboration: built-in `team` MCP (`chat/team.rs`) lists visible bots and sends one a request, a task in its box (`message_bot`); nothing waits, and the reply comes back to the sender as a turn of its own in its main chat. Requests and replies are separate turns, bounded by the chain's hop count; native subagents stay with the harness. See [docs/features/bot-collaboration.md](../features/bot-collaboration.md).
 - **Context & memory**: frozen instruction snapshot per session + compaction epoch (Claude gets it as a system prompt), profile edits as update blocks, memory in the host (a layer shared by all bots and one per bot, written by the user, the bots' tools and dreaming), busy-time messages folded into one turn or steered into the running one, interrupted turns resumed: [docs/features/context-and-memory.md](../features/context-and-memory.md).
 - **Chat shows only**: user messages, the bot's messages (`data.final`: each `send_message` call from the built-in `chat` MCP, Grok Bot's way, also between turns from work the agent goes on with in the background, into the bot's own chat with a *done* alert, unless the user stopped its last turn; a turn that sent none falls back to its last text, unless it reacted to the user's message instead or passed), permission cards, notices. Nothing streams into a bubble; narration, thoughts, tool calls, plans are trace entries (Full conversation sheet; with [Show thinking details](../features/chat-messages.md#while-it-works) on (Settings › Chat), the live activity also unfolds the running turn's steps, without the bot's `bookkeeping` tool calls): [docs/features/chat-messages.md](../features/chat-messages.md).
+
+## Bots, threads and work
+
+The one map of how a bot's chat, its threads and the rest of what runs for it fit together. Each rule, the wire and
+the tests are in [work](../features/work.md); the words (bot, chat, task, brief, thread, report, event box) are the
+[Names](file-structure.md#names) table's.
+
+```text
+                         bot (BotConfig)
+ user ──── send ───────▶ chat: actor + agent + main session ──▶ messages, cards, alerts
+                           │ add_task                 ▲
+                           ▼                          │ report (Cmd::TaskReport), one turn
+ routine run ─────────▶ event box (kv work.<bot>) ────┤
+ message_bot request ──▶   │ dispatcher: maxThreads seats
+                           ▼                          │
+ startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
+```
+
+**What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
+sessions, so a turn anywhere is keyed by a bot id:
+
+- **The chat**: the user's conversation with the bot, in its main session. It plans, hands work on and tells the user
+  what came of it.
+- **A thread** (`BotConfig::thread_of`, id `thread-<uuid>`): started for a task, its config copied from the bot
+  (agent, approvals, computer use, Manage the team) and kept in step with it (`work::bot_changed`); in
+  [Advisor mode](../features/work.md#advisor-mode) it runs the bot's threads' agent instead. Its session is new and
+  told its task, never a fork of the chat's ([how it begins](../features/work.md#how-a-threads-session-begins)). It
+  works one task per turn, may go on to a task that follows (`after`) in the same session, and ends when nothing is
+  left; its transcript stays. No client lists it as a bot.
+- **A group reply thread** (`chat/group/thread.rs`): one per member and group, answering that group's room turns.
+  It is outside the box: no task, no seat, no report ([groups](../features/groups-and-replies.md)).
+- **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
+  agent with nothing of Codync's ([threads without a bot](../features/work.md#threads-without-a-bot)).
+
+**Where a task comes from** (`Source` in `chat/work/tasks.rs`):
+
+| Source | Waits for a seat | Its result | The user may write to its thread |
+| --- | --- | --- | --- |
+| The bot (`add_task`, from its own chat only) | Yes | A report, which becomes a turn of the chat | Yes |
+| A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
+| Another bot's request (`message_bot`) | Yes | The asking bot's reply | No: read only |
+| The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
+| An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
+
+The bot sees and steers only its own work (its tasks, runs and requests: `work_status`, `recall_task`,
+`steer_task`, `tell_thread`, `ask_thread`); a thread the user or an app started is not its.
+A bot with computer use or Manage the team still takes its routine runs and requests as turns in its chat
+(`work::boxed`), a run there in a session of its own; a routine that names a folder always runs in a thread.
+
+**Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
+the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
+changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
+free, the bot's own turn is over, and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
+rest wait with a reason on the wire (`wait`). A thread waiting on the user keeps its seat, and a task that follows
+goes on in its idle thread only when a seat is free: only a message the user writes to an ended thread, or a lowered ceiling, can leave the
+count above it ([the dispatcher](../features/work.md#the-dispatcher)).
+
+**Where it works.** The bot lives in its own folder; its projects are the user's folders it sends work to. A
+thread works in the folder its task names, else the default project, else the bot's folder, and gets a git
+worktree by the bot's worktree mode or the task's own `place`
+([where a thread works](../features/work.md#where-a-thread-works)).
+
+**What reaches the user.** The chat shows only what needs the user: a thread's approval and choice cards, its
+agent's sign-in, its files and artifacts are entries of the bot's chat, marked `data.thread` / `data.task` and
+answered there or in the thread; its last message on a task is its report, and reports that arrive together are
+one turn of the chat. Everything else is in the thread's own transcript (`threadEntry` events). Outside the
+chat a bot counts as working while its box holds anything unfinished (`bot.outside`).
+
+**Background work.** A thread whose turn ends while work it started still runs has not finished: the host holds
+the task once and asks the thread to wait for it, and fails it if it ends again with that work running. Claude's
+adapter reports such work itself; when it ends, the agent's own turn becomes the thread's turn
+(`AgentTurn::Own`) or joins the one running (`AgentTurn::Joined`), and its end ends the task's round
+([background work](../features/work.md#background-work-left-running)). "Joined" elsewhere means a steered
+message taken into the running turn (`Steer::Joined`, [context and memory](../features/context-and-memory.md)).
+
+**Talking to a thread.** The user writes to a thread of their own or of the bot's own task as to a chat: queued
+while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model, agent or login it
+runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-model)), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
+`gh`). Ended threads leave the box for the archive after a week and are kept until the computer's
+`threadKeepDays` says otherwise ([older threads](../features/work.md#older-threads)).
+
+**Shared resources.** The chat and the bot's threads may all have computer use and Manage the team, so two locks
+keep them apart: the **computer lock** (`screen/lock.rs`, one per computer: one session's turn uses the computer
+at a time, from its first `computer` call until that turn ends or waits on the user, a `computer` call still
+running keeping it until that call ends; others wait up to two minutes) and the **team lock** (`chat/manage/writes.rs`, one per computer: a change to the team is checked against
+what its approval card showed, at the moment it is written)
+([computer use](../features/computer-use.md), [team management](../features/bot-collaboration.md#team-management)).
+
+**Not threads.** A [follow-up](../features/follow-ups.md) is one later turn the bot sets for itself in its own chat
+(never to wait on its own tasks: their reports come by themselves). A [`/side` question](../features/marketplace.md#commands)
+is answered by a throwaway tool-less agent from a snapshot of the chat (`chat/side.rs`, Claude Code bots only),
+outside every session. A [group](../features/groups-and-replies.md) has no agent of its own.

@@ -36,6 +36,11 @@ pub fn backend(cfg: &BotConfig, step: usize) -> &str {
     fallback_at(cfg, step).map_or(&cfg.backend, |f| &f.backend)
 }
 
+/// The login profile of step `step`'s fallback; `None` on the bot's own agent and on a fallback's default login.
+pub fn login_profile(cfg: &BotConfig, step: usize) -> Option<&str> {
+    fallback_at(cfg, step).and_then(|f| f.login_profile.as_deref())
+}
+
 /// The bot as step `step` runs it: that step's agent and model, everything else the bot's.
 pub fn effective(cfg: &BotConfig, step: usize) -> BotConfig {
     fallback_at(cfg, step).map_or_else(|| cfg.clone(), |f| on(cfg, f))
@@ -61,10 +66,16 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
     let other = agent.backend != cfg.backend;
     BotConfig {
         fast_mode: cfg.fast_mode && !other,
-        mode: if other { codync_agent::modes::on_other_agent(cfg.mode.as_deref()) } else { cfg.mode.clone() },
+        mode: mode_on(cfg, &agent.backend),
         fallbacks: cfg.thread_fallbacks.clone(),
         ..on(cfg, agent)
     }
+}
+
+/// Bot `cfg`'s mode on agent `backend`: its own on its agent; on another, whose mode ids are its own, a picked one
+/// becomes Auto (`modes::on_other_agent`), never a freer mode the user didn't pick there.
+pub(crate) fn mode_on(cfg: &BotConfig, backend: &str) -> Option<String> {
+    if backend == cfg.backend { cfg.mode.clone() } else { codync_agent::modes::on_other_agent(cfg.mode.as_deref()) }
 }
 
 /// The first step, in order, whose login `passed` doesn't pass over and that isn't resting at `now`.
@@ -182,6 +193,16 @@ pub fn check(cfg: &BotConfig) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
+/// profile ("Claude Code (Work)").
+pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -> String {
+    let agent = name(backend);
+    match crate::agent::login_profiles::name_of(store, backend, login_profile) {
+        Some(profile) => format!("{agent} ({profile})"),
+        None => agent,
+    }
 }
 
 /// What the user calls agent `backend`.

@@ -1,6 +1,9 @@
 # Event box
 
-Status: **being built**, 2026-11-15, on `feat/background-tasks`. Builds on background tasks as
+Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
+[bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
+went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is
+[bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Builds on background tasks as
 merged in 2.48.0 ([its first design](../archive/background-tasks-plan-2026-11-15.md)): what was "one task, a second
 refused" becomes a queue.
 
@@ -43,7 +46,7 @@ coordinator.
 
 ## The dispatcher
 
-*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, 3 unless changed).
+*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, or Unlimited (`null`) one step past 6 where `hello.unlimitedThreads`; 3 unless changed).
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
@@ -53,7 +56,8 @@ each waiting task, lowest `order` first:
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
    same session. If that thread is working, the task waits for it. If that thread is gone, the task is an ordinary one.
 2. **Otherwise a new thread starts for it** when the bot is under `maxThreads` and the agent is
-   not near its usage limit (near it, only when none of the bot's threads runs).
+   not near its usage limit (near it, on a bot with Slow down near usage limit on, which is off unless turned on, only
+   when none of the bot's threads runs).
 3. **Otherwise it waits.** Nothing is refused for being over the ceiling.
 
 A task added during the coordinator's turn starts when that turn ends (a fork taken mid-turn would carry an
@@ -140,7 +144,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 **Settings** (the inspector's Settings tab; the phones' bot settings) gains what Details held: **Instructions** and
 **Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace (with **Threads at once**, a
-1 to 6 stepper), Activity, Connectors, Skills.
+1 to 6 stepper, then Unlimited one step past 6 where `hello.unlimitedThreads`), Activity, Connectors, Skills.
 
 **Cut in** asks with the client's dialog: `Let "<title>" cut in`, `Every thread is busy. Pick the task that gives
 way: its thread closes and the task starts again later.`, one row per working task (title, what it does, how long), `Cancel`.
@@ -151,7 +155,8 @@ part alone when the other is zero); else the last message.
 **The same on every client**: a task whose status the client doesn't know is left out; a waiting task with no
 reason reads `Waiting`; a host that sends no `maxThreads` gets no stepper, and the client counts 3 for whether every
 thread is busy; the Threads section shows only while the bot has a live or waiting task (an idle bot's Details has
-no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered).
+no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered); a `null` `maxThreads`
+is Unlimited: the heading reads `2 / ∞`, with no `Free` rows and no Cut in ([work](../features/work.md)).
 
 **Terminal**: the line over the composer says the same as the capsule; `B` opens the bot's Details page, which lists
 the same sections; on a row `↵` opens the transcript (the terminal's thread view), `X` stops (asks), `F` moves first, `C` cuts in (asks which),
@@ -161,7 +166,7 @@ every bot's work (stage 4).
 **Words** (English key = Traditional Chinese): `Threads` Threads, `Event box` Event Box, `Free` 空位,
 `Later` 之後, `Recent` 最近,
 `{count} working` {count} 進行中, `{count} waiting` {count} 等待中, `Next up` 下一個, `{count} ahead` 前面還有
-{count} 件, `Follows what it works on` 接在進行中的事後面, `Near the usage limit: one at a time` 用量接近上限，一次只跑一個
+{count} 件, `Follows what it works on` 接在進行中的事後面, `Waiting: {agent} usage near limit` 等待中：{agent} 用量接近上限
 (stage 11; `Waiting for usage` 等用量恢復 before it), `Was cut in on; starts
 again` 被插隊，會重新開始, `First` 先做, `Cut in` 插隊, `Drop` 丟掉, `Try again` 再試, `Threads at once` 同時幾個
 thread, `Let "{title}" cut in` 讓「{title}」插隊, `Every thread is busy. Pick the task that gives way: its thread
@@ -185,7 +190,7 @@ apply are reused; `{count} tasks running` goes.
 ## Analytics
 
 `work_added {outcome: added | elsewhere | invalid | full | hops | failed, after, source}`, `work_finished {outcome,
-agent, minutes, error, source, worktree, kept, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
+agent, minutes, error, source, worktree, kept, worktreeGone, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
 user}`, replacing the `task_*` events. Screen `thread`
 (sent as `task` before the rename) is the task's thread view (a thread's transcript before stage 11). A thread's `turn_finished` carries `work`
 (its task's source), which is where a task's failure gets its reason (the agent's error, a sign-in, a rate limit);
@@ -221,7 +226,8 @@ from the text below:
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
 - **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`): a thread has neither server, so a run that drives the screen or sets up a bot would break.
+  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
+  requests to the box is its own change.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a
@@ -275,7 +281,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   have (another computer, the cloud assistant, a deleted bot) has no mark. **Try again** isn't offered on a
   request's row. **Cut in** shows only when some live task can give way (the bot's own), and the list it asks with
   holds only those.
-- **4.** On the phones the **Threads** tab (its badge the count of working tasks, none at zero; it replaced the
+- **4.** On the phones the **Threads** tab (its badge the highest [notification dot](../design/notification-dots.md) of the threads the user started; it replaced the
   roster header's Work button and sheet), on the desktop the Threads page, lists the bots in the roster's
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
@@ -330,7 +336,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   `docs/upstream-agents/`) were run for the agents installed on the computer. Codex, Hermes, oh-my-pi and OpenCode
   advertise fork and passed, so they fork; Antigravity, Cursor, DeepSeek Harness, Grok Build and pi don't advertise
   it and start from a brief (Grok Build wasn't signed in, so only its `initialize` was read). The spikes ran
-  without Codync's MCP servers: a fork with them attached was not checked for these agents.
+  without Codync's MCP servers: a fork with them attached was not checked for these agents. Since removed: every
+  thread now starts from a brief ([no fork](bots-projects-threads.md#no-fork)).
 - [x] **11. Talking to a thread** ([below](#stage-11-talking-to-a-thread)), on the host and the four clients: the
   host and the terminal ([as built](#as-built-host-and-terminal-stage-11)), then the iPhone, Android and desktop
   thread views, the where line and the git state in Settings
@@ -370,7 +377,9 @@ only when the workspace is a git repository). With it on, a thread that starts w
 the same repository gets its own git worktree (`~/.codync/worktrees/<bot>/<task>`, branch `codync/<title-slug>` from
 the workspace's HEAD) as its working directory; the first thread alone keeps the workspace. Its report names the
 branch. When the task ends: a worktree with no changes and no commits of its own is removed with its branch; anything
-else is kept and the report says where it is. Codync never merges, rebases or deletes a branch that has work on it.
+else that is still there is kept and the report says where it is; one whose folder is already gone (its thread
+removed it, as the project's rules asked, or the user did) is noted gone and the report names its branch. Codync never
+merges, rebases or deletes a branch that has work on it.
 
 **8. The same line elsewhere.** The iPhone Live Activity, Android's ongoing notification and the desktop island
 (face and status dot included) treat a bot with working tasks as working and show the roster's line
@@ -406,8 +415,8 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
   words, shortened), so the chat's account of the work stays whole. A reopened task reports again when it ends.
 - **Read-only threads.** A routine's run and another bot's request can be read and stopped, not written to: their
   result has an owner already. The composer is absent there, with one quiet line saying why.
-- **Wording.** A waiting task held back by usage reads `Near the usage limit: one at a time` instead of
-  `Waiting for usage`.
+- **Wording.** A waiting task held back by usage reads `Waiting: {agent} usage near limit` (Built,
+  2026-11-30, with Start anyway and the Slow down near usage limit switch).
 
 **Where it works, shown** (decided 2026-11-16: "顯示資料夾並且顯示這是不是 git project … information button … 打開我的 docs
 網站"; review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):
@@ -504,8 +513,9 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   and opened in the thread, with the chat's composer. iPhone: the row pushes `ThreadChatView` inside the details
   sheet (or, from the Threads tab, in that tab's stack) under the system navigation bar (`threadBar` in
   `ThreadChatView.swift`: the system back and edge swipe, the bot, the title over the status line in the middle,
-  `Details` trailing outside the details, a soft scroll-edge blur); Android draws the bot chat's glass `Back` and
-  `Details` capsules over a blurred top edge. Android pushes `ThreadChat.kt` by the design module's `NavStack`.
+  then the pull request and one capsule trailing: Try again, the context ring and ⋯ (`ThreadMenu`, with Details
+  outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
+  (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
 - **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a
   row whose task has a thread opens that thread instead (a task without one opens the chat at its card). Wherever a
   needs-you thread is open, the card it waits on is the chat's own row there, paged back for when the chat's loaded

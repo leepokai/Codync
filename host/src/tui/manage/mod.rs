@@ -2,8 +2,10 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-// Key handlers read best with k (key), m / l / f / a (the sheet), n (rows).
-#![allow(clippy::many_single_char_names)]
+#![expect(
+    clippy::many_single_char_names,
+    reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
+)]
 
 mod agent;
 mod all_work;
@@ -17,8 +19,10 @@ mod icons;
 mod library;
 mod login_keys;
 mod market;
+mod mcp_access;
 mod memory;
 mod network;
+mod network_assistants;
 mod network_rules;
 mod network_setup;
 mod older;
@@ -43,6 +47,10 @@ pub use gear::{Gear, GearRow};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
+pub use mcp_access::{
+    DraftField as McpDraftField, GROUPS as MCP_GROUPS, McpReply, McpSheet, McpStep, RuleDraft,
+    days_left as mcp_days_left,
+};
 pub use memory::{MemoryMode, MemorySheet, Section};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
@@ -53,7 +61,7 @@ pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
-pub use work::{CutIn, DetailRow, DetailSection, WorkAct, giving_way};
+pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
 pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
 pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};
@@ -110,8 +118,11 @@ pub enum Reply {
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
     Auth(String),
-    /// The setup terminal opened; for a login profile's sign-in, that login profile.
-    Setup(Option<String>),
+    /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
+    Setup {
+        login_profile: Option<String>,
+        install: bool,
+    },
     /// An agent's login profiles changed (`backends` comes with the answer), on its sheet.
     LoginProfiles(String),
     /// `addLoginProfile` for that agent: the new login profile signs in, or gets its keys, next.
@@ -121,6 +132,12 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
+    ThreadRenamed {
+        bot: String,
+        task: String,
+        title: String,
+    },
     /// `renameSection` from a Fields sheet: saved like `FieldsSaved`, and the fold follows the name.
     SectionRenamed {
         from: String,
@@ -305,6 +322,11 @@ pub enum Submit {
         bot: String,
         artifact: String,
     },
+    /// A thread's new name (`renameWork`).
+    RenameThread {
+        bot: String,
+        task: String,
+    },
     /// A login profile's name, or empty for who it signs in; no `login_profile`: the agent's default one.
     RenameLoginProfile {
         backend: String,
@@ -357,6 +379,8 @@ pub struct Shell {
     pub backend: String,
     /// The login profile it signs in; `None`: the computer's own sign-in.
     pub login_profile: Option<String>,
+    /// An install (or Codync's Node.js), which runs on when this app leaves it, instead of a sign-in.
+    pub install: bool,
     pub exited: Option<i64>,
     /// Output not yet written to the screen.
     pub out: Vec<u8>,

@@ -5,6 +5,7 @@ import { isGroup, type Bot } from '@shared/models'
 import { moveInOrder } from '../lib/computer-roster'
 import { pointerDrag, type Point } from '../lib/pointer-drag'
 import { prefs, usePref } from '../lib/prefs'
+import { chatsDot } from '../lib/notification-dot'
 import { sameRosterGroup } from '../lib/roster-sections'
 import { reduceMotion } from '../lib/theme'
 import { useSlide } from '../lib/slide'
@@ -228,7 +229,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
       onContext={(name, x, y) => onSectionContext(name, store, x, y)} row={(item) => row(item, items)} />
     if (!roster.grouped) return <div key={computer.id}>{pins}{notice}{rows}</div>
     return (
-      <ComputerRosterSection key={computer.id} store={store}
+      <ComputerRosterSection key={computer.id} store={store} dot={chatsDot(items.map((item) => item.bot))}
         openExtensions={store.shownConnection.kind === 'online' && !store.mismatch ? () => openExtensions(computer.id) : undefined}
         openScreen={app.canOpenScreen(store) ? () => app.openScreen(computer.id) : undefined}
         openWorkflows={canOpenWorkflows(store) ? () => openWorkflows(computer.id) : undefined}

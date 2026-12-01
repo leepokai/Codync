@@ -50,6 +50,9 @@ and a white background.
 0.x, developed inside Codync and mirrored here read-only. The API changes with Codync. Report issues here;
 send pull requests to [Codync's `dev` branch](https://github.com/leepokai/Codync) (`host/crates/agent`).
 
+Every feature, the agents each one covers and its known limits are in Codync's
+[codync-agent feature guide](https://github.com/leepokai/Codync/blob/main/docs/features/codync-agent.md).
+
 ## Install
 
 ```sh
@@ -58,20 +61,39 @@ cargo add codync-agent
 cargo add codync-agent --features usage
 ```
 
+`test-support` is for an app's own tests: a search path of their own (`backends::TestSearchPath`), and fake agents
+(`shell::python`, `codex_app::fixture`).
+
 ## Modules
 
-- **`backends`** knows the agent CLIs (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Devin, Pi, …): where each one
-  is installed, how to install and update it, how it signs in, and what its exit means when it quits at start.
+- **`backends`** knows the agent CLIs (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Devin, Pi, …; 30 by name):
+  where each one is installed (`hydrate_path` builds the search path from the login shell's and the usual install
+  folders), how to install and update it, how it signs in, whether its own CLI says it is signed in (a prompt refused
+  for auth wins over a check that still says yes), where it comes from (`install_info`), and what its exit means when
+  it quits at start.
 - **`registry`** reads the [ACP registry](https://agentclientprotocol.com) and resolves an entry to a command, downloading
   its binary or npm package; **`node`** provides a Node.js for npm agents on a computer without one.
 - **`acp`** speaks the Agent Client Protocol (JSON-RPC on stdio) to a started agent: what it can do (`Capabilities`),
   a session's controls (`Session`: prompt, cancel, steer) and why a turn ended (`StopReason`), and it tells failures
   apart (signed out, exited, timed out, a model or mode it lacks), with the sign-in methods it advertises (`acp::auth`),
-  the models it offers and their settings (`acp::models`) and claude-agent-acp's session `_meta` (`acp::claude`);
+  the models it offers and their settings (`acp::models`), claude-agent-acp's session `_meta` (`acp::claude`) and
+  CodeBuddy's extensions (`acp::codebuddy`: the error a refused prompt hides, its sign-in page, who is signed in);
+  start oh-my-pi through `acp::first_session` (`turn(backend)` before `Acp::spawn`, then `Acp::until_session`), or two
+  of its first starts on a computer at once can crash one;
   **`events`** types what the agent says (below);
   **`process`** owns the process tree each agent starts,
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).
-- **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to.
+  Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS the
+  system proxy (which `urllib` would otherwise send even `localhost` to) is passed on as variables, as it is then.
+- **`shim`** (macOS and Linux) keeps an agent running while the app that drives it restarts: a small process of its own
+  (your app's binary running `shim::serve`) holds the agent's stdio on a Unix socket; start it with
+  `Acp::spawn_shimmed`, leave it with `Acp::detach` and reach it again from the next process with `Acp::attach`. A
+  connection that ends without `Detach` stops the agent, so a crashed app never leaves one behind.
+- **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to, the one that
+  stands in on another agent, and the freest one a ceiling allows; **`config`** reads and sets Fast mode, a session
+  config option of Claude's and Codex's adapters, with why the agent turned it off.
+- **`shell`** is the one place Unix and Windows differ in how a command line starts (`sh -c`, `cmd /c`): quoting,
+  leading `KEY=value` words, and the `PATH` and variables a fresh login would get.
 - **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the
   servers pi-acp drops, and the error a failed turn ends in.
@@ -219,7 +241,7 @@ token to use it, never stores one, and never asks a provider who an account is.
 | Pi (`pi`) | `PI_CODING_AGENT_DIR` | its CLI | everything in `~/.pi/agent` but `auth.json` |
 | Gemini CLI (`gemini`) | `GEMINI_CLI_HOME`, `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=false` | its CLI | everything in `~/.gemini` but its login files and `antigravity-acp` |
 
-```rust
+```rust,no_run
 use codync_agent::accounts::{Account, agent};
 use std::path::Path;
 

@@ -1,8 +1,9 @@
 //! A real host whose runtime stops answering (a debug build told to act hung): the watchdog aborts it and leaves its
 //! mark; the next start reports it; and a second stall soon after only logs.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::eventually;

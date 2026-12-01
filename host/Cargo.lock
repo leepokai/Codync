@@ -880,11 +880,12 @@ dependencies = [
 
 [[package]]
 name = "codync-agent"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "chrono",
+ "core-foundation 0.10.1",
  "dirs",
  "futures",
  "libc",
@@ -895,6 +896,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "system-configuration",
  "tokio",
  "toml_edit",
  "tracing",
@@ -904,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.55.0"
+version = "2.56.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -972,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "codync-mem"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -982,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "codync-network"
-version = "0.4.1"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

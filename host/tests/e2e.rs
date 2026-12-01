@@ -1,8 +1,9 @@
 //! End to end: a real `codync-host serve` driving a scripted ACP agent
 //! (`fake_agent.py`) through a full turn with an approval in the middle.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: failing loudly is the point
+#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 #[path = "e2e/wire_shape.rs"]
@@ -10,7 +11,7 @@ mod wire_shape;
 
 /// The host's wire crypto doubles as this test's device implementation.
 #[path = "../src/remote/crypto.rs"]
-#[allow(dead_code)]
+#[expect(dead_code, reason = "the test uses only the device side of the host's crypto")]
 mod crypto;
 
 use ed25519_dalek::SigningKey;

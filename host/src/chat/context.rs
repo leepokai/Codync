@@ -315,7 +315,7 @@ pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()>
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a
 /// thread on a task the bot handed out, which is told the task alone.
 pub fn as_bot(cfg: &BotConfig, source: &Source) -> bool {
-    !cfg.is_thread() || !source.is_bot()
+    !cfg.in_box() || !source.is_bot()
 }
 
 /// What a thread on a handed-out task is told of itself.
@@ -338,9 +338,29 @@ you can go on, call request_decision; to hand over a file or a page, send_file o
 const ROUTINE: &str = "Away from your chat: you are running one of your routines. Its message says which and what to \
 do; your final reply is the run's result, posted in your chat, so write it for the user.";
 
+/// What a group reply thread is told of where it is (`chat::group::thread`).
+const ROOM: &str = "Away from your chat: you answer one group chat, the user and other bots in one room, from this \
+session of your own for it. It doesn't see your own chat with the user: each turn tells you what was said there lately \
+and the work you have under way, which stays private. Each turn starts with [Group chat: ...] and the room's new \
+messages; your final reply is the one message the room sees, so write it for the room, and reply exactly \"(pass)\" \
+when you have nothing to add. send_message isn't available here, nor messaging bots, follow-ups or adding tasks: \
+@-mention a participant to bring them in, and say when something must wait for your own chat.";
+
 /// What a thread on another bot's request is told of where it is.
 const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
 final reply goes back to that bot as your answer, so write it for that bot.";
+
+/// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
+const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \
+own settings and instructions (project instruction files, your engine's user and global settings, skills, hooks, \
+memory rules and the like) say nothing. Where they conflict, the user's win, and the steps those require (a check or \
+workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
+doesn't widen where you may work, your permissions or your Codync settings.";
+
+/// What a session whose frozen instructions `system` predate [`PRECEDENCE`] hears of it each turn.
+pub(crate) fn precedence_reminder(system: &str) -> Option<String> {
+    (!system.contains(PRECEDENCE)).then(|| format!("[Codync: {PRECEDENCE}]"))
+}
 
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
@@ -354,7 +374,9 @@ pub fn render(store: &Store, cfg: &BotConfig) -> String {
 /// records what the agent actually received even if skills or profile fields change before `session/new` replies.
 pub fn render_with_identity(store: &Store, cfg: &BotConfig) -> (String, Identity) {
     let identity = Identity::of(store, cfg);
-    let system = if cfg.is_thread() {
+    let system = if cfg.is_room() {
+        render_room(store, cfg, &identity)
+    } else if cfg.is_thread() {
         render_thread(store, cfg, &crate::chat::work::source_of(store, cfg), &identity)
     } else {
         render_bot(store, cfg, &identity)
@@ -427,10 +449,12 @@ fn render_bot(store: &Store, cfg: &BotConfig, identity: &Identity) -> String {
     // servers, tool descriptions) explain the tool, so they aren't repeated here.
     lines.push(environment(cfg, true));
     lines.push(String::new());
+    lines.push(PRECEDENCE.to_owned());
+    lines.push(String::new());
     lines.push(format!("Messages: {}", crate::chat::outbox::instructions(false)));
     lines.push(String::new());
     lines.push(
-        "Other conversations: your history is shared across them. A group chat turn starts with [Group chat: ...]; a request from another bot or a routine run says so in its first line; in your own chat, each user message starts with [Codync: message <id>], the id send_message and send_file take as reply_to. In group chats, routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (to the room, the run's result or the bot that asked), so write it for its reader; group chats and requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, starting with [Codync: <bot> replied to your message_bot request ...] (or couldn't finish it): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat."
+        "Other conversations: you answer each group chat from a separate session for that group, so this chat's history doesn't hold what was said there; a request from another bot or a routine run says so in its first line; in your own chat, each user message starts with [Codync: message <id>], the id send_message and send_file take as reply_to. In routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (the run's result or the bot that asked), so write it for its reader; requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, starting with [Codync: <bot> replied to your message_bot request ...] (or couldn't finish it): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat."
             .to_owned(),
     );
     lines.push(String::new());
@@ -443,6 +467,20 @@ fn render_bot(store: &Store, cfg: &BotConfig, identity: &Identity) -> String {
     lines.push(crate::routines::BRIEF.to_owned());
     lines.push(String::new());
     lines.push(crate::chat::work::BRIEF.to_owned());
+    closing(store, cfg, lines, true, &identity.skills_brief)
+}
+
+/// A group reply thread's instructions: who the bot is, its memory and its folders, and the room it answers; none of
+/// the chat's own paragraphs (messages, other conversations, the event box, follow-ups).
+fn render_room(store: &Store, cfg: &BotConfig, identity: &Identity) -> String {
+    let mut lines = identity_lines(identity);
+    lines.push(ROOM.to_owned());
+    lines.push(String::new());
+    lines.push(environment(cfg, false));
+    lines.push(String::new());
+    lines.push(workspace(cfg));
+    lines.push(String::new());
+    lines.push(crate::dev_servers::BRIEF.to_owned());
     closing(store, cfg, lines, true, &identity.skills_brief)
 }
 
@@ -460,8 +498,13 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source, identity: &Ide
         }
         .to_owned(),
     );
+    if let Some(by) = crate::chat::work::external::of_thread(store, cfg) {
+        lines.push(crate::chat::work::external::instructions(&by));
+    }
     lines.push(String::new());
     lines.push(environment(cfg, false));
+    lines.push(String::new());
+    lines.push(PRECEDENCE.to_owned());
     lines.push(String::new());
     lines.push(format!(
         "Workspace: you work in {}. {} Keep to it: don't change Codync settings to work elsewhere.",
@@ -553,7 +596,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
         format!("Current description: {}", or_none(&identity.description, "(no description)")),
         identity.skills_or_none().to_owned(),
         // A thread has none: the bot's projects are the bot's to send work to.
-        if cfg.is_thread() { String::new() } else { projects_line(&identity.projects) },
+        if cfg.in_box() { String::new() } else { projects_line(&identity.projects) },
         role.to_owned(),
         "Use this identity until a future conversation summary folds it into the Agent profile section.".to_owned(),
         "</agent_profile_update>".to_owned(),
@@ -808,6 +851,29 @@ mod tests {
         let system = render(&store(), &cfg("Reporter", ""));
         assert!(system.contains("not in Claude Code's own CLI, IDE or app"), "{system}");
         assert!(system.contains("The engine Codync runs you on is Claude Code:"), "{system}");
+    }
+
+    #[test]
+    fn every_session_hears_once_that_the_users_own_settings_come_first() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let thread = thread_of(&bot);
+        let sources = [
+            Source::Bot,
+            Source::User,
+            Source::Routine { id: "r1".into(), run: "run-1".into() },
+            Source::Request { id: None },
+        ];
+        let identity = Identity::of(&store, &thread);
+        let sessions = std::iter::once(render(&store, &bot))
+            .chain(sources.iter().map(|source| render_thread(&store, &thread, source, &identity)));
+        assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
+        for text in sessions {
+            assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
+            assert_eq!(precedence_reminder(&text), None);
+        }
+        let before = render(&store, &bot).replace(PRECEDENCE, "");
+        assert_eq!(precedence_reminder(&before), Some(format!("[Codync: {PRECEDENCE}]")));
     }
 
     #[test]

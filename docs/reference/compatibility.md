@@ -109,7 +109,7 @@ couldn't get the matching side yet.
 - **Raise `minHost`** when the client's core flows need something older hosts lack. Hosts
   update without review, so this only asks the person to update the computer. An optional
   feature that needs a newer host hides its control instead (a new thread's login
-  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own). A client's `minHost` never rises to
+  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools; background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
   a release the gate holds ([below](#holding-releases-for-the-stores)): not in the release that
   raises `MIN_APP`, nor in one published while an earlier raise still waits for a store. Each
   store publishes its app the moment its own review passes, so the faster store's phones would
@@ -221,6 +221,8 @@ Releases that kept the floor on purpose:
 - 2.52.0 (`minApp` stays 2.51.0): an agent's own question (ACP elicitation) that has options comes with `ownWords: false`. Apps older than 2.52.0 ignore the field and still show **Something else** on it; words typed there match no option, so they cancel the question and reach the bot as the next message. Kept because the question is new (older apps lose nothing they had), its options still answer it, and the agent hears `cancel` rather than a wrong answer.
 
 - 2.54.0 (`minApp` stays 2.51.0): `agentModels` answers from the list the host kept, and a refresh asks for a new read with `refresh: true`; a list read again behind a kept one goes out only as a `models` event. Older apps send no `refresh` and pass the event over, so their Refresh may show the kept list (for 10 minutes, or until a second press once it's older). Kept because nothing breaks: the list is the one the host last read, and the next open shows the new one.
+
+- 2.55.0 (`minApp` stays 2.51.0 on purpose, decided for this release): a thread the user started alerts as the thread (`threadId` beside `botId`), and a thread without a bot alerts too, its `botId` the hidden box of those threads. Apps older than 2.55.0 ignore `threadId`: tapping a thread's push or desktop notification opens its bot's chat, where the thread's reply isn't shown, and for a thread without a bot the hidden box's own chat, empty and never listed. Push tickets carry no app version, so the host can't hold these back from older apps. Kept because only the tap lands in the wrong place (the alert's text is right, and the thread is in the app's thread list); raising `minApp` to 2.55.0 instead would hold this release until both stores have it ([notification dots](../design/notification-dots.md)).
 
 ## Trying it on a simulator
 

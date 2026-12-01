@@ -11,6 +11,8 @@ impl Hub {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
         v["managedWorkspace"] = crate::agent::workspace::is_managed(cfg).into();
+        // The bot editor's switch: a view of the bot's `cloud:* → <bot> deny` row.
+        v["reachableByAssistants"] = crate::access::open_to_cloud(&crate::access::load(&self.store), cfg).into();
         // `worktreeMode` as the bool older apps read and send back.
         v["threadWorktrees"] = cfg.worktree_mode.as_bool().into();
         // Null where there is no switch to show.
@@ -70,6 +72,8 @@ impl Hub {
         v["unread"] = badge.unread.into();
         // How many of those are cards waiting on the user: the badge turns amber.
         v["waiting"] = badge.waiting.into();
+        // The one mark the roster shows for it: amber while a card waits, else white while something is unread.
+        v["dot"] = json!(crate::hub::Dot::of_chat(badge));
         let preview = last.as_ref().map(|l| match &l.author {
             // A group names who spoke.
             Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),

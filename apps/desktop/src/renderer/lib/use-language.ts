@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { prefs } from './prefs'
-import { intlLocale, resetLine, systemLanguage, translate, type AppLanguage } from './l10n'
+import { intlLocale, resetLine, systemLanguage, translate, type AppLanguage } from '../../shared/l10n'
 
 export function useAppLanguage(): AppLanguage {
   return useSyncExternalStore(prefs.appLanguage.subscribe, prefs.appLanguage.get)

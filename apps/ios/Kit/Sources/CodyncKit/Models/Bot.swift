@@ -104,11 +104,14 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Its box (`WorkTask.swift`): live and waiting tasks, then the ones ended in the last day. Empty from an
     /// older host: the feature doesn't show.
     public var work: [WorkTask] = []
-    /// The most threads it runs at once (1 to 6). Nil from an older host: no setting to show.
-    public var maxThreads: Int?
+    /// The most threads it runs at once. Nil from an older host: no setting to show.
+    public var maxThreads: ThreadLimit?
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
+    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
+    /// from an older host: no setting to show.
+    public var slowNearLimit: Bool?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -136,6 +139,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var waiting: Int = 0
     /// The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted).
     public var unseen: Int { unread - waiting }
+    /// Its chat's dot in the roster (`NotificationDot`): amber while a card waits, else white while something is
+    /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
+    public var dot: NotificationDot?
     public var lastMessage: String?
     public var lastAt: Int64
 
@@ -225,8 +231,13 @@ extension Bot {
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
         // Hosts before 2.51.0 (`maxAgents`, `taskWorktrees`): goes when minHost reaches 2.51.0.
-        maxThreads = ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map { min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound) }
+        // Null is no ceiling; no field, a host before the box.
+        maxThreads = c.contains(.maxThreads) && (try? c.decodeNil(forKey: .maxThreads)) == true ? .unlimited
+            : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
+                .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
+            }
         threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []
@@ -236,6 +247,9 @@ extension Bot {
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
         waiting = try c.decodeIfPresent(Int.self, forKey: .waiting) ?? 0
+        // One this app doesn't know (a newer host's) shows none.
+        dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
+            : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }

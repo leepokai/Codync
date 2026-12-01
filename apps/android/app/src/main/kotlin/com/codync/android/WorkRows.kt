@@ -1,6 +1,5 @@
 package com.codync.android
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
+import com.codync.android.core.NotificationDot
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkTask
@@ -86,10 +86,11 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
  * A bot's work rows with what they need around them (the desktop's `LiveWork`): each row's actions and the Stop and
  * Cut in dialogs. [content] places the rows: its `rows(tasks, numbered)` adds one per task to a card, [numbered] with
  * its turn in the mark's place. A row that needs the user goes to its card in the chat ([openCard], which finds it there;
- * null where that chat isn't at hand). Any other row of a task a thread has or had opens its thread ([openThread]).
+ * null where that chat isn't at hand). Any other row of a task a thread has or had opens its thread ([openThread]). A row
+ * waiting for usage offers the bot's settings ([openSettings]).
  */
 @Composable internal fun WorkRowsHost(bot: Bot, state: AppState, store: AppStore, openCard: ((WorkTask) -> Unit)?, openThread: (WorkTask) -> Unit,
-    content: @Composable (rows: CardRows.(List<WorkTask>, Boolean) -> Unit) -> Unit) {
+    openSettings: () -> Unit, content: @Composable (rows: CardRows.(List<WorkTask>, Boolean) -> Unit) -> Unit) {
     // A change reaches the computer one at a time, and only while it's there.
     val enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy
     val chat = state.entries.filter { it.botId == bot.id }
@@ -101,8 +102,8 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
                 else -> task.thread?.let { { openThread(task) } }
             }
-            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads), enabled, open, state.home,
-                number = (index + 1).takeIf { numbered }, source = { SourceMark(task, state.bots) }) { store.runWork(it, task, bot) { question = it } }
+            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, open, state.home,
+                number = (index + 1).takeIf { numbered }, source = { SourceMark(task, state.bots) }) { store.runWork(it, task, bot, ask = { question = it }, settings = openSettings) }
         }
     }
     WorkQuestionDialogs(question) { question = null }
@@ -111,10 +112,15 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
 /** What Stop or Cut in asks about before it acts (iOS `WorkQuestion`): [task] of [bot]'s, on [store]'s computer. */
 internal class WorkQuestion(val cutIn: Boolean, val task: WorkTask, val bot: Bot, val store: AppStore)
 
-/** Does [action] on [task] of [bot]'s; Stop and Cut in ask first ([ask], answered by [WorkQuestionDialogs]). */
-internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask: (WorkQuestion) -> Unit) = when (action) {
+/**
+ * Does [action] on [task] of [bot]'s; Stop and Cut in ask first ([ask], answered by [WorkQuestionDialogs]), and the usage
+ * setting opens the bot's settings ([settings]).
+ */
+internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask: (WorkQuestion) -> Unit, settings: () -> Unit) = when (action) {
     WorkAction.Stop -> ask(WorkQuestion(cutIn = false, task, bot, this))
     WorkAction.CutIn -> ask(WorkQuestion(cutIn = true, task, bot, this))
+    WorkAction.StartAnyway -> workStartAnyway(bot.id, task.id)
+    WorkAction.Settings -> settings()
     WorkAction.First -> workFirst(bot.id, task.id)
     WorkAction.Drop -> dropWork(bot.id, task.id)
     WorkAction.Retry -> retryWork(bot.id, task.id)
@@ -192,7 +198,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
             WorkStatus.Working -> ThinkingOrb(size = 13.dp, color = Palette.secondary)
             WorkStatus.Waiting -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.tertiary, CircleShape))
             WorkStatus.Done -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.secondary, CircleShape))
-            WorkStatus.Failed, WorkStatus.Stopped -> Box(Modifier.size(8.dp).background(Palette.danger, CircleShape))
+            WorkStatus.Failed, WorkStatus.Stopped -> NotificationDotView(NotificationDot.Failed, label = status.title)
         }
     }
 }

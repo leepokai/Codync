@@ -18,7 +18,7 @@ pub fn tools() -> Value {
     json!([
         {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
-        {"name":"save_workflow","description":"Replace one of this bot's scripts, after the user allows it. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"schedule\" or \"webhook\" in the place of \"manual\"); left out, they stay as they are"}},"required":["script"]}},
+        {"name":"save_workflow","description":"Replace one of this bot's scripts, after the user allows it. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"schedule\" or \"webhook\" in the place of \"manual\"); left out, they stay as they are"}},"required":["script"]}},
         {"name":"run_workflow","description":"Start one of this bot's workflows, after the user allows it. Fails when one run is already open.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"}},"required":["id"]}}
     ])
 }
@@ -254,6 +254,23 @@ mod tests {
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Store};
+
+    #[test]
+    fn save_workflow_advertises_triggers_as_an_array_of_objects() {
+        let tools = tools();
+        let save = tools
+            .as_array()
+            .expect("workflow tools are listed in an array")
+            .iter()
+            .find(|tool| tool["name"] == "save_workflow")
+            .expect("save_workflow is listed");
+        let triggers = &save["inputSchema"]["properties"]["triggers"];
+        assert_eq!(triggers["type"], "array", "workflows/save_workflow/inputSchema/properties/triggers/type");
+        assert_eq!(
+            triggers["items"]["type"], "object",
+            "workflows/save_workflow/inputSchema/properties/triggers/items/type"
+        );
+    }
 
     fn hub() -> Arc<Hub> {
         let dir = std::env::temp_dir().join(format!("codync-wf-tools-{}", Uuid::new_v4()));

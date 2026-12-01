@@ -70,8 +70,8 @@ data class Worktree(val branch: String, val path: String = "")
 )
 
 /**
- * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): the ring in
- * the thread's header. The host sends only a reading with a window.
+ * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): shown in its
+ * Usage sheet, under the plan. The host sends only a reading with a window.
  */
 @Serializable data class WorkContext(
     /** Tokens in the context. */
@@ -82,16 +82,8 @@ data class Worktree(val branch: String, val path: String = "")
     /** The share of the window in use, 0 to 100. */
     val percent: Int get() = (used * 100 / size.coerceAtLeast(1)).coerceIn(0, 100).toInt()
 
-    /** Close enough to the window's end that the ring turns amber. */
-    val nearFull: Boolean get() = percent >= NEAR_FULL
-
     /** `176k of 200k tokens`. */
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
-
-    companion object {
-        /** Where the ring turns amber. */
-        const val NEAR_FULL = 80
-    }
 }
 
 /** One piece of work in a bot's box (`bot.work`). */
@@ -145,6 +137,9 @@ data class WorkTask(
     val pr: PullRequest? = null,
     /** How full its thread's conversation is; null until its agent says (and for an agent that never does), and from an older host. */
     val context: WorkContext? = null,
+    /** How much of its plan the account its thread runs on has used: its header's ring ([PlanRing]); null without a
+     *  reading of that plan, and from an older host. */
+    val plan: PlanRing? = null,
     /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
     val origin: ThreadOrigin? = null,
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
@@ -281,15 +276,17 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val pr = pullRequest(fields["pr"])
             val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.size > 0 }
+            // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
+            val plan = fields["plan"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(PlanRing.serializer(), JsonObject(it)) }.getOrNull() }
             // One this app doesn't know (a newer host's) reads as none.
             val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val dot = NotificationDot.of((fields["dot"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
                 ?.takeIf { origin == ThreadOrigin.User }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context)
+                    origin = origin, dot = dot, context = context, plan = plan)
         }
     }
 }

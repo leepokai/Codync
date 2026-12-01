@@ -84,7 +84,7 @@ import kotlinx.coroutines.CancellationException
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
  * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
- * and one capsule with Try again after a failure, the ring of how full its conversation is, and ⋯ (Rename, Details
+ * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Details
  * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them), Stop, copy,
  * Drop). Under it: the
  * chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another
@@ -300,8 +300,8 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 /**
  * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
- * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of how full
- * its conversation is (when its agent says; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
+ * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
+ * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
     actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier) {
@@ -329,7 +329,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     }
 }
 
-/** The header's capsule: Try again after a failure, the context ring, and ⋯. */
+/** The header's capsule: Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
 @Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
@@ -339,9 +339,9 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
             }
         }
-        task.context?.let { context ->
+        task.plan?.let { plan ->
             Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
-                ContextRing(context)
+                UsageRing(plan)
             }
         }
         DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {

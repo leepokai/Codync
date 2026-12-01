@@ -1,6 +1,7 @@
 // Makes the bot `thread-header.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
-// `-e`), on host/tests/fixtures/work_agent.py (TASK_AGENT, its full path): one task whose thread reports its context
-// 88% full and ends, and one that holds until it is stopped. `STOP`: stops the held one, so its header offers Try again.
+// `-e`), on host/tests/fixtures/work_agent.py (TASK_AGENT, its full path) standing in for Claude Code, whose plan Claude's
+// status line reads (5-hour 12%, weekly 42%): one task whose thread reports its context 88% full and ends, and one that
+// holds until it is stopped. `STOP`: stops the held one, so its header offers Try again.
 // `CLEANUP`, when the flow completes, deletes the bot.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
@@ -22,9 +23,16 @@ if (typeof CLEANUP !== 'undefined') {
   const task = `Refactor the store ${id}`
   const held = `Draft the migration ${id}`
   const bot = api('createBot', {
-    name: `Header check ${id}`, backend: 'custom', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
+    name: `Header check ${id}`, backend: 'claude', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
     notify: false,
   }).bot
+  // Claude Code's status line: what its plan has used, for an hour more (the ring's reading).
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const usage = http.post(`http://127.0.0.1:${HOST_PORT}/ingest/statusline`, {
+    headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 12, resets_at }, seven_day: { used_percentage: 42, resets_at } } }),
+  })
+  if (usage.status !== 204) throw new Error(`statusline: ${usage.status} ${usage.body}`)
   output.bot = { id: bot.id, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
   api('send', { botId: bot.id, text: `ADD ${task}|CONTEXT:176000/200000` })
   api('send', { botId: bot.id, text: `ADD ${held}|HOLD:${id}` })

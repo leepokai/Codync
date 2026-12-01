@@ -2,6 +2,7 @@ import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
+import { fill } from './fill.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -590,6 +591,18 @@ export interface UsageWindow {
   /** A reading that isn't a share of a cap. Shown instead of the percent, and never the tightest limit. */
   text?: string | null
 }
+
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage page and a
+ * thread's ring name it. */
+export function windowTitle(w: { label: string }) {
+  if (w.label === '5-hour') return 'Session'
+  const model = w.label.split(' · ')[1]
+  return model ?? w.label
+}
+
+/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+export const usedText = (percent: number, tr: (text: string) => string) =>
+  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {

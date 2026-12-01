@@ -6,7 +6,7 @@
 
 #[cfg(windows)]
 #[path = "../environment.rs"]
-#[allow(dead_code, reason = "the service runner uses only part of the host's environment module")]
+#[expect(dead_code, reason = "the service runner uses only part of the host's environment module")]
 mod environment;
 
 #[cfg(windows)]

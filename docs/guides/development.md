@@ -32,9 +32,11 @@ For a requested **build and install**, replace the whole app and its running
 host, then verify the installed result. Building or copying the app alone does
 not finish the task.
 
-1. Quit the selected variant and stop its old host before rebuilding. Preserve
+1. Run `npm run dist:mac:dev` for Codync Dev (`dist:mac:main` for production).
+   The build writes nothing under `/Applications`, so the old app and host keep
+   running through it.
+2. Once it built, quit the selected variant and stop its old host. Preserve
    its data directory and leave production, other variants and sandboxes alone.
-2. Run `npm run dist:mac:dev` for Codync Dev (`dist:mac:main` for production).
 3. Remove the previous installed app bundle, then copy the complete new bundle
    into `/Applications`; do not merge files into the previous bundle.
 4. Explicitly run the **new installed bundled host's** installer, even if its
@@ -48,7 +50,9 @@ not finish the task.
    before the host was ready. Do not report installation complete before both
    checks pass.
 
-For a requested **build and install on the Mac mini**, run `tools/install-dev-mac-mini.sh`:
+When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build.
+
+For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).
 
 This sequence records the Dev installation failure on 2026-10-23: the old host

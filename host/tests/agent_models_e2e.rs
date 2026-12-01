@@ -1,8 +1,9 @@
 //! `agentModels` routes each request through the selected `loginProfile`'s environment instead of
 //! sharing or collapsing onto the machine's default login.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

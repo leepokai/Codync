@@ -778,7 +778,9 @@ export class BotStore extends BotSync {
     if (!this.client || !this.hello) return
     try {
       this.showBackends((await this.client.call<{ backends: Hello['backends'] }>('refreshBackends', {}, 60_000)).backends)
-    } catch {}
+    } catch (error) {
+      console.warn('refreshBackends failed', error)
+    }
   }
 
   /** A new login profile for agent `backend`. An `account` one is signed out (a `login` setup with it signs it in); an `apiKey` one has no key yet. */
@@ -842,7 +844,9 @@ export class BotStore extends BotSync {
     try {
       this.usage = await this.client.call<Usage>('usage', { refresh: true })
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('usage refresh failed', error)
+    }
   }
 
   async loadOlder(botId: string) {
@@ -854,7 +858,9 @@ export class BotStore extends BotSync {
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
-    } catch {}
+    } catch (error) {
+      console.warn('history failed', error)
+    }
   }
 
   /** Asks the host to look a shown thread's pull request up again: it comes in the bot's `work[].pr` and in the

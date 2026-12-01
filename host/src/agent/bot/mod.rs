@@ -197,7 +197,6 @@ pub(crate) enum ServerWatch {
     Seen,
 }
 
-#[allow(clippy::struct_excessive_bools, reason = "independent facts about the agent process")]
 pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,

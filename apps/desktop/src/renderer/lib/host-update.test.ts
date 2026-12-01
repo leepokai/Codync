@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
+import { HOST_UPDATE_WAIT, appUpdateDetail, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
 import { testLanguage } from './test-language.ts'
 
 test('an update asked from here runs for a while, then is offered again', () => {
@@ -27,6 +27,20 @@ test('the Codync row offers a newer release, says it is current, or makes no cla
   assert.deepEqual(line('2.29.0', { kind: 'unavailable' }).detail,
     ['Version 2.29.0 is available.', 'Open Codync on that Mac and choose Check for Updates.'])
   assert.deepEqual(line('2.29.0', { kind: 'updating' }).accessory, { kind: 'updating' })
+})
+
+test('an update offered to a computer that keeps its bots working says so', (t) => {
+  testLanguage(t, 'en-US')
+  const line = (keepsWork: boolean) => hostVersionLine('2.56.0', '2.57.0', null, { kind: 'available', last: null }, 'Mac', 'macos', false, keepsWork)
+  assert.deepEqual(line(true).detail, ['Version 2.57.0 is available.', "Bots and threads won't be interrupted."])
+  assert.deepEqual(line(false).detail, ['Version 2.57.0 is available.'])
+})
+
+test("the app's Version row says bots keep working only while an update waits on a computer that keeps them", (t) => {
+  testLanguage(t, 'en-US')
+  assert.equal(appUpdateDetail('2.57.0', true, 'Last checked today'), "Bots and threads won't be interrupted.")
+  assert.equal(appUpdateDetail('2.57.0', false, 'Last checked today'), 'Last checked today')
+  assert.equal(appUpdateDetail(null, true, 'Last checked today'), 'Last checked today')
 })
 
 test('a Codync Cloud computer says the cloud updates it, not how to update it by hand', (t) => {

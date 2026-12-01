@@ -1,8 +1,9 @@
 //! Cancellation through the actual chat MCP stdio process and HTTP bridge, not a direct chatCall.
 //! Synthetic history only. Run with --nocapture to retain the request IDs and protocol replies.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

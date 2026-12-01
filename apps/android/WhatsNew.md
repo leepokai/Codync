@@ -18,6 +18,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 - 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
 - 分頁上的通知點變小了。
+- 備援 agent 會顯示在模型按鈕上，可從那裡換 agent 或帳號。
 ### en-US
 - Bot threads show no status by default; Show bot threads' status brings it back.
 - Threads: plan usage ring, Try again, … menu with Rename.
@@ -28,6 +29,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Artifacts no longer crash Android 12 and earlier.
 - Mac/Linux updates say bots keep working.
 - Smaller tab dots.
+- Model button shows a fallback agent; switch from there.
 
 ## 2.56.0
 ### zh-Hant

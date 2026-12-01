@@ -16,6 +16,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 - Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
+- bot 因用量上限改用備援 agent（例如 Claude Code 用完、改由 Google Antigravity 接手）時，輸入框旁的模型按鈕會顯示正在用的 agent 和模型；在 thread 和 bot 的聊天裡都能直接換到其他 agent 或登入設定檔（例如另一個 Claude Code 帳號），換了就回到那個帳號繼續。
 
 ### en-US
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
@@ -26,6 +27,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
 - In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
 - The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
+- When a bot carries on with a fallback agent (for example Google Antigravity after Claude Code reached its usage limit), the model button by the message box shows the agent and model in use, and in a thread or the bot's chat you can switch right there to another agent or login profile, such as your other Claude Code account, which it then goes back to.
 
 ## 2.56.0
 ### zh-Hant

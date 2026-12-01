@@ -36,7 +36,7 @@ codync-host status
 | `codync-host pair` | Shows a pairing QR code |
 | `codync-host tui` | Opens the terminal UI |
 | `codync-host send --bot <name> "…"` | Messages a bot from a script ([more](/docs/conversations#from-a-script)) |
-| `codync-host stop` | Stops the service and keeps its setup and data |
+| `codync-host stop` | Stops the service and keeps its setup and data. A bot that's working keeps working until the host is back, or stops about 10 minutes later; to stop it at once, tap Stop in the app first, or use `codync-host uninstall` |
 | `codync-host uninstall` | Removes the service and keeps your data in `~/.codync` |
 | `journalctl --user -u codync-host -f` | Follows the host's log |
 

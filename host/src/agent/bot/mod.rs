@@ -16,6 +16,7 @@
 //! group (an actor of its own, writing to the group's transcript; see `group::thread`). A
 //! routine run talks in its chat from a session of its own (see `session`).
 
+mod adopt;
 mod background_tasks;
 mod background_work;
 mod cmd;
@@ -50,6 +51,7 @@ use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
 
+use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
 use crate::chat::group::GroupTurn;
 use crate::chat::memory;
@@ -106,6 +108,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
     let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
+    let kept = hub.adoptions.take(&hub.store, &cfg.id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
     let dreamer =
         if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
@@ -186,8 +189,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         fast_support,
         idle_checked: Instant::now(),
         relay: fallback::Relay::default(),
+        prompt_id: None,
     };
-    let task = tokio::spawn(actor.run(rx, interrupted, startup.0, startup.1));
+    let task = tokio::spawn(actor.run(rx, interrupted, kept, startup.0, startup.1));
     BotHandle { tx, task }
 }
 
@@ -222,6 +226,9 @@ pub(crate) enum ServerWatch {
 pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
+    /// Its `initialize` answer, and the command it runs as: what a later host needs to take it over (`adopt`).
+    init: Value,
+    command: String,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
@@ -289,8 +296,8 @@ enum Reacted {
     Refused,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum SegKind {
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SegKind {
     Text,
     Thought,
 }
@@ -437,6 +444,8 @@ struct Actor {
     idle_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
+    /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
+    prompt_id: Option<i64>,
 }
 
 struct RoutineCompletion {
@@ -495,12 +504,14 @@ impl Actor {
         self.next_in_queue(done_tx).await;
     }
 
-    /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first.
-    /// `was_paused` and `paused_runs` were read together by whoever spawned this actor, before this task ran.
+    /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
+    /// that turn running in the agent's shim, to take over instead. `was_paused` and `paused_runs` were read
+    /// together by whoever spawned this actor, before this task ran.
     async fn run(
         mut self,
         mut rx: mpsc::UnboundedReceiver<Cmd>,
         interrupted: Option<Lane>,
+        kept: Option<Kept>,
         was_paused: bool,
         paused_runs: Vec<String>,
     ) {
@@ -543,12 +554,22 @@ impl Actor {
                     tracing::error!(error = format!("{error:#}"), "couldn't cancel a paused bot's routine runs");
                 }
             }
+            // The turn the previous host left in the agent's shim is not taken over either: a paused bot starts
+            // nothing, so what it kept is let go as a turn nobody resumed.
+            if let Some(kept) = &kept {
+                self.drop_kept(kept, Unkept::NotResumed).await;
+            }
         } else if let Some(run) = self.hub.routines.recovery(&self.cfg.id) {
+            if let Some(kept) = &kept {
+                self.drop_kept(kept, Unkept::Routine).await;
+            }
             self.active_routine = Some(run.id.clone());
             self.routine_deadline = Some(Instant::now() + self.hub.routines.timeout(&run.id));
             self.resume_interrupted(Lane::main(&self.cfg.id), &done_tx).await;
         } else if let Some(lane) = interrupted {
-            self.resume_interrupted(lane, &done_tx).await;
+            self.take_over(lane, kept, &done_tx).await;
+        } else if let Some(kept) = &kept {
+            self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
             tokio::select! {
@@ -561,6 +582,10 @@ impl Actor {
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
+                    // The agent's shim holds only what this host hasn't handled yet.
+                    if let Some(conn) = &self.conn {
+                        conn.acp.ack(&conn.rx).await;
+                    }
                     self.expire_abandoned().await;
                     if self.routine_completion.is_some() && self.retry_routine_completion() {
                         self.set_inflight(false);
@@ -584,6 +609,8 @@ impl Actor {
                 },
             }
         }
+        // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
+        self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_request(Err(anyhow!("recipient shut down")), true);

@@ -18,9 +18,8 @@ state_file = root / 'resource-sessions.json'
 def read_state():
     """What earlier processes recorded, tolerating a file a kill left mid-write.
 
-    Two starts here follow one another closely (the host restarts an agent that can't close its session), and the
-    previous process may be killed between the truncate and the write of `save` below. An empty or partial file is
-    then not a failure of this start: the state is only a record of conversations the test reads back.
+    Saves are replaced in one step below, so this should not see half a file; a record left by an older version of
+    this fixture, or a kill between the temporary file's write and the replace, still must not fail a start.
     """
     try:
         return json.loads(state_file.read_text() or '{}')
@@ -28,15 +27,17 @@ def read_state():
         return {}
 
 
-def save():
-    """Replaces the state file in one step, so a kill never leaves it half-written."""
-    partial = state_file.with_suffix('.json.tmp')
-    partial.write_text(json.dumps(sessions))
-    os.replace(partial, state_file)
-
-
 sessions = read_state()
 workers = {}
+
+
+def save_sessions():
+    # Several of these agents share the workspace: a plain write_text would let one starting up read a half-written
+    # (empty) file.
+    tmp = state_file.with_name(f'{state_file.name}.{os.getpid()}')
+    tmp.write_text(json.dumps(sessions))
+    os.replace(tmp, state_file)
+
 
 
 def log(event, **fields):
@@ -71,7 +72,7 @@ for line in sys.stdin:
     elif method in ('session/new', 'session/load', 'session/resume'):
         sid = params.get('sessionId') or str(uuid.uuid4())
         sessions.setdefault(sid, [])
-        save()
+        save_sessions()
         allocate(sid)
         log(method, session=sid)
         answer(req, dict(sessionId=sid) if method == 'session/new' else {})
@@ -88,7 +89,7 @@ for line in sys.stdin:
         sid = params['sessionId']
         text = params['prompt'][0]['text']
         sessions[sid].append(text)
-        save()
+        save_sessions()
         log('prompt', session=sid, count=len(sessions[sid]), text=text)
         while 'HOLD' in text and not (root / 'release').exists():
             time.sleep(0.05)

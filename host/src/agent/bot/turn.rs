@@ -93,19 +93,9 @@ impl Actor {
         Ok(prompt)
     }
 
-    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
-    pub(super) async fn start_turn(
-        &mut self,
-        lane: Lane,
-        entry_ids: &[String],
-        text: &str,
-        hidden: bool,
-        done_tx: &mpsc::UnboundedSender<Done>,
-        pause_epoch: u64,
-    ) -> Result<()> {
-        // `pause_epoch` is the generation this work was admitted under. A read here would compare the epoch with
-        // itself: a pause and a resume during setup would both be invisible. The caller passes a fresh read only
-        // when it is deciding now (a resume, a compaction, a task report).
+    /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
+    /// routine run, by its time limit from now.
+    pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
             // Another computer's request holds the thread's turn to its ceiling, as it holds a turn in the chat.
@@ -117,6 +107,23 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
+    ///
+    /// `pause_epoch` is the generation this work was admitted under. A read here would compare the epoch with
+    /// itself: a pause and a resume during setup would both be invisible. The caller passes a fresh read only
+    /// when it is deciding now (a resume, a compaction, a task report).
+    pub(super) async fn start_turn(
+        &mut self,
+        lane: Lane,
+        entry_ids: &[String],
+        text: &str,
+        hidden: bool,
+        done_tx: &mpsc::UnboundedSender<Done>,
+        pause_epoch: u64,
+    ) -> Result<()> {
+        self.begin_task_source();
         // A routine run keeps the turn its notice took when it began (`Routines::begin`).
         let run_turn = self
             .active_routine
@@ -322,6 +329,7 @@ impl Actor {
         };
         let answer = answer?;
         drop(admission);
+        self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -418,6 +426,7 @@ impl Actor {
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.announce = None;
         self.first_prompt = None;

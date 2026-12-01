@@ -151,6 +151,8 @@ pub struct Hub {
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
+    /// Turns the last host left running in their agents' shims, until each bot takes its own.
+    pub adoptions: crate::agent::shim::Adoptions,
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
@@ -236,6 +238,7 @@ impl Hub {
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
+            adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
             terms,
@@ -324,6 +327,11 @@ impl Hub {
         }
         self.dev_servers.shutdown().await;
         self.keep_awake.locked().set(false);
+    }
+
+    /// Whether `shutdown` began.
+    pub fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
     }
 
     /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.

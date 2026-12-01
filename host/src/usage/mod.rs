@@ -66,12 +66,17 @@ fn for_model(backend: &str, windows: &[Window], model: &str) -> Vec<Window> {
 
 /// Whether Antigravity's limit `id` holds back `model` (lowercase): its Gemini limits (`five_hour`, `seven_day`) a
 /// Gemini model, the one Claude and GPT models share (`claude_five_hour`, `claude_seven_day`) those, and a quota of its
-/// own (`argon`, a model's slug) the model it names. Its default model (empty) is none of them.
+/// own (`argon`, a model's label as its reader slugs it, `gemini_4__argon_`) the model it names, matched on letters and
+/// digits alone since the model's id spells it otherwise (`gemini-4-argon`). Its default model (empty) is none of them.
 fn antigravity_holds(id: &str, model: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
     match id {
         "five_hour" | "seven_day" => model.contains("gemini"),
         "claude_five_hour" | "claude_seven_day" => model.contains("claude") || model.contains("gpt"),
-        _ => !model.is_empty() && model.contains(id),
+        _ => {
+            let (id, model) = (bare(id), bare(model));
+            !id.is_empty() && model.contains(&id)
+        }
     }
 }
 
@@ -620,12 +625,18 @@ mod tests {
 
     #[test]
     fn antigravity_counts_only_the_limits_of_the_models_own_family() {
-        let windows = ["five_hour", "seven_day", "claude_five_hour", "claude_seven_day", "argon", "gemini-3-pro"]
+        // `gemini_4__argon_`: the reader's slug of the label "Gemini 4 (Argon)".
+        let windows = ["five_hour", "seven_day", "claude_five_hour", "claude_seven_day", "argon", "gemini_4__argon_"]
             .map(|id| Window::new(id, id, 10.0, None));
         let ids = |model| for_model("antigravity", &windows, model).into_iter().map(|w| w.id).collect::<Vec<_>>();
         assert_eq!(ids("Claude-Sonnet-4.5"), ["claude_five_hour", "claude_seven_day"]);
         assert_eq!(ids("gpt-oss-120b"), ["claude_five_hour", "claude_seven_day"], "GPT shares Claude's limits");
-        assert_eq!(ids("gemini-3-pro"), ["five_hour", "seven_day", "gemini-3-pro"]);
+        assert_eq!(ids("gemini-3-pro"), ["five_hour", "seven_day"]);
+        assert_eq!(
+            ids("gemini-4-argon"),
+            ["five_hour", "seven_day", "argon", "gemini_4__argon_"],
+            "its quotas, however spelled"
+        );
         assert!(ids("").is_empty(), "its default model: not known to be any of them");
     }
 }

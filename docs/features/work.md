@@ -530,7 +530,9 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   ([usage limits](usage-limits.md)). A note (today's tokens, a balance) is no window.
 - **A model's own weekly window** (Claude's `seven_day_opus`, `seven_day_sonnet`, `seven_day_fable`) counts only for a
   bot whose model names that family: a full Opus week doesn't slow a bot on Sonnet, and a bot on the default model
-  can't tell which one it runs on.
+  can't tell which one it runs on. Antigravity's limits split by family the same way (`antigravity_holds`): Gemini's
+  (`five_hour`, `seven_day`) count for a Gemini model, the one Claude and GPT models share (`claude_*`) for those, a
+  quota of its own (`argon`, a model's) for the model it names, and none for its default model.
 - **Not knowing is not near.** No reading, a reading older than 30 minutes while the checks fail (`STALE_AFTER_MS`: as
   when the network or the API is unreachable; a failed check keeps the last numbers), and a window whose reset time
   has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
@@ -1054,7 +1056,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
 - **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
   picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
   (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
-  for that model; notes and windows that reset since left out) on the login it runs on (its login profile, on a
+  for that model, Antigravity's limits only for their family; notes and windows that reset since left out) on the login it runs on (its login profile, on a
   fallback that fallback's login), the **weekly** one (Claude's `seven_day`, Codex's week-long window, `weekly`), unless
   another window is past the usage guard's 75% (`HEADROOM_PERCENT`) and fuller than the week, which is then what will
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its

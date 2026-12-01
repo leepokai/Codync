@@ -47,13 +47,32 @@ pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
     plan.is_some_and(|(windows, checked)| over_headroom(&windows, checked, crate::store::now_ms()))
 }
 
-/// The windows that hold back `model`: a model's own weekly window (Claude's `seven_day_opus`, `seven_day_sonnet`,
-/// `seven_day_fable`) only for that model, so a full Opus week doesn't slow a bot on Sonnet. A bot on its agent's
-/// default model can't tell which one it runs on: not knowing is not near.
-fn for_model(windows: &[Window], model: &str) -> Vec<Window> {
+/// The windows of `backend`'s plan that hold back `model`: a model's own weekly window (Claude's `seven_day_opus`,
+/// `seven_day_sonnet`, `seven_day_fable`) only for that model, so a full Opus week doesn't slow a bot on Sonnet; on
+/// Antigravity only the limits of the model's own family ([`antigravity_holds`]). A bot on its agent's default model
+/// can't tell which one it runs on: not knowing is not near.
+fn for_model(backend: &str, windows: &[Window], model: &str) -> Vec<Window> {
     let model = model.to_ascii_lowercase();
-    let applies = |w: &&Window| w.id.strip_prefix("seven_day_").is_none_or(|family| model.contains(family));
+    let antigravity = codync_agent::backends::agent_id(backend) == "antigravity";
+    let applies = |w: &&Window| {
+        if antigravity {
+            antigravity_holds(&w.id, &model)
+        } else {
+            w.id.strip_prefix("seven_day_").is_none_or(|family| model.contains(family))
+        }
+    };
     windows.iter().filter(applies).cloned().collect()
+}
+
+/// Whether Antigravity's limit `id` holds back `model` (lowercase): its Gemini limits (`five_hour`, `seven_day`) a
+/// Gemini model, the one Claude and GPT models share (`claude_five_hour`, `claude_seven_day`) those, and a quota of its
+/// own (`argon`, a model's slug) the model it names. Its default model (empty) is none of them.
+fn antigravity_holds(id: &str, model: &str) -> bool {
+    match id {
+        "five_hour" | "seven_day" => model.contains("gemini"),
+        "claude_five_hour" | "claude_seven_day" => model.contains("claude") || model.contains("gpt"),
+        _ => !model.is_empty() && model.contains(id),
+    }
 }
 
 /// Whether `w` is a limit still running at `now`: not a note (today's tokens, a dollar balance), nor a window that has
@@ -177,7 +196,7 @@ impl Usage {
 
     /// The windows of `backend`'s login `profile` that hold back `model` ([`for_model`]), with when they were read.
     fn plan_for(&self, backend: &str, profile: Option<&str>, model: &str) -> Option<(Vec<Window>, Checked)> {
-        self.plan(backend, profile).map(|(windows, checked)| (for_model(windows, model), checked))
+        self.plan(backend, profile).map(|(windows, checked)| (for_model(backend, windows, model), checked))
     }
 
     /// [`Self::windows`], with when they were read.
@@ -593,9 +612,20 @@ mod tests {
     fn a_models_own_weekly_window_holds_back_only_that_model() {
         let windows =
             [Window::new("seven_day", "Weekly", 20.0, None), Window::new("seven_day_opus", "Opus", 95.0, None)];
-        let ids = |model| for_model(&windows, model).into_iter().map(|w| w.id).collect::<Vec<_>>();
+        let ids = |model| for_model("claude", &windows, model).into_iter().map(|w| w.id).collect::<Vec<_>>();
         assert_eq!(ids("claude-opus-5-5"), ["seven_day", "seven_day_opus"]);
         assert_eq!(ids("sonnet"), ["seven_day"]);
         assert_eq!(ids(""), ["seven_day"], "the default model: not known to be Opus");
+    }
+
+    #[test]
+    fn antigravity_counts_only_the_limits_of_the_models_own_family() {
+        let windows = ["five_hour", "seven_day", "claude_five_hour", "claude_seven_day", "argon", "gemini-3-pro"]
+            .map(|id| Window::new(id, id, 10.0, None));
+        let ids = |model| for_model("antigravity", &windows, model).into_iter().map(|w| w.id).collect::<Vec<_>>();
+        assert_eq!(ids("Claude-Sonnet-4.5"), ["claude_five_hour", "claude_seven_day"]);
+        assert_eq!(ids("gpt-oss-120b"), ["claude_five_hour", "claude_seven_day"], "GPT shares Claude's limits");
+        assert_eq!(ids("gemini-3-pro"), ["five_hour", "seven_day", "gemini-3-pro"]);
+        assert!(ids("").is_empty(), "its default model: not known to be any of them");
     }
 }

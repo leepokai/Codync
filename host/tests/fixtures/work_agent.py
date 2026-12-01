@@ -88,7 +88,7 @@ if "background-worker" in sys.argv:
 CLAUDE = "claude" in sys.argv
 STANDARD = "standard" in sys.argv
 RESUME_ONLY = "resume-only" in sys.argv
-STRICT_RESUME = "strict-resume" in sys.argv
+STRICT_REOPEN = "strict-reopen" in sys.argv
 CAN_CLOSE = "with-close" in sys.argv
 DEFER_SYSTEM = "defer-system" in sys.argv
 TRACK_SKILLS = "track-skills" in sys.argv
@@ -642,9 +642,9 @@ for line in sys.stdin:
                 if not reopened or pathlib.Path(f"apply-system-{session}").exists():
                     opening.write_text(system, encoding="utf-8")
                 event["activeSystem"] = opening.read_text(encoding="utf-8")
-            if STRICT_RESUME and method == "session/resume":
+            if STRICT_REOPEN and reopened:
                 if session in resumed:
-                    log(SESSION_LOG, event)
+                    log(SESSION_LOG, {**event, "rejected": True})
                     send({"id": message["id"], "error": {"code": -32603, "message": "Session already held"}})
                     continue
                 resumed.add(session)
@@ -659,7 +659,7 @@ for line in sys.stdin:
             if held_gate is not None:
                 gate_kind, gate_path = held_gate
                 event["gate"] = gate_kind
-                if gate_kind == "initial" and CAN_CLOSE and method == "session/resume":
+                if gate_kind == "initial" and CAN_CLOSE:
                     child = subprocess.Popen(
                         [sys.executable, __file__, "background-worker"],
                         start_new_session=os.name == "posix",

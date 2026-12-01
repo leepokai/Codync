@@ -11,6 +11,7 @@ mod skill_delivery;
 #[path = "work_e2e/startup_skills.rs"]
 mod startup_skills;
 
+use codync_agent::acp::Reopen;
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -3148,38 +3149,52 @@ async fn a_first_message_task_retries_its_opening_after_a_cancelled_prompt() {
 
 #[tokio::test]
 async fn a_standard_task_retries_its_session_after_a_resume_bookkeeping_error() {
-    retry_task_after_resume_bookkeeping_error(ResumeClose::Unsupported).await;
+    retry_task_after_reopen_bookkeeping_error(Reopen::Resume, ReopenClose::Unsupported).await;
 }
 
 #[tokio::test]
 async fn a_standard_task_closes_the_failed_resume_and_keeps_background_work() {
-    retry_task_after_resume_bookkeeping_error(ResumeClose::Supported).await;
+    retry_task_after_reopen_bookkeeping_error(Reopen::Resume, ReopenClose::Supported).await;
 }
 
 #[tokio::test]
 async fn a_standard_task_restarts_its_agent_when_close_is_rejected() {
-    retry_task_after_resume_bookkeeping_error(ResumeClose::Refused).await;
+    retry_task_after_reopen_bookkeeping_error(Reopen::Resume, ReopenClose::Refused).await;
+}
+
+#[tokio::test]
+async fn a_standard_task_closes_the_failed_load_and_keeps_background_work() {
+    retry_task_after_reopen_bookkeeping_error(Reopen::Load, ReopenClose::Supported).await;
+}
+
+#[tokio::test]
+async fn a_standard_task_restarts_its_agent_after_a_load_bookkeeping_error_without_close() {
+    retry_task_after_reopen_bookkeeping_error(Reopen::Load, ReopenClose::Unsupported).await;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ResumeClose {
+enum ReopenClose {
     Unsupported,
     Supported,
     Refused,
 }
 
-async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
+async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: ReopenClose) {
     let host = Host::start().await;
-    let options = if close == ResumeClose::Unsupported {
-        "standard resume-only strict-resume"
-    } else {
-        "standard resume-only strict-resume with-close"
-    };
-    let bot = host.fixture_bot("Mika", "work_agent.py", options).await;
+    let method = reopen.method();
+    let mut options = String::from("standard strict-reopen");
+    if reopen == Reopen::Resume {
+        options.push_str(" resume-only");
+    }
+    if close != ReopenClose::Unsupported {
+        options.push_str(" with-close");
+    }
+    let bot = host.fixture_bot("Mika", "work_agent.py", &options).await;
     let sessions = || host.log(&bot, "standard_sessions.jsonl");
-    host.reply(&bot, "ADD Retry resume|COMPACT_NOW").await;
-    let done = task(&host, &bot, "Retry resume", "done").await;
-    let task_opened = &task_prompts(&host, &bot, "Retry resume")[0];
+    let title = "Retry the task";
+    host.reply(&bot, "ADD Retry the task|COMPACT_NOW").await;
+    let done = task(&host, &bot, title, "done").await;
+    let task_opened = &task_prompts(&host, &bot, title)[0];
     let session = task_opened["session"].as_str().unwrap();
     let opening = sessions().into_iter().find(|e| e["method"] == "session/new" && e["session"] == session).unwrap();
     wait("the original task agent to exit", async || {
@@ -3195,18 +3210,18 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
 
     let gate = flag(&host, &bot, &format!("hold-load-{session}"));
     assert_eq!(tell(&host, &bot, &done, "reopen with B").await["reopened"], true);
-    let resumes = || -> Vec<Value> {
-        sessions().into_iter().filter(|e| e["method"] == "session/resume" && e["session"] == session).collect()
+    let reopens = || -> Vec<Value> {
+        sessions().into_iter().filter(|e| e["method"] == method && e["session"] == session).collect()
     };
-    let accepted = wait("the held resume", async || resumes().into_iter().next()).await;
+    let accepted = wait("the held session reopen", async || reopens().into_iter().next()).await;
     assert_eq!(accepted["gate"], "initial");
     assert!(accepted["system"].as_str().unwrap().contains("- B: Release steps."));
     let workspace = host.workspace(&bot);
-    let background = if close == ResumeClose::Unsupported {
+    let background = if close == ReopenClose::Unsupported {
         None
     } else {
         Some(
-            wait("the detached worker to start under the resuming agent", async || {
+            wait("the detached worker to start under the reopening agent", async || {
                 let parent = format!(" {}", accepted["pid"]);
                 std::fs::read_to_string(workspace.join("background-ready")).ok().filter(|s| s.ends_with(&parent))
             })
@@ -3216,22 +3231,22 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
     let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     let snapshot_key = format!("context.{bot}.{session}");
-    db.execute_batch("CREATE TABLE fixture_resume_failure(k TEXT PRIMARY KEY, armed INTEGER NOT NULL);").unwrap();
-    db.execute("INSERT INTO fixture_resume_failure VALUES(?1, 1)", [&snapshot_key]).unwrap();
+    db.execute_batch("CREATE TABLE fixture_reopen_failure(k TEXT PRIMARY KEY, armed INTEGER NOT NULL);").unwrap();
+    db.execute("INSERT INTO fixture_reopen_failure VALUES(?1, 1)", [&snapshot_key]).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER reject_resume_snapshot BEFORE INSERT ON kv
-         WHEN CASE WHEN EXISTS(SELECT 1 FROM fixture_resume_failure WHERE k = NEW.k AND armed = 1)
+        "CREATE TRIGGER reject_reopen_snapshot BEFORE INSERT ON kv
+         WHEN CASE WHEN EXISTS(SELECT 1 FROM fixture_reopen_failure WHERE k = NEW.k AND armed = 1)
               THEN json_type(NEW.v, '$.pendingTaskSkills') IS NOT NULL ELSE 0 END
          BEGIN
              SELECT RAISE(FAIL, 'fixture refused the snapshot write');
          END;",
     )
     .unwrap();
-    if close == ResumeClose::Refused {
+    if close == ReopenClose::Refused {
         flag(&host, &bot, &format!("fail-close-{session}"));
     }
     let retry_gate = flag(&host, &bot, &format!("hold-retry-load-{session}"));
-    let retry_text = "retry the same session HOLD:resume_retry";
+    let retry_text = "retry the same session HOLD:reopen_retry";
     assert_eq!(tell(&host, &bot, &done, retry_text).await["queued"], true);
     std::fs::remove_file(gate).unwrap();
     let refusal_count = async || {
@@ -3243,25 +3258,26 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
             })
             .count()
     };
-    wait("the first resume bookkeeping error", async || (refusal_count().await == 1).then_some(())).await;
-    let held_resumes = wait("the held retry resume", async || {
-        let seen = resumes();
+    wait("the first reopen bookkeeping error", async || (refusal_count().await == 1).then_some(())).await;
+    let held_reopens = wait("the retry session reopen", async || {
+        let seen = reopens();
         (seen.len() == 2).then_some(seen)
     })
     .await;
-    assert_eq!(held_resumes[0]["gate"], "initial");
-    assert_eq!(held_resumes[1]["gate"], "retry");
+    assert_ne!(
+        held_reopens[1]["rejected"], true,
+        "{method} retried session {session} still held by PID {}",
+        held_reopens[0]["pid"]
+    );
+    assert_eq!(held_reopens[0]["gate"], "initial");
+    assert_eq!(held_reopens[1]["gate"], "retry");
     let stored_before_retry: Value = serde_json::from_str(
         &db.query_row("SELECT v FROM kv WHERE k = ?1", [&snapshot_key], |r| r.get::<_, String>(0)).unwrap(),
     )
     .unwrap();
     assert!(stored_before_retry["pendingTaskSkills"].is_null(), "first snapshot write was not rolled back");
     assert!(thread_prompts(&host, &bot).is_empty(), "queued retry prompted before the retry gate opened");
-    eprintln!(
-        "{close:?}: observed 1 refusal for {session} with pendingTaskSkills absent; gates=({}, {}); disarming before retry PID {}",
-        held_resumes[0]["gate"], held_resumes[1]["gate"], held_resumes[1]["pid"]
-    );
-    assert_eq!(db.execute("UPDATE fixture_resume_failure SET armed = 0 WHERE k = ?1", [&snapshot_key]).unwrap(), 1);
+    assert_eq!(db.execute("UPDATE fixture_reopen_failure SET armed = 0 WHERE k = ?1", [&snapshot_key]).unwrap(), 1);
     std::fs::remove_file(retry_gate).unwrap();
     let resumed_prompt = wait("the prompt from the queued retry", async || {
         thread_prompts(&host, &bot).into_iter().find(|p| p["text"].as_str().unwrap().contains(retry_text))
@@ -3271,7 +3287,7 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
     let [first, retry]: [usize; 2] = events
         .iter()
         .enumerate()
-        .filter(|(_, e)| e["method"] == "session/resume" && e["session"] == session)
+        .filter(|(_, e)| e["method"] == method && e["session"] == session)
         .map(|(index, _)| index)
         .collect::<Vec<_>>()
         .try_into()
@@ -3283,7 +3299,7 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
     if background.is_some() {
         release(&host, &bot, "background");
     }
-    let worker_finished = if close == ResumeClose::Supported && first_pid == retry_pid {
+    let worker_finished = if close == ReopenClose::Supported && first_pid == retry_pid {
         Some(
             wait("the detached worker to finish during the retry", async || {
                 std::fs::read_to_string(workspace.join("background-finished")).ok().filter(|s| s.contains(' '))
@@ -3293,25 +3309,25 @@ async fn retry_task_after_resume_bookkeeping_error(close: ResumeClose) {
     } else {
         None
     };
-    release(&host, &bot, "resume_retry");
-    result(&host, &bot, "Retry resume", &format!("Thread {retry_text}:")).await;
+    release(&host, &bot, "reopen_retry");
+    result(&host, &bot, title, &format!("Thread {retry_text}:")).await;
     assert_eq!(
-        db.query_row("SELECT armed FROM fixture_resume_failure WHERE k = ?1", [&snapshot_key], |r| r.get::<_, i32>(0))
+        db.query_row("SELECT armed FROM fixture_reopen_failure WHERE k = ?1", [&snapshot_key], |r| r.get::<_, i32>(0))
             .unwrap(),
         0
     );
     assert_eq!(refusal_count().await, 1);
     eprintln!(
-        "{close:?}: resume of {session} accepted by PID {first_pid}, close {close_event:?}, next resume PID {retry_pid}, retry prompt session {}, detached worker {background:?}",
+        "{close:?}: {method} of {session} accepted by PID {first_pid}, close {close_event:?}, next open PID {retry_pid}, retry prompt session {}, detached worker {background:?}",
         resumed_prompt["session"]
     );
-    assert_eq!(first_pid == retry_pid, close == ResumeClose::Supported);
+    assert_eq!(first_pid == retry_pid, close == ReopenClose::Supported);
     assert_eq!(
         close_event.map(|e| e["rejected"].as_bool().unwrap()),
         match close {
-            ResumeClose::Unsupported => None,
-            ResumeClose::Supported => Some(false),
-            ResumeClose::Refused => Some(true),
+            ReopenClose::Unsupported => None,
+            ReopenClose::Supported => Some(false),
+            ReopenClose::Refused => Some(true),
         }
     );
     if let Some(event) = close_event {

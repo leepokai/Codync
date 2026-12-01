@@ -216,7 +216,7 @@ pub(crate) struct Conn {
     /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
     started: Instant,
-    /// An opening request is in flight, or an accepted resume is still being prepared or closed.
+    /// An opening or preparation is still in progress, or a failed reopen has not been closed.
     opening: bool,
     /// Each live session's Fast mode option, as the agent last listed it.
     fast_options: HashMap<String, Value>,

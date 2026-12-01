@@ -299,7 +299,7 @@ impl Actor {
             let about_agent = drop_replay(conn);
             match res {
                 Ok(res) => {
-                    conn.opening = reopen == acp::Reopen::Resume;
+                    conn.opening = true;
                     let as_bot = context::as_bot(&self.cfg, &self.task_source);
                     let prepared = async {
                         if !as_bot && let Some(s) = &snapshot {
@@ -321,20 +321,18 @@ impl Actor {
                     let res = match prepared {
                         Ok(res) => res,
                         Err(error) => {
-                            // Resume refuses a session this process already holds.
-                            if reopen == acp::Reopen::Resume {
-                                let closed =
-                                    tokio::time::timeout(FAILED_RESUME_CLOSE_TIMEOUT, self.close_session(&sid)).await;
-                                match closed {
-                                    Ok(true) => {
-                                        if let Some(conn) = self.conn.as_mut() {
-                                            conn.opening = false;
-                                        }
+                            let closed =
+                                tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await;
+                            match closed {
+                                Ok(true) => {
+                                    if let Some(conn) = self.conn.as_mut() {
+                                        conn.opening = false;
                                     }
-                                    Ok(false) => {}
-                                    Err(elapsed) => tracing::warn!(
-                                        bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed resume"
-                                    ),
+                                }
+                                Ok(false) => {}
+                                Err(elapsed) => {
+                                    tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
+                                    self.retire(Retired::SessionCloseTimeout).await;
                                 }
                             }
                             return Err(error);
@@ -485,8 +483,8 @@ async fn watch_servers(conn: &mut Conn) {
 /// How long opening a session (`session/new`, `session/load`, `session/resume`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
-/// How long cleanup of a failed resume may hold the actor.
-const FAILED_RESUME_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long cleanup of a failed reopen may hold the actor.
+const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
 /// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for

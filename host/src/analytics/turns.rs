@@ -155,6 +155,8 @@ pub enum Retired {
     RoutineFinished,
     /// A routine run ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
+    /// The agent did not answer a close request after a failed session reopen.
+    SessionCloseTimeout,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,

@@ -44,16 +44,19 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
+import com.codync.android.core.NotificationDot
 import com.codync.android.core.NO_BOT_GROUP
 import com.codync.android.core.OWN_FOLDER_GROUP
 import com.codync.android.core.ThreadGroup
 import com.codync.android.core.ThreadGroupKind
 import com.codync.android.core.ThreadGrouping
+import com.codync.android.core.ThreadMark
+import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.ThreadRow
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
-import com.codync.android.core.foldedMark
-import com.codync.android.core.threadMark
+import com.codync.android.core.folded
+import com.codync.android.core.mark
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
 import com.codync.android.design.*
@@ -162,8 +165,9 @@ private data object ThreadsPage
         group(ThreadGrouping.Folder, LayoutOption.Folder), group(ThreadGrouping.Bot, LayoutOption.Bot), group(ThreadGrouping.Computer, LayoutOption.Computer),
         layoutOption("Sort by status", byStatus, divider = true) { track(LayoutOption.Status, it); byStatus = it; ThreadsLayout.setByStatus(context, it) },
         layoutOption("Sort by last active", byActivity) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
-    )
-    val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity)
+    ) + botStatusOption(shown, accounts)
+    val botStatus = { of: WorkingBot -> showsBotThreadStatus(of.state.hello) }
+    val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity, botStatus)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
@@ -182,7 +186,7 @@ private data object ThreadsPage
     }) {
         // An empty search keeps the list, as on the iPhone.
         if (searching && query.isNotBlank()) {
-            ThreadSearchResults(threadMatches(roster, { it.bot }, query), top + 56.dp, bottomInset, line)
+            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + 56.dp, bottomInset, line)
             return@GlassStage
         }
         if (roster.none { it.bot.work.isNotEmpty() }) {
@@ -263,14 +267,46 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     }
 }
 
-/** A group's heading, which folds its rows; folded, it still shows the highest dot of its rows, else marks a row that failed or works. A routine's runs read by when they started. */
+/**
+ * *Show bot threads' status* (iOS `ThreadsTab.botStatus`), for the shown online computers that keep it (hosts before it don't): the
+ * computer keeps it, so it reaches every device of the account.
+ */
+private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List<MenuItem> {
+    val keepers = shown.filter { it.actualConnection is LinkState.Ready && botThreadStatus(it.hello) != null }
+    if (keepers.isEmpty()) return emptyList()
+    val on = keepers.all { showsBotThreadStatus(it.hello) }
+    return listOf(MenuItem("Show bot threads' status", selected = on, divider = true, keepsOpen = true,
+        detail = "Working, needs-you and failed marks on threads your bots started") {
+        keepers.forEach { accounts.store(it.computer.id)?.setBotThreadStatus(!on) }
+    })
+}
+
+/** Reports `threads_heading_mark` once per app session: a folded heading shows coral, from the thread [from]. */
+private object HeadingMarkReport {
+    private var reported = false
+
+    fun report(mark: ThreadMark, from: ThreadRow<WorkingBot>) {
+        val coral = mark == ThreadMark.Status(WorkStatus.Failed) || mark == ThreadMark.Dot(NotificationDot.Failed)
+        // Counted only once its computer's hello says whether bot threads' status shows.
+        if (reported || !coral || from.of.state.hello == null) return
+        reported = true
+        Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, showsBotThreadStatus(from.of.state.hello)))
+    }
+}
+
+/** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
 @Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, folded: Boolean, line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit,
     toggle: () -> Unit) {
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val first = group.rows.first().of
     // The box of threads without a bot is no bot: its group says so.
     val plain = group.key == NO_BOT_GROUP
-    Row(Modifier.fillMaxWidth().plainButton(action = toggle).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    // Folded, the highest dot of the threads the user started in it, else the highest status its rows show.
+    val heading = if (folded) group.folded else null
+    LaunchedEffect(heading?.mark) { heading?.let { HeadingMarkReport.report(it.mark, it.from) } }
+    // UI tests find the heading's mark by the heading.
+    Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { testTagsAsResourceId = true }
+        .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (group.kind) {
             ThreadGroupKind.Bot -> if (plain) Symbol("app.dashed", size = 18.dp, tint = Palette.secondary)
@@ -280,8 +316,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
             ThreadGroupKind.Computer -> Symbol("desktopcomputer", size = 14.dp, tint = Palette.secondary)
         }
         Text(if (plain || group.key == OWN_FOLDER_GROUP) tr(group.title) else group.title, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // Folded, the highest dot of the threads the user started in it, else what failed or works.
-        if (folded) group.foldedMark?.let { ThreadMarkView(it) }
+        heading?.let { ThreadMarkView(it.mark) }
         Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
     }
     if (folded) return
@@ -292,7 +327,8 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 }
 
 /**
- * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([threadMark]). Stop and Cut in [ask] first, Rename
+ * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([mark]: none for one a bot started
+ * unless its computer shows bot threads' status). Stop and Cut in [ask] first, Rename
  * asks for the name ([name]); its thread chat opens over the list ([openThread]).
  */
 @Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
@@ -320,12 +356,12 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text))
         })
     // The row is one element, so UI tests find its mark by the row.
-    }.semantics { testTagsAsResourceId = true }.testTag(task.threadMark?.accessibilityId ?: "thread-row").padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    }.semantics { testTagsAsResourceId = true }.testTag(row.mark?.accessibilityId ?: "thread-row").padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // The coding agent it runs on; its place kept without one, so titles line up.
         Box(Modifier.size(16.dp)) { task.agentOf(bot)?.let { AgentIcon(agentRegistry(of.state, it), 16.dp) } }
         Text(label, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         task.pr?.let { PullRowMark(it) }
-        task.threadMark?.let { ThreadMarkView(it) }
+        row.mark?.let { ThreadMarkView(it) }
     }
 }
 

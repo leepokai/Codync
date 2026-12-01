@@ -329,6 +329,9 @@ export const isOpen = (task: WorkTask) => isLive(task) || task.status === 'waiti
 export interface ThreadRowOf<T> {
   of: T
   task: WorkTask
+  /** Whether its status shows (`threadMark`): a thread the user started, or one a bot started while its computer has
+   * *Show bot threads' status* on. */
+  shown: boolean
 }
 
 /** The one Threads group of every thread that works in a folder Codync made for it (`ownFolder`): titled "Own folder",
@@ -355,7 +358,7 @@ export interface ThreadGroup<T> {
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
  * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
-export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}): {
+export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', sort: ThreadSort = {}, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   recent: ThreadRowOf<T>[]
@@ -363,11 +366,15 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // Every computer's box of threads without a bot shares one group.
   const botKey = (of: T) => (of.bot.plain ? NO_BOT_GROUP : `bot:${keyOf(of)}`)
   const time = sort.active ? lastActive : (t: WorkTask) => t.createdAt
+  // A status that doesn't show doesn't sort either: such a row ranks as ended.
+  const rank = (r: ThreadRowOf<T>) => (r.shown ? threadRank(r.task.status) : threadRank('done'))
   const newest = (a: ThreadRowOf<T>, b: ThreadRowOf<T>) =>
-    (sort.status ? threadRank(a.task.status) - threadRank(b.task.status) : 0) || time(b.task) - time(a.task)
-  const rows = roster.flatMap((of) => of.bot.work.map((task) => ({ of, task })))
-  const needsYou = rows.filter((r) => r.task.status === 'needsYou').sort(newest)
-  const rest = rows.filter((r) => r.task.status !== 'needsYou').sort(newest)
+    (sort.status ? rank(a) - rank(b) : 0) || time(b.task) - time(a.task)
+  const rows = roster.flatMap((of) => of.bot.work.map((task) => ({ of, task, shown: task.origin === 'user' || botStatus(of) })))
+  // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
+  const asks = (r: ThreadRowOf<T>) => r.task.status === 'needsYou' && r.shown
+  const needsYou = rows.filter(asks).sort(newest)
+  const rest = rows.filter((r) => !asks(r)).sort(newest)
   const groups = new Map<string, ThreadGroup<T>>()
   const recent: ThreadRowOf<T>[] = []
   for (const row of rest) {

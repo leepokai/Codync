@@ -2612,5 +2612,15 @@
   "Running one thread at a time: near the usage limit": "사용 한도에 가까워 스레드를 한 번에 하나만 실행 중",
   "Rename thread": "스레드 이름 변경",
   "Thread name": "스레드 이름",
-  "R renames": "R 이름 변경"
+  "R renames": "R 이름 변경",
+  "Show bot threads' status": "봇 스레드 상태 표시",
+  "Working, needs-you and failed marks on threads your bots started": "봇이 시작한 스레드에 작업 중, 확인 필요, 실패 표시",
+  "Import…": "가져오기…",
+  "Export bots": "봇 내보내기",
+  "Export…": "내보내기…",
+  "Exporting…": "내보내는 중…",
+  "From a Codync export, or agents exported from Grok Bot.": "Codync 내보내기 파일 또는 Grok Bot에서 내보낸 에이전트.",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "모든 봇과 그룹 채팅을 지침, 스킬, 루틴, 메모리와 함께 하나의 .zip 파일로 묶습니다.",
+  "Chats, connectors, keys and workspace files stay on this computer.": "채팅, 커넥터, 키, 작업 공간 파일은 이 컴퓨터에 남습니다.",
+  "Exported {bots} bots and {groups} group chats to {path}": "봇 {bots}개와 그룹 채팅 {groups}개를 {path}(으)로 내보냈습니다"
 }

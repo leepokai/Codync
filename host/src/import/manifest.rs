@@ -20,7 +20,7 @@ const VERSION: u64 = 1;
 const MAX_MANIFEST: u64 = 8 * 1024 * 1024;
 const MAX_BOTS: usize = 200;
 const MAX_ROUTINES: usize = 64;
-const MAX_MEMORIES: usize = 512;
+pub const MAX_MEMORIES: usize = 512;
 const MAX_MEMORY_CHARS: usize = 2_000;
 
 #[derive(Serialize, Debug, Default)]
@@ -43,6 +43,9 @@ pub struct Bot {
     /// The agent it ran on, when Codync knows it (the import keeps it only if it runs on this computer).
     pub backend: Option<String>,
     pub avatar: Option<String>,
+    /// Its look in Codync's own export, when it's one of Codync's choices.
+    pub avatar_color: Option<String>,
+    pub avatar_shape: Option<String>,
     pub skills: Vec<String>,
     pub routines: Vec<Routine>,
     pub memories: Vec<String>,
@@ -85,6 +88,10 @@ struct RawAgent {
     avatar: Option<String>,
     #[serde(default)]
     provider: Option<String>,
+    #[serde(default)]
+    avatar_color: Option<String>,
+    #[serde(default)]
+    avatar_shape: Option<String>,
     #[serde(default)]
     skills: Vec<String>,
     #[serde(default)]
@@ -222,6 +229,8 @@ fn bot(archive: &Archive, raw: &Value, now: i64, warnings: &mut Vec<String>) -> 
         description: described(&raw.title, &raw.description),
         backend: raw.provider.filter(|p| codync_agent::backends::is_known(p)),
         avatar,
+        avatar_color: raw.avatar_color.filter(|c| crate::store::AVATAR_COLORS.contains(&c.as_str())),
+        avatar_shape: raw.avatar_shape.filter(|s| crate::store::AVATAR_SHAPES.contains(&s.as_str())),
         skills,
         routines: routines.take(MAX_ROUTINES).filter_map(|r| routine(&name, r, now, warnings)).collect(),
         memories: memories(raw.memories, MAX_MEMORIES),

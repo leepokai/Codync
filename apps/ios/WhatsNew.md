@@ -6,8 +6,9 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.1
+## 2.56.2
 ### zh-Hant
+- Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
 - Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個 thread 所用帳號的方案用量（預設是每週用量；5 小時用量超過 75% 且更滿時改顯示它；超過 75% 變琥珀色，用完變紅色，讀不到最新用量時變灰），點一下可看每個時段的用量與重置時間，以及這個對話的上下文已用了多少；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
 - 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
@@ -16,6 +17,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 
 ### en-US
+- In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
 - A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how much of its account's plan is used (the weekly limit, or the 5-hour one once it's past 75% and fuller; amber past 75%, red when used up, grey when the reading is out of date), which opens every limit with when it resets, then how full the conversation's context is; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
 - A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
 - New in a bot's settings, under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.

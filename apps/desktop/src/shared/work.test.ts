@@ -238,7 +238,7 @@ test('the first in line can cut in only when every thread is busy', () => {
 })
 
 test('the Threads page puts what needs the user on top, groups the rest as chosen, and counts what is worked on', () => {
-  const at = (id: string, status: WorkStatus, createdAt: number, change: Partial<WorkTask> = {}) => task(id, status, { createdAt, ...change })
+  const at = (id: string, status: WorkStatus, createdAt: number, change: Partial<WorkTask> = {}) => task(id, status, { createdAt, origin: 'user', ...change })
   const roster = [
     { ref: 'idle', bot: { name: 'Idle', cwd: '/w/idle', work: [] } },
     { ref: 'code', bot: { name: 'Code', cwd: '/w/code', work: [
@@ -285,6 +285,21 @@ test('the Threads page puts what needs the user on top, groups the rest as chose
   assert.deepEqual(ids(threadSections(roster, 'none', (of) => of.ref, undefined, { status: true }).recent.map((r) => r.task)), ['g', 'b', 'f', 'e', 'c', 'a'])
   assert.deepEqual(['needsInput', 'working', 'idle'].map((status) => rosterRank({ status, activity: '', work: [] })), [0, 1, 3])
   assert.equal(rosterRank({ status: 'idle', activity: '', work: [task('w', 'working')] }), 2, 'work in the background comes before a bot at rest')
+})
+
+test("a bot-started thread's status shows only where its computer says so: not under Needs you, nor sorted by it", () => {
+  const roster = [{ ref: 'ops', bot: { name: 'Ops', cwd: '/w/ops', work: [
+    task('mine', 'done', { createdAt: 3, origin: 'user' }),
+    task('asks', 'needsYou', { createdAt: 1 }),
+    task('runs', 'working', { createdAt: 2 }),
+  ] } }]
+  const off = threadSections(roster, 'none', (of) => of.ref, undefined, { status: true })
+  assert.deepEqual(ids(off.needsYou.map((r) => r.task)), [], 'its card reaches the user through its bot\'s chat')
+  assert.deepEqual(ids(off.recent.map((r) => r.task)), ['mine', 'runs', 'asks'], 'ranked as ended: newest first')
+  assert.deepEqual(off.recent.map((r) => r.shown), [true, false, false])
+  const on = threadSections(roster, 'none', (of) => of.ref, undefined, { status: true }, () => true)
+  assert.deepEqual(ids(on.needsYou.map((r) => r.task)), ['asks'])
+  assert.deepEqual(ids(on.recent.map((r) => r.task)), ['runs', 'mine'])
 })
 
 test("outside its chat a bot stands as the host says, and as its chat does on an older host", () => {

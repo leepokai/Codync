@@ -10,10 +10,14 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 - **Threads the user started** notify: a thread without a bot (**No bot**), and a thread the user started with a bot
   (`startThread`). Their rows get dots, they count in tab and section dots, and they push. A thread an outside app
   starts over MCP ([MCP access](../features/mcp-access.md)) counts as one the user started and notifies like one.
-- **Threads a bot started** never notify: the bot's `add_task` tasks, its routines' runs, other bots' requests. No dot,
-  nothing counted in a tab or section dot, no push. Their row shows only its status mark at its trailing end (working,
-  needs you, failed or stopped, waiting, done: the marks it always had). An approval card of theirs is in the bot's chat,
-  so that chat's amber dot and push carry it.
+- **Threads a bot started** never notify: the bot's `add_task` tasks, its routines' runs, other bots' requests. They
+  stay listed in the Threads list and open as before, but by default **show no status at all**: no spinner, no amber,
+  no coral, no dot, nothing in a tab, section, folded group or computer heading, no push, no app-icon badge. An approval
+  card of theirs is in the bot's chat, so that chat's amber dot and push carry it.
+- **Show bot threads' status** (off by default, decided with the maintainer on 2026-12-01; see
+  [the setting](#show-bot-threads-status)) brings back their status marks: working, needs you, failed or stopped
+  (coral, plain, never dimmed), waiting. A folded heading then also shows the highest of them. Even with it on, they
+  never notify: no white dot, no seen or unseen state, no push, no tab or Threads dot, no badge.
 - **A bot's own chat** notifies: it is where the bot reports to the user.
 
 ## The three dots
@@ -55,16 +59,47 @@ desktop) is 6.6:1 and 6.0:1, `#C4503E` on white 4.6:1.
     working stays a spinner, and the host gives a working thread no white dot (`work[].dot`), so no tab or heading
     counts a reply a spinner hides; it turns white when the thread ends. Otherwise, unseen, a solid dot: white for a new reply or done, coral for failed or
     stopped. Once seen, done shows nothing and failed or stopped shows the coral mark dimmed (45% opacity).
-  - A thread a bot started: its plain status mark, with no seen or unseen state at all (failed or stopped: the coral
-    mark, never dimmed; done: nothing).
+  - A thread a bot started: nothing by default. With **Show bot threads' status** on, its plain status mark, with no
+    seen or unseen state at all (failed or stopped: the coral mark, never dimmed; done: nothing). By default it isn't
+    in **Needs you** either: it sits in its group or under Recent like any other row, and sorting by status treats it
+    as done.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats.
+- **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
+  threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
+  working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot
+  threads' status** on, bot-started threads count too. Nothing else: no fallback to a failed thread's mark, so a
+  heading never keeps a dot nobody can clear.
 - **App icon badge** (phones, while turned on in Settings): the number of items that need the user (amber) only.
 - **Extensions** install notices: a failed install's notice is red; a finished one gets no dot.
 - **Terminal UI**: the same rule in glyphs: `●` white (bold), `●` amber, `●` coral, no counts; a thread's row keeps
   its own status glyph and, for one the user started, the glyph takes the dot's colour while unseen.
+
+## Show bot threads' status
+
+One switch for the user's whole account, **off by default**: the Threads list's options menu (iPhone, Android,
+desktop: *Show bot threads' status*, "Working, needs-you and failed marks on threads your bots started"), beside the
+sorting choices.
+
+- **Kept by the host** in its `kv` (`botThreadStatus`), like *Sort by last active* ([computer order](../features/computer-order.md)):
+  `hello.botThreadStatus`, `setBotThreadStatus {enabled}`, and a `botThreadStatus` event to the apps connected when it
+  changes, so every device sees the same choice at once. An app switches it on every computer it shows, so a phone or
+  desktop that reaches several computers sets them all; the product targets one computer per account, where the
+  computer's setting is the account's.
+- **Why the host, not the cloud account**: the host already owns what every client shows and every client reads its
+  `hello`, signed in or not; the cloud holds no display settings (an account-wide order in D1 was tried and removed,
+  [environments](../guides/environments-and-deployment.md)). A phone paired directly with one computer, with no
+  account, gets the same switch per computer.
+- **Older hosts** don't send `hello.botThreadStatus`: apps offer no switch for them and hide nothing on them (their
+  threads show as before; a host before dots says nothing about who started a thread anyway). Older apps ignore the
+  field and show bot threads' marks as before.
+- **Before `hello`** (a cold launch drawn from the cache, which keeps no `hello`), apps hide bot-started threads'
+  status until the computer's `hello` says which, and report no `threads_heading_mark` until then.
+- Analytics: `setting_changed` with `setting: bot_thread_status`.
+- The terminal UI has no cross-bot Threads list (only each bot's own Details, which lists that bot's work with its
+  status as a queue), so it has no switch.
 
 ## Read state
 
@@ -80,7 +115,7 @@ records `dots.since`; what came before it counts as seen.
 - **Amber and red always push**: a card waiting on the user (a bot-started thread's card through its bot's chat), a
   failed turn or a failed thread the user started.
 - **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started.
-- **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it).
+- **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it
   opens the thread. It follows its bot's notifications setting (a thread has none of its own). A thread without a bot
   alerts too, though its box is hidden.
@@ -95,6 +130,8 @@ Additive, so older clients keep working:
   `unread`, absent for none).
 - `markRead` takes a thread bot's id (older hosts ignore it).
 - Alerts (`alert` events and pushes): `threadId` for a thread's.
+- `hello.botThreadStatus`, `setBotThreadStatus {enabled}` and the `botThreadStatus {enabled}` event (*Show bot
+  threads' status*).
 
 Code: `host/src/hub/dot.rs` (the enum, a chat's dot), `host/src/chat/work/seen.rs` (a thread's dot, `mark_seen`, who
 started it), `host/src/remote/push.rs` (the gate).

@@ -344,7 +344,8 @@ enum class ThreadGrouping { None, Folder, Bot, Computer }
 /** What a Threads group gathers: a folder a thread works in outside its bot's own, a routine's runs, a bot, or a computer. */
 enum class ThreadGroupKind { Folder, Routine, Bot, Computer }
 
-data class ThreadRow<T>(val of: T, val task: WorkTask)
+/** One row of the Threads list; [shown]: whether its status shows ([WorkTask.statusShown]). */
+data class ThreadRow<T>(val of: T, val task: WorkTask, val shown: Boolean)
 
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"
@@ -363,22 +364,24 @@ val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).fi
 /** When a thread last moved: it ended, else it started, else it was added. */
 private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
 
-/** Where a thread stands in a list sorted by status: working, waiting, the rest. */
-private fun threadRank(status: WorkStatus) = when (status) { WorkStatus.Working -> 0; WorkStatus.Waiting -> 1; else -> 2 }
+/** Where a thread stands in a list sorted by status: working, waiting, the rest; a status that doesn't show sorts as ended. */
+private fun <T> threadRank(row: ThreadRow<T>) = if (!row.shown) 2 else when (row.task.status) { WorkStatus.Working -> 0; WorkStatus.Waiting -> 1; else -> 2 }
 
 /**
  * Every task of [roster]'s bots as the Threads list shows it (desktop `threadSections`), newest first (by last activity with
  * [byActivity], else by when it was added; by status first with [byStatus]): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you.
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
-    byStatus: Boolean = false, byActivity: Boolean = false): ThreadSections<T> {
+    byStatus: Boolean = false, byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
     val botKey = { of: T -> if (bot(of).plain) NO_BOT_GROUP else "bot:${keyOf(of)}" }
     val time: (WorkTask) -> Long = if (byActivity) { task -> task.lastActive } else { task -> task.createdAt }
-    val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it.task.status) else 0 }.thenByDescending { time(it.task) }
-    val rows = roster.flatMap { of -> bot(of).work.map { ThreadRow(of, it) } }
-    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou }
+    val order = compareBy<ThreadRow<T>> { if (byStatus) threadRank(it) else 0 }.thenByDescending { time(it.task) }
+    val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
+    // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
+    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     for (row in rest.sortedWith(order)) {
@@ -410,9 +413,9 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
  * What the Threads list's search finds (desktop `threadItems`): [roster]'s tasks that have a thread whose title or bot's
  * name holds [query] (the box without a bot has no name to match), newest first; all of them for an empty [query].
  */
-fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String): List<ThreadRow<T>> {
+fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus: (T) -> Boolean = { false }): List<ThreadRow<T>> {
     val words = query.trim()
-    return roster.flatMap { of -> bot(of).work.filter { it.thread != null }.map { ThreadRow(of, it) } }
+    return roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.filter { it.thread != null }.map { ThreadRow(of, it, it.statusShown(shows)) } } }
         .filter { (of, task) -> task.title.contains(words, ignoreCase = true) || !bot(of).plain && bot(of).name.contains(words, ignoreCase = true) }
         .sortedByDescending { it.task.createdAt }
 }

@@ -41,6 +41,13 @@ import Testing
     #expect(HostClient.parseEvent(Data(#"{"type":"autoOrder"}"#.utf8)) == nil)
 }
 
+@Test func parsesBotThreadStatusEvents() {
+    guard case .botThreadStatus(true) = HostClient.parseEvent(Data(#"{"type":"botThreadStatus","enabled":true}"#.utf8)) else {
+        Issue.record("botThreadStatus"); return
+    }
+    #expect(HostClient.parseEvent(Data(#"{"type":"botThreadStatus"}"#.utf8)) == nil)
+}
+
 @Test func screenViewportMapsAndZooms() {
     // A 16:10 display in a wider landscape phone view: letterboxed left and right.
     var v = ScreenViewport(display: CGSize(width: 1600, height: 1000), view: CGSize(width: 800, height: 400))

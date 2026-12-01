@@ -7,8 +7,9 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.1
+## 2.56.2
 ### zh-Hant
+- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
 - Thread 右上角：方案用量圓環（預設每週用量，點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
 - 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
@@ -17,13 +18,14 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 - 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
 ### en-US
-- Threads: a plan usage ring, Try again, and a … menu with Rename.
-- Tasks waiting near a usage limit say so, with Start anyway and the setting.
-- New bot setting: Slow down near usage limit (off by default) runs one thread at a time near the limit.
-- Work no longer waits on a usage limit Codync couldn't read (offline) or one that has reset.
-- Effort slider: a visible track and a haptic tick per level.
-- Opening a bot's artifact no longer closes the app on Android 12 and earlier.
-- Mac and Linux updates now say bots and threads won't be interrupted.
+- Bot threads show no status by default (no stuck coral dot); Show bot threads' status brings it back.
+- Threads: plan usage ring, Try again, … menu with Rename.
+- Tasks waiting near a limit say so, with Start anyway.
+- New bot setting, off by default: Slow down near usage limit.
+- Work no longer waits on an unreadable or reset limit.
+- Effort slider: a visible track and haptic ticks.
+- Artifacts no longer crash Android 12 and earlier.
+- Mac and Linux updates say bots and threads keep working.
 
 ## 2.55.0
 ### zh-Hant

@@ -2612,5 +2612,15 @@
   "Running one thread at a time: near the usage limit": "Ein Thread nach dem anderen: Nutzungslimit fast erreicht",
   "Rename thread": "Thread umbenennen",
   "Thread name": "Thread-Name",
-  "R renames": "R benennt um"
+  "R renames": "R benennt um",
+  "Show bot threads' status": "Status der Bot-Threads zeigen",
+  "Working, needs-you and failed marks on threads your bots started": "Markierungen für Arbeitet, Wartet auf dich und Fehlgeschlagen bei Threads deiner Bots",
+  "Import…": "Importieren…",
+  "Export bots": "Bots exportieren",
+  "Export…": "Exportieren…",
+  "Exporting…": "Wird exportiert…",
+  "From a Codync export, or agents exported from Grok Bot.": "Aus einem Codync-Export oder aus Grok Bot exportierte Agenten.",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "Jeder Bot und Gruppenchat mit Anweisungen, Skills, Routinen und Erinnerungen in einer .zip-Datei.",
+  "Chats, connectors, keys and workspace files stay on this computer.": "Chats, Konnektoren, Schlüssel und Arbeitsbereichsdateien bleiben auf diesem Computer.",
+  "Exported {bots} bots and {groups} group chats to {path}": "{bots} Bots und {groups} Gruppenchats nach {path} exportiert"
 }

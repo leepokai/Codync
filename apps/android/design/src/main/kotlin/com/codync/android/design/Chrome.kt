@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +37,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -103,8 +106,12 @@ import kotlin.math.roundToInt
     else ModalHeader({ heading() }, trailing)
 }
 
-/** One tab of the system tab bar; [badge] is a count at its icon's corner (`.badge`), none at zero. */
-class TabItem<T>(val value: T, val title: String, val systemImage: String, val badge: Int = 0)
+/** A tab's dot at its icon's corner, no number (iOS `.badge` with empty text): its [color], what TalkBack says
+ *  ([label], translated) and what UI tests find it by ([tag]). */
+class TabDot(val color: Color, val label: String, val tag: String)
+
+/** One tab of the system tab bar; [dot] shows at its icon's corner, none when all is seen. */
+class TabItem<T>(val value: T, val title: String, val systemImage: String, val dot: TabDot? = null)
 
 /** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
 @Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
@@ -121,10 +128,9 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val b
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Box {
                         Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
-                        if (tab.badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-2).dp).height(16.dp).widthIn(min = 16.dp)
-                            .clip(Capsule()).background(Palette.danger).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            // Red like the iOS tab bar's badge.
-                            Text("${tab.badge}", style = Type.caption2.bold, color = Color.White)
+                        tab.dot?.let { dot ->
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 2.dp).size(10.dp).clip(CircleShape).background(dot.color)
+                                .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
                         }
                     }
                     Text(tr(tab.title), style = Type.system(10f).medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

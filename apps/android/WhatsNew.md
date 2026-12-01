@@ -7,6 +7,26 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.56.0
+### zh-Hant
+- 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是 thread 失敗；只有你開的 thread 會通知。
+- Thread 可中途換 agent 或登入；無 bot 的新 thread 沿用上次的選擇。
+- Thread 右上角：上下文圓環、「再試一次」和含「重新命名」的「…」選單。
+- 接近 agent 用量上限而等待的工作會寫出原因，並有「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，可關閉。
+- 讀不到用量或用量已重置時，工作不再卡住。
+- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
+### en-US
+- One dot, no numbers: white new, amber waits on you, coral failed; only your threads notify.
+- Switch a thread's agent or login; bot-less threads reuse your last choice.
+- Threads: context ring, Try again, … menu with Rename.
+- Tasks waiting near a usage limit say so, with Start anyway.
+- New bot setting: Slow down near usage limit.
+- No more waiting on an unread or reset usage limit.
+- Effort slider: visible track, haptic ticks.
+- Artifacts open on Android 12 and earlier.
+
 ## 2.55.0
 ### zh-Hant
 - Thread 的 GitHub PR 依狀態上色顯示在上方與清單中，點一下打開。
@@ -36,4 +56,3 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Background installs; simpler routines; Unlimited threads.
 - MCP threads name their app.
 - Network: assistants, mail, access rules.
-

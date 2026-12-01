@@ -2,7 +2,7 @@
 //! `artifact` events, a routine's artifact and its card, a group's and another bot's with none, the chat's Library, and
 //! what deleting the bot removes.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
 mod common;
 

@@ -1,16 +1,18 @@
 //! A bot's event box: the line over the composer, a task's row on the Details page and the question which task
 //! gives way. A task's thread is in `thread`.
 
+use crate::hub::Dot;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use super::super::app::{App, Background, Bot, Source, WorkStatus, WorkTask, word};
+use super::super::app::{App, Background, Bot, Origin, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
+use super::roster::{DOT, dot_style};
 use super::style::theme;
 use super::time::{elapsed, span};
 use crate::chat::work::pull::{Pull, State};
@@ -110,7 +112,16 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
             let ask = asks(app, bot, task).filter(|ask| !ask.is_empty());
             ("◆".into(), t.amber, ask.unwrap_or_else(|| task.line()), t.amber)
         }
-        (_, WorkStatus::Failed | WorkStatus::Stopped) => ("!".into(), t.red, task.line(), t.red),
+        // The mark doubles as the dot of a thread the user started: solid while unseen, then quiet. A thread a bot
+        // started has no seen state ([notification dots](../../../../docs/design/notification-dots.md)).
+        (_, WorkStatus::Failed | WorkStatus::Stopped) => {
+            let seen = task.origin == Origin::User && task.dot.is_none();
+            let mark = if seen { t.dot_failed.add_modifier(ratatui::style::Modifier::DIM) } else { t.dot_failed };
+            ("!".into(), mark, task.line(), t.red)
+        }
+        (_, WorkStatus::Done) if task.dot == Some(Dot::Unread) => {
+            (DOT.into(), dot_style(Dot::Unread), task.line(), t.secondary)
+        }
         (_, WorkStatus::Done) => ("○".into(), t.dim, task.line(), t.secondary),
         _ => ("●".into(), t.bold, task.line(), t.secondary),
     }
@@ -298,6 +309,30 @@ mod tests {
         assert_eq!(lines[4], "! Broken · it could not start: no agent", "why, on one line");
         assert!(lines[5].starts_with("○ Ship it · Done") && lines[5].ends_with(" #42 1m05s"), "{lines:?}");
         assert_eq!(number, theme().purple.fg, "its pull request's number in its state's color");
+    }
+
+    #[tokio::test]
+    async fn a_threads_mark_doubles_as_its_dot_when_the_user_started_it() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([
+                {"id": "f", "title": "T", "status": "failed", "origin": "user", "dot": "failed"},
+                {"id": "s", "title": "T", "status": "stopped", "origin": "user"},
+                {"id": "d", "title": "T", "status": "done", "origin": "user", "dot": "unread"},
+                {"id": "b", "title": "T", "status": "failed", "origin": "bot"},
+            ]),
+        );
+        let work = app.bots["a"].work.clone();
+        let mark = |i: usize| {
+            let (glyph, style, _, _) = mark_and_line(&app, "a", &DetailRow::Recent(&work[i]), &work[i]);
+            (glyph, style)
+        };
+        let t = theme();
+        assert_eq!(mark(0), ("!".into(), t.dot_failed), "unseen: solid coral");
+        assert_eq!(mark(1), ("!".into(), t.dot_failed.add_modifier(ratatui::style::Modifier::DIM)), "seen: dimmed");
+        assert_eq!(mark(2), (DOT.into(), dot_style(Dot::Unread)), "finished, unseen: the white dot");
+        assert_eq!(mark(3), ("!".into(), t.dot_failed), "a bot's thread has no seen state: never dimmed");
     }
 
     #[tokio::test]

@@ -12,7 +12,7 @@
 //! they see `work` on the bot and fetch a thread's transcript by id.
 //!
 //! Here: a thread's life from its turn's end to its report. [`steer`] has what the user and the bot do to a task,
-//! [`tools`] the bot's tools ([`recall`] the one that looks back, [`ask`] the one that asks a thread and waits for its
+//! [`tools`] the bot's tools ([`tell`] the one that passes words on to a thread, [`recall`] the one that looks back, [`ask`] the one that asks a thread and waits for its
 //! answer, [`ask_chat`] a thread's question to its bot), [`prompts`] the words, [`worktree`] the git worktree of a
 //! thread that works beside another in one repository ([`fill`] what a new one is given), [`plain`] threads without a
 //! bot, [`watch`] the watchdog that wakes the bot for a thread that looks stuck, [`archive`] the threads that ended
@@ -21,6 +21,7 @@
 pub mod archive;
 pub mod ask;
 pub mod ask_chat;
+pub mod context_use;
 mod dispatch;
 pub mod external;
 mod fill;
@@ -28,10 +29,13 @@ pub mod plain;
 mod prompts;
 pub mod pull;
 mod recall;
+mod rename;
+mod seen;
 mod sources;
 mod steer;
 mod sweep;
 mod tasks;
+mod tell;
 mod thread;
 mod thread_model;
 mod tools;
@@ -39,16 +43,21 @@ mod watch;
 mod worktree;
 
 pub use dispatch::{Wait, as_thread, dispatch};
+pub use prompts::Writer;
 pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
+pub use rename::rename;
+pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
-pub use steer::{Steer, cut_in, drop_task, first, retry, stop};
+pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, Model, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire, working_threads,
+    Approval, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
+    working_threads,
 };
+pub use tell::Passed;
 pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
-pub use thread_model::set_model as set_thread_model;
+pub use thread_model::{Agent as ThreadAgent, set_model as set_thread_model};
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -66,7 +75,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
-/// Tasks added in a row with no message of the user's in between (a report's turn adding the next).
+/// Work that goes on in a row with no message of the user's in between (a report's turn adding the next task, or
+/// telling an ended thread to go on).
 const MAX_HOPS: u8 = 8;
 const _: () = assert!(MAX_HOPS == 8, "chat::team::limit::NOTICE and its translations say 8");
 /// Tasks a box holds waiting at most.
@@ -195,6 +205,21 @@ impl Work {
     fn hops(&self, bot: &str) -> u8 {
         self.chain.locked().get(bot).copied().unwrap_or(0)
     }
+}
+
+/// What the bot is told when more work would go on past [`MAX_HOPS`].
+const HOPS_OVER: &str = "too much work went on in a row without the user: the user has a Continue button in the chat; \
+tell them where things stand and end your turn";
+
+/// The hop that work `bot`'s running turn adds, or has go on, takes in its chain; past [`MAX_HOPS`] the user gets
+/// the Continue notice and the bot [`HOPS_OVER`].
+fn next_hop(hub: &Hub, bot: &str) -> Result<u8, &'static str> {
+    let hops = hub.work.hops(bot) + 1;
+    if hops > MAX_HOPS {
+        crate::chat::team::limit::stopped(hub, bot, bot, crate::chat::team::limit::Via::Work);
+        return Err(HOPS_OVER);
+    }
+    Ok(hops)
 }
 
 /// `bot`'s thread bots, without its group reply threads (`chat::group::thread`), which aren't the box's.

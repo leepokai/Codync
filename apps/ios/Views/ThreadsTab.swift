@@ -39,7 +39,7 @@ struct ThreadsTab: View {
                                message: "Tasks your bots work on show up here.")
                 } else {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
-                               openDetails: openDetails,
+                               openDetails: { openDetails($0, on: $1) },
                                openChat: { item, task in
                                    if task.status == .needsYou { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
                                    accounts.selection = item.ref
@@ -52,7 +52,7 @@ struct ThreadsTab: View {
             .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) })
             .navigationDestination(isPresented: $newThread) {
                 NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
-                              item: { accounts.item($0, botId: $1) }, openDetails: openDetails)
+                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) })
                     .toolbar(.hidden, for: .tabBar)
             }
             .navigationTitle(L10n.tr("Threads"))
@@ -77,10 +77,27 @@ struct ThreadsTab: View {
             }
             .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search"))
         }
+        // A notification's thread, once the roster has it (a cold launch syncs first).
+        .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
+            guard let target = pendingThreadTarget else { return }
+            app.pendingThread = nil
+            newThread = false
+            thread = target
+        }
         // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
         .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
             shownStores.forEach { $0.loadFirstOlderThreads() }
         }
+    }
+
+    /// The thread a notification asked for (`AppStore.pendingThread`), once its computer has it: from the list (its older
+    /// threads too), else straight from that computer, which the tab's filter may hide.
+    private var pendingThreadTarget: ThreadTarget? {
+        guard let link = app.pendingThread,
+              let item = roster.first(where: { $0.ref.computerId == link.computerId && $0.bot.id == link.botId })
+                ?? accounts.item(link.computerId, botId: link.botId),
+              let task = item.bot.work.first(where: { $0.thread == link.threadId }) else { return nil }
+        return ThreadTarget(of: item, task: task)
     }
 
     /// The bots a thread can start with, in the roster's order: not a group or the box without a bot, on an online
@@ -104,8 +121,8 @@ struct ThreadsTab: View {
         ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
     }
 
-    private func openDetails(_ item: RosterItem) {
-        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id)
+    private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
+        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
         accounts.selection = item.ref
     }
 

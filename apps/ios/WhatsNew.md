@@ -6,6 +6,29 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.56.0
+### zh-Hant
+- Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個對話的上下文已用了幾 %（agent 有回報時才出現，80% 起變成琥珀色），點一下可看用了多少 tokens、這個 agent 帳號的方案用量，以及電腦是否因接近用量上限而一次只跑一個 thread；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
+- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」：關掉後，接近上限時也會照設定的數量同時跑。
+- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
+- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
+- 新通知統一成一個小圓點、不再顯示數字：白點是有新回覆或你開的 thread 已完成，按進去看過就消失；琥珀色是有東西等你批准或回答，回覆後才消失；柔和的珊瑚紅是你開的 thread 失敗或停止，看過後會變淡。只有你自己開的 thread 會有通知；bot 自己派出去的工作（任務、例行工作、其他 bot 的請求）只顯示狀態，不會亮點也不會推播。在一台裝置上看過，其他裝置也會一起消掉。
+- App 圖示上的數字現在只計算等你處理的項目。
+- Thread 也能中途換 agent（例如 Claude Code 換成 Codex）或換同一個 agent 的另一個登入設定檔（例如某個帳號用量到上限時）。換 agent 會開新的會話並帶上這個 thread 的摘要；換登入設定檔時能接續原本的會話就接續，thread 裡會顯示「同一個會話」。
+- 沒有 bot 的新 thread 會沿用你在這台電腦上一個沒有 bot 的 thread 所選的 agent、登入設定檔、模型、effort 和權限。
+
+### en-US
+- A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how full the conversation's context is (when its agent reports it, amber from 80%), which opens the tokens used, the plan usage of the agent's account, and whether your computer is running one thread at a time near a usage limit; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
+- A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
+- New in a bot's settings, under Threads at once: Slow down near usage limit. Turn it off to keep running up to Threads at once near the limit.
+- Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
+- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
+- New things now show as one small dot, never a number: white for a new reply or a thread you started that finished, gone once you open it; amber when something waits for your approval or answer, gone once you answer; a soft coral red when a thread you started failed or was stopped, dimmed once you've seen it. Only threads you start notify you; work a bot sends off on its own (its tasks, routine runs, other bots' requests) shows just its status, with no dot and no notification. Seen on one device is seen on all.
+- The number on the app icon now counts only what waits for you.
+- A thread can also switch to another agent (say Claude Code to Codex) or to another login profile of its agent (say when one account hits its usage limit). Another agent starts a new session that gets a summary of the thread; another login carries on in the same session where it can, and the thread says Same session.
+- A new thread without a bot starts on the agent, login profile, model, effort and permissions your last one on that computer used.
+
 ## 2.55.0
 ### zh-Hant
 - 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。

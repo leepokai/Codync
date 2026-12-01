@@ -1,6 +1,7 @@
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
+import { chatDot, type Dot } from './dot.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -105,6 +106,9 @@ export interface Bot {
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
+  /** Over 75% of its agent's usage limit it runs one thread at a time (waiting tasks say `wait.kind` usage); off, up
+   * to `maxThreads`. Null from a host before the setting. */
+  slowNearLimit: boolean | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -122,8 +126,11 @@ export interface Bot {
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
-  /** How many of `unread` are cards waiting on the user: the badge turns amber. 0 from an older host. */
+  /** How many of `unread` are cards waiting on the user. 0 from an older host. */
   waiting: number
+  /** The chat's one notification dot (`dot.ts`): amber while a card waits, else the ink while something is unread;
+   * from a host before dots, read from `unread` and `waiting`. */
+  dot: Dot | null
   lastMessage?: string | null
   lastAt: number
 }
@@ -195,6 +202,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
     threadWorktrees: raw.threadWorktrees ?? null,
+    slowNearLimit: raw.slowNearLimit ?? null,
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -204,6 +212,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,
+    dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
     lastAt: raw.lastAt ?? createdAt,
   }
@@ -413,6 +422,8 @@ export interface AgentSwitch {
   manual?: boolean
   /** Where a switch the user made is: its next message hasn't gone yet, it carried the conversation, or nothing. */
   state?: 'pending' | 'handedOff' | 'switched'
+  /** Switched to another login of the same agent, which reopened the session it was in: nothing was carried. */
+  resumed?: boolean
   /** What the chat calls each side: the agent, with its login profile ("Claude Code (Work)"). */
   fromName?: string
   toName?: string
@@ -764,6 +775,10 @@ export interface Hello {
   unlimitedThreads?: boolean
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
+  /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
+  threadAgent?: boolean
+  /** A thread can be renamed (`renameWork`). */
+  renameThreads?: boolean
 }
 
 export interface PairingInfo {
@@ -927,6 +942,8 @@ export interface BotDraft {
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
+  /** Left out for a host before the setting. */
+  slowNearLimit?: boolean
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -965,6 +982,7 @@ export function draftOf(bot: Bot): BotDraft {
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
     maxThreads: wireMaxThreads(bot.maxThreads),
+    slowNearLimit: bot.slowNearLimit ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

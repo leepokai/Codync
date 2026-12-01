@@ -321,6 +321,7 @@ struct BotListView: View {
             Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
             // A native menu: the bar hosts toolbar buttons outside SwiftUI's layout,
             // so an anchored Codync menu can't find where the button is.
+            // swiftlint:disable:next bare_menu
             Menu(L10n.tr("New"), systemImage: "plus") {
                 Button(L10n.tr("New bot"), systemImage: "plus", action: newBot)
                 Button(L10n.tr("New group chat"), systemImage: "person.2", action: newGroup)
@@ -369,10 +370,11 @@ struct BotListView: View {
     private func computerHeading(_ store: BotStore, roster: [RosterItem], folded: Bool) -> some View {
         let id = store.computer.id
         let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
+        let bots = roster.filter { $0.ref.computerId == id }
         return VStack(spacing: 0) {
             // Not synced while it needs an update: "No bots yet" wouldn't be true.
-            ComputerSection(store: store, empty: store.mismatch == nil && !roster.contains { $0.ref.computerId == id },
-                            collapsed: folded || collapsedIDs.contains(id), toggle: fold, move: move,
+            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty,
+                            collapsed: folded || collapsedIDs.contains(id), dot: bots.highestDot(\.bot.dot), toggle: fold, move: move,
                             extensions: store.connection == .online && store.mismatch == nil
                                 ? { headingTapped(.extensions) { app.marketplace = id } } : nil,
                             workflows: store.connection == .online && store.hello?.workflows == true
@@ -444,9 +446,8 @@ struct BotListView: View {
         .padding(.horizontal, -8)
         .itemProvider { lift(line) }
         .accessibilityLabel(accounts.computers.count > 1 ? "\(name), on \(store.hostName)" : name)
-        // The badge, said (Android's `UnreadBadge` description), and that a card in it waits on the user.
-        .accessibilityValue([bot.unread > 0 ? "\(bot.unread) unread" : nil, bot.waiting > 0 ? L10n.tr("Needs approval") : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        // The dot, said (Android's `NotificationDot` description).
+        .accessibilityValue(bot.dot.map { L10n.tr($0.label) } ?? "")
         // Sorted by status, the list doesn't show the order a move would change.
         .moveDisabled(byStatus)
         .accessibilityActions {

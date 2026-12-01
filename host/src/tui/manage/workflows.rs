@@ -36,9 +36,6 @@ pub struct WorkflowEdit {
     pub base: i64,
     pub graph: Graph,
     pub source: String,
-    #[allow(dead_code)]
-    pub script: String,
-    #[allow(dead_code)]
     pub phases: Vec<String>,
     pub cursor: usize,
     pub field: usize,

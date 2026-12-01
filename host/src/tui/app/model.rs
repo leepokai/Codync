@@ -30,6 +30,8 @@ pub enum Msg {
 #[derive(Clone)]
 pub enum After {
     Nothing,
+    /// `markRead` for this chat or thread (its id): failed, it is sent again after a pause.
+    Read(String),
     /// A permission card's answer arrived (or couldn't).
     Answered(String),
     Sent(String),

@@ -1,0 +1,63 @@
+# An ACP agent whose turn waits on the test: it notes each start of its process in agent.pid (in its folder), says
+# "Started." and finishes only once the file `release` appears there ("... tool" runs a tool call first); "ask" first
+# asks a permission and waits for it.
+# A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
+import json, os, sys, threading, time
+
+def send(m):
+    sys.stdout.write(json.dumps(m) + "\n")
+    sys.stdout.flush()
+
+with open("agent.pid", "a") as f:
+    f.write(f"{os.getpid()}\n")
+
+sid = "s1"
+answers = {}
+lock = threading.Lock()
+
+def say(text):
+    send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
+
+def turn(rid, text):
+    if "Codync restarted" in text:
+        say("Resumed.")
+    elif text.endswith("ask"):
+        ev = threading.Event()
+        with lock:
+            answers[900] = ev
+        send({"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": {"sessionId": sid,
+            "toolCall": {"toolCallId": "t1", "title": "Run it", "kind": "execute"},
+            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
+        ev.wait()
+        say("Answered: " + json.dumps(ev.answer.get("outcome", {})))
+    else:
+        say("Started.")
+        while not os.path.exists("release"):
+            time.sleep(0.05)
+        if text.endswith("tool"):
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Check", "kind": "read", "status": "completed"}}})
+        say("Finished.")
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+
+for line in sys.stdin:
+    m = json.loads(line)
+    if "method" not in m:
+        with lock:
+            ev = answers.pop(m["id"], None)
+        if ev:
+            ev.answer = m.get("result", {})
+            ev.set()
+        continue
+    meth = m["method"]
+    if meth == "initialize":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+    elif meth in ("session/new", "session/load"):
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"sessionId": sid} if meth == "session/new" else {}})
+    elif meth == "session/prompt":
+        text = "".join(b.get("text", "") for b in m["params"]["prompt"])
+        threading.Thread(target=turn, args=(m["id"], text)).start()
+    elif "id" in m:
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {}})

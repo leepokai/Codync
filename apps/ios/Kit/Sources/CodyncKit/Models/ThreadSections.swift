@@ -31,6 +31,17 @@ public struct ThreadSections<Row> {
         /// The folder's last name, the routine's, the bot's or the computer's.
         public let title: String
         public internal(set) var rows: [Item] = []
+
+        /// The highest dot of the threads the user started in it.
+        public var dot: NotificationDot? { rows.highestDot(\.task.dot) }
+
+        /// What its heading shows while folded: its highest dot, else what went wrong in it (its first failed
+        /// thread's mark), else that something in it works (the desktop's `foldedGroupMark`).
+        public var foldedMark: ThreadMark? {
+            if let dot { return .dot(dot) }
+            if let failed = rows.first(where: { $0.task.status == .failed }) { return failed.task.threadMark }
+            return rows.contains { $0.task.status == .working } ? .status(.working) : nil
+        }
     }
 
     public let needsYou: [Item]
@@ -93,9 +104,9 @@ public struct ThreadSections<Row> {
         .enumerated().sorted { ($1.element.task.createdAt, $0.offset) < ($0.element.task.createdAt, $1.offset) }.map(\.element)
     }
 
-    /// How many tasks are worked on now: the Threads tab's badge.
-    public static func working(in roster: [Row], bot: (Row) -> Bot) -> Int {
-        roster.reduce(0) { $0 + bot($1).work.count { $0.status == .working } }
+    /// The Threads tab's dot: the highest of the threads the user started; a bot's never counts.
+    public static func dot(in roster: [Row], bot: (Row) -> Bot) -> NotificationDot? {
+        roster.flatMap { bot($0).work }.highestDot(\.dot)
     }
 
     /// The key of a bot's group: every computer's box of threads without a bot shares one, "No bot".

@@ -182,6 +182,26 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
 }
 
 #[test]
+fn a_failed_connector_install_has_its_own_event_and_category() {
+    let (event, p) = props("installConnector", &json!({"registryName": "io.github.github/github-mcp-server"})).unwrap();
+    let p = p.as_object().expect("properties").clone();
+    let reported = |error: anyhow::Error| failed(event, p.clone(), &error).map(|(e, p)| (e, Value::Object(p)));
+    let expected = |error: &str| {
+        let p = json!({"client": "local", "connector": "io.github.github/github-mcp-server", "error": error});
+        Some((Event::ConnectorInstallFailed, p))
+    };
+    assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
+    assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
+    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
+    assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
+    assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));
+    // A Composio connection is polled until it's active: its errors aren't failed installs.
+    let (event, p) = observe(&Caller::Local, "composioConnection", &json!({})).expect("tracked");
+    assert_eq!(failed(event, p, &anyhow::anyhow!("not yet")), None);
+}
+
+#[test]
 fn connectors_skills_and_agents() {
     assert_eq!(
         props("removeConnector", &json!({"id": "github"})),
@@ -405,6 +425,11 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!(p["maxThreads"], json!(5));
+    // Slow down near usage limit turned off; the apps' whole form with it unchanged says nothing of it.
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
+    assert_eq!(p["slowNearLimit"], json!(false));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
+    assert!(p.get("slowNearLimit").is_none(), "on already");
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =
@@ -496,8 +521,11 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
     let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
     assert_eq!(event, Event::ThreadModelSwitched);
-    let switched = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
-    assert_eq!(switched, json!({"client": "local", "default": false, "options": 1, "outcome": "switched"}));
+    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
+    let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
+        "loginChanged": true});
+    assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
     assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));
@@ -505,4 +533,16 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request".into());
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
+}
+
+#[test]
+fn a_thread_rename_reports_the_names_length_never_the_name() {
+    let b = json!({"botId": "b1", "taskId": "t1", "title": " Secret plan "});
+    let (event, p) = observe(&Caller::Local, "renameWork", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadRenamed);
+    let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
+    assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
+    let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty".into());
+    let (_, p) = failed(event, p, &refused).expect("reported");
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }

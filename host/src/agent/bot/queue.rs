@@ -139,13 +139,20 @@ impl Actor {
                 // Each starts a new session, so each owes a recap below.
                 let new_folder = cfg.cwd != self.cfg.cwd;
                 let new_model = cfg.model != self.cfg.model || cfg.model_options != self.cfg.model_options;
-                let restart = cfg.backend != self.cfg.backend
+                let new_login = cfg.backend != self.cfg.backend
                     || cfg.command != self.cfg.command
-                    || cfg.login_profile != self.cfg.login_profile
-                    || new_folder
-                    || new_model
-                    || (memory_changed && !resumes);
-                self.restart_before_turn |= cfg.connectors != self.cfg.connectors
+                    || cfg.login_profile != self.cfg.login_profile;
+                // Another login of the same agent, whose logins share their sessions: it starts again on that login in
+                // the session it was in (`switched_by_user` owes the recap for when that fails).
+                let reopens = new_login
+                    && cfg.command == self.cfg.command
+                    && resumes
+                    && !new_folder
+                    && !new_model
+                    && super::fallback::carries_session(&self.cfg.backend, &cfg);
+                let restart = (new_login && !reopens) || new_folder || new_model || (memory_changed && !resumes);
+                self.restart_before_turn |= reopens
+                    || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
                     || memory_changed;
@@ -304,7 +311,7 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -312,7 +319,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }

@@ -107,8 +107,8 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `agent_switched_by_user`: the user moved a bot with a conversation to `agent` (`login_profile`: on a login
-/// profile, never which), and its next message carries a recap.
+/// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
+/// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
     let p = on_login_profile(json!({"agent": agent}), login_profile);
     capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());

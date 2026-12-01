@@ -185,6 +185,16 @@ public extension UsageProvider {
     }
 }
 
+public extension Usage {
+    /// The reading of `agent`'s login `profile` (nil: its default login), and the agent: what a thread on it may still
+    /// use of its plan. Nil when the host shows no reading for that agent.
+    func login(agent: String, profile: String?) -> (provider: UsageProvider, login: UsageLogin)? {
+        guard let provider = providers.first(where: { $0.id == agent || $0.registry == agent }),
+              let login = provider.logins.first(where: { $0.id == profile }) else { return nil }
+        return (provider, login)
+    }
+}
+
 /// One of an agent's logins with what it has used. The default login has no id, and no name unless the host knows it.
 public struct UsageLogin: Identifiable, Hashable, Sendable {
     public var id: String?
@@ -386,6 +396,11 @@ public struct Hello: Codable, Sendable {
     public var unlimitedThreads: Bool?
     /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
     public var threadModel: Bool?
+    /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.
+    public var threadAgent: Bool?
+    /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
+    /// Missing on older hosts.
+    public var renameThreads: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?
@@ -485,6 +500,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var maxThreads: ThreadLimit?
     /// Nil where the host has no such setting, so it isn't sent.
     public var threadWorktrees: Bool?
+    /// Nil where the host has no such setting, so it isn't sent.
+    public var slowNearLimit: Bool?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -536,6 +553,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         compaction = bot.compaction
         maxThreads = bot.maxThreads
         threadWorktrees = bot.threadWorktrees
+        slowNearLimit = bot.slowNearLimit
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -601,7 +619,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         return draft
     }

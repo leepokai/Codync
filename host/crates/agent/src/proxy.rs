@@ -27,7 +27,7 @@ const NO_PROXY: &[&str] = &["no_proxy"];
 
 /// The computer's own proxy settings (macOS System Settings → Network → Proxies).
 #[derive(Debug, Default, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS reads one; elsewhere `system()` is `None`
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "only macOS reads one; elsewhere `system()` is `None`"))]
 struct SystemProxy {
     /// `host:port` of the web (HTTP) proxy, when on.
     http: Option<String>,
@@ -168,7 +168,7 @@ use macos::system;
 /// Elsewhere Python reads only the environment (Linux), or a bypass list that already covers loopback (Windows'
 /// `<local>`).
 #[cfg(not(target_os = "macos"))]
-#[allow(clippy::unnecessary_wraps)] // the macOS signature
+#[allow(clippy::unnecessary_wraps, reason = "the macOS signature")]
 fn system() -> Option<SystemProxy> {
     None
 }

@@ -138,6 +138,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched
         }
+        // Never the name: only how long it is.
+        "renameWork" => {
+            p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            Event::ThreadRenamed
+        }
         // Send now and Remove on a message that waits in a task's thread.
         "steer" | "unqueue" if b["taskId"].is_string() => {
             p.insert("how".into(), (if method == "steer" { "sendNow" } else { "remove" }).into());
@@ -340,6 +345,10 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
+                // Slow down near usage limit turned on or off.
+                if let Some(on) = b["slowNearLimit"].as_bool().filter(|on| *on != row.config.slow_near_limit) {
+                    p.insert("slowNearLimit".into(), on.into());
+                }
                 p.insert("fields".into(), fields.into());
             }
         }
@@ -391,8 +400,14 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         }
         // A message sent before (the same `clientNonce`) is not a new one.
         Event::WorkMessaged if answer["reopened"].is_null() => return None,
+        // Whether it moved to another agent, or another login of the same one; never which.
         Event::ThreadModelSwitched => {
             p.insert("outcome".into(), "switched".into());
+            p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
+            p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
+        }
+        Event::ThreadRenamed => {
+            p.insert("outcome".into(), "renamed".into());
         }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
@@ -409,13 +424,17 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
+        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
+            p.insert("outcome".into(), "rebuilt".into());
+        }
         _ => {}
     }
     Some(p)
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a connector edit, a login profile, a voice server, a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
 /// change and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -438,6 +457,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("error".into(), category.into());
             Some((event, p))
         }
+        // Its own event, so `connector_installed` keeps counting only installs.
+        Event::ConnectorInstalled if p.get("connector").and_then(Value::as_str) != Some("composio") => {
+            let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
+            p.insert("error".into(), category.into());
+            Some((Event::ConnectorInstallFailed, p))
+        }
         Event::ConnectorUpdated => {
             let category =
                 error.downcast_ref::<crate::market::connector_update::EditFailed>().map_or("other", |e| e.category());
@@ -447,7 +472,9 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
-        Event::WorkMessaged | Event::ThreadModelSwitched => {
+        // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
+        // `empty`, `too_long`: the name it was given.
+        Event::WorkMessaged | Event::ThreadModelSwitched | Event::ThreadRenamed => {
             let category = error.downcast_ref::<crate::chat::work::ThreadRefused>().map_or("other", |e| e.category);
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), category.into());

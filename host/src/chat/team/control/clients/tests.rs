@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use super::*;
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::chat::team::control::calls::record;

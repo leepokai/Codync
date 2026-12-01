@@ -1,5 +1,6 @@
 //! The bot list, full and compact.
 
+use crate::hub::Dot;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -78,9 +79,9 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             RosterLine::Label(l) => {
                 put(buf, x0 + 1, yy, wd, l, t.dim.add_modifier(Modifier::BOLD));
             }
-            RosterLine::Section { name, bots: count, unread, waiting, folded, .. } => {
-                let badge = (*folded && *unread > 0).then(|| (*unread, badge_style(*waiting)));
-                section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, name, *count, badge, *folded);
+            RosterLine::Section { name, bots: count, dot, folded, .. } => {
+                let dot = dot.filter(|_| *folded);
+                section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, name, *count, dot, *folded);
             }
             RosterLine::Bot(b) => bot_row(buf, Rect::new(x0, yy, wd, 2), app, b, cursor_bar),
         }
@@ -109,28 +110,35 @@ fn section_row(
     bar: Option<Style>,
     name: &str,
     bots: usize,
-    unread: Option<(i64, Style)>,
+    dot: Option<Dot>,
     folded: bool,
 ) {
     let t = theme();
     if let Some(bar) = bar {
         mark_cursor(buf, row, bar);
     }
-    let badge = unread.map_or_else(String::new, |(n, _)| format!(" {n} "));
+    let badge = if dot.is_some() { DOT.to_owned() } else { String::new() };
     let room = usize::from(row.width.saturating_sub(2)).saturating_sub(w(&badge) + usize::from(!badge.is_empty()));
     let tail = format!(" ({bots})");
     let name = truncate(name, room.saturating_sub(2 + w(&tail)));
     let label = format!("{} {name}{tail}", if folded { "▸" } else { "▾" });
     put(buf, row.x + 1, row.y, u(room), &label, t.dim.add_modifier(Modifier::BOLD));
-    if let Some((_, style)) = unread {
-        rput(buf, row.right() - 1, row.y, &badge, style);
+    if let Some(dot) = dot {
+        rput(buf, row.right() - 1, row.y, &badge, dot_style(dot));
     }
 }
 
-/// An unread badge's colours: amber while it counts a card waiting on the user (the needs-you mark's colour).
-fn badge_style(waiting: bool) -> Style {
+/// The notification dot ([notification dots](../../../../docs/design/notification-dots.md)): one glyph, no count.
+pub(in crate::tui) const DOT: &str = "●";
+
+/// A dot's colour: amber needs you, red failed, white (the bold ink) unread.
+pub(in crate::tui) fn dot_style(dot: Dot) -> Style {
     let t = theme();
-    if waiting { t.amber.add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { t.btn_primary }
+    match dot {
+        Dot::NeedsYou => t.amber,
+        Dot::Failed => t.dot_failed,
+        Dot::Unread => t.bold,
+    }
 }
 
 /// A bot's two rows: avatar, name, status glyph and time, then its preview and unread badge; the
@@ -142,11 +150,15 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
         mark_cursor(buf, row, bar);
     }
     put_line(buf, x0 + 2, y, 2, &avatar(app, b));
-    let (g, gs) = glyph(app, b.roster_mark());
+    let mark = b.roster_mark();
     let time = if b.status == Status::Working { elapsed(b.started_at) } else { when(b.last_at) };
     let tx = rput(buf, row.right() - 1, y, &time, if b.unread > 0 { t.bold } else { t.dim });
     let gx = tx.saturating_sub(2);
-    put(buf, gx, y, 1, g, gs);
+    // Unread says so with the row's dot; its status glyph would say it twice.
+    if mark != Mark::Unread {
+        let (g, gs) = glyph(app, mark);
+        put(buf, gx, y, 1, g, gs);
+    }
     // The badge sits below the avatar, leaving activity and unread indicators visible.
     if b.lead {
         put(buf, x0 + 3, y + 1, 1, "★", t.amber);
@@ -155,11 +167,11 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     let name_x = x0 + 5;
     put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
     let (pv, ps) = preview(b);
-    let badge = if b.unread > 0 { format!(" {} ", b.unread) } else { String::new() };
-    let room = usize::from(row.width.saturating_sub(7)).saturating_sub(w(&badge) + usize::from(!badge.is_empty()));
+    let badge = if b.dot.is_some() { DOT } else { "" };
+    let room = usize::from(row.width.saturating_sub(7)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
     put(buf, x0 + 5, y + 1, u(room), &truncate(&pv, room), ps);
-    if !badge.is_empty() {
-        rput(buf, row.right() - 1, y + 1, &badge, badge_style(b.waiting > 0));
+    if let Some(dot) = b.dot {
+        rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
     }
 }
 
@@ -226,9 +238,8 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
             mark_cursor(buf, row, if app.focus == Focus::Roster { t.bold } else { t.secondary });
         }
         match &lines[i] {
-            RosterLine::Section { bots: count, unread, waiting, .. } => {
-                let mark = if *waiting { Some(Mark::Need) } else { (*unread > 0).then_some(Mark::Unread) };
-                compact_section(buf, row, *count, mark.map(|m| glyph(app, m)));
+            RosterLine::Section { bots: count, dot, .. } => {
+                compact_section(buf, row, *count, dot.map(|d| (DOT, dot_style(d))));
             }
             RosterLine::Bot(b) => {
                 put_line(buf, r.x + 1, y, 2, &avatar(app, b));
@@ -244,8 +255,7 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
     }
 }
 
-/// A folded section in the compact strip: `▸`, its bot count and the needs-you glyph if its unread count a card
-/// waiting on the user, else the unread glyph if it has unread.
+/// A folded section in the compact strip: `▸`, its bot count and the highest dot among its bots.
 fn compact_section(buf: &mut Buffer, row: Rect, bots: usize, unread: Option<(&str, Style)>) {
     let t = theme();
     let x = put(buf, row.x + 1, row.y, 1, "▸", t.dim);
@@ -268,15 +278,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_section_name_gives_way_to_the_count_and_leaves_a_gap_before_the_badge() {
+    fn a_long_section_name_gives_way_to_the_count_and_leaves_a_gap_before_the_dot() {
         let row = Rect::new(0, 0, 24, 1);
         let mut buf = Buffer::empty(row);
-        section_row(&mut buf, row, None, &"n".repeat(40), 12, Some((7, badge_style(true))), true);
+        section_row(&mut buf, row, None, &"n".repeat(40), 12, Some(Dot::NeedsYou), true);
         let text = (0..row.width).map(|x| buf[(x, 0)].symbol()).collect::<String>();
-        assert_eq!(text, " ▸ nnnnnnnnnn… (12)  7  ");
-        // It counts a card waiting on the user (#366): the needs-you colour, not the plain badge's.
-        assert_eq!(buf[(row.width - 2, 0)].fg, badge_style(true).fg.expect("amber"));
-        assert_ne!(badge_style(true), badge_style(false));
+        assert_eq!(text, " ▸ nnnnnnnnnnnn… (12) ● ");
+        // A card waits on the user (#366): the needs-you colour, never a count.
+        assert_eq!(buf[(row.width - 2, 0)].fg, dot_style(Dot::NeedsYou).fg.expect("amber"));
+        assert_ne!(dot_style(Dot::NeedsYou), dot_style(Dot::Unread));
+        assert_ne!(dot_style(Dot::Failed), theme().red, "the soft red, not the error red");
     }
 
     #[test]

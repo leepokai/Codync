@@ -63,6 +63,14 @@ pub enum Source {
     },
 }
 
+/// Who started a task (`work[].origin`): only a thread the user started notifies.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    User,
+    Bot,
+}
+
 impl Source {
     pub fn is_bot(&self) -> bool {
         *self == Self::Bot
@@ -82,6 +90,12 @@ impl Source {
     /// and write to it, where a routine's run or another bot's request has an owner elsewhere.
     pub fn own(&self) -> bool {
         matches!(self, Self::Bot | Self::User)
+    }
+
+    /// Who started it (`work[].origin`): the user, for a thread they started (with a bot or without), else the
+    /// bot, for its own `add_task`, a routine's run and another bot's request. Only the user's notify.
+    pub fn origin(&self) -> Origin {
+        if self.is_user() { Origin::User } else { Origin::Bot }
     }
 
     /// `work_added` and `work_finished`'s `source`.
@@ -239,7 +253,7 @@ pub(super) struct Task {
     /// What the user said about it since, word for word.
     #[serde(default)]
     pub notes: Vec<String>,
-    /// What the bot's chat passed on to it since (`tell_task`), word for word: never the user's own.
+    /// What the bot's chat passed on to it since (`tell_thread`), word for word: never the user's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relayed: Vec<String>,
     pub status: Status,
@@ -255,6 +269,12 @@ pub(super) struct Task {
     /// It gave way to another task once, and starts again in a new session.
     #[serde(default)]
     pub cut_in: bool,
+    /// The user started it now (Start anyway): near the usage limit it doesn't wait for one thread at a time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub past_limit: bool,
+    /// It waited near the usage limit already (`usage_guard` `held` counts it once).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usage_held: bool,
     /// A host restart already sent it back to waiting once: the next one fails it.
     #[serde(default)]
     pub restarted: bool,
@@ -311,6 +331,10 @@ pub(super) struct Task {
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
+    /// When the user last looked at its thread (`markRead`), for a thread they started: how it ended is news only
+    /// until then ([`super::seen`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<i64>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -378,6 +402,8 @@ impl Task {
             after: after.map(str::to_owned),
             thread: None,
             cut_in: false,
+            past_limit: false,
+            usage_held: false,
             restarted: false,
             held: false,
             hops,
@@ -396,6 +422,7 @@ impl Task {
             files: Vec::new(),
             started_by: None,
             pull: None,
+            read_at: None,
         }
     }
 
@@ -407,12 +434,14 @@ impl Task {
         self.started_at = None;
         self.began = false;
         self.held = false;
+        self.past_limit = false;
+        self.usage_held = false;
     }
 }
 
 pub(super) const PREFIX: &str = "work.";
 
-fn key(bot: &str) -> String {
+pub(super) fn key(bot: &str) -> String {
     format!("{PREFIX}{bot}")
 }
 
@@ -524,6 +553,8 @@ pub(super) struct Shown {
     pub wait: Option<Wait>,
     /// What its thread's agent runs in the background, which the task waits on.
     pub background: Vec<crate::hub::BackgroundTask>,
+    /// Its notification dot, when the user started it ([`super::seen::dot`]).
+    pub dot: Option<crate::hub::Dot>,
 }
 
 /// `cfg`'s tasks worth showing: the working ones (oldest first), the waiting in dispatch order, then the ones ended
@@ -554,9 +585,18 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     live.sort_by_key(|i| {
         (i.status == Status::Waiting, if i.status == Status::Waiting { i.order } else { 0 }, i.started_at)
     });
-    ended.retain(|i| i.ended_at.is_some_and(|at| now - at < RECENT_MS));
     ended.sort_by_key(|i| std::cmp::Reverse(i.ended_at));
-    ended.truncate(RECENT_MOST);
+    let since = super::seen::since(&hub.store);
+    let mut recent = 0;
+    // The recent ones, and past them a thread of the user's whose end they haven't seen, so its dot stays until they
+    // look; once they have, for a day more, so every client gets the row without its dot before it moves to the older
+    // threads (which keep a row as they last had it).
+    ended.retain(|i| {
+        let shown = recent < RECENT_MOST && i.ended_at.is_some_and(|at| now - at < RECENT_MS);
+        recent += usize::from(shown);
+        let just_seen = i.source.is_user() && i.read_at.is_some_and(|at| now - at < RECENT_MS);
+        shown || just_seen || super::seen::dot(&hub.store, since, i, i.status).is_some()
+    });
     live.into_iter()
         .chain(ended)
         .map(|task| {
@@ -565,7 +605,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let status = if asks_user(hub, &task) { Status::NeedsYou } else { task.status };
             let wait = waits.remove(&task.id);
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
-            Shown { task, status, activity, wait, background }
+            let dot = super::seen::dot(&hub.store, since, &task, status);
+            Shown { task, status, activity, wait, background, dot }
         })
         .collect()
 }
@@ -598,27 +639,39 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     } else {
         super::of(&hub.store, &cfg.id).into_iter().map(|thread| (thread.id.clone(), thread)).collect()
     };
+    // The agent whose limit tasks wait on, for "Waiting: Claude Code usage near limit".
+    let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
     Value::Array(
         shown
             .into_iter()
-            .map(|Shown { task, status, activity, wait, background }| {
+            .map(|Shown { task, status, activity, wait, background, dot }| {
                 // It takes one of the bot's seats, waiting on the user too.
                 let seat = task.source.seated() && status.live();
                 let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
+                let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
                 let planned;
-                let (runs_on, model) = if let Some(thread) = thread {
+                let on = if let Some(thread) = thread {
                     runs(&hub.store, thread)
                 } else {
                     // A task waiting for its thread already knows the agent and model that thread will start on.
                     planned = task.setup.over(&crate::agent::fallback::threads(cfg));
-                    (planned.backend.clone(), Some(&planned))
+                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None }
                 };
-                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(runs_on));
-                if let Some(on) = model {
-                    put_model(&mut row, on);
+                let near_limit = wait == Some(Wait::Usage);
+                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+                if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
+                    row["wait"]["agent"] = agent.as_str().into();
                 }
+                if let Some(dot) = dot {
+                    row["dot"] = json!(dot);
+                }
+                on.put(&mut row);
                 if !background.is_empty() {
                     row["background"] = json!(background);
+                }
+                // How full its conversation is, as its agent last said: none from an agent that doesn't.
+                if let Some(context) = context {
+                    row["context"] = context;
                 }
                 row
             })
@@ -626,21 +679,44 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     )
 }
 
-/// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model `on` runs with its
-/// settings, and the login of its agent (left out for the default one).
-pub(super) fn put_model(row: &mut Value, on: &BotConfig) {
-    row["model"] = json!({"id": on.model, "options": on.model_options});
-    if let Some(profile) = &on.login_profile {
-        row["loginProfile"] = profile.clone().into();
+/// What a thread runs on, as its work row shows it.
+pub(super) struct Runs<'a> {
+    /// The agent it runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
+    /// its own.
+    pub agent: String,
+    /// The thread whose model its row shows and `setThreadModel` switches: none while it is on a fallback, whose agent
+    /// keeps that step's own model (`Cmd::Reconfigure`).
+    pub model: Option<&'a BotConfig>,
+    /// The login profile of the fallback it is on, whose plan its usage reads; none on its own agent (whose login its
+    /// model carries) and on a fallback's default login.
+    pub fallback_login: Option<String>,
+}
+
+impl Runs<'_> {
+    /// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model it runs with its
+    /// settings and the login of its agent (left out for the default one); on a fallback, that fallback's login
+    /// (`runsOnLogin`).
+    pub fn put(&self, row: &mut Value) {
+        if let Some(on) = self.model {
+            row["model"] = json!({"id": on.model, "options": on.model_options});
+            if let Some(profile) = &on.login_profile {
+                row["loginProfile"] = profile.clone().into();
+            }
+        }
+        if let Some(profile) = &self.fallback_login {
+            row["runsOnLogin"] = profile.clone().into();
+        }
     }
 }
 
-/// The agent `thread` runs on now, else the one it ran on last (a backend id): the fallback it is on or ended on, else
-/// its own. With it the thread whose model its row shows and `setThreadModel` switches: none while it is on a
-/// fallback, whose agent keeps that step's own model (`Cmd::Reconfigure`).
-pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> (String, Option<&'a BotConfig>) {
+/// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
+pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let step = crate::agent::bot::kept_step(store, thread);
-    (crate::agent::fallback::backend(thread, step).to_owned(), (step == 0).then_some(thread))
+    Runs {
+        agent: crate::agent::fallback::backend(thread, step).to_owned(),
+        model: (step == 0).then_some(thread),
+        fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
+    }
 }
 
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent
@@ -666,6 +742,7 @@ pub(super) fn row(
         "talk": writable,
         "talkFiles": writable,
         "seat": seat,
+        "origin": task.source.origin(),
     });
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
@@ -701,8 +778,23 @@ pub(super) fn row(
 /// nothing is live or waiting. `whose`: `Your` for the bot's own turns, `Its` for who asks about the bot (a call).
 pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
     let live: Vec<Shown> = seen_by_bot(hub, cfg).into_iter().filter(|s| !s.status.ended()).collect();
+    let near_limit = live.iter().filter(|s| s.wait == Some(Wait::Usage)).count();
     let live: Vec<_> = live.iter().map(|s| (s.status, s.task.title.as_str(), s.task.id.as_str())).collect();
-    summary(&live, cfg.max_threads, whose)
+    let mut text = summary(&live, cfg.max_threads, whose)?;
+    if near_limit > 0 {
+        let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg)));
+    }
+    Some(text)
+}
+
+/// The name of the agent whose usage limit holds `cfg`'s work back.
+fn guarded_name(hub: &Hub, cfg: &BotConfig) -> String {
+    crate::agent::fallback::name(&dispatch::guarded_agent(hub, cfg))
+}
+
+/// Why `count` tasks wait near `agent`'s usage limit, for the bot to pass on: the user can't tell otherwise.
+fn near_limit_line(count: usize, agent: &str) -> String {
+    format!("{count} of them wait because {agent} is near its usage limit: {}", dispatch::usage_guard_note())
 }
 
 /// The tasks still to come whose report comes to the bot's own chat (its `add_task`'s: not a routine's run, another

@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now]` (passes words on to a task), `ASKTASK title|question` (asks a working task), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now]` (passes words on to a thread), `ASKTASK title|question` (asks a working thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result and thread's steps). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -18,7 +18,8 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 follows; `JOIN`: the workflow ends as its
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
-A thread's question (`ask_chat`) the chat answers with `answer_task` (`Chat: <the question>`) and `(pass)`;
+`CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
+A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
 and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
@@ -39,7 +40,7 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`ask_task`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 62 seconds), and
+ends with `joined <the message>`; the bot's question (`ask_thread`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 62 seconds), and
 a late answer's turn in the chat replies `Late: <the answer>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
@@ -162,7 +163,9 @@ def relayed(text):
     """What the chat says of the reports in `text`: each task's report, or why it didn't finish."""
     reports = text.split("\n\n[Codync: these are reports", 1)[0].removeprefix("[Codync: your task ")
     parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
-    return "Relayed: " + " | ".join(body.strip() or head for head, _, body in parts)
+    # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
+    heads = [re.sub(r'^("[^"]*") \([^)]*\)', r"\1", head) for head, _, _ in parts]
+    return "Relayed: " + " | ".join(body.strip() or head for head, (_, _, body) in zip(heads, parts))
 
 
 def hold(text, word="HOLD"):
@@ -264,6 +267,10 @@ def work(text, session):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
+    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
+    if context:
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "usage_update", "used": int(context.group(1)), "size": int(context.group(2))}}})
     if "LOOP" in brief:
         for n in range(6):
             send({"method": "session/update", "params": {"sessionId": session, "update": {
@@ -371,7 +378,7 @@ def answer_asked(session, question):
 
 
 def chat_answer(text):
-    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_task`, then passes."""
+    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
     task, question = re.search(r"\(([^)]+)\) asks you this while it works[^\n]*\n([^\n]*)", text).groups()
     if "QUIET" in question:
         return "(pass)"
@@ -379,7 +386,7 @@ def chat_answer(text):
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
         answer = "Only the user can decide that: ask them"
-    log("answer_task.jsonl", chat_tool("answer_task", {"task": task, "answer": answer}))
+    log("answer_thread.jsonl", chat_tool("answer_thread", {"thread": task, "answer": answer}))
     return "(pass)"
 
 
@@ -455,11 +462,11 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"task": task_id(title), "text": words, "now": "now" in flags}
-        return said(chat_tool("tell_task", arguments), "Told: ")
+        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
+        return said(chat_tool("tell_thread", arguments), "Told: ")
     if name == "ASKTASK":
         title, question = rest.split("|", 1)
-        return said(chat_tool("ask_task", {"task": task_id(title), "question": question}), "Asked: ")
+        return said(chat_tool("ask_thread", {"thread": task_id(title), "question": question}), "Asked: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:

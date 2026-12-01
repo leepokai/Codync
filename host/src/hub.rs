@@ -19,6 +19,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
 mod bots;
+mod dot;
 mod groups;
 mod lead;
 mod order;
@@ -28,6 +29,7 @@ mod reactions;
 mod sections;
 mod sync;
 mod validate;
+pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
@@ -145,6 +147,8 @@ pub struct Hub {
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
+    /// Turns the last host left running in their agents' shims, until each bot takes its own.
+    pub adoptions: crate::agent::shim::Adoptions,
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
@@ -229,6 +233,7 @@ impl Hub {
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
+            adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
             terms,
@@ -302,6 +307,11 @@ impl Hub {
         self.keep_awake.locked().set(false);
     }
 
+    /// Whether `shutdown` began.
+    pub fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
     /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
@@ -347,10 +357,11 @@ impl Hub {
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted
-    /// until answered), so clients may call it whenever a chat is on screen. So is a thread bot: no client lists it, so it has no unread to show.
+    /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
+    /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
         if crate::store::is_thread_id(id) {
-            return Ok(());
+            return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
         if self.store.badge(id, row.read_rev).unseen() == 0 {

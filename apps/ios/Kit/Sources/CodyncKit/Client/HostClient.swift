@@ -256,14 +256,17 @@ public extension HostClient {
     }
 
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
-    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last).
+    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last), `workStartAnyway` (a task that
+    /// waits for usage starts beside the others, closing none).
     func work(_ method: String, botId: String, taskId: String) async throws {
         let _: Empty = try await call(method, ["botId": botId, "taskId": taskId])
     }
 
-    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later.
-    func workCutIn(botId: String, taskId: String, insteadOf: String) async throws {
-        let _: Empty = try await call("workCutIn", ["botId": botId, "taskId": taskId, "insteadOf": insteadOf])
+    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later. Without one, the
+    /// thread that started last gives way.
+    func workCutIn(botId: String, taskId: String, insteadOf: String? = nil) async throws {
+        struct Body: Encodable { var botId: String; var taskId: String; var insteadOf: String? }
+        let _: Empty = try await call("workCutIn", Body(botId: botId, taskId: taskId, insteadOf: insteadOf))
     }
 
     /// Stops one working task of the bot's, or all of them.
@@ -336,10 +339,31 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
-    /// Puts `botId`'s task `taskId` on `model`: its thread runs on it from its next turn, its bot's setup stays.
-    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
-        struct Req: Encodable { var botId: String; var taskId: String; var model: ThreadSetup.Model }
-        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId, model: model))
+    /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
+    /// next turn, its bot's setup stays.
+    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var model: ThreadSetup.Model
+            var backend: String?
+            var loginProfile: String?
+        }
+        let req = Req(botId: botId, taskId: taskId, model: model, backend: login?.backend, loginProfile: login?.loginProfile)
+        let _: Empty = try await call("setThreadModel", req)
+    }
+
+    func renameWork(botId: String, taskId: String, title: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var title: String }
+        let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
+    }
+
+    /// What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; nil when
+    /// there was none or it can't run now.
+    func lastPlainThread() async throws -> ThreadSetup? {
+        struct Res: Decodable { var setup: ThreadSetup? }
+        let res: Res = try await call("lastPlainThread", [String: String]())
+        return res.setup
     }
 
     /// The chat read; a no-op when nothing there is unread.

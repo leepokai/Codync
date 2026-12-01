@@ -69,7 +69,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "hello" => {
             let port = hub.port;
             let icons = crate::icons::snapshot(&hub.store)?;
-            json!({
+            let mut hello = json!({
                 "hostId": hub.host_id,
                 "computerId": hub.identity.computer_id(),
                 "signKey": hub.identity.sign_pub_b64(),
@@ -137,7 +137,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 // Shells out to `tailscale`: keep it off the async workers.
                 "urls": tokio::task::spawn_blocking(move || crate::service::addresses(port)).await?,
                 "workflows": true,
-            })
+            });
+            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
+            // the object above is as long as `json!` takes.
+            hello["threadAgent"] = true.into();
+            // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
+            // (`context`) when its agent says. (Past `json!`'s recursion limit.)
+            hello["renameThreads"] = true.into();
+            hello
         }
         "refreshBackends" => {
             tokio::task::spawn_blocking(backends::hydrate_path).await?;

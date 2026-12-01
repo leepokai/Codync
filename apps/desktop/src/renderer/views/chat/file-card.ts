@@ -1,7 +1,7 @@
 import type { SharedFile } from '@shared/models'
 import type { MenuItem } from '../../components/Menu'
 import type { DownloadState } from '../../store/file-downloads'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import type { AudioSnapshot } from './shared-audio'
 
 /** A byte count the way Apple's `ByteCountFormatter(.file)` writes it: decimal units, no needless zeros. */

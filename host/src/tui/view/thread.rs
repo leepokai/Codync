@@ -20,6 +20,7 @@ use super::time::elapsed;
 use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
+use crate::chat::work::context_use;
 use crate::chat::work::pull::{Checks, Pull, State};
 
 /// What a thread was told shows this many lines until `T` unfolds it.
@@ -72,8 +73,9 @@ enum Keys {
     Reading { lines: bool },
 }
 
-/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens.
-fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
+/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
+/// names it anew.
+fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -86,8 +88,14 @@ fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
     let stop = live.then(|| tr("X stops"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
     let pr = pr.then(|| tr("p opens the PR"));
-    let keys: Vec<_> =
-        stop.into_iter().chain(tab).chain(pr).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
+    let rename = renames.then(|| tr("R renames"));
+    let keys: Vec<_> = stop
+        .into_iter()
+        .chain(tab)
+        .chain(pr)
+        .chain(rename)
+        .chain([tr("T full"), tr("↑↓ scroll · esc close")])
+        .collect();
     format!(" {}", keys.join(" · "))
 }
 
@@ -175,6 +183,12 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 Span::styled(format!(" {state}"), secondary),
             ]);
         }
+        // How full its conversation is (the phones' header ring), amber near the window's end.
+        if let Some(percent) = task.context_percent() {
+            let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
+            let style = if percent >= context_use::NEAR_FULL { t.amber.patch(t.panel) } else { secondary };
+            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), style)]);
+        }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
         if let Some(place) = place(app, task, usize::from(room).saturating_sub(used + 3)) {
@@ -194,7 +208,14 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else {
         Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
     };
-    put(buf, inner.x, foot, inner.width, &thread_keys(live, s.pr(task).is_some(), keys), t.dim.patch(t.panel));
+    put(
+        buf,
+        inner.x,
+        foot,
+        inner.width,
+        &thread_keys(live, s.pr(task).is_some(), task.is_some_and(|t| app.renames(t)), keys),
+        t.dim.patch(t.panel),
+    );
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
     let mut bottom = foot;
     if talks {
@@ -314,8 +335,9 @@ mod tests {
         assert_eq!(words(State::Merged, Some(Checks::Passing)), ("#7".into(), "Merged ✓".into()));
         assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
         assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
-        assert!(thread_keys(false, true, Keys::Reading { lines: false }).contains("p opens the PR"));
-        assert!(!thread_keys(false, false, Keys::Reading { lines: false }).contains("PR"));
+        assert!(thread_keys(false, true, false, Keys::Reading { lines: false }).contains("p opens the PR"));
+        assert!(!thread_keys(false, false, false, Keys::Reading { lines: false }).contains("PR"));
+        assert!(thread_keys(false, false, true, Keys::Reading { lines: false }).contains("R renames"));
     }
 
     /// Bot `a` with this `work`.
@@ -477,6 +499,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_heading_says_how_full_the_threads_context_is_amber_near_its_end() {
+        let mut app = test_app();
+        let task = |id: &str, used: u64| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
+                "context": {"used": used, "size": 200_000}})
+        };
+        bot(
+            &mut app,
+            &json!([task("low", 30_000), task("high", 176_000), {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
+        );
+        let heading = |id: &str| {
+            let area = Rect::new(0, 0, 100, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, &app, &sheet);
+            let y = (0..area.height)
+                .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
+                .expect("how it stands");
+            let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
+            let at = row.find("Context").map(|at| row[..at].chars().count());
+            (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
+        };
+        let t = theme();
+        let (low, fg) = heading("low");
+        assert_eq!(low, "◷ Working · Context 15% full");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg);
+        let (high, fg) = heading("high");
+        assert_eq!(high, "◷ Working · Context 88% full");
+        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near its end");
+        assert_eq!(heading("none").0, "◷ Working", "an agent that says nothing shows nothing");
+    }
+
+    #[tokio::test]
     async fn the_transcript_has_a_composer_for_the_bots_own_task_and_says_why_another_has_none() {
         let mut app = test_app();
         app.home = "/Users/me".into();
@@ -499,8 +554,10 @@ mod tests {
             lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
         };
         let mut own = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
-        let lines = draw(&app, &own);
         let at = |lines: &[String], text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at(&draw(&app, &own), "R renames").is_none(), "a host before renameWork has no R");
+        app.rename_threads = true;
+        let lines = draw(&app, &own);
         assert!(at(&lines, "◷ Working · ~/code/app").is_some(), "where it works: {lines:?}");
         assert!(at(&lines, "you").is_some_and(|row| lines[row].contains("use tabs")), "what was sent is a step");
         let waits = at(&lines, "› and the tests").expect("what waits, over the composer");
@@ -509,7 +566,7 @@ mod tests {
             lines[waits + 1].starts_with("› Message this thread") && lines[waits + 1].ends_with("i to type"),
             "{lines:?}"
         );
-        assert!(lines[waits + 2].contains("X stops · T full"), "{lines:?}");
+        assert!(lines[waits + 2].contains("X stops · R renames · T full"), "{lines:?}");
         assert_eq!(lines.iter().filter(|line| line.contains("and the tests")).count(), 1, "not among the steps");
 
         own.typing = true;

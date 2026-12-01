@@ -165,7 +165,7 @@ every bot's work (stage 4).
 **Words** (English key = Traditional Chinese): `Threads` Threads, `Event box` Event Box, `Free` 空位,
 `Later` 之後, `Recent` 最近,
 `{count} working` {count} 進行中, `{count} waiting` {count} 等待中, `Next up` 下一個, `{count} ahead` 前面還有
-{count} 件, `Follows what it works on` 接在進行中的事後面, `Near the usage limit: one at a time` 用量接近上限，一次只跑一個
+{count} 件, `Follows what it works on` 接在進行中的事後面, `Waiting: {agent} usage near limit` 等待中：{agent} 用量接近上限
 (stage 11; `Waiting for usage` 等用量恢復 before it), `Was cut in on; starts
 again` 被插隊，會重新開始, `First` 先做, `Cut in` 插隊, `Drop` 丟掉, `Try again` 再試, `Threads at once` 同時幾個
 thread, `Let "{title}" cut in` 讓「{title}」插隊, `Every thread is busy. Pick the task that gives way: its thread
@@ -280,7 +280,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   have (another computer, the cloud assistant, a deleted bot) has no mark. **Try again** isn't offered on a
   request's row. **Cut in** shows only when some live task can give way (the bot's own), and the list it asks with
   holds only those.
-- **4.** On the phones the **Threads** tab (its badge the count of working tasks, none at zero; it replaced the
+- **4.** On the phones the **Threads** tab (its badge the highest [notification dot](../design/notification-dots.md) of the threads the user started; it replaced the
   roster header's Work button and sheet), on the desktop the Threads page, lists the bots in the roster's
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
@@ -414,8 +414,8 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
   words, shortened), so the chat's account of the work stays whole. A reopened task reports again when it ends.
 - **Read-only threads.** A routine's run and another bot's request can be read and stopped, not written to: their
   result has an owner already. The composer is absent there, with one quiet line saying why.
-- **Wording.** A waiting task held back by usage reads `Near the usage limit: one at a time` instead of
-  `Waiting for usage`.
+- **Wording.** A waiting task held back by usage reads `Waiting: {agent} usage near limit` (Built,
+  2026-11-30, with Start anyway and the Slow down near usage limit switch).
 
 **Where it works, shown** (decided 2026-11-16: "顯示資料夾並且顯示這是不是 git project … information button … 打開我的 docs
 網站"; review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):
@@ -512,8 +512,9 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   and opened in the thread, with the chat's composer. iPhone: the row pushes `ThreadChatView` inside the details
   sheet (or, from the Threads tab, in that tab's stack) under the system navigation bar (`threadBar` in
   `ThreadChatView.swift`: the system back and edge swipe, the bot, the title over the status line in the middle,
-  `Details` trailing outside the details, a soft scroll-edge blur); Android draws the bot chat's glass `Back` and
-  `Details` capsules over a blurred top edge. Android pushes `ThreadChat.kt` by the design module's `NavStack`.
+  then the pull request and one capsule trailing: Try again, the context ring and ⋯ (`ThreadMenu`, with Details
+  outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
+  (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
 - **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a
   row whose task has a thread opens that thread instead (a task without one opens the chat at its card). Wherever a
   needs-you thread is open, the card it waits on is the chat's own row there, paged back for when the chat's loaded

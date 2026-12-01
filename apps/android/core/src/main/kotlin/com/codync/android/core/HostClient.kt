@@ -2,6 +2,7 @@ package com.codync.android.core
 
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNames
@@ -83,6 +84,8 @@ data class Bot(
     val unread: Int = 0,
     /** How many of [unread] are cards waiting on the user: the badge turns amber. 0 from an older host. */
     val waiting: Int = 0,
+    /** Its chat's dot as the host sends it (a [NotificationDot] wire name); read through [dot]. */
+    @SerialName("dot") val hostDot: String? = null,
     val rev: Long = 0,
     val deleted: Boolean = false,
     /** Agents that carry on, in order, when its own can't answer (out of usage, rate limited, signed out…); null from an older host. */
@@ -115,6 +118,9 @@ data class Bot(
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("taskWorktrees")
     val threadWorktrees: Boolean? = null,
+    /** Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to [maxThreads]. Null from
+     *  an older host: no setting to show. */
+    val slowNearLimit: Boolean? = null,
     /** Its folder is in a git repository: where [threadWorktrees] matters. */
     val gitRepo: Boolean = false,
     /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`). */
@@ -138,6 +144,11 @@ data class Bot(
 
     /** The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted). */
     val unseen: Int get() = unread - waiting
+
+    /** Its chat's dot in the roster: amber while a card waits, else white while something is unread. A host before
+     *  dots doesn't say (nor does one with none to show: the rule is the same), so it's worked out from [unread] and
+     *  [waiting]; one this app doesn't know shows none. */
+    val dot: NotificationDot? get() = if (hostDot == null) NotificationDot.ofChat(unread, waiting) else NotificationDot.of(hostDot)
 
     /** Its band in the roster: pinned bots, then the rest. Reordering stays inside a band. */
     val band: Int get() = if (pinned) 0 else 1

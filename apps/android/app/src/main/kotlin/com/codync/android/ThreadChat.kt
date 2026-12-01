@@ -1,12 +1,13 @@
 package com.codync.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.imePadding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -36,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -59,6 +63,7 @@ import com.codync.android.core.PendingSend
 import com.codync.android.core.PullRequest
 import com.codync.android.core.ShownPull
 import com.codync.android.core.WhereLine
+import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.hidingQueue
@@ -67,8 +72,10 @@ import com.codync.android.core.queue
 import com.codync.android.core.sharing
 import com.codync.android.core.threadDraftKey
 import com.codync.android.core.threadTranscript
+import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 
@@ -76,8 +83,10 @@ import kotlinx.coroutines.CancellationException
  * The thread of [bot]'s task [taskId] in the chat's own form (the desktop's `ThreadChat`, iOS `ThreadChatView`): the
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
- * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, and Details
- * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them). Under it: the
+ * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
+ * and one capsule with Try again after a failure, the ring of how full its conversation is, and ⋯ (Rename, Details
+ * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them), Stop, copy,
+ * Drop). Under it: the
  * chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another
  * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
  * the computer's events (`AppStore.loadThread`).
@@ -128,6 +137,13 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
     }
+    // Read only while its tab shows: a notification opens another bot's chat on the Bots tab, the Threads tab staying composed.
+    val onScreen = LocalTabShown.current
+    DisposableEffect(threadId, onScreen) {
+        if (threadId == null || !onScreen) return@DisposableEffect onDispose {}
+        store.showThread(threadId)
+        onDispose { store.hideThread(threadId) }
+    }
     // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
     val needsYou = task.status == WorkStatus.NeedsYou
     // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
@@ -141,6 +157,10 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
+    var question by remember { mutableStateOf<WorkQuestion?>(null) }
+    var naming by remember { mutableStateOf<Naming?>(null) }
+    var showingUsage by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
     var peer by remember { mutableStateOf<String?>(null) }
     var setupEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var app by remember { mutableStateOf<ComposioApp?>(null) }
@@ -156,7 +176,20 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, openDetails?.takeIf { !inDetails }, Modifier.padding(top = top))
+        val details = openDetails?.takeIf { !inDetails }
+        val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+        val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
+            details = details?.let { open -> { open(DetailsRequest()) } },
+            rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
+            openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
+                // The usage guard's setting is the bot's Settings, over the thread.
+                store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
+                // Dropped, the task is gone from the box: nothing is left to show here.
+                if (action == WorkAction.Drop) back()
+            }) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
+        }
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, Modifier.padding(top = top))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
@@ -193,6 +226,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
+    WorkQuestionDialogs(question) { question = null }
+    NameDialog(naming, "Thread name", { naming = null })
+    CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
     CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { InstallConnectorSheet(it, state, store, setupEntry) }
@@ -264,11 +300,11 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 /**
  * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
- * (a tap opens it) and Details ([details]) when it opens from here.
+ * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of how full
+ * its conversation is (when its agent says; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
-@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit, details: ((DetailsRequest) -> Unit)?,
-    modifier: Modifier) {
-    // The Bots tab's header: glass Back and Details, the title between them.
+@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
+    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier) {
     Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassBackButton(back)
@@ -289,8 +325,28 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             }
         }
         pr?.let { PullChip(it) }
-        // Kept as wide when there are none, so the title stays centered.
-        if (details != null) HeaderButton("sidebar.right", "Details") { details(DetailsRequest()) } else Spacer(Modifier.size(44.dp))
+        ThreadBarActions(bot, task, actions, showUsage)
+    }
+}
+
+/** The header's capsule: Try again after a failure, the context ring, and ⋯. */
+@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit) {
+    Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
+            val label = tr(quick.title)
+            Box(Modifier.size(40.dp).testTag("thread-quick-action").clickable(enabled = actions.enabled, role = Role.Button) { actions.run(quick) }
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
+            }
+        }
+        task.context?.let { context ->
+            Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
+                ContextRing(context)
+            }
+        }
+        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {
+            Symbol("ellipsis", size = 22.dp, tint = Palette.text)
+        }
     }
 }
 

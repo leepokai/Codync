@@ -115,7 +115,8 @@ internal fun waitText(task: WorkTask, tr: (String) -> String): String {
         WaitKind.Next -> tr("Next up")
         WaitKind.Behind -> counted("{count} ahead", wait.ahead, tr)
         WaitKind.After -> tr("Follows what it works on")
-        WaitKind.Usage -> tr("Near the usage limit: one at a time")
+        WaitKind.Usage -> wait.agent?.takeIf { it.isNotEmpty() }?.let { tr("Waiting: {agent} usage near limit").replace("{agent}", it) }
+            ?: tr("Waiting: usage near limit")
     }
 }
 

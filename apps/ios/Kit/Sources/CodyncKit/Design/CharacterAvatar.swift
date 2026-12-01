@@ -362,7 +362,7 @@ public struct BotAvatar: View {
     }
 }
 
-/// Avatar with the roster status dot: lime = unread, orange = needs you.
+/// Avatar with the roster's needs-you badge (the row's `NotificationDotView` says what is unread).
 /// A group shows its `members`.
 public struct AvatarWithStatus: View {
     let bot: Bot
@@ -384,11 +384,6 @@ public struct AvatarWithStatus: View {
                         .foregroundStyle(Palette.onWarning)
                         .frame(width: size * 0.36, height: size * 0.36)
                         .background(Palette.warning, in: Circle())
-                        .overlay(Circle().stroke(Palette.background, lineWidth: 2))
-                } else if bot.unread > 0 {
-                    Circle()
-                        .fill(Palette.accentFill)
-                        .frame(width: size * 0.28, height: size * 0.28)
                         .overlay(Circle().stroke(Palette.background, lineWidth: 2))
                 }
             }

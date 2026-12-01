@@ -38,9 +38,10 @@ enum class WorkStatus(val title: String) {
 @Serializable
 enum class WaitKind { @SerialName("next") Next, @SerialName("behind") Behind, @SerialName("after") After, @SerialName("usage") Usage }
 
-/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, or the agent's usage limit. */
+/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, or the usage limit of the
+ *  [agent] it names (null from an older host). */
 @Serializable
-data class WorkWait(val kind: WaitKind, val ahead: Int = 1)
+data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null)
 
 @Serializable
 enum class SourceKind { @SerialName("routine") Routine, @SerialName("request") Request }
@@ -67,6 +68,31 @@ data class Worktree(val branch: String, val path: String = "")
     val activity: String? = null,
     val startedAt: Long = 0,
 )
+
+/**
+ * How full a thread's conversation is, as its agent last said (ACP `usage_update`; iOS `WorkTask.Context`): the ring in
+ * the thread's header. The host sends only a reading with a window.
+ */
+@Serializable data class WorkContext(
+    /** Tokens in the context. */
+    val used: Long,
+    /** The window's size. */
+    val size: Long,
+) {
+    /** The share of the window in use, 0 to 100. */
+    val percent: Int get() = (used * 100 / size.coerceAtLeast(1)).coerceIn(0, 100).toInt()
+
+    /** Close enough to the window's end that the ring turns amber. */
+    val nearFull: Boolean get() = percent >= NEAR_FULL
+
+    /** `176k of 200k tokens`. */
+    fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
+
+    companion object {
+        /** Where the ring turns amber. */
+        const val NEAR_FULL = 80
+    }
+}
 
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
@@ -104,6 +130,9 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
+    /** The login profile of the fallback its thread runs on; null on its own agent (whose login is [loginProfile]), on a
+     *  fallback on the default login, and from an older host. */
+    val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
@@ -114,13 +143,35 @@ data class WorkTask(
     val background: List<BackgroundTask> = emptyList(),
     /** The pull request its thread is tied to, as its host last looked it up; null for none, and from an older host. */
     val pr: PullRequest? = null,
+    /** How full its thread's conversation is; null until its agent says (and for an agent that never does), and from an older host. */
+    val context: WorkContext? = null,
+    /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
+    val origin: ThreadOrigin? = null,
+    /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
+     *  thread a bot started (the decoding drops one). */
+    val dot: NotificationDot? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
 
+    /** The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own. */
+    val runningLogin: String? get() = runsOnLogin?.takeIf { it.isNotEmpty() } ?: loginProfile
+
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
+
+    /** The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
+     *  bot's request, whose owner named it. */
+    val canRename: Boolean get() = source == null
 }
+
+/** The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that. */
+fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkStatus.Waiting && it.wait?.kind == WaitKind.Usage }
+
+/** The one action a thread's header keeps a tap away beside its ⋯, by how it stands (iOS `ThreadMenu.quickAction`): Try
+ *  again once it failed or was stopped. Stop is the composer's, and the rest wait in the menu. */
+fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
+    WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
 /** An ended thread from `olderThreads`: its bot ([botId], which may be the box of threads without a bot) and its task. */
 data class OlderThread(val botId: String, val task: WorkTask)
@@ -164,6 +215,16 @@ data class OlderThreads(
         kept = kept.filterNot { it.botId == botId && it.task.id == taskId },
         dropped = dropped + (botId to taskId),
     )
+
+    /**
+     * [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it.
+     * It reads as the computer saved it, on one line with single spaces.
+     */
+    fun retitle(botId: String, taskId: String, title: String): OlderThreads {
+        val saved = title.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = saved)) else it }
+        return copy(threads = threads.named(), kept = kept.named())
+    }
 
     companion object {
         /** A page as the computer answers it; each row is read on its own, so one this app can't read is left out alone. */
@@ -218,10 +279,17 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val model = ThreadSetup.Model.decode(fields["model"])
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val pr = pullRequest(fields["pr"])
+            val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
+                ?.takeIf { it.size > 0 }
+            // One this app doesn't know (a newer host's) reads as none.
+            val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val dot = NotificationDot.of((fields["dot"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+                ?.takeIf { origin == ThreadOrigin.User }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr)
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
+                    origin = origin, dot = dot, context = context)
         }
     }
 }
@@ -393,21 +461,33 @@ fun canCutIn(work: List<WorkTask>, maxThreads: Int?): Boolean {
     return !held && work.any(::givesWay) && full
 }
 
-/** What the user can do to a task from its row (iOS `WorkAction`): a phrase to look up and its symbol. */
+/**
+ * What the user can do to a task from its row (iOS `WorkAction`): a phrase to look up and its symbol. [StartAnyway] starts a
+ * task that waits for usage now, past one at a time; [Settings] opens the bot's settings, where that slowing down is turned off.
+ */
 enum class WorkAction(val title: String, val symbol: String) {
-    Stop("Stop", "stop.fill"), First("First", "arrow.up.to.line"), CutIn("Cut in", "arrow.turn.right.up"), Drop("Drop", "xmark"),
+    Stop("Stop", "stop.fill"), First("First", "arrow.up.to.line"), CutIn("Cut in", "arrow.turn.right.up"),
+    StartAnyway("Start anyway", "play.fill"), Settings("Slow down near usage limit", "gearshape"), Drop("Drop", "xmark"),
     Retry("Try again", "arrow.clockwise");
 
     val destructive: Boolean get() = this == Stop || this == Drop
 }
 
-/** What [task]'s row offers among a bot's [work], the one that shows on the row first. */
-fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): List<WorkAction> = when (task.status) {
+/**
+ * What [task]'s row offers among a bot's [work], the one that shows on the row first. [slowNearLimit]: the bot's setting, null
+ * from a host without it, which has no Start anyway.
+ */
+fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNearLimit: Boolean? = null): List<WorkAction> = when (task.status) {
     WorkStatus.Working, WorkStatus.NeedsYou -> listOf(WorkAction.Stop)
-    WorkStatus.Waiting -> when {
-        task.id != work.firstOrNull { it.status == WorkStatus.Waiting }?.id -> listOf(WorkAction.First, WorkAction.Drop)
-        canCutIn(work, maxThreads) -> listOf(WorkAction.CutIn, WorkAction.Drop)
-        else -> listOf(WorkAction.Drop)
+    WorkStatus.Waiting -> {
+        val first = task.id == work.firstOrNull { it.status == WorkStatus.Waiting }?.id
+        when {
+            task.wait?.kind == WaitKind.Usage && slowNearLimit != null ->
+                listOf(WorkAction.StartAnyway, WorkAction.Settings) + (if (first) emptyList<WorkAction>() else listOf(WorkAction.First)) + WorkAction.Drop
+            !first -> listOf(WorkAction.First, WorkAction.Drop)
+            canCutIn(work, maxThreads) -> listOf(WorkAction.CutIn, WorkAction.Drop)
+            else -> listOf(WorkAction.Drop)
+        }
     }
     WorkStatus.Failed, WorkStatus.Stopped -> if (canRetry(task)) listOf(WorkAction.Retry, WorkAction.Drop) else listOf(WorkAction.Drop)
     WorkStatus.Done -> listOf(WorkAction.Drop)
@@ -500,3 +580,14 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** Who started a task: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
+ *  run, another bot's request). Only the user's notify. */
+@Serializable
+enum class ThreadOrigin(val wire: String) {
+    @SerialName("user") User("user"), @SerialName("bot") Bot("bot");
+
+    companion object {
+        fun of(wire: String?): ThreadOrigin? = entries.firstOrNull { it.wire == wire }
+    }
+}

@@ -15,7 +15,7 @@ the separate "bot home and projects" and "thread profile" plans. Answers part of
 | [A task names its place](#a-task-names-its-place) (`add_task` `place`) | **Built** (stage 7) |
 | [Filling a new worktree](#filling-a-new-worktree) (`.worktreeinclude`, shared folders) | **Built** (stage 7) |
 | [Threads without a bot get a folder of their own](#5-threads-without-a-bot-get-a-folder-of-their-own) | **Built** (stage 7) |
-| [`ask_task`](#8-the-bot-watching-its-threads): the bot asks a thread and gets an answer | **Built** (stage 7) |
+| [`ask_thread`](#8-the-bot-watching-its-threads): the bot asks a thread and gets an answer | **Built** (stage 7) |
 
 ## Words
 
@@ -321,17 +321,17 @@ the **queue** and the bot's **view**.
 | Where the task lives | The bot's box | Same box, same `Task`, `source: user` |
 | Counts toward `maxThreads` | Yes | **No** |
 | Waits for the bot's own turn | Yes (`chat_free`) | **No**: nothing of that turn is in it, and stopping that turn can't drop it |
-| Near the usage limit | One thread at a time | Unchanged |
+| Near the usage limit | One thread at a time (unless Slow down near usage limit is off) | Unchanged |
 | Counts for side by side (worktrees) | Yes | Yes: two threads in one repository still need two folders |
 | In the bot's box summary, `work_status`, `recall_task` | Yes | **No** |
-| `steer_task` / `tell_task` / `ask_task` from the bot | Allowed | Refused: not the bot's |
+| `steer_task` / `tell_thread` / `ask_thread` from the bot | Allowed | Refused: not the bot's |
 | On the Threads page, steering, messages | As a thread | Unchanged |
 
 - `dispatch::standings`: a waiting `Source::User` task starts whenever it isn't `held` and the usage guard allows,
   without taking from `free`. Tests: `a_users_thread_starts_past_the_ceiling`.
 - `tasks::shown` gets a view for the bot that leaves `Source::User` out (`lines`, `work_status`, `recall`); the
   clients' wire keeps every task.
-- `steer.rs` / `thread.rs` `tell`: refuse `Source::User` when the bot's agent calls; the user's own `workFirst`,
+- `steer.rs` / `tell.rs` `tell`: refuse `Source::User` when the bot's agent calls; the user's own `workFirst`,
   `stopWork`, `retryWork`, `send` stay.
 - No ceiling is a choice: the user started each by hand. If it ever floods a computer, add a per-computer ceiling for
   user threads, not a share of the bot's.
@@ -402,7 +402,7 @@ Besides the agent's own tools (files, shell, web) and what the agent loads from 
 
 | Server | A thread lists | A thread doesn't list |
 | --- | --- | --- |
-| `chat` | `ask_chat` (a thread on the bot's own task), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_task`, `work_status`, `recall_task`, the profile and fallback tools |
+| `chat` | `ask_chat` (a thread on the bot's own task), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_thread`, `work_status`, `recall_task`, the profile and fallback tools |
 | `memory` | `search_memory`, `read_memory`, `search_history`, `edit_memory` (writes the bot's memory as the thread's own turn, as today) | |
 | connectors, Composio, `workflows` | as the bot has them | |
 | `routines`, `team` | only on a routine's run or a request (table above) | otherwise |
@@ -450,8 +450,8 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
    the first message.
 3. **Working.** The thread uses the agent's tools in its folder. A choice or approval shows as a card in the bot's
    chat (a user's thread: in the thread), and the thread waits on it, keeping its seat (until 2.55.0 it lent it to the next task).
-4. **Watched.** The bot reads it with `work_status` and `recall_task`, corrects it with `tell_task`, asks with
-   `ask_task`, restarts it with `steer_task replace` or ends it with `steer_task stop`. The user can
+4. **Watched.** The bot reads it with `work_status` and `recall_task`, corrects it with `tell_thread`, asks with
+   `ask_thread`, restarts it with `steer_task replace` or ends it with `steer_task stop`. The user can
    open the thread and write to it.
 5. **Reported.** Its turn ends: the last message is the report; the bot gets a turn with it and tells the user (a
    user's thread: it stays in the thread). Its worktree is removed or kept (§4).
@@ -494,15 +494,15 @@ What the bot has today (`chat` server; for its own tasks, routine runs and reque
 | --- | --- |
 | See what each thread does now | `work_status` (status, the thread's activity line, why a task waits) |
 | Read a thread's steps | `recall_task {task}` (30 steps a page, `before` for the page before) |
-| Correct its direction | `tell_task {task, text}` (after its running turn; `now` into it) |
+| Correct its direction | `tell_thread {thread, text}` (after its running turn; `now` into it) |
 | Start it again from a new brief | `steer_task replace` |
 | End it | `steer_task stop` |
 | Reorder | `steer_task first` / `now` |
 
-Missing: a question with an answer. `tell_task`'s words are read, but the thread's answer comes only in its report.
+Missing: a question with an answer. `tell_thread`'s words are read, but the thread's answer comes only in its report.
 
-Built (stage 7): `ask_task {task, question}` → `{answer}`. The question goes into the thread's running turn as
-`tell_task now` does, marked as the bot asking; the thread answers with one short message that goes back to the bot
+Built (stage 7): `ask_thread {thread, question}` → `{answer}`. The question goes into the thread's running turn as
+`tell_thread now` does, marked as the bot asking; the thread answers with one short message that goes back to the bot
 as the tool's result (not as the report) and goes on with its task. The bot's turn waits for the answer up to a time
 limit (60 s), then gets `no answer yet` and the answer arrives later as a turn of its own, as a `message_bot` reply
 does. Refused for an ended task, a user's thread, a routine's run and a request. Analytics: `task_asked` with
@@ -551,14 +551,14 @@ Each stage ships on its own, in this order; host-only stages need no client rele
 6. **Migration** (§3). Needs 4 and 5. Built with 5 (`hub/projects/migrate.rs`). A routine stamped with the old folder
    always runs in a thread, so on a bot that uses the computer or manages the team (whose runs were turns in its chat)
    it loses those tools: that is the price of keeping the folder, kept as the plan says.
-7. **A task's place, filling a new worktree, threads without a bot's own folder, `ask_task`** (§4, §5, §8). Host
+7. **A task's place, filling a new worktree, threads without a bot's own folder, `ask_thread`** (§4, §5, §8). Host
    and clients built, as [work](../features/work.md) says: the desktop's new-thread place menu (Here / New worktree)
    and Own folder, and the Shared folders editor under each git project on the desktop, iPhone, Android and TUI. Beyond the plan: the place is kept in the task's `setup`, so a task
    tried again or replaced keeps it, and `add_task` answers `placeNote` when the place can't apply; the folder of a
    thread without a bot is made as its task is added and goes when the task is deleted (dropped, or by Delete old threads:
    [older threads](../features/work.md#older-threads)), which is when its thread bot and transcript go; a shared folder is linked only into worktrees of its
    project's repository, at the project's place inside it, and the links Codync made don't keep an untouched
-   worktree (each link is listed in the repository's `info/exclude`, so a thread can't commit it); `ask_task` takes one question at a time a task, and a task that ends before it answers counts as
+   worktree (each link is listed in the repository's `info/exclude`, so a thread can't commit it); `ask_thread` takes one question at a time a task, and a task that ends before it answers counts as
    `late`; a late answer is its own host turn (`Cmd::TaskAnswer`). `hello.threadPlace`, `hello.worktreeFill`,
    `hello.threadFolders` tell the clients.
 

@@ -21,7 +21,7 @@ pub enum Refused {
     /// Unknown routine or wrong key: told apart nowhere, so ids can't be probed.
     Unauthorized,
     Paused,
-    /// The routine's run has started, or its queue is full; the sender (or the cloud queue) tries again later.
+    /// `MAX_QUEUED` runs of the routine already wait; the sender (or the cloud queue) tries again later.
     Busy,
     Invalid(String),
 }
@@ -46,7 +46,7 @@ impl std::fmt::Display for Refused {
         match self {
             Self::Unauthorized => f.write_str("invalid webhook key or signature"),
             Self::Paused => f.write_str("routine is paused"),
-            Self::Busy => write!(f, "routine has a run under way or {} queued; try again later", super::MAX_QUEUED),
+            Self::Busy => write!(f, "routine has {} runs queued; try again later", super::MAX_QUEUED),
             Self::Invalid(why) => f.write_str(why),
         }
     }
@@ -158,7 +158,6 @@ fn github(name: &str, payload: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef";

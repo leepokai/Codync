@@ -40,16 +40,20 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         public var kind: Kind
         public var ahead: Int
+        /// For `usage`: the agent near its limit, by name (`Claude Code`). Nil from an older host.
+        public var agent: String?
 
-        public init(_ kind: Kind, ahead: Int = 0) {
+        public init(_ kind: Kind, ahead: Int = 0, agent: String? = nil) {
             self.kind = kind
             self.ahead = ahead
+            self.agent = agent
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = try c.decode(Kind.self, forKey: .kind)
             ahead = (try? c.decodeIfPresent(Int.self, forKey: .ahead)) ?? 0
+            agent = (try? c.decodeIfPresent(String.self, forKey: .agent)).flatMap { $0.isEmpty ? nil : $0 }
         }
     }
 
@@ -80,6 +84,10 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         public init(label: String) { self.label = label }
     }
+
+    /// Who started it: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
+    /// run, another bot's request). Only the user's notify.
+    public enum ThreadOrigin: String, Codable, Sendable { case user, bot }
 
     /// A git worktree of the task's own: its branch, and its folder on the computer.
     public struct Worktree: Codable, Hashable, Sendable {
@@ -125,6 +133,33 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): the ring in the thread's
+    /// header. The host sends only a reading with a window.
+    public struct Context: Codable, Hashable, Sendable {
+        /// Tokens in the context, and the window's size.
+        public var used: Int64
+        public var size: Int64
+
+        public init(used: Int64, size: Int64) {
+            self.used = used
+            self.size = size
+        }
+
+        /// The share of the window in use, 0 to 100.
+        public var percent: Int { Int(min(100, max(0, used * 100 / max(size, 1)))) }
+
+        /// Close enough to the window's end that the ring turns amber.
+        public var isNearFull: Bool { percent >= Self.nearFull }
+
+        /// Where the ring turns amber.
+        public static let nearFull = 80
+
+        /// `176k of 200k tokens`.
+        public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
+            L10n.fill(tr("{used} of {size} tokens"), ["used": compactCount(used), "size": compactCount(size)])
+        }
+    }
+
     public var id: String
     public var title: String
     public var status: Status
@@ -159,6 +194,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
+    /// The login profile of the fallback its thread runs on; nil on its own agent (whose login is `loginProfile`), on a
+    /// fallback on the default login, and from an older host.
+    public var runsOnLogin: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
     public var startedBy: StartedBy?
     /// The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); nil
@@ -171,10 +209,21 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var background: [BackgroundTask]
     /// The pull request its thread is tied to, as its host last looked it up; nil for none, and from an older host.
     public var pr: PullRequest?
+    /// How full its thread's conversation is; nil until its agent says (and for an agent that never does), and from an
+    /// older host.
+    public var context: Context?
+    /// Who started it; nil from a host before dots, where no thread notifies.
+    public var origin: ThreadOrigin?
+    /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
+    /// thread a bot started.
+    public var dot: NotificationDot?
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
     /// of threads without a bot).
     public func agent(of bot: Bot) -> String? { runsOn ?? agent ?? (bot.plain ? nil : bot.backend) }
+
+    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own.
+    public var runningLogin: String? { runsOnLogin ?? loginProfile }
 
     /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
     public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
@@ -182,7 +231,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil) {
+                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
+                context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -208,6 +258,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.loginProfile = loginProfile
         self.background = background
         self.pr = pr
+        self.context = context
+        self.origin = origin
+        self.dot = origin == .user ? dot : nil
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -235,11 +288,15 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
+        runsOnLogin = (try? c.decodeIfPresent(String.self, forKey: .runsOnLogin)).flatMap { $0.isEmpty ? nil : $0 }
         startedBy = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy)).flatMap { $0?.label.isEmpty == false ? $0 : nil }
         model = try? c.decodeIfPresent(ThreadSetup.Model.self, forKey: .model)
         loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
+        context = (try? c.decodeIfPresent(Context.self, forKey: .context)).flatMap { $0 }.flatMap { $0.size > 0 ? $0 : nil }
+        origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
+        dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -251,6 +308,10 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
             : background.map(\.name).joined(separator: ", ")
         return (text, first.startedAt)
     }
+
+    /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
+    /// bot's request, whose owner named it.
+    public var canRename: Bool { source == nil }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     public var takesSeat: Bool { seat ?? status.isLive }
@@ -299,7 +360,7 @@ public extension WorkTask {
         case .behind where (wait?.ahead ?? 0) > 0: return L10n.fill(tr("{count} ahead"), ["count": String(wait?.ahead ?? 0)])
         case .next, .behind: return tr("Next up")
         case .after: return tr("Follows what it works on")
-        case .usage: return tr("Near the usage limit: one at a time")
+        case .usage: return wait?.agent.map { L10n.fill(tr("Waiting: {agent} usage near limit"), ["agent": $0]) } ?? tr("Waiting: usage near limit")
         case nil: return tr("Waiting")
         }
     }
@@ -328,7 +389,9 @@ public extension WorkTask {
 
 /// What the user can do to a task from its row.
 public enum WorkAction: String, Sendable {
-    case stop, first, cutIn, drop, retry
+    /// `startAnyway` starts a task that waits for usage now, past one at a time; `settings` opens the bot's settings,
+    /// where that slowing down is turned off.
+    case stop, first, cutIn, startAnyway, settings, drop, retry
 
     /// A phrase to look up.
     public var title: String {
@@ -336,6 +399,8 @@ public enum WorkAction: String, Sendable {
         case .stop: "Stop"
         case .first: "First"
         case .cutIn: "Cut in"
+        case .startAnyway: "Start anyway"
+        case .settings: "Slow down near usage limit"
         case .drop: "Drop"
         case .retry: "Try again"
         }
@@ -346,6 +411,8 @@ public enum WorkAction: String, Sendable {
         case .stop: "stop.fill"
         case .first: "arrow.up.to.line"
         case .cutIn: "arrow.turn.right.up"
+        case .startAnyway: "play.fill"
+        case .settings: "gearshape"
         case .drop: "xmark"
         case .retry: "arrow.clockwise"
         }
@@ -409,15 +476,24 @@ public struct WorkSections: Equatable, Sendable {
         "\(inUse) / \(ThreadLimit.atOnce(maxThreads).map(String.init) ?? "∞")"
     }
 
-    /// What a task's row offers, the one that shows on the row first.
-    public func actions(for task: WorkTask, maxThreads: ThreadLimit?) -> [WorkAction] {
+    /// What a task's row offers, the one that shows on the row first. `slowNearLimit`: the bot's setting, nil from a
+    /// host without it, which has no Start anyway.
+    public func actions(for task: WorkTask, maxThreads: ThreadLimit?, slowNearLimit: Bool? = nil) -> [WorkAction] {
         switch task.status {
         case .working, .needsYou: [.stop]
+        case .waiting where task.wait?.kind == .usage && slowNearLimit != nil:
+            [.startAnyway, .settings] + (task.id == waiting.first?.id ? [] : [.first]) + [.drop]
         case .waiting where task.id == waiting.first?.id: canCutIn(maxThreads: maxThreads) ? [.cutIn, .drop] : [.drop]
         case .waiting: [.first, .drop]
         case .failed, .stopped: task.canRetry ? [.retry, .drop] : [.drop]
         case .done: [.drop]
         }
+    }
+
+    /// The one action a thread's header keeps a tap away beside its ⋯, by how it stands: Try again once it failed or
+    /// was stopped. Stop is the composer's, and the rest wait in the menu (Android `quickAction`).
+    public func quickAction(for task: WorkTask, maxThreads: ThreadLimit?) -> WorkAction? {
+        actions(for: task, maxThreads: maxThreads).contains(.retry) ? .retry : nil
     }
 
     /// `2 working · 3 waiting`, a part with none left out.
@@ -433,6 +509,11 @@ public struct WorkSections: Equatable, Sendable {
         let said = needsYou.isEmpty ? [solo?.what(tr) ?? counts(tr)] : [tr("Needs you"), counts(tr)]
         return ([tr("Work")] + said).filter { !$0.isEmpty }.joined(separator: " · ")
     }
+}
+
+public extension [WorkTask] {
+    /// The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that.
+    var heldByUsage: Bool { contains { $0.status == .waiting && $0.wait?.kind == .usage } }
 }
 
 public extension Bot {

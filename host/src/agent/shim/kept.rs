@@ -1,0 +1,243 @@
+//! The turns a host left running in their agents' shims as it stopped: a record per bot says which shim holds it,
+//! until the next host's actor for that bot takes it over.
+
+use super::{Unavailable, dir, enabled};
+use crate::LockExt;
+use crate::agent::bot::SegKind;
+use crate::analytics::{self, Event};
+use crate::hub::Hub;
+use crate::store::Store;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
+const UNCLAIMED: Duration = Duration::from_mins(2);
+const RECORD: &str = "agent.kept.";
+
+/// A bot's turn the host left running in its agent's shim as it stopped.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub(crate) struct Kept {
+    pub socket: PathBuf,
+    /// The last line of the agent's the host handled.
+    pub ack: u64,
+    /// The turn's `session/prompt`.
+    pub prompt: i64,
+    /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
+    pub turn: i64,
+    pub session: String,
+    pub backend: String,
+    /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub command: String,
+    /// The agent's `initialize` answer.
+    pub init: Value,
+    /// What the turn had shown so far, for what the agent says next to land on it: its tool calls' entries by call
+    /// id, its plan's entry, the messages it sent, its last text, the text it was streaming, and the user's message it
+    /// answers.
+    pub tools: HashMap<String, String>,
+    pub plan_entry: Option<String>,
+    pub sent: Vec<String>,
+    pub last_text: Option<String>,
+    pub seg: Option<OpenSeg>,
+    pub message: Option<String>,
+    /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
+    pub renamed: Option<codync_agent::mcp_names::Renamed>,
+}
+
+/// The text or thought the agent was streaming into an entry, which its next chunk goes on.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub(crate) struct OpenSeg {
+    pub kind: SegKind,
+    pub entry: String,
+    pub text: String,
+}
+
+/// How a kept turn went, for analytics (`turn_kept`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Keeping {
+    /// This host stopped and left the turn running.
+    Left,
+    /// This host took it over.
+    Adopted,
+    /// It wasn't taken over (or, `NotSaved`, left): the agent was stopped and the turn resumed the old way, if at all.
+    Failed(Unkept),
+    /// Bots' agents run without shims on this host.
+    Unavailable(Unavailable),
+}
+
+/// Why a kept turn wasn't taken over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unkept {
+    /// The bot runs another agent now.
+    AgentChanged,
+    /// No turn is marked in flight for it.
+    NoMark,
+    /// Its shim didn't answer, or its agent was gone.
+    ShimGone,
+    /// No actor took it in time (the bot was deleted meanwhile).
+    Unclaimed,
+    /// A routine run cut off by the restart is resumed instead.
+    Routine,
+    /// The bot's actor resumes no turn.
+    NotResumed,
+    /// The host couldn't save the record as it stopped.
+    NotSaved,
+    /// The record couldn't be read.
+    Unreadable,
+}
+
+/// Reports `keeping` for a turn on `backend`.
+pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
+    let (outcome, error) = match keeping {
+        Keeping::Left => ("left", None),
+        Keeping::Adopted => ("adopted", None),
+        Keeping::Failed(why) => ("failed", Some(why.name())),
+        Keeping::Unavailable(Unavailable::NoCopy) => ("unavailable", Some("no_copy")),
+        Keeping::Unavailable(Unavailable::NoStart) => ("unavailable", Some("no_start")),
+    };
+    let mut props = Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    if let Some(backend) = backend {
+        props.insert("backend".to_owned(), backend.into());
+    }
+    if let Some(error) = error {
+        props.insert("error".to_owned(), error.into());
+    }
+    analytics::capture(hub, Event::TurnKept, props);
+}
+
+impl Unkept {
+    fn name(self) -> &'static str {
+        match self {
+            Self::AgentChanged => "agent_changed",
+            Self::NoMark => "no_mark",
+            Self::ShimGone => "shim_gone",
+            Self::Unclaimed => "unclaimed",
+            Self::Routine => "routine",
+            Self::NotResumed => "not_resumed",
+            Self::NotSaved => "not_saved",
+            Self::Unreadable => "unreadable",
+        }
+    }
+}
+
+/// Saves `kept` for `bot`'s next actor.
+pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
+    store.kv_set(&record(bot), &serde_json::to_string(kept)?)
+}
+
+/// The turns the last host left running, until each bot's actor takes its own.
+#[derive(Default, Clone)]
+pub struct Adoptions(Arc<Mutex<HashMap<String, Kept>>>);
+
+impl Adoptions {
+    /// Reads the records the last host left, and stops every shim none of them names, before any actor starts: an
+    /// actor that resumes a turn the old way never meets an agent still on it.
+    pub async fn restore(&self, hub: &Arc<Hub>) {
+        let store = &hub.store;
+        let mut kept = HashMap::new();
+        for key in store.kv_prefix(RECORD) {
+            let read = store.kv_get(&key).and_then(|v| serde_json::from_str::<Kept>(&v).ok());
+            match (key.strip_prefix(RECORD), read) {
+                (Some(bot), Some(record)) if enabled() => {
+                    kept.insert(bot.to_owned(), record);
+                }
+                (_, read) => {
+                    let backend = read.as_ref().map(|k| k.backend.as_str());
+                    let why = if read.is_some() { Unkept::NotResumed } else { Unkept::Unreadable };
+                    report(hub, Keeping::Failed(why), backend);
+                    forget(store, &key);
+                }
+            }
+        }
+        let named: HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
+        let sockets = codync_agent::shim::sockets(&dir());
+        let orphans = sockets.iter().filter(|socket| !named.contains(*socket));
+        futures::future::join_all(orphans.map(|socket| codync_agent::shim::kill(socket))).await;
+        *self.0.locked() = kept;
+        let (unclaimed, hub) = (self.clone(), hub.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(UNCLAIMED).await;
+            let left: Vec<(String, Kept)> = unclaimed.0.locked().drain().collect();
+            for (bot, kept) in left {
+                forget(&hub.store, &record(&bot));
+                report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
+                stop(&kept).await;
+            }
+        });
+    }
+
+    /// `bot`'s kept turn, once.
+    pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
+        let kept = self.0.locked().remove(bot)?;
+        forget(store, &record(bot));
+        Some(kept)
+    }
+}
+
+/// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
+pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
+    store.kv_get(&record(bot)).is_some()
+}
+
+fn record(bot: &str) -> String {
+    format!("{RECORD}{bot}")
+}
+
+fn forget(store: &Store, key: &str) {
+    if let Err(error) = store.kv_delete(key) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
+    }
+}
+
+/// Stops the agent `kept` names.
+pub(crate) async fn stop(kept: &Kept) {
+    codync_agent::shim::kill(&kept.socket).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn kept(profile: Option<&str>) -> Kept {
+        Kept {
+            socket: PathBuf::from("/tmp/shim.sock"),
+            ack: 3,
+            prompt: 7,
+            turn: 2,
+            session: "s".into(),
+            backend: "claude".into(),
+            profile: profile.map(str::to_owned),
+            command: "claude-agent-acp".into(),
+            init: json!({}),
+            tools: HashMap::new(),
+            plan_entry: None,
+            sent: Vec::new(),
+            last_text: None,
+            seg: None,
+            message: None,
+            renamed: None,
+        }
+    }
+
+    #[test]
+    fn the_login_profile_survives_the_record() {
+        let saved = serde_json::to_string(&kept(Some("work"))).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.profile.as_deref(), Some("work"));
+    }
+
+    #[test]
+    fn a_record_from_before_profiles_reads_as_none() {
+        let mut saved = serde_json::to_value(kept(Some("work"))).unwrap();
+        saved.as_object_mut().unwrap().remove("profile");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!(read.profile, None);
+    }
+}

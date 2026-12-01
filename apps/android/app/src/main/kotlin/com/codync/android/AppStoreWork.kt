@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import com.codync.android.core.Login
 import com.codync.android.core.ThreadSetup
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -27,8 +28,14 @@ internal fun AppStore.stopWork(botId: String, taskId: String) = changeWork("stop
 /** A stopped or failed task goes back to waiting, last. */
 internal fun AppStore.retryWork(botId: String, taskId: String) = changeWork("retryWork", botId, taskId)
 
-/** Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later. */
-internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String) =
+/** A task the usage guard holds starts now beside what runs, or waits first for a seat; nothing gives way to it. */
+internal fun AppStore.workStartAnyway(botId: String, taskId: String) = changeWork("workStartAnyway", botId, taskId)
+
+/**
+ * Starts [taskId] now in the place of the working task [insteadOf], which returns to the front and starts again later
+ * (none: the host picks the one that started last).
+ */
+internal fun AppStore.workCutIn(botId: String, taskId: String, insteadOf: String? = null) =
     command("workCutIn", body("botId" to botId, "taskId" to taskId, "insteadOf" to insteadOf), workKey(botId))
 
 private fun AppStore.changeWork(method: String, botId: String, taskId: String) =
@@ -70,18 +77,40 @@ internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObjec
 internal fun startThreadKey(botId: String?) = "startThread:${botId ?: ""}"
 
 /**
- * Switches the model [botId]'s task [taskId] runs on (`setThreadModel`): its thread runs on it from its next turn, its
- * bot's setup stays, and sync brings its row with it. [done] gets null, or why it didn't take. Not replayed: the next
- * pick sends its own.
+ * Switches the model [botId]'s task [taskId] runs on, and with [login] its agent and login (`setThreadModel`): its thread
+ * runs on it from its next turn, its bot's setup stays, and sync brings its row with it. [done] gets null, or why it
+ * didn't take. Not replayed: the next pick sends its own.
  */
-internal fun AppStore.setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, done: (String?) -> Unit) =
+internal fun AppStore.setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: Login?, done: (String?) -> Unit) =
     action(threadModelKey(botId, taskId)) {
         try {
-            callHost("setThreadModel", buildJsonObject { put("botId", botId); put("taskId", taskId); put("model", model.body()) })
+            callHost("setThreadModel", buildJsonObject {
+                put("botId", botId); put("taskId", taskId); put("model", model.body())
+                login?.let { put("backend", it.backend); put("loginProfile", it.loginProfile.orEmpty()) }
+            })
             done(null)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
     }
+
+/**
+ * Names [botId]'s task [taskId] [title] (`renameWork`); sync brings a recent row with it, an older thread's is named here,
+ * and a refusal shows as the app's error.
+ */
+internal fun AppStore.renameWork(botId: String, taskId: String, title: String) =
+    action("renameWork:$botId/$taskId") {
+        callHost("renameWork", buildJsonObject { put("botId", botId); put("taskId", taskId); put("title", title) })
+        mutableState.update { it.copy(olderThreads = it.olderThreads?.retitle(botId, taskId, title)) }
+    }
+
+/**
+ * What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; null when there
+ * was none or it can't run now. A host before it doesn't know the call: the app's own default then.
+ */
+internal suspend fun AppStore.lastPlainThread(): ThreadSetup? =
+    try { ThreadSetup.decode((callHost("lastPlainThread", buildJsonObject {}) as? JsonObject)?.get("setup")) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
 
 /** Busy while [botId]'s task [taskId] is being switched to another model. */
 internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

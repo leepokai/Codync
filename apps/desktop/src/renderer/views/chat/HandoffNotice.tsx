@@ -42,7 +42,7 @@ export function UserSwitchNotice({ change }: { change: AgentSwitch }) {
   const line = (
     <span className="switch-divider-line">
       <Icon name="arrow.left.arrow.right" size={11} />
-      {change.state ? <span>{tr(SWITCH_STATE[change.state])}</span> : null}
+      {change.state ? <span>{tr(change.resumed ? 'Same session' : SWITCH_STATE[change.state])}</span> : null}
       <SwitchSide backend={change.from} name={change.fromName} />
       <Icon name="arrow.right" size={9} />
       <SwitchSide backend={change.to} name={change.toName} />

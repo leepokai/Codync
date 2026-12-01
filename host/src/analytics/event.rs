@@ -9,11 +9,19 @@ use serde::Deserialize;
 pub enum Event {
     AppOpened,
     WindowOpened,
+    /// A `PageUp` in the desktop message box found the conversation's view keyboard-scrollable: the
+    /// composer-scroll bug has returned (the fix clips the hidden measuring copy).
+    ComposerPageupScrolledChat,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
+    /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
+    TurnKept,
     OnboardingCompleted,
     ComputerAccessFinished,
+    /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
+    ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
     SignedIn,
@@ -87,6 +95,8 @@ pub enum Event {
     RoutineDeleted,
     RoutineRun,
     RoutineRetried,
+    /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
+    RoutineWebhookRefused,
     /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
@@ -110,6 +120,9 @@ pub enum Event {
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
+    /// The usage guard held a task back near its agent's usage limit, or the user started one anyway (`action`,
+    /// `agent`).
+    UsageGuard,
     /// At host start, worktrees no task knew any more went, their work merged (`removed`).
     WorktreesTidied,
     /// Projects were added to a bot (`count`), by any client or tool (`hub::projects`).
@@ -120,6 +133,12 @@ pub enum Event {
     BotProjectsMigrated,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
+    /// `unread`, `failed`).
+    ThreadSeen,
+    /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
+    /// (`kind`: `done`, `failed`, `needsInput`).
+    ThreadAlertSkipped,
     /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
     /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
     WorkHeld,
@@ -131,9 +150,9 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A bot's `tell_task` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
-    /// A bot's `ask_task` finished (`outcome`): the thread answered in time, later, or the question was refused.
+    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
     TaskAsked,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,
@@ -157,6 +176,8 @@ pub enum Event {
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
     ThreadModelSwitched,
+    /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
+    ThreadRenamed,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
@@ -181,6 +202,8 @@ pub enum Event {
     RemoteScreenFinished,
     ScreenTakenOver,
     ConnectorInstalled,
+    /// `installConnector` failed: its `error` category, never the message.
+    ConnectorInstallFailed,
     ConnectorsImported,
     BotsImported,
     ConnectorRemoved,
@@ -283,10 +306,13 @@ impl Event {
         match self {
             Self::AppOpened => "app_opened",
             Self::WindowOpened => "window_opened",
+            Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
+            Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
@@ -343,6 +369,7 @@ impl Event {
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
+            Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
             Self::RoutineProgressSaved => "routine_progress_saved",
@@ -354,11 +381,14 @@ impl Event {
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
             Self::WorkOverCeiling => "work_over_ceiling",
+            Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::ThreadSeen => "thread_seen",
+            Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::WorkHeld => "work_held",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
@@ -378,6 +408,7 @@ impl Event {
             Self::McpThreadLaunched => "mcp_thread_launched",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
+            Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -392,6 +423,7 @@ impl Event {
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",
             Self::ConnectorInstalled => "connector_installed",
+            Self::ConnectorInstallFailed => "connector_install_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
             Self::ConnectorRemoved => "connector_removed",

@@ -93,15 +93,9 @@ impl Actor {
         Ok(prompt)
     }
 
-    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
-    pub(super) async fn start_turn(
-        &mut self,
-        lane: Lane,
-        entry_ids: &[String],
-        text: &str,
-        hidden: bool,
-        done_tx: &mpsc::UnboundedSender<Done>,
-    ) -> Result<()> {
+    /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
+    /// routine run, by its time limit from now.
+    pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
             // Another computer's request holds the thread's turn to its ceiling, as it holds a turn in the chat.
@@ -113,6 +107,18 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
+    pub(super) async fn start_turn(
+        &mut self,
+        lane: Lane,
+        entry_ids: &[String],
+        text: &str,
+        hidden: bool,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) -> Result<()> {
+        self.begin_task_source();
         // A routine run keeps the turn its notice took when it began (`Routines::begin`).
         let run_turn = self
             .active_routine
@@ -191,10 +197,14 @@ impl Actor {
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
-        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
-        let went_on = (written.is_empty() && self.session_fresh && self.cfg.is_thread())
-            .then(|| work::went_on(&self.hub.store, &self.cfg))
+        let fresh_thread = written.is_empty() && self.session_fresh && self.cfg.is_thread();
+        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        let told = self.told_to_thread(entry_ids);
+        let resumed = (fresh_thread && told > 0)
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
             .flatten();
+        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
+        let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::ask::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -262,8 +272,8 @@ impl Actor {
             text.to_owned()
         } else if !written.is_empty() {
             work::in_thread(text, picked_up)
-        } else if let Some(earlier) = went_on {
-            format!("{earlier}\n\n{text}")
+        } else if let Some(work) = resumed.or(went_on) {
+            format!("{work}\n\n{text}")
         } else {
             text.to_owned()
         };
@@ -288,6 +298,7 @@ impl Actor {
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
         let answer = acp.session(&sid).prompt(prompt).await?;
+        self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -314,6 +325,13 @@ impl Actor {
         entries.map(|e| work::written(&e.data)).collect()
     }
 
+    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
+    /// question).
+    fn told_to_thread(&self, entry_ids: &[String]) -> usize {
+        let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::Passed::kept(entries.iter().map(|e| &e.data))
+    }
+
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
     /// report. What goes before the message: the work itself, when the session that did it couldn't be picked up
     /// and this one is new.
@@ -321,7 +339,8 @@ impl Actor {
         if written.is_empty() {
             return None;
         }
-        let picked_up = self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg)).flatten();
+        let picked_up =
+            self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
         work::heard(&self.hub, &self.cfg, written);
         picked_up
     }
@@ -376,6 +395,7 @@ impl Actor {
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.announce = None;
         self.first_prompt = None;
@@ -507,7 +527,7 @@ impl Actor {
             self.routine_deadline = None;
             self.routine_timed_out = false;
             self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output, error, stopped_step);
+            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
             if !keep {
                 let slot = crate::workflows::session_slot(&step);
                 self.set_session(Some(&slot), None);

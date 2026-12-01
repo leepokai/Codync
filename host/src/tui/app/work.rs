@@ -6,9 +6,11 @@ use serde_json::Value;
 
 use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
+pub use crate::chat::work::Origin;
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
+use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -45,6 +47,8 @@ pub struct WorkTask {
     pub thread: Option<String>,
     /// Why it waits; none on a task that doesn't, or for a reason this terminal doesn't know.
     pub wait: Option<Wait>,
+    /// The agent whose usage limit it waits on (`wait.agent`), from a host that names it.
+    pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
     pub started_at: Option<i64>,
@@ -71,6 +75,13 @@ pub struct WorkTask {
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
     /// this terminal can't read (a state it doesn't know, a link that isn't https).
     pub pr: Option<Pull>,
+    /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
+    /// until it says (and for an agent that never does), and from an older host.
+    pub context: Option<(u64, u64)>,
+    /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
+    pub dot: Option<Dot>,
+    /// Who started it (`origin`): only a thread the user started is seen or unseen.
+    pub origin: Origin,
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -106,6 +117,7 @@ impl WorkTask {
             activity: text("activity"),
             thread: v["thread"].as_str().map(str::to_owned),
             wait: Wait::deserialize(&v["wait"]).ok(),
+            wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
@@ -126,7 +138,22 @@ impl WorkTask {
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
+            context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
+            dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
+            // An older host doesn't say, which reads as the bot.
+            origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
         })
+    }
+
+    /// The share of its thread's context window in use, 0 to 100, when its agent says.
+    pub fn context_percent(&self) -> Option<u64> {
+        self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
+    }
+
+    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+    /// bot's request, whose owner named it.
+    pub fn can_rename(&self) -> bool {
+        self.source.is_none()
     }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
@@ -148,7 +175,10 @@ impl WorkTask {
             Some(Wait::Next) => tr("Next up").into_owned(),
             Some(Wait::Behind { ahead }) => fill(&tr("{count} ahead"), &[("count", &ahead.to_string())]),
             Some(Wait::After) => tr("Follows what it works on").into_owned(),
-            Some(Wait::Usage) => tr("Near the usage limit: one at a time").into_owned(),
+            Some(Wait::Usage) => match &self.wait_agent {
+                Some(agent) => fill(&tr("Waiting: {agent} usage near limit"), &[("agent", agent)]),
+                None => tr("Waiting: usage near limit").into_owned(),
+            },
             None => tr("Waiting").into_owned(),
         }
     }
@@ -162,6 +192,11 @@ impl WorkTask {
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
             status => tr(word(status)).into_owned(),
         }
+    }
+
+    /// It waits because its bot's agent is near its usage limit.
+    pub fn near_limit(&self) -> bool {
+        self.status == WorkStatus::Waiting && self.wait == Some(Wait::Usage)
     }
 
     /// Still in the box's hands: a thread has it, or it waits for one.
@@ -459,7 +494,9 @@ mod tests {
         assert_eq!(waits(json!({"kind": "next"}), false), "Next up");
         assert_eq!(waits(json!({"kind": "behind", "ahead": 3}), false), "3 ahead");
         assert_eq!(waits(json!({"kind": "after"}), false), "Follows what it works on");
-        assert_eq!(waits(json!({"kind": "usage"}), false), "Near the usage limit: one at a time");
+        assert_eq!(waits(json!({"kind": "usage"}), false), "Waiting: usage near limit");
+        let named = json!({"kind": "usage", "agent": "Claude Code"});
+        assert_eq!(waits(named, false), "Waiting: Claude Code usage near limit");
         assert_eq!(waits(Value::Null, false), "Waiting", "no reason");
         assert_eq!(waits(json!({"kind": "tomorrow"}), false), "Waiting", "a reason of a newer host");
         assert_eq!(waits(json!({"kind": "next"}), true), "Was cut in on; starts again");

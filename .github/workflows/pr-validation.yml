@@ -1,14 +1,17 @@
 name: PR validation
 
 # Every pull request but a bot's, the maintainer's own included, must fill in the template's Validation section: every item of the
-# template kept and ticked, and what the author ran described (tools/pr-validation.py). pull_request_target runs this file and the script from the base branch, never
-# the PR's code, so fork PRs are checked without waiting for CI approval; the body only goes in as an env variable.
+# template kept and ticked, and what the author ran described; it may not commit screenshots (images or videos outside the asset
+# folders) or carry a secret in its body or added lines (tools/pr-validation.py). pull_request_target runs this file and the script
+# from the base branch, never the PR's code, so fork PRs are checked without waiting for CI approval; the body only goes in as an env
+# variable, and the changed files are read through the API.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   validation:
@@ -24,4 +27,6 @@ jobs:
           persist-credentials: false
       - env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 tools/pr-validation.py

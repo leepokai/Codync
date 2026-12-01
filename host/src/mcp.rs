@@ -314,7 +314,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
             ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
         }
-        // `ask_task` waits for the thread's answer.
+        // `ask_thread` waits for the thread's answer.
         Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
             ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
         }
@@ -336,13 +336,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         // The first listing may wait for the other computers.
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
-    let res = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/{method}"))
-        .bearer_auth(token)
-        .json(&body)
-        .timeout(timeout)
-        .send()
-        .await;
+    let res = host_call(port, token, method, &body, timeout).await;
     let error = match res {
         Ok(r) => {
             let ok = r.status().is_success();
@@ -371,6 +365,37 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Err(e) => format!("can't reach the Codync host: {e}"),
     };
     json!({"content": [{"type": "text", "text": error}], "isError": true})
+}
+
+/// How long a call waits for the host to come back: an update restarts it while its agents keep working
+/// (`agent::shim`).
+const HOST_RESTART: Duration = Duration::from_mins(2);
+
+/// One call to the host. A host that isn't listening is waited for: a call that never reached it can't have done
+/// anything, so it goes again once the host is back.
+async fn host_call(
+    port: u16,
+    token: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> reqwest::Result<reqwest::Response> {
+    let gave_up = std::time::Instant::now() + HOST_RESTART;
+    loop {
+        let res = crate::http()
+            .post(format!("http://127.0.0.1:{port}/api/{method}"))
+            .bearer_auth(token)
+            .json(body)
+            .timeout(timeout)
+            .send()
+            .await;
+        match res {
+            Err(e) if e.is_connect() && std::time::Instant::now() < gave_up => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            res => return res,
+        }
+    }
 }
 
 /// Inject secrets into the connector process, never the agent's MCP definition.
@@ -412,6 +437,42 @@ pub async fn serve_local(connector: String, port: u16) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn a_call_waits_for_a_host_that_isnt_listening_yet() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let host = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await;
+            stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}").await.unwrap();
+        });
+        let res =
+            host_call(port, "t", "x", &json!({}), Duration::from_secs(5)).await.expect("the call goes once it's back");
+        assert!(res.status().is_success());
+        host.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_call_the_host_received_is_never_sent_again() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let received = Arc::new(AtomicUsize::new(0));
+        let counted = received.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                // It read the call and went away without an answer.
+                let _ = stream.read(&mut [0; 4096]).await;
+            }
+        });
+        assert!(host_call(port, "t", "x", &json!({}), Duration::from_secs(5)).await.is_err());
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(received.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_threads_chat_server_lists_only_what_a_thread_may_call() {
@@ -426,7 +487,7 @@ mod tests {
             assert!(thread.iter().any(|n| n == kept), "{kept} missing from {thread:?}");
         }
         let told = crate::chat::outbox::instructions(true);
-        for gone in ["send_message", "react", "save_skill", "add_task", "answer_task", "set_name", "set_fallbacks"] {
+        for gone in ["send_message", "react", "save_skill", "add_task", "answer_thread", "set_name", "set_fallbacks"] {
             assert!(chat.iter().any(|n| n == gone), "the chat has {gone}");
             assert!(!thread.iter().any(|n| n == gone), "{gone} offered to a thread");
             assert!(!told.contains(gone), "a thread is told of {gone}: {told}");

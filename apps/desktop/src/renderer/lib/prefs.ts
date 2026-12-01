@@ -1,10 +1,11 @@
 import type { ThreadGrouping } from '@shared/work'
 import { DEFAULT_PANEL, type PanelLayout } from '../../shared/panel-layout.ts'
-import type { AppLanguage } from './l10n'
+import type { AppLanguage } from '../../shared/l10n'
 import { useSyncExternalStore } from 'react'
 import type { StarAsk } from './star-ask'
 import type { ActiveDays, KofiAsk } from './kofi-ask'
 import type { VoiceTap } from '../../shared/voice-shortcut'
+import type { AccessPage } from '../../shared/computer-access'
 
 /** A stored value, or the fallback when it's missing, unreadable or of another kind (a `null` where a string
  * belongs crashed the chat window). A `null` fallback takes any value. */
@@ -110,6 +111,8 @@ export const prefs = {
   /** Chose to go on without signing in; signing in ends it. */
   withoutAccount: pref('withoutAccount', false),
   computerAccessSetup: pref<'ready' | 'later' | null>('computerAccessSetup', null),
+  /** The setup page shown, so setup picks up there when macOS quits and reopens the app for a permission. */
+  accessOnboardingPage: pref<AccessPage | null>('accessOnboardingPage', null),
   starAsk: pref<StarAsk>('githubStarAsk', { kind: 'never' }),
   /** Prompts this computer delivered, voice calls aside; they bring the second star ask. */
   promptsSent: pref('promptsSent', 0),

@@ -2,12 +2,16 @@
 //! main session is left as on a move down the chain, so the next message carries a recap of the chat; until then a
 //! line in the chat says a handoff is pending (`agentSwitch.manual`, `state`), and once it goes, it unfolds to what
 //! was carried. A move to another folder, or a switch of model, owes the same recap, without a line. What is owed is
-//! kept (`kv` `fallback.handoff.<bot>`), so a host restart in between still carries it.
+//! kept (`kv` `fallback.handoff.<bot>`), so a host restart in between still carries it. Another login of the same
+//! agent, where its logins share their sessions, reopens the session it left instead (`Owed::resume`): the recap is
+//! told only when that fails, and the line says which happened. A thread switched while no actor runs owes the same
+//! (`owe_switch`).
 
 use super::super::Actor;
 use crate::agent::fallback;
 use crate::agent::fallback::carry::Change;
-use crate::store::{BotConfig, Store};
+use crate::hub::Hub;
+use crate::store::{BotConfig, EntryKind, Lane, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -26,6 +30,9 @@ pub(super) struct Owed {
     pub(super) from: String,
     pub(super) session: Option<String>,
     login: Option<String>,
+    /// The session left is reopened on the login switched to, if it can be (`carries_session`): no recap then.
+    #[serde(default)]
+    pub(super) resume: bool,
 }
 
 impl Owed {
@@ -41,7 +48,7 @@ impl Owed {
 }
 
 /// The line's state (`agentSwitch.state`).
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum State {
     Pending,
@@ -51,10 +58,12 @@ enum State {
 }
 
 impl State {
-    fn text(self, from: &str, to: &str) -> String {
+    /// `resumed`: switched into the session it left (`agentSwitch.resumed`).
+    fn text(self, from: &str, to: &str, resumed: bool) -> String {
         let what = match self {
             Self::Pending => "Context handoff pending",
             Self::HandedOff => "Context handed off",
+            Self::Switched if resumed => "Same session",
             Self::Switched => "Switched",
         };
         format!("{what}: {from} → {to}")
@@ -64,8 +73,8 @@ impl State {
 /// `line`'s `agentSwitch` set to `state`, with its text.
 fn set_state(line: &mut Value, state: State) {
     let change = &line["agentSwitch"];
-    let text =
-        state.text(change["fromName"].as_str().unwrap_or_default(), change["toName"].as_str().unwrap_or_default());
+    let (from, to) = (change["fromName"].as_str().unwrap_or_default(), change["toName"].as_str().unwrap_or_default());
+    let text = state.text(from, to, change["resumed"] == true);
     line["agentSwitch"]["state"] = json!(state);
     line["text"] = text.into();
 }
@@ -83,8 +92,100 @@ pub(crate) fn owe_move(store: &Store, cfg: &BotConfig, session: Option<String>) 
         from: cfg.backend.clone(),
         session,
         login: Some(fallback::login::of(cfg)),
+        resume: false,
     };
     store.kv_set(&key(&cfg.id), &serde_json::to_string(&owed)?)
+}
+
+/// Whether a move from agent `from` to `to` can reopen the session `from` left: another login of the same agent,
+/// whose logins share their sessions (`Agent::shares_sessions`).
+pub(in crate::agent::bot) fn carries_session(from: &str, to: &BotConfig) -> bool {
+    from == to.backend
+        && codync_agent::accounts::agent(&to.backend).is_some_and(codync_agent::accounts::Agent::shares_sessions)
+}
+
+/// Thread `from`, as saved, moved by the user to `to`'s login while no actor runs it (`setThreadModel`): its next
+/// message carries the conversation of `session` (its main one), as `Actor::switched_by_user` does. A login that can't
+/// reopen that session (`carries_session`) lets it go: it starts a new one, told the thread so far.
+pub(crate) fn owe_switch(hub: &Hub, from: &BotConfig, to: &BotConfig, session: Option<String>) -> anyhow::Result<()> {
+    if fallback::login::of(to) == fallback::login::of(from) {
+        return Ok(());
+    }
+    let owed: Option<Owed> = hub.store.kv_get(&key(&from.id)).and_then(|v| serde_json::from_str(&v).ok());
+    let left = owed.as_ref().map(|o| (o.from.clone(), o.session.clone()));
+    let left = left.or_else(|| session.map(|s| (from.backend.clone(), Some(s))));
+    let resume = left.as_ref().is_some_and(|(agent, _)| carries_session(agent, to));
+    if owe(hub, &from.id, from, to, owed, left) {
+        crate::analytics::agent_switched_by_user(hub, &to.backend, to.login_profile.is_some());
+    }
+    if !resume {
+        hub.store.set_session(&to.id, None)?;
+        // Its new conversation starts empty: the header's ring goes until its agent reports again (as
+        // `Actor::set_session` does for a running thread).
+        crate::chat::work::context_use::forget(hub, &to.id);
+    }
+    Ok(())
+}
+
+/// What the chat calls the agent `cfg` runs, with its login profile ("Claude Code (Work)").
+fn called(store: &Store, cfg: &BotConfig) -> String {
+    fallback::named(store, &cfg.backend, cfg.login_profile.as_deref())
+}
+
+/// Owes `bot`'s next message a recap of `left` (the agent and session the conversation was on) for the user's switch
+/// from `from` to `to`, with a pending line in its chat. A line still pending (`owed`) moves on instead. Whether a
+/// new switch was owed.
+fn owe(
+    hub: &Hub,
+    bot: &str,
+    from: &BotConfig,
+    to: &BotConfig,
+    owed: Option<Owed>,
+    left: Option<(String, Option<String>)>,
+) -> bool {
+    let to_name = called(&hub.store, to);
+    if let Some(mut owed) = owed
+        && let Some(id) = owed.line.clone()
+        && let Some(mut line) = hub.store.entry(&id)
+    {
+        // Back where it came from: the line names the login it just left instead.
+        if line.data["agentSwitch"]["fromName"] == to_name.as_str() {
+            line.data["agentSwitch"]["from"] = from.backend.clone().into();
+            line.data["agentSwitch"]["fromName"] = called(&hub.store, from).into();
+        }
+        line.data["agentSwitch"]["to"] = to.backend.clone().into();
+        line.data["agentSwitch"]["toName"] = to_name.into();
+        if let Some(change) = line.data["agentSwitch"].as_object_mut() {
+            change.remove("resumed");
+        }
+        set_state(&mut line.data, State::Pending);
+        hub.set_entry(&id, &line.data);
+        owed.resume = carries_session(&owed.from, to);
+        keep(hub, bot, &owed);
+        return false;
+    }
+    let Some((agent, session)) = left else { return false };
+    let mut data = json!({
+        "style": "info",
+        "agentSwitch": {
+            "from": from.backend, "to": to.backend, "back": false, "reason": null, "resetsAt": null,
+            "carried": null, "manual": true, "fromName": called(&hub.store, from), "toName": to_name,
+        },
+    });
+    set_state(&mut data, State::Pending);
+    // In the bot's own chat, whichever lane a running turn is in: the recap is of that chat.
+    let main = Lane::main(bot);
+    let Some(line) = hub.add_entry(&main, EntryKind::Notice, hub.store.max_turn(bot), &data).map(|e| e.id) else {
+        return false;
+    };
+    let resume = carries_session(&agent, to);
+    keep(hub, bot, &Owed { line: Some(line), change: Some(Change::Agent), from: agent, session, login: None, resume });
+    true
+}
+
+fn keep(hub: &Hub, bot: &str, owed: &Owed) {
+    let saved = serde_json::to_string(owed).map_err(anyhow::Error::from);
+    super::park::logged(bot, "keep the owed handoff", saved.and_then(|v| hub.store.kv_set(&key(bot), &v)));
 }
 
 impl Actor {
@@ -93,48 +194,27 @@ impl Actor {
     }
 
     /// `Cmd::Reconfigure`, before the bot takes `to`: from a login that has a conversation to another one, the next
-    /// message carries it. A second switch before that message moves the same line on.
+    /// message carries it, or reopens it where `to` can (`carries_session`). A second switch before that message moves the
+    /// same line on.
     pub(in crate::agent::bot) fn switched_by_user(&mut self, to: &BotConfig) {
         if fallback::login::of(to) == fallback::login::of(&self.cfg) {
             return;
         }
-        let to_name = self.called(to);
         let owed = self.owed();
-        if let Some(id) = owed.as_ref().and_then(|o| o.line.clone())
-            && let Some(mut line) = self.hub.store.entry(&id)
-        {
-            // Back where it came from: the line names the login it just left instead.
-            if line.data["agentSwitch"]["fromName"] == to_name.as_str() {
-                line.data["agentSwitch"]["from"] = self.cfg.backend.clone().into();
-                line.data["agentSwitch"]["fromName"] = self.called(&self.cfg).into();
+        let pending = owed.as_ref().and_then(|o| o.line.as_deref()).and_then(|id| self.hub.store.entry(id)).is_some();
+        if !pending {
+            if self.session_id.is_none() && owed.is_none() {
+                return;
             }
-            line.data["agentSwitch"]["to"] = to.backend.clone().into();
-            line.data["agentSwitch"]["toName"] = to_name.into();
-            set_state(&mut line.data, State::Pending);
-            self.hub.set_entry(&id, &line.data);
-            return;
+            // A move to another folder still owed: the recap is of the session that move left.
+            if self.relay.recap.is_none() {
+                self.relay.recap = owed.as_ref().map(|o| (o.from.clone(), o.session.clone()));
+            }
+            self.owe_recap();
         }
-        if self.session_id.is_none() && owed.is_none() {
-            return;
+        if owe(&self.hub, &self.base.id, &self.cfg, to, owed, self.relay.recap.clone()) {
+            crate::analytics::agent_switched_by_user(&self.hub, &to.backend, to.login_profile.is_some());
         }
-        // A move to another folder still owed: the recap is of the session that move left.
-        if self.relay.recap.is_none() {
-            self.relay.recap = owed.map(|o| (o.from, o.session));
-        }
-        self.owe_recap();
-        let Some((from, session)) = self.relay.recap.clone() else { return };
-        let mut data = json!({
-            "style": "info",
-            "agentSwitch": {
-                "from": self.cfg.backend, "to": to.backend, "back": false, "reason": null, "resetsAt": null,
-                "carried": null, "manual": true, "fromName": self.called(&self.cfg), "toName": to_name,
-            },
-        });
-        set_state(&mut data, State::Pending);
-        // In the bot's own chat, whichever lane a running turn is in: the recap is of that chat.
-        let Some(line) = self.main_line(&data) else { return };
-        self.keep(&Owed { line: Some(line), change: Some(Change::Agent), from, session, login: None });
-        crate::analytics::agent_switched_by_user(&self.hub, &to.backend, to.login_profile.is_some());
     }
 
     /// `Cmd::Reconfigure` to another folder or model (`change`) on the same login: the agent starts again in a new
@@ -148,16 +228,7 @@ impl Actor {
         self.owe_recap();
         let Some((from, session)) = self.relay.recap.clone() else { return };
         let login = Some(fallback::login::of(&self.cfg));
-        self.keep(&Owed { line: None, change: Some(change), from, session, login });
-    }
-
-    fn keep(&self, owed: &Owed) {
-        let saved = serde_json::to_string(owed).map_err(anyhow::Error::from);
-        super::park::logged(
-            &self.base.id,
-            "keep the owed handoff",
-            saved.and_then(|v| self.hub.store.kv_set(&key(&self.base.id), &v)),
-        );
+        keep(&self.hub, &self.base.id, &Owed { line: None, change: Some(change), from, session, login, resume: false });
     }
 
     /// The user's switch stops being pending: handed off with what `carry_in` put on its line once the prompt went

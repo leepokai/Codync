@@ -56,7 +56,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
 
 The bot sees and steers only its own work (its tasks, runs and requests: `work_status`, `recall_task`,
-`steer_task`, `tell_task`, `ask_task`); a thread the user or an app started is not its.
+`steer_task`, `tell_thread`, `ask_thread`); a thread the user or an app started is not its.
 A bot with computer use or Manage the team still takes its routine runs and requests as turns in its chat
 (`work::boxed`), a run there in a session of its own; a routine that names a folder always runs in a thread.
 
@@ -87,8 +87,8 @@ adapter reports such work itself; when it ends, the agent's own turn becomes the
 message taken into the running turn (`Steer::Joined`, [context and memory](../features/context-and-memory.md)).
 
 **Talking to a thread.** The user writes to a thread of their own or of the bot's own task as to a chat: queued
-while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model it runs on
-(`setThreadModel`), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
+while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model, agent or login it
+runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-model)), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
 `gh`). Ended threads leave the box for the archive after a week and are kept until the computer's
 `threadKeepDays` says otherwise ([older threads](../features/work.md#older-threads)).
 

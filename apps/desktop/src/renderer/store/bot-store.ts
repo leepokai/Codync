@@ -19,11 +19,12 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
@@ -68,8 +69,6 @@ export class BotStore extends BotSync {
   override retire() { this.fileDownloads.retire(); super.retire() }
 
   private outgoingFiles = new Map<string, OutgoingFile[]>()
-  /** Each task's last model save, which its next one waits for. */
-  private readonly threadModelSaves = new Map<string, Promise<boolean>>()
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
@@ -296,9 +295,25 @@ export class BotStore extends BotSync {
     return this.hello?.threadModel === true
   }
 
+  /** An existing thread's agent and login can be switched here too (`setThreadModel` with `backend`). */
+  get switchesThreadAgents() {
+    return this.hello?.threadAgent === true
+  }
+
+  /** A thread can be renamed here (`renameWork`). */
+  get renamesThreads() {
+    return this.hello?.renameThreads === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true
+  }
+
+  /** What the last thread without a bot started on here (agent, login, model, approvals), for the next one to start
+   *  on; null when there was none or it can't run now. A host before it doesn't know the call: the app's own default. */
+  lastPlainThread(): Promise<ThreadSetup | null> {
+    return this.ready().then((c) => c.call<{ setup: ThreadSetup | null }>('lastPlainThread', {})).then((r) => r.setup, () => null)
   }
 
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
@@ -541,7 +556,7 @@ export class BotStore extends BotSync {
   markAllRead(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot || unseen(bot) <= 0) return
-    this.bots.set(botId, { ...bot, unread: bot.waiting })
+    this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
     this.perform((c) => c.call('markRead', { botId }), true)
   }
@@ -657,35 +672,50 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
   }
 
-  /** Switches one task's model and its settings (the bot's own setup stays): a running thread restarts its agent on it
-   *  after the current turn, keeping the conversation. One task's saves reach the host one at a time, in order. */
-  setThreadModel(botId: string, taskId: string, model: ThreadModel): Promise<boolean> {
-    const save = (this.threadModelSaves.get(taskId) ?? Promise.resolve(true))
-      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model })))
-    this.threadModelSaves.set(taskId, save)
-    void save.then(() => { if (this.threadModelSaves.get(taskId) === save) this.threadModelSaves.delete(taskId) })
-    return save
+  /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
+   *  running thread restarts its agent on it after the current turn, keeping the conversation (another agent hears a
+   *  recap of it; another login of the same one reopens its session where it can). */
+  setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
+    const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
+    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    const key = `${botId}/${taskId}`
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
+      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    this.threadSaves.set(key, saved)
+    return saved
   }
 
-  /** Whether a model save of the task is still on its way. */
-  savingThreadModel(taskId: string) {
-    return this.threadModelSaves.has(taskId)
-  }
+  /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
+  private threadSaves = new Map<string, Promise<boolean>>()
 
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
     this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
-  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later. */
-  workCutIn(botId: string, taskId: string, insteadOf: string) {
-    this.perform((c) => c.call('workCutIn', { botId, taskId, insteadOf }))
+  /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
+   * gives way to it. */
+  workStartAnyway(botId: string, taskId: string) {
+    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+  }
+
+  /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
+   * the one that started last). */
+  workCutIn(botId: string, taskId: string, insteadOf?: string) {
+    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
     this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+  }
+
+  /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
+  renameWork(botId: string, taskId: string, title: string) {
+    void this.perform((c) => c.call('renameWork', { botId, taskId, title })).then((saved) => {
+      if (saved) this.olderThreads.retitle(botId, taskId, title)
+    })
   }
 
   /** Puts a stopped or failed task back in the box, last. */

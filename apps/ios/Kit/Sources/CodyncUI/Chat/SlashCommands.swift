@@ -16,7 +16,40 @@ struct SlashCommand: Identifiable, Equatable {
     var id: Action { action }
 }
 
-/// The composer's `/` commands, listed while the draft is just `/partial`, the same in a group: Fast mode runs here
+/// A `/` being typed at the caret: the `/` starts the text or follows whitespace (so `and/or` and URLs don't count), no
+/// whitespace between it and the caret, and the caret ends the text or sits before whitespace.
+struct SlashTrigger: Equatable {
+    /// Where the list may show: a draft that is just `/partial` lists everything; mid-text only skills, since built-in and
+    /// agent commands only work at the start of a message.
+    enum Place: Equatable { case wholeDraft, midText }
+
+    /// The `/` and the name typed after it, up to the caret.
+    let range: Range<String.Index>
+    let query: String
+    let place: Place
+
+    /// The trigger at `caret` in `text`, if any.
+    init?(_ text: String, caret: String.Index) {
+        guard caret <= text.endIndex else { return nil }
+        if caret < text.endIndex, !text[caret].isWhitespace { return nil }
+        guard let slash = text[..<caret].lastIndex(where: { $0 == "/" || $0.isWhitespace }), text[slash] == "/" else { return nil }
+        if slash > text.startIndex, !text[text.index(before: slash)].isWhitespace { return nil }
+        range = slash..<caret
+        query = String(text[text.index(after: slash)..<caret])
+        place = slash == text.startIndex && caret == text.endIndex ? .wholeDraft : .midText
+    }
+
+    /// `text` with `/<name>` in place of what was typed, then a space unless whitespace already follows, and the caret
+    /// after that space.
+    func fill(_ name: String, in text: String) -> (text: String, caret: String.Index) {
+        let spaced = range.upperBound < text.endIndex && text[range.upperBound].isWhitespace
+        let before = String(text[..<range.lowerBound]) + "/\(name)" + (spaced ? String(text[range.upperBound]) : " ")
+        let filled = before + text[(spaced ? text.index(after: range.upperBound) : range.upperBound)...]
+        return (filled, filled.index(filled.startIndex, offsetBy: before.count))
+    }
+}
+
+/// The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone), the same in a group: Fast mode runs here
 /// through the host's `updateBot` (a group's on each member; a new session is in the bot's menu); a skill fills in `/<id> `, and the host turns that message into "read this skill first"
 /// (`host/src/market/skills.rs` `expand_command`). A bot's own chat then lists its agent's commands (`agentCommands`),
 /// which fill in `/<name> ` and reach the agent as typed. docs/features/marketplace.md, "Commands".
@@ -30,15 +63,19 @@ enum SlashCommands {
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `hostVersion` is the computer's host's.
-    static func list(for bot: Bot?, members: [Bot] = [], query: String, skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
+    /// Mid-text (`place`), only those skills.
+    static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
+                     skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
             SlashCommand(name: $0.id, icon: "book.pages", title: $0.name, detail: $0.description, warning: false, action: .skill($0.id))
         }
-        let codync = (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter {
-            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query)
+        let matches = { (command: SlashCommand) in
+            query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
+        if place == .midText { return own.filter(matches) }
+        let codync = (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches)
         let agent = bot.isGroup ? [] : bot.agentCommands.map {
             SlashCommand(name: $0.name, icon: "", title: $0.name, detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
                          warning: false, action: .agent(name: $0.name, agent: bot.runningAgent))

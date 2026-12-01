@@ -19,12 +19,47 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
     val fills: Boolean get() = skill != null || agent != null || side
 }
 
+/**
+ * Where a `/` list may show (iOS `SlashTrigger.Place`): a draft that is just `/partial` lists everything; mid-text only skills,
+ * since built-in and agent commands only work at the start of a message.
+ */
+internal enum class SlashPlace { WholeDraft, MidText }
+
+/**
+ * A `/` being typed at the caret (iOS `SlashTrigger`): the `/` starts the text or follows whitespace (so `and/or` and URLs don't
+ * count), no whitespace between it and the caret, and the caret ends the text or sits before whitespace. [start] is the `/`'s
+ * index, [end] the caret's.
+ */
+internal data class SlashTrigger(val start: Int, val end: Int, val query: String, val place: SlashPlace) {
+    /**
+     * [text] with `/<name>` in place of what was typed, then a space unless whitespace already follows, and the caret after that
+     * space.
+     */
+    fun fill(name: String, text: String): Pair<String, Int> {
+        val spaced = end < text.length && text[end].isWhitespace()
+        val before = text.substring(0, start) + "/$name" + (if (spaced) text[end].toString() else " ")
+        return before + text.substring(if (spaced) end + 1 else end) to before.length
+    }
+
+    companion object {
+        /** The trigger at [caret] in [text], if any. */
+        fun at(text: String, caret: Int): SlashTrigger? {
+            if (caret !in 0..text.length || caret < text.length && !text[caret].isWhitespace()) return null
+            val slash = text.substring(0, caret).indexOfLast { it == '/' || it.isWhitespace() }
+            if (slash < 0 || text[slash] != '/' || slash > 0 && !text[slash - 1].isWhitespace()) return null
+            val place = if (slash == 0 && caret == text.length) SlashPlace.WholeDraft else SlashPlace.MidText
+            return SlashTrigger(slash, caret, text.substring(slash + 1, caret), place)
+        }
+    }
+}
+
 /** The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's. */
 private const val SIDE_HOST = "2.55.0"
 
 /**
- * The composer's `/` commands, listed while the draft is just `/partial`, the same in a group (iOS `SlashCommands`): Fast mode
- * runs here (a group's on each member; a new session is in the bot's menu); a skill fills in `/<id> `, which the host turns into
+ * The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone), the same
+ * in a group (iOS `SlashCommands`): Fast mode runs here (a group's on each member; a new session is in the bot's menu); a skill
+ * fills in `/<id> `, which the host turns into
  * "read this skill first". A bot's own chat then lists its agent's commands (`agentCommands`), which fill in `/<name> ` and
  * reach the agent as typed.
  */
@@ -34,13 +69,17 @@ internal object SlashCommands {
 
     /**
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
-     * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's.
+     * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's. Mid-text
+     * ([place]), only those skills.
      */
-    fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null): List<SlashCommand> {
+    fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null,
+        place: SlashPlace = SlashPlace.WholeDraft): List<SlashCommand> {
         val group = bot.kind == "group"
         val owners = if (group) members else listOf(bot)
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, false, it.id) }
-        val codync = (builtIn(bot, members, hostVersion) + own).filter { query.isEmpty() || it.name.contains(query, true) || it.title.contains(query, true) }
+        val matches = { command: SlashCommand -> query.isEmpty() || command.name.contains(query, true) || command.title.contains(query, true) }
+        if (place == SlashPlace.MidText) return own.filter(matches)
+        val codync = (builtIn(bot, members, hostVersion) + own).filter(matches)
         val agent = if (group) emptyList() else bot.agentCommands.map {
             SlashCommand(it.name, "", it.name, it.description.ifEmpty { it.hint.orEmpty() }, false, agent = bot.runningAgent)
         }

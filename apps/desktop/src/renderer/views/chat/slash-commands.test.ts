@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupFastMode } from '../../../shared/fast-mode.ts'
 import { normalizeBot } from '../../../shared/models.ts'
-import { builtInCommand, returnRuns, slashCommands, slashQuery } from './slash-commands.ts'
+import { builtInCommand, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -10,11 +10,11 @@ const installed = [
   { id: 'xlsx', name: 'xlsx', description: '' },
 ]
 
-test('a leading slash opens the list until the name ends', () => {
-  assert.equal(slashQuery('/'), '')
-  assert.equal(slashQuery('/pd'), 'pd')
-  assert.equal(slashQuery('/pdf merge'), null)
-  assert.equal(slashQuery('hi /pdf'), null)
+test('a slash later in the text offers only the skills', () => {
+  const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
+  const all = slashCommands(bot, '', installed)
+  assert.deepEqual(offeredAt(all, true).map((c) => c.name), ['fast', 'side', 'pdf', 'review'])
+  assert.deepEqual(offeredAt(all, false).map((c) => c.name), ['pdf'])
 })
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {
@@ -37,8 +37,8 @@ test('a bot\'s agent commands follow its skills, matched by name, and fill in li
   assert.deepEqual(slashCommands(bot, 'rev', installed).map((c) => c.name), ['review'])
   const onFallback = normalizeBot({ ...bot, agentStep: { step: 1, agent: 'codex', model: null, since: 0, reason: null } })
   assert.deepEqual(slashCommands(onFallback, 'rev', installed)[0].action, { kind: 'agent', agent: 'codex' }, 'the agent answering now')
-  assert.equal(returnRuns(listed[2], '/rev'), true)
-  assert.equal(returnRuns(listed[2], '/review'), false, 'typed out, Return sends it')
+  assert.equal(returnRuns(listed[2], 'rev'), true)
+  assert.equal(returnRuns(listed[2], 'review'), false, 'typed out, Return sends it')
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'], agentCommands })
   assert.deepEqual(slashCommands(group, '', installed, [bot]).map((c) => c.name), ['pdf'], 'a group has no agent of its own')
 })
@@ -76,16 +76,16 @@ test('Return runs the highlighted command, but sends a skill already typed out',
   const commands = slashCommands(bot, '', installed)
   const fast = commands.find((c) => c.name === 'fast')!
   const pdf = commands.find((c) => c.name === 'pdf')!
-  assert.equal(returnRuns(fast, '/'), true)
-  assert.equal(returnRuns(pdf, '/pd'), true)
-  assert.equal(returnRuns(pdf, '/pdf'), false)
+  assert.equal(returnRuns(fast, ''), true)
+  assert.equal(returnRuns(pdf, 'pd'), true)
+  assert.equal(returnRuns(pdf, 'pdf'), false)
 })
 
 test('side question is listed in a bot chat, not in a group, and fills the draft', () => {
   const bot = normalizeBot({ id: 'b', fastModeSupport: 'offered' })
   const own = slashCommands(bot, 'side', installed)
   assert.equal(own.find((c) => c.name === 'side')?.action.kind, 'side')
-  assert.equal(returnRuns(own.find((c) => c.name === 'side')!, '/side'), true, 'a bare /side fills in the question')
+  assert.equal(returnRuns(own.find((c) => c.name === 'side')!, 'side'), true, 'a bare /side fills in the question')
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'] })
   assert.equal(slashCommands(group, 'side', installed).find((c) => c.name === 'side'), undefined)
   assert.equal(builtInCommand(bot, '/side')?.action.kind, 'side')

@@ -12,6 +12,23 @@ struct ComposerText {
         text = replacement
     }
 
+    /// Where typing goes while nothing is selected; the end of the text before the field reports a selection.
+    var caret: String.Index? {
+        guard let selection else { return text.endIndex }
+        guard case .selection(let range) = selection.indices, range.isEmpty, range.upperBound <= text.endIndex else { return nil }
+        return range.lowerBound
+    }
+
+    /// The `/` being typed at the caret.
+    var slashTrigger: SlashTrigger? { caret.flatMap { SlashTrigger(text, caret: $0) } }
+
+    /// Puts `/<name> ` in place of the trigger's `/partial`, the caret after it.
+    mutating func fill(_ name: String, at trigger: SlashTrigger) {
+        let (filled, caret) = trigger.fill(name, in: text)
+        replace(with: filled)
+        selection = TextSelection(insertionPoint: caret)
+    }
+
     mutating func insertNewline() {
         guard !text.isEmpty else { return }
         let range = if case .selection(let range) = selection?.indices,

@@ -141,9 +141,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val typed = text.text.toString()
     val members = bot.memberBots(state.bots)
     val hostVersion = state.hello?.text("version")
-    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members, hostVersion) }.orEmpty()
-    // Starting a command: list the computer's skills again, once each time the draft becomes "/".
-    val startingCommand = typed == "/"
+    // The `/partial` at the caret: the whole draft lists every command, mid-text only the skills.
+    val slash = text.slashTrigger()
+    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, hostVersion, it.place) }.orEmpty()
+    // Starting a command: list the computer's skills again, once each time a `/` opens the list.
+    val startingCommand = slash?.query?.isEmpty() == true
     LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
@@ -152,7 +154,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     fun clear() = text.edit { replace(0, length, "") }
     fun mention(member: Bot) = text.setTextAndPlaceCursorAtEnd(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
     fun run(command: SlashCommand) {
-        if (command.fills) text.setTextAndPlaceCursorAtEnd("/${command.name} ") else { store.toggleFastMode(bot); clear() }
+        if (command.fills) text.fill(command.name) else { store.toggleFastMode(bot); clear() }
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.
@@ -283,6 +285,17 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (file in files) ComposerAttachment(file) { store.removeDraftFile(draftKey, file) }
     }
+}
+
+/** The `/` being typed at the caret, while nothing is selected. */
+private fun TextFieldState.slashTrigger(): SlashTrigger? =
+    selection.takeIf { it.collapsed }?.let { SlashTrigger.at(text.toString(), it.start) }
+
+/** `/<name> ` in place of the `/partial` at the caret (the whole draft, when that's all it is), the caret after it. */
+private fun TextFieldState.fill(name: String) {
+    val trigger = slashTrigger() ?: return setTextAndPlaceCursorAtEnd("/$name ")
+    val (filled, caret) = trigger.fill(name, text.toString())
+    edit { replace(0, length, filled); placeCursorBeforeCharAt(caret) }
 }
 
 /**

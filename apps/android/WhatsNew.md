@@ -11,21 +11,23 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
 - Thread 右上角：上下文圓環（點開看 tokens 與方案用量）、「再試一次」和含「重新命名」的「…」選單。
-- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
-- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
+- 工作因 agent 用量接近上限而等待時，列上會寫出原因，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定新增「接近用量上限時放慢」（預設關閉）：接近上限時一次只跑一個 thread。
+- 在訊息中間（空格後或行首）打 / 也會列出 bot 的技能，選了就放在你打 / 的地方。
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
 - 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
 - 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
 ### en-US
-- Bot threads show no status by default (no stuck coral dot); Show bot threads' status brings it back.
+- Bot threads hide their status by default; Show bot threads' status brings it back.
 - Threads: context ring, Try again, … menu with Rename.
 - Tasks waiting near a limit say so, with Start anyway.
-- New bot setting, off by default: Slow down near usage limit.
+- New bot setting: Slow down near usage limit.
 - Work no longer waits on an unreadable or reset limit.
 - Effort slider: a visible track and haptic ticks.
+- A / mid-message lists the bot's skills.
 - Artifacts no longer crash Android 12 and earlier.
-- Mac and Linux updates say bots and threads keep working.
+- Mac/Linux updates say bots keep working.
 
 ## 2.56.0
 ### zh-Hant

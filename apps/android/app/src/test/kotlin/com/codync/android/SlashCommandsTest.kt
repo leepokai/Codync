@@ -24,6 +24,47 @@ class SlashCommandsTest {
         assertTrue(SlashCommands.list(Bot("g", "Team", kind = "group"), "", skills).isEmpty())
     }
 
+    /** The trigger in [marked], whose `|` is the caret. */
+    private fun trigger(marked: String) = SlashTrigger.at(marked.replace("|", ""), marked.indexOf('|'))
+
+    @Test fun `a slash after whitespace at the caret starts a trigger`() {
+        assertEquals("pd", trigger("/pd|")?.query)
+        assertEquals(SlashPlace.WholeDraft, trigger("/pd|")?.place)
+        assertNull(trigger("|"))
+        assertEquals("pd", trigger("summarize /pd|")?.query)
+        assertEquals(SlashPlace.MidText, trigger("summarize /pd|")?.place)
+        assertEquals("a bare / before a space", "", trigger("summarize /| this")?.query)
+        assertEquals("at a line's start", "co", trigger("first line\n/co|")?.query)
+        assertEquals("a leading / with text after the caret", SlashPlace.MidText, trigger("/pd| then more")?.place)
+        assertNull("inside a word", trigger("this and/or| that"))
+        assertNull("a URL", trigger("see https://a/b|"))
+        assertNull("the caret mid-word", trigger("/pd|f"))
+        assertNull("the name already ended", trigger("/pdf merge|"))
+        assertNull(trigger("a //x|"))
+    }
+
+    @Test fun `picking a skill replaces the partial and puts the caret after its space`() {
+        fun fill(marked: String, name: String): String {
+            val (text, caret) = trigger(marked)!!.fill(name, marked.replace("|", ""))
+            return text.substring(0, caret) + "|" + text.substring(caret)
+        }
+        assertEquals("/pdf |", fill("/pd|", "pdf"))
+        assertEquals("summarize /pdf |", fill("summarize /pd|", "pdf"))
+        assertEquals("the space already there", "summarize /pdf |this", fill("summarize /pd| this", "pdf"))
+        assertEquals("one\n/code-review |two", fill("one\n/| two", "code-review"))
+    }
+
+    @Test fun `mid-text lists only the bot's skills`() {
+        val skills = listOf(InstalledSkill("pdf", "PDF", "", "src", "/p"), InstalledSkill("code-review", "Code Review", "", "src", "/q"))
+        val claude = Bot("b", "Bot", backend = "claude", skills = listOf("pdf", "code-review"), fastModeSupport = "unsupported",
+            agentCommands = listOf(AgentCommand("review", "Review the changes")))
+        assertEquals(listOf("side", "pdf", "code-review", "review"), SlashCommands.list(claude, "", skills).map { it.name })
+        assertEquals(listOf("pdf", "code-review"), SlashCommands.list(claude, "", skills, place = SlashPlace.MidText).map { it.name })
+        assertEquals("by title too", listOf("code-review"), SlashCommands.list(claude, "Review", skills, place = SlashPlace.MidText).map { it.name })
+        val group = Bot("g", "Team", kind = "group", members = listOf("b"))
+        assertEquals(listOf("pdf", "code-review"), SlashCommands.list(group, "", skills, listOf(claude), place = SlashPlace.MidText).map { it.name })
+    }
+
     @Test fun `a bot's agent commands follow its skills, matched by name, and fill in`() {
         val commands = listOf(AgentCommand("review", "Review the changes"), AgentCommand("compact", hint = "what to keep"))
         val skills = listOf(InstalledSkill("pdf", "PDF", "", "src", "/p"))

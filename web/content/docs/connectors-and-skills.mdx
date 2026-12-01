@@ -105,8 +105,10 @@ A skill is a folder with a `SKILL.md` file: a name, a line saying when to use it
 
 Type `/` at the start of a message to see that bot's commands: built-in ones first (such as `/fast` for [Fast mode](/docs/agents), when the bot's agent offers it), then the skills the bot has on, then the commands of the bot's agent, marked with its logo ([Commands](/docs/conversations#commands)). Picking a skill fills in `/<skill id>`; write the rest of your message and send it. The bot is told to read that skill first.
 
-- **Desktop app:** the list floats above the message box. Use ↑ and ↓, then Tab or Return. Escape hides it.
-- **iPhone:** the list sits above the message box. Tap a command.
+You can also type `/` in the middle of a message, after a space or at the start of a line: the list then shows only the bot's skills, and the one you pick goes where you typed the `/`.
+
+- **Desktop app:** the list floats above the message box. Use ↑ and ↓, then Tab or Return. Escape hides it. A picked skill shows in the box as a chip with its name: the caret skips over it and Backspace removes it whole, and hovering it shows what the skill does. Typing or pasting a skill's full `/<skill id>` turns it into a chip too.
+- **iPhone and Android:** the list sits above the message box. Tap a command.
 - **Terminal UI:** the list appears over the transcript. Use ↑ and ↓, then Tab or ↵.
 
 Any other `/command` goes to the agent as you typed it, so your agent's own commands keep working. In a [group chat](/docs/groups), the list shows every member's skills, and a skill message reaches each member that has it on.

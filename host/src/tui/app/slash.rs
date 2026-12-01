@@ -1,7 +1,9 @@
-//! The composer's `/` commands, listed while the draft is just `/partial`: Fast mode runs here
+//! The composer's `/` commands, all of them while the draft is just `/partial`: Fast mode runs here
 //! (`updateBot`); a skill fills in `/<id> `, which the host turns into "read this skill first"
 //! (`market::expand_command`). A group offers the same, over its members. A bot's own chat also lists its agent's
-//! commands (`agentCommands`), which fill in `/<name> ` and go to the agent as typed.
+//! commands (`agentCommands`), which fill in `/<name> ` and go to the agent as typed. A `/` later in the text
+//! (`slash_trigger`, the same rule as the desktop's and the phones') offers only the skills: the others work only
+//! at the start of a message.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::json;
@@ -44,6 +46,27 @@ impl SlashCommand {
             }
         }
     }
+}
+
+/// A `/partial` the cursor ends: where its `/` is (a byte offset), what follows it, and whether it is the whole
+/// draft. Its `/` starts the text or follows whitespace (a URL's or `and/or`'s doesn't count), and the cursor ends
+/// the word.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SlashTrigger<'a> {
+    pub start: usize,
+    pub query: &'a str,
+    pub whole: bool,
+}
+
+pub fn slash_trigger(text: &str, cursor: usize) -> Option<SlashTrigger<'_>> {
+    if text[cursor..].chars().next().is_some_and(|c| !c.is_whitespace()) {
+        return None;
+    }
+    let before = &text[..cursor];
+    let start =
+        before.rfind(char::is_whitespace).map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
+    let query = before[start..].strip_prefix('/')?;
+    Some(SlashTrigger { start, query, whole: start == 0 && cursor == text.len() })
 }
 
 impl App {
@@ -92,11 +115,11 @@ impl App {
     }
 
     /// Built-in commands, then the skills the bot (or any member of a group) has on, whose name
-    /// or title holds the `/partial` being typed.
+    /// or title holds the `/partial` being typed; only the skills for a `/` later in the text.
     pub fn slash_commands(&self) -> Vec<SlashCommand> {
         let draft = self.draft();
-        let Some((query, None)) = crate::market::slash_command(&draft.text) else { return vec![] };
-        let query = query.to_lowercase();
+        let Some(trigger) = slash_trigger(&draft.text, draft.cursor) else { return vec![] };
+        let (query, whole) = (trigger.query.to_lowercase(), trigger.whole);
         let bots = self.reached();
         let skills = self.plugins.1.iter().filter_map(|s| {
             let id = s["id"].as_str()?;
@@ -120,6 +143,7 @@ impl App {
             .into_iter()
             .chain(skills)
             .chain(agent)
+            .filter(|c| whole || c.action == SlashAction::Skill)
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
                 c.name.to_lowercase().contains(&query)
@@ -142,7 +166,9 @@ impl App {
         }
         let commands = self.slash_commands();
         let Some(n) = std::num::NonZeroUsize::new(commands.len()).map(usize::from) else { return false };
-        let typed = self.draft().text;
+        let draft = self.draft();
+        let typed = draft.text.clone();
+        let query = slash_trigger(&draft.text, draft.cursor).map(|t| t.query.to_owned()).unwrap_or_default();
         let sel = self.slash_selected(n);
         match k.code {
             KeyCode::Down => self.slash_pick = (typed, (sel + 1) % n),
@@ -150,7 +176,7 @@ impl App {
             KeyCode::Tab | KeyCode::Enter => {
                 let picked = &commands[sel];
                 let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent);
-                if k.code == KeyCode::Enter && fills && typed[1..] == picked.name {
+                if k.code == KeyCode::Enter && fills && query == picked.name {
                     return false;
                 }
                 self.run_slash(picked);
@@ -185,16 +211,32 @@ impl App {
                 self.open_dev_servers();
                 String::new()
             }
-            SlashAction::Skill | SlashAction::Agent | SlashAction::Side => format!("/{} ", command.name),
+            SlashAction::Skill => {
+                // In place of the `/partial`, wherever it is in the text.
+                let draft = self.draft();
+                if let Some(t) = slash_trigger(&draft.text, draft.cursor).filter(|t| !t.whole) {
+                    let spaced = draft.text[draft.cursor..].starts_with(char::is_whitespace);
+                    let insert = if spaced { format!("/{}", command.name) } else { format!("/{} ", command.name) };
+                    let text = format!("{}{insert}{}", &draft.text[..t.start], &draft.text[draft.cursor..]);
+                    let cursor = t.start + insert.len();
+                    if let Some(key) = self.selected.clone() {
+                        self.drafts.insert(key, Editor { text, cursor });
+                    }
+                    return;
+                }
+                format!("/{} ", command.name)
+            }
+            SlashAction::Agent | SlashAction::Side => format!("/{} ", command.name),
         };
         if let Some(key) = self.selected.clone() {
             self.drafts.insert(key, Editor::with(&fill));
         }
     }
 
-    /// Starting a draft with `/` loads the computer's skills again, so the menu is current.
+    /// Starting a `/` loads the computer's skills again, so the menu is current.
     pub(super) fn slash_typed(&self) {
-        if self.draft().text == "/" {
+        let draft = self.draft();
+        if slash_trigger(&draft.text, draft.cursor).is_some_and(|t| t.query.is_empty()) {
             self.call("skills", json!({}), After::Skills);
         }
     }
@@ -250,6 +292,33 @@ mod tests {
         assert_eq!(names(&app), ["fast", "side", "pdf", "docx"], "offered until the agent says otherwise");
         app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
         assert_eq!(names(&app), ["side", "pdf", "docx"], "no Fast mode on offer");
+    }
+
+    #[test]
+    fn a_slash_after_a_space_or_at_a_line_start_triggers_but_not_inside_a_word() {
+        use super::{SlashTrigger, slash_trigger};
+        assert_eq!(slash_trigger("/pd", 3), Some(SlashTrigger { start: 0, query: "pd", whole: true }));
+        assert_eq!(slash_trigger("use /pd now", 7), Some(SlashTrigger { start: 4, query: "pd", whole: false }));
+        assert_eq!(slash_trigger("hi\n/", 4), Some(SlashTrigger { start: 3, query: "", whole: false }));
+        assert_eq!(slash_trigger("/pd more", 3).map(|t| t.whole), Some(false), "text after it");
+        assert_eq!(slash_trigger("and/or", 4), None, "inside a word");
+        assert_eq!(slash_trigger("https://a/b", 11), None, "a URL");
+        assert_eq!(slash_trigger("/pdf", 3), None, "the cursor inside the word");
+        assert_eq!(slash_trigger("é /x", 5).map(|t| t.start), Some(3), "byte offsets");
+    }
+
+    #[tokio::test]
+    async fn a_slash_later_in_the_text_offers_the_skills_and_picks_in_place() {
+        let mut app = app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf"], "fastModeSupport": "offered"}));
+        app.drafts.insert("b".into(), super::Editor { text: "merge /p these".into(), cursor: 8 });
+        assert_eq!(names(&app), ["pdf"], "only skills mid-text");
+        assert!(app.slash_key(key(KeyCode::Enter)), "Return picks the skill");
+        let draft = app.draft();
+        assert_eq!(draft.text, "merge /pdf these");
+        assert_eq!(draft.cursor, 10, "the cursor after it");
+        app.drafts.insert("b".into(), super::Editor { text: "merge /p".into(), cursor: 8 });
+        assert!(app.slash_key(key(KeyCode::Tab)));
+        assert_eq!(app.draft().text, "merge /pdf ", "a space after it at the end");
     }
 
     #[tokio::test]

@@ -368,22 +368,70 @@ pub fn slash_command(text: &str) -> Option<(&str, Option<&str>)> {
     })
 }
 
-/// A message that starts with `/<skill id>`, for a skill the bot has on, asks for that skill:
-/// the agent gets told to read it first. `None` sends the message as written.
+/// The `/<id>` words of a message: each starts the text or follows whitespace, and runs to the next
+/// whitespace. The composer shows the ones naming a skill as chips anywhere in the text.
+fn slash_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(char::is_whitespace).filter_map(|word| word.strip_prefix('/')).filter(|id| !id.is_empty())
+}
+
+/// The skills on (`enabled`) a message names as `/<id>` words, each once, in the order written.
+fn asked_ids<'a>(enabled: &[String], text: &'a str) -> Vec<&'a str> {
+    let mut ids: Vec<&str> = Vec::new();
+    for id in slash_words(text) {
+        if enabled.iter().any(|e| e == id) && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Where a message asked for a skill: a `/<id>` starting it, or only later in the text (a composer chip).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillPlace {
+    Start,
+    Text,
+}
+
+/// Where `text` asks for skills the bot has on, and how many, for analytics; `None` when it asks for none.
+pub fn asked_skills(enabled: &[String], text: &str) -> Option<(SkillPlace, usize)> {
+    let ids = asked_ids(enabled, text);
+    let first = ids.first()?;
+    let starts = slash_command(text).is_some_and(|(id, _)| id == *first);
+    Some((if starts { SkillPlace::Start } else { SkillPlace::Text }, ids.len()))
+}
+
+/// A message naming `/<skill id>`s of skills the bot has on, at its start or later in the text, asks for those skills:
+/// the agent gets told to read each first. One that starts the message is taken off it (the rest is the task); one
+/// later in the text stays where it was written. `None` sends the message as written.
 pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str) -> Option<String> {
-    let (id, rest) = slash_command(text)?;
-    if !enabled.iter().any(|e| e == id) {
+    let ids = asked_ids(enabled, text);
+    if ids.is_empty() {
         return None;
     }
-    let s = skills(store).into_iter().find(|s| s.id == id)?;
-    let note = format!(
-        "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
-        s.name,
-        s.dir().join("SKILL.md").display()
-    );
-    Some(match rest.map(str::trim).filter(|r| !r.is_empty()) {
-        Some(task) => format!("{note}\n\n{task}"),
-        None => note,
+    let installed = skills(store);
+    let picked: Vec<&Skill> = ids.iter().filter_map(|id| installed.iter().find(|s| s.id == *id)).collect();
+    if picked.is_empty() {
+        return None;
+    }
+    let note = picked
+        .iter()
+        .map(|s| {
+            format!(
+                "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
+                s.name,
+                s.dir().join("SKILL.md").display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let task = match slash_command(text) {
+        Some((id, rest)) if picked.iter().any(|s| s.id == id) => rest.unwrap_or_default(),
+        _ => text,
+    };
+    Some(match task.trim() {
+        "" => note,
+        task => format!("{note}\n\n{task}"),
     })
 }
 
@@ -516,6 +564,28 @@ mod tests {
         assert_eq!(expand_command(&store, &[], "/pdf merge"), None, "a skill the bot has off");
         assert_eq!(expand_command(&store, &on, "/compact"), None, "the agent's own commands pass through");
         assert_eq!(expand_command(&store, &on, "/pdfx"), None);
+        assert_eq!(expand_command(&store, &on, "see https://x/pdf"), None, "a URL's slash");
+    }
+
+    #[test]
+    fn a_skill_later_in_the_text_asks_for_it_too() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let pdf: Skill =
+            serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
+        let xlsx: Skill =
+            serde_json::from_value(json!({"id": "xlsx", "name": "Sheets", "source": "custom"})).expect("skill");
+        save(&store, "skills", &[pdf, xlsx]).expect("save skills");
+        let on = ["pdf".to_owned(), "xlsx".to_owned()];
+        let asked = expand_command(&store, &on, "merge these with /pdf please").expect("a skill mid-text");
+        assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
+        assert!(asked.ends_with("]\n\nmerge these with /pdf please"), "the words stay as written: {asked}");
+        let both = expand_command(&store, &on, "/pdf then\n/xlsx and /pdf again").expect("two skills");
+        assert_eq!(both.matches("[Codync: the user picked").count(), 2, "each skill once: {both}");
+        assert!(both.ends_with("]\n\nthen\n/xlsx and /pdf again"), "{both}");
+        assert_eq!(expand_command(&store, &on, "a/pdf"), None, "inside a word");
+        assert_eq!(asked_skills(&on, "/pdf and /xlsx"), Some((SkillPlace::Start, 2)));
+        assert_eq!(asked_skills(&on, "use /xlsx"), Some((SkillPlace::Text, 1)));
+        assert_eq!(asked_skills(&on, "no skill /compact"), None);
     }
 
     #[test]

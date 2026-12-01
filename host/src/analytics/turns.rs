@@ -196,6 +196,13 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
+/// composer chip), and how many. Never which skills: a custom one's name can be the user's own.
+pub fn skill_command_sent(hub: &Hub, place: crate::market::SkillPlace, skills: usize) {
+    let p = json!({"place": place, "skills": skills});
+    capture(hub, Event::SkillCommandSent, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `agent_command_sent`: the user sent one of the agent's own `/` commands, which went to it as typed. Only which
 /// agent: a command's name can be the user's own.
 pub fn agent_command_sent(hub: &Hub, agent: &str) {

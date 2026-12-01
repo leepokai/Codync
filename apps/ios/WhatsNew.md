@@ -15,6 +15,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
 - 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
+- 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方。
 
 ### en-US
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
@@ -24,6 +25,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
 - The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
 - In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
+- Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /.
 
 ## 2.56.0
 ### zh-Hant

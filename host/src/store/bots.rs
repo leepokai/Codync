@@ -4,9 +4,24 @@ use super::entries::{CONTENT_REV, NOT_REMOVED, UNREAD_MESSAGE, WAITING_CARD};
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
+
+/// The kv key prefix of a bot's deletion count ([`Store::deletions`]).
+pub(crate) const DELETIONS: &str = "botDeletions.";
+
+/// The stored deletion count of `id`: 0 when none is stored, an error when the value isn't the canonical text of a
+/// non-negative number (what [`Store::delete_bot`] writes).
+fn read_deletions(c: &rusqlite::Connection, id: &str) -> Result<i64> {
+    let stored: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k = ?", [format!("{DELETIONS}{id}")], |r| r.get(0)).optional()?;
+    let Some(stored) = stored else { return Ok(0) };
+    match stored.parse::<i64>() {
+        Ok(count) if count >= 0 && count.to_string() == stored => Ok(count),
+        _ => bail!("the deletion count of a bot is damaged"),
+    }
+}
 
 /// Raw `bots` row before the config JSON is parsed.
 type RawBot = (String, String, i64, bool, Option<String>, i64);
@@ -134,13 +149,40 @@ impl Store {
         Ok(())
     }
 
+    /// How many times bot `id` was deleted: a bot that comes back under the same id (a group reply thread) is a new
+    /// identity, and what was issued to the old one (scoped agent tokens) names the old count. Unlike the rest of a
+    /// deleted bot's state it is kept, so a count never goes back to an earlier value. No count yet is 0; a stored
+    /// count that isn't a plain non-negative number is an error, never 0, so a damaged value can't repeat an earlier
+    /// count and revive a token issued under it.
+    pub fn deletions(&self, id: &str) -> Result<i64> {
+        read_deletions(&self.db.locked(), id)
+    }
+
     /// Marks bot `id` deleted and drops what it kept, in one transaction: all of it or, on an error, none, so a
     /// failed delete leaves the bot live (`Hub::delete_bot` stops its actor only after this).
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
         let mut db = self.db.locked();
         let c = db.transaction()?;
+        // Counted only once scoped mode was turned on (an epoch exists): before that no bot token was ever issued, so
+        // the default mode keeps no row per deleted bot. Turning the mode on clears the counts (`set_enabled`).
+        let tracked = c
+            .query_row("SELECT 1 FROM kv WHERE k = ?", [crate::api::agent_scope::EPOCH], |_| Ok(()))
+            .optional()?
+            .is_some();
+        // Read first: a damaged count fails the delete before anything changes, and is never reset.
+        let deleted = if tracked {
+            Some(read_deletions(&c, id)?.checked_add(1).context("the deletion count overflowed")?)
+        } else {
+            None
+        };
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
+        if let Some(deleted) = deleted {
+            c.execute(
+                "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2",
+                params![format!("{DELETIONS}{id}"), deleted.to_string()],
+            )?;
+        }
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
         c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
         // A plan thread's plans (`chat::plan`).

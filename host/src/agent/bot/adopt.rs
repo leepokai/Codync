@@ -51,10 +51,29 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
+        let now = self.scope_when_kept(kept)?;
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
-        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        let mut conn = Conn::new(acp, inbox, kept.init.clone(), &kept.command);
+        conn.scope = now;
+        self.restore_conn(conn, kept);
         self.keep_cards(&kept.cards);
         Ok(())
+    }
+
+    /// The scoped mode as it is now, when the kept agent was started under the same one. Compared before the agent is
+    /// touched: one started under the other mode (the change reached this bot after its host stopped, or the mode can't
+    /// be read) holds servers and tokens that no longer apply.
+    fn scope_when_kept(&self, kept: &Kept) -> Result<Option<String>, Unkept> {
+        let now = crate::api::agent_scope::scope_of(&self.hub.store)
+            .inspect_err(
+                |e| tracing::warn!(bot = %self.cfg.id, error = format!("{e:#}"), "couldn't read the scoped mode"),
+            )
+            .ok();
+        if crate::api::agent_scope::scope_unchanged(kept.scope.as_deref(), now.as_deref()) {
+            Ok(now)
+        } else {
+            Err(Unkept::ScopeChanged)
+        }
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
@@ -105,6 +124,7 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
+        let now = self.scope_when_kept(kept)?;
         let marked = kept
             .side
             .as_ref()
@@ -123,7 +143,10 @@ impl Actor {
             self.active_group = Some(side);
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
-        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        let mut conn = Conn::new(acp, inbox, kept.init.clone(), &kept.command);
+        // Compared equal above, so the mode it has now is the one it vouches for (a record from before the field too).
+        conn.scope = now;
+        self.restore_conn(conn, kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
@@ -286,8 +309,9 @@ impl Actor {
             Some(Tie::AgentTurn)
         } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
             Some(Tie::Steer)
-        } else if self.restart_after_turn {
-            // A switch waiting for the turn to end leaves this process no longer the bot's.
+        } else if self.restart_after_turn || self.stop_after_turn {
+            // A switch or a stop (scoped mode changed) waiting for the turn to end leaves this process no longer the
+            // bot's: the next host doesn't know it, and the agent would keep the old mode's servers and tokens.
             Some(Tie::Restart)
         } else if self.prompt_id.is_none() || self.turn_session.is_none() {
             // Its prompt hasn't gone out yet.
@@ -316,7 +340,7 @@ impl Actor {
             agent_turn: self.agent_turn.is_some(),
             steer: self.held_done.is_some() || !self.steers_in_flight.is_empty(),
             cancel: self.cancel_deadline.is_some(),
-            restart: self.restart_after_turn || self.restart_before_turn || conn.spent,
+            restart: self.restart_after_turn || self.stop_after_turn || self.restart_before_turn || conn.spent,
             opening: conn.opening,
         })
     }
@@ -412,6 +436,8 @@ impl Actor {
             fast_option: conn.fast_options.get(&session).cloned(),
             model: conn.current_model.get(&session).cloned(),
             cards: self.agents_cards(),
+            // A conn without a record (not started by `ensure_session`) can't vouch for its mode.
+            scope: Some(conn.scope.clone().unwrap_or_else(|| crate::api::agent_scope::UNKNOWN.to_owned())),
             session,
         })
     }
@@ -611,6 +637,7 @@ mod tests {
         ("under", Row::Actor("under")),
         ("fast_options", Row::Actor("fast_option")),
         ("current_model", Row::Actor("model")),
+        ("scope", Row::Actor("scope")),
         ("modes", Row::Actor("modes")),
         ("mode_set", Row::Actor("mode_set")),
         ("renamed", Row::Actor("renamed")),
@@ -658,7 +685,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
@@ -688,7 +715,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -715,7 +742,7 @@ mod tests {
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         let lane = actor.lane.clone();
         let marked = Inflight { started: 1, follow_up: None, hold: Some(Hold::message(Access::Ask)), own_row: false };
         actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -748,7 +775,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-forget", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
         assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
         let conn = fixture.actor.conn.take().expect("connected");
@@ -800,7 +827,7 @@ mod tests {
             .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
             .expect("entry created");
         let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);

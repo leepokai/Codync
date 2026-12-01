@@ -73,6 +73,11 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description: "Let a bot keep a dev server running on your computer, see its port from any device, and stop it.",
       },
       {
+        slug: "scoped-agents",
+        title: "Scoped agent access",
+        description: "Limit what a bot's agent may ask of Codync: read, reply and hand work to another bot, but nothing that schedules work or manages the computer.",
+      },
+      {
         slug: "routines",
         title: "Routines",
         description:

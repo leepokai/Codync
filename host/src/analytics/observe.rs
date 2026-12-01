@@ -32,7 +32,7 @@ const FIXED: [(&str, Event, &str, &str); 16] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
     ("setSessionWakes", "session_wakes"),
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
@@ -42,6 +42,7 @@ const SETTINGS: [(&str, &str); 9] = [
     ("setAutoOrder", "auto_order"),
     ("setBotThreadStatus", "bot_thread_status"),
     ("setAutoResend", "auto_resend"),
+    ("setScopedAgents", "scoped_agents"),
 ];
 
 /// `setVoiceServer`'s setting, the one switch whose failure is reported (`failed`).
@@ -85,7 +86,11 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     if event == Event::AgentSetupStarted && b["step"] == "login" {
         p.insert("loginMode".into(), serde_json::json!(crate::agent::term::LoginMode::asked(caller, b)));
     }
-    let client = if matches!(caller, Caller::Local) { "local" } else { "remote" };
+    let client = match caller {
+        Caller::Local => "local",
+        Caller::Agent { .. } => "agent",
+        _ => "remote",
+    };
     p.insert("client".into(), client.into());
     Some((event, p))
 }
@@ -361,6 +366,20 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "revokeDevice" => Event::DeviceRevoked,
         _ => return None,
     })
+}
+
+/// A refused call of a bot token (scoped agent access): its method when it is one a bot token may call at all (the
+/// tool or arguments were refused), otherwise `other`: the caller picks the text, so none of it is sent.
+pub fn agent_call_refused(hub: &Hub, caller: &Caller, method: &str) {
+    // `track`: the chat server's own count of an unanswered call, refused on purpose, not a sign of misuse.
+    if matches!(caller, Caller::Agent { .. }) && method != "track" {
+        let method = refused_method(method);
+        crate::analytics::capture(hub, Event::AgentCallRefused, Map::from_iter([("method".to_owned(), method.into())]));
+    }
+}
+
+fn refused_method(method: &str) -> &str {
+    if crate::api::agent_scope::allows_method(method) { method } else { "other" }
 }
 
 /// `observe` plus what only the store knows: a resent message (same `clientNonce`) is

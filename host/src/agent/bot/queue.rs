@@ -41,6 +41,7 @@ impl Actor {
                 self.rebase_if_due(RebaseCause::Patch, done_tx).await;
             }
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
+            Cmd::ScopeChanged => self.scope_changed().await,
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
@@ -505,6 +506,11 @@ impl Actor {
         self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
+        }
+        if self.turn.is_none() && std::mem::take(&mut self.stop_after_turn) {
+            // Not a bare `acp.kill()`: what the agent ran in the background goes with it, and the task that waited
+            // on it fails (`background_lost`). The session stays reopenable.
+            self.kill_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && self.in_place.is_none() && !self.queue.is_empty() {
@@ -1292,7 +1298,7 @@ pub(super) mod turbo_tests {
         let hub = hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
         let row: shim::Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).expect("a kept agent");
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).expect("a kept agent");
         shim::save(&hub.store, "shut-down", &row).expect("the row as its turn ran");
         fixture.actor.row = Some(String::new());
         let (reply, mut ended) = tokio::sync::oneshot::channel();

@@ -306,6 +306,7 @@ impl Hub {
             tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't disable a deleted bot's routines");
         }
         crate::workflows::clear_bot(self, id);
+        crate::api::agent_scope::forget_home(id);
         let had_rows = !crate::store::is_side_id(id)
             && crate::access::forget(&self.store, crate::access::Kind::Cloud, id).unwrap_or_else(|e| {
                 tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't drop a deleted bot's access rows");

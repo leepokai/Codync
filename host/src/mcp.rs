@@ -42,12 +42,41 @@ pub(crate) fn subcommand(name: &str) -> &str {
 /// is: some agents start MCP servers with a filtered environment (Hermes keeps only PATH, HOME and a few more), so a
 /// custom `CODYNC_HOME` wouldn't reach the server otherwise.
 pub fn acp_server(name: &str, exe: &std::path::Path, args: &[&str], port: u16) -> Value {
+    acp_server_in(name, exe, args, port, &crate::service::data_dir())
+}
+
+/// [`acp_server`] with another data directory, so the server finds the token kept there (scoped mode: a bot token).
+pub fn acp_server_in(name: &str, exe: &std::path::Path, args: &[&str], port: u16, home: &std::path::Path) -> Value {
     let port = port.to_string();
     let args: Vec<&str> = ["mcp"].into_iter().chain(args.iter().copied()).chain(["--port", &port]).collect();
     json!({
         "name": name, "command": exe, "args": args,
-        "env": [{"name": "CODYNC_HOME", "value": crate::service::data_dir()}],
+        "env": [{"name": "CODYNC_HOME", "value": home}],
     })
+}
+
+/// Set (to `1`) in the environment of a scoped server ([`scoped_server`]).
+const SCOPED_ENV: &str = "CODYNC_SCOPED";
+
+/// Said in the `chat` server's instructions in scoped mode, where the instructions about background work still name
+/// tools the host refuses.
+const SCOPED_NOTE: &str = "\n\nScoped agent access is on for this computer: add_task, steer_task, tell_thread, \
+send_file, publish_artifact, follow-ups, routines and dev servers are not available to you. Where other instructions \
+tell you to hand work to a task, do it in this turn instead, and say so if it can't be done here.";
+
+fn scoped_listing() -> bool {
+    std::env::var(SCOPED_ENV).is_ok_and(|v| v == "1")
+}
+
+/// [`acp_server_in`] for scoped mode: also an empty `CODYNC_TOKEN`, so `local_token` reads the bot's token file in
+/// `home` and a token the host was started with (the operator's) can't override it.
+pub fn scoped_server(name: &str, exe: &std::path::Path, args: &[&str], port: u16, home: &std::path::Path) -> Value {
+    let mut server = acp_server_in(name, exe, args, port, home);
+    if let Some(env) = server["env"].as_array_mut() {
+        env.push(json!({"name": crate::sandbox::TOKEN_ENV, "value": ""}));
+        env.push(json!({"name": SCOPED_ENV, "value": "1"}));
+    }
+    server
 }
 
 /// Codync's MCP servers; the `server` of `tool_call_unanswered`.
@@ -120,7 +149,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         }
         anyhow::Ok(())
     });
-    let (name, instructions, available_tools) = match server {
+    let (name, mut instructions, mut available_tools) = match server {
         Server::Connectors => {
             ("codync-connectors", crate::market::requests::INSTRUCTIONS.to_owned(), crate::market::requests::tools())
         }
@@ -157,6 +186,22 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync", crate::chat::team::assistant::INSTRUCTIONS.to_owned(), crate::chat::team::assistant::tools())
         }
     };
+    // A bot's token (scoped mode, `scoped_server`) lists only the tools the host lets it call, so the agent isn't
+    // offered tools that would be refused, and says so in place of the box instructions that name them.
+    if scoped_listing() {
+        let method = match server {
+            Server::Chat => Some("chatCall"),
+            Server::Team => Some("teamCall"),
+            Server::Memory => Some("memoryCall"),
+            _ => None,
+        };
+        if let (Some(method), Some(list)) = (method, available_tools.as_array_mut()) {
+            list.retain(|tool| crate::api::agent_scope::allows(method, tool["name"].as_str()));
+        }
+        if matches!(server, Server::Chat) {
+            instructions.push_str(SCOPED_NOTE);
+        }
+    }
     // The client's name (`client_name`): which agent the network server serves.
     let client: Arc<OnceLock<String>> = Arc::default();
     // Requests still running, by id: a cancelled one stops, and its host call with it (a team change's card expires).
@@ -584,6 +629,18 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
+
+    #[test]
+    fn a_scoped_server_blanks_an_inherited_operator_token() {
+        let exe = std::path::Path::new("codync-host");
+        let home = std::path::Path::new("/agents/a");
+        let scoped = scoped_server("chat", exe, &["chat"], 1, home);
+        let env = scoped["env"].as_array().unwrap();
+        assert!(env.iter().any(|e| e["name"] == "CODYNC_TOKEN" && e["value"] == ""));
+        assert!(env.iter().any(|e| e["name"] == "CODYNC_HOME" && e["value"] == "/agents/a"));
+        let plain = acp_server_in("chat", exe, &["chat"], 1, home);
+        assert!(plain["env"].as_array().unwrap().iter().all(|e| e["name"] != "CODYNC_TOKEN"));
+    }
 
     pub(crate) fn assert_tool_arrays_declare_items(server: &str, tools: &Value) {
         let Some(tools) = tools.as_array() else { panic!("{server}: tools must be an array") };

@@ -238,6 +238,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_before_turn: false,
         restart_when_free: false,
         restart_after_turn: false,
+        stop_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
@@ -371,6 +372,10 @@ pub(crate) struct Conn {
     /// turn needs the same, or starts it again.
     #[handoff(durable)]
     under: Option<String>,
+    /// The scoped-mode state (`api::agent_scope::scope_of`) read just before the servers its first session started
+    /// with were made, kept for the next host (`Kept::scope`). A read that failed is [`agent_scope::UNKNOWN`].
+    #[handoff(durable)]
+    scope: Option<String>,
 }
 
 impl Conn {
@@ -759,6 +764,10 @@ struct Actor {
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_after_turn: bool,
+    /// The scoped-access mode changed during a turn (`scope_changed`): once the turn ends, the process stops (an agent
+    /// that can reopen its session resumes it on its next turn), so no idle process keeps the old mode's authority.
+    #[handoff(live = "a stop it is due for ties it to the host (`Tie::Restart`)")]
+    stop_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
     #[handoff(derived = "its kv row (`fast_mode::stored_key`)")]
     fast_support: FastModeSupport,
@@ -1343,6 +1352,7 @@ for line in sys.stdin:
             restart_before_turn: false,
             restart_when_free: false,
             restart_after_turn: false,
+            stop_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,

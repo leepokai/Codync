@@ -814,3 +814,10 @@ fn a_threads_options_report_what_changed_and_where_it_went() {
     let refused = crate::analytics::Refused::error("read_only", "a plan thread is read only");
     assert_eq!(failed(event, p, &refused).map(|(_, p)| p["error"].clone()), Some(json!("read_only")));
 }
+
+#[test]
+fn a_refused_call_reports_only_a_method_a_bot_token_may_call() {
+    assert_eq!(refused_method("chatCall"), "chatCall");
+    assert_eq!(refused_method("saveRoutine"), "other");
+    assert_eq!(refused_method("synthetic-secret-in-a-method-name"), "other");
+}

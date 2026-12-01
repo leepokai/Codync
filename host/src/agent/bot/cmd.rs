@@ -38,6 +38,9 @@ pub enum Cmd {
     /// (`restart_stale`), or, for one back on an agent that loads its tools upfront while its cache is warm, hears so
     /// in a warm patch (`tools_change`).
     RefreshTools(Refresh),
+    /// Scoped agent access was turned on or off: the agent's MCP servers and tokens are those of the other mode, so
+    /// an idle agent stops now and a busy one when its turn ends (`scope_changed`).
+    ScopeChanged,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.

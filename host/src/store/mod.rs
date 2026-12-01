@@ -8,6 +8,7 @@
 mod actions;
 mod archive;
 mod bots;
+pub(crate) use bots::DELETIONS;
 mod devices;
 mod durable;
 mod entries;

@@ -398,6 +398,20 @@ mod tests {
     }
 
     #[test]
+    fn no_sandbox_profile_reads_the_bot_token_folder() {
+        let tokens = crate::service::data_dir().join(crate::api::agent_scope::TOKEN_DIR);
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/Users/me/project");
+        for profile in [Profile::Bot, Profile::PlanReadOnly, Profile::AppThread] {
+            let policy = build(profile, &cfg, &[], None, &[]);
+            assert!(policy.hidden.contains(&crate::service::data_dir()), "{profile:?}: the data folder is hidden");
+            assert!(
+                !policy.readable.iter().any(|r| tokens.starts_with(r) || r.starts_with(&tokens)),
+                "{profile:?}: nothing opens the token folder"
+            );
+        }
+    }
+
+    #[test]
     fn a_plan_thread_writes_nothing_of_the_users_and_reads_no_secrets() {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "claude".into();

@@ -7,6 +7,7 @@ use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use crate::usage::{Ring, Usage};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
@@ -30,48 +31,86 @@ impl Key {
     }
 }
 
-/// The rings of the plans `keys` read now, one each (none without a reading), noted as what `bot`'s `work` carries.
-/// Read and noted under the usage lock, which [`resend_moved`] compares under: a reading can't land between them unseen.
-pub fn read_and_note(hub: &Hub, bot: &str, keys: Vec<Key>) -> Vec<Option<Ring>> {
-    let usage = hub.usage.locked();
-    let rings: Vec<Option<Ring>> = keys.iter().map(|key| key.ring_in(&usage)).collect();
-    hub.work.rings.sent(bot, keys.into_iter().zip(rings.iter().cloned()).collect());
+/// The rings of the plans `keys` (each a task of `bot`'s and whose plan its row reads) read now, one each (none
+/// without a reading). Which plan each row reads is noted, so [`broadcast`] knows whose ring a row it sends carries;
+/// a read that sends nothing (an API answer, a thread list) notes no ring as sent.
+pub fn read(hub: &Hub, bot: &str, keys: Vec<(String, Key)>) -> Vec<Option<Ring>> {
+    let rings = {
+        let usage = hub.usage.locked();
+        keys.iter().map(|(_, key)| key.ring_in(&usage)).collect()
+    };
+    hub.work.rings.read(bot, keys);
     rings
 }
 
-/// The rings of a bot's `work` rows, each with whose plan it read.
+/// The rings of a bot's `work` rows as they went out, each with whose plan it read.
 pub type Sent = Vec<(Key, Option<Ring>)>;
 
-/// Bot → the rings its `work` last carried.
+/// Per bot, whose plan each of its rows reads, and the rings its `work` last went out with.
 #[derive(Default)]
-pub struct Rings(Mutex<HashMap<String, Sent>>);
+pub struct Rings {
+    /// Bot → task → whose plan its row reads.
+    keys: Mutex<HashMap<String, HashMap<String, Key>>>,
+    /// Bot → the rings its last broadcast `work` carried.
+    sent: Mutex<HashMap<String, Sent>>,
+}
 
 impl Rings {
-    /// `bot`'s `work` went out with `rings`.
-    pub fn sent(&self, bot: &str, rings: Sent) {
-        let mut all = self.0.locked();
-        if rings.is_empty() {
+    fn read(&self, bot: &str, keys: Vec<(String, Key)>) {
+        let mut all = self.keys.locked();
+        if keys.is_empty() {
             all.remove(bot);
         } else {
-            all.insert(bot.to_owned(), rings);
+            all.insert(bot.to_owned(), keys.into_iter().collect());
         }
+    }
+
+    /// `bot`'s `work` went out with `rings`.
+    #[cfg(test)]
+    pub fn sent(&self, bot: &str, rings: Sent) {
+        self.sent.locked().insert(bot.to_owned(), rings);
     }
 
     /// `bot` is gone: no reading sends its `work` again.
     pub fn forget(&self, bot: &str) {
-        self.0.locked().remove(bot);
+        self.keys.locked().remove(bot);
+        self.sent.locked().remove(bot);
     }
 
     /// The bots one of whose rings reads otherwise in `usage` now.
     fn moved(&self, usage: &Usage) -> Vec<String> {
         let moved = |rings: &Sent| rings.iter().any(|(key, was)| key.ring_in(usage) != *was);
-        self.0.locked().iter().filter(|(_, rings)| moved(rings)).map(|(bot, _)| bot.clone()).collect()
+        self.sent.locked().iter().filter(|(_, rings)| moved(rings)).map(|(bot, _)| bot.clone()).collect()
     }
+}
+
+/// `bot`'s `work` went out as `work` (its rows, each with the ring it carried): noted as sent under the usage lock.
+/// Whether a reading landed since those rings were read, which sends it again.
+pub fn broadcast(hub: &Hub, bot: &str, work: &Value) -> bool {
+    let keys = hub.work.rings.keys.locked().get(bot).cloned().unwrap_or_default();
+    let sent: Sent = work
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let key = keys.get(row["id"].as_str()?)?.clone();
+            Some((key, serde_json::from_value(row["plan"].clone()).ok()))
+        })
+        .collect();
+    let usage = hub.usage.locked();
+    let behind = sent.iter().any(|(key, was)| key.ring_in(&usage) != *was);
+    let mut all = hub.work.rings.sent.locked();
+    if sent.is_empty() {
+        all.remove(bot);
+    } else {
+        all.insert(bot.to_owned(), sent);
+    }
+    behind
 }
 
 /// Each bot one of whose rings now reads otherwise sends its `work` again: after the usage changed, and on each poll,
 /// since a window that resets drops out of its ring with no new reading. `usage` is the locked usage, compared while
-/// still held so a `work` built after the change can't hide it; it is released before the bots go out.
+/// still held so a `work` sent after the change can't hide it; it is released before the bots go out.
 pub fn resend_moved(hub: &Hub, usage: MutexGuard<'_, Usage>) {
     let moved = hub.work.rings.moved(&usage);
     drop(usage);
@@ -97,7 +136,7 @@ mod tests {
             hub.update_usage(|u| u.land_for_test("claude", vec![Window::new("seven_day", "Weekly", percent, None)]));
         };
         read(40.0);
-        let sent = |events: &mut tokio::sync::broadcast::Receiver<serde_json::Value>| {
+        let sent = |events: &mut tokio::sync::broadcast::Receiver<Value>| {
             std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "bot").count()
         };
         assert_eq!(sent(&mut events), 1, "the ring appeared");
@@ -182,5 +221,30 @@ mod tests {
         super::super::forget(&hub, "b1");
         crate::usage::set_shown(&hub, "claude", true).expect("shown");
         assert!(std::iter::from_fn(|| events.try_recv().ok()).all(|e| e["type"] != "bot"), "a gone bot's box is out");
+    }
+
+    #[test]
+    fn a_read_that_sends_nothing_doesnt_hide_a_ring_that_moved() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let task = serde_json::json!({"id": "i1", "title": "Later", "brief": "x", "status": "waiting", "order": 1,
+            "createdAt": 0, "source": {"kind": "user"}});
+        super::super::tasks::change(&hub, "b1", |tasks| {
+            tasks.push(serde_json::from_value(task).expect("a task"));
+            Ok(())
+        })
+        .expect("saved");
+        let weekly = |percent| vec![Window::new("seven_day", "Weekly", percent, None)];
+        hub.update_usage(|u| u.land_for_test("claude", weekly(40.0)));
+        hub.emit_bot("b1");
+        let mut events = hub.events.subscribe();
+        // A reading lands unseen (as a window that resets with no new reading), then an API answer reads the box.
+        hub.usage.locked().land_for_test("claude", weekly(60.0));
+        let cfg = hub.store.bot("b1").expect("read").expect("there").config;
+        assert_eq!(super::super::tasks::wire(&hub, &cfg)[0]["plan"]["percent"], 60);
+        resend_moved(&hub, hub.usage.locked());
+        let sent: Vec<Value> = std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "bot").collect();
+        assert_eq!(sent.len(), 1, "the apps still had 40: it goes out");
+        assert_eq!(sent[0]["bot"]["work"][0]["plan"]["percent"], 60);
     }
 }

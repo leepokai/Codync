@@ -645,6 +645,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut rows: Vec<Value> = shown
         .into_iter()
         .map(|Shown { task, status, activity, wait, background, dot }| {
+            let task_id = task.id.clone();
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
@@ -658,7 +659,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
                 Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
             };
-            keys.push(on.plan.clone());
+            keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
@@ -678,9 +679,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             row
         })
         .collect();
-    // How much of its plan the account each runs on has used: its header's ring, read and noted as sent under one
-    // usage lock, so a reading that lands meanwhile sends this `work` again (`plan_ring::resend_moved`).
-    for (row, ring) in rows.iter_mut().zip(super::plan_ring::read_and_note(hub, &cfg.id, keys)) {
+    // How much of its plan the account each runs on has used: its header's ring. Which plan each row reads is noted for
+    // `plan_ring`; what went out is noted only when this `work` is broadcast (`Hub::emit_bot`).
+    for (row, ring) in rows.iter_mut().zip(super::plan_ring::read(hub, &cfg.id, keys)) {
         if let Some(ring) = ring {
             row["plan"] = json!(ring);
         }

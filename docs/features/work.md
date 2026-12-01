@@ -1074,7 +1074,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
   follow the readings: when one lands (`Hub::update_usage`), and on each poll
   (a window that resets drops out with no new reading), each bot one of whose rows' ring now reads otherwise sends its
-  `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock, and each `work` reads and notes its rings under that same lock, `read_and_note`);
+  `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock with the rings a bot's last broadcast `work` carried, which `Hub::emit_bot` notes under that same lock, sending again if a reading landed meanwhile, `plan_ring::broadcast`; a read that sends nothing, such as an API answer, notes only whose plan each row reads);
   a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
   that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
   computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer

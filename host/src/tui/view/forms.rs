@@ -147,7 +147,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
 
 pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let t = theme();
-    let r = centered(area, 88, 42);
+    let r = centered(area, 91, 42);
     let title = app.bots.get(&f.bot_id).map_or_else(|| f.name.text.clone(), |b| b.name.clone());
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Settings);
@@ -160,7 +160,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         put(buf, inner.x + 1, inner.y + 9, 16, COLORS[f.color], t.secondary.patch(t.panel));
         put(buf, inner.x + 1, inner.y + 10, 16, SHAPES[f.shape], t.dim.patch(t.panel));
     }
-    let label_w = 20u16;
+    let label_w = 23u16;
     let vx = fx + label_w;
     let vw = inner.right().saturating_sub(vx);
     let mut y = inner.y + 1;
@@ -190,7 +190,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadAgent => "Threads' agent",
             Field::ThreadFallbacks => "Threads' fallbacks",
             Field::Projects => "Projects",
-            Field::ProjectSettings => "Project settings",
+            Field::ProjectSettings => "Project agent settings",
             Field::SharedFolders => "Shared folders",
             Field::WorktreeMode => "Worktree mode",
             Field::Folder if f.projects.is_some() => "Own folder",

@@ -289,12 +289,13 @@ export interface ProjectSettings {
 }
 
 /** One of the project's agent files and how it reaches the chat: `linked`, `layered` under the bot's own (linked as
- * `at`), `kept` out by the bot's own, or `untrusted` (Codex doesn't trust the folder yet). */
+ * `at`), `kept` out by the bot's own, `untrusted` (Codex doesn't trust the folder yet) or `failed` (its link couldn't
+ * be made); a newer host may send another, shown without a status. */
 export interface ProjectSettingsFile {
   path: string
   /** The agent that reads it (`claude`, `codex`…). */
   agent: string
-  status: 'linked' | 'layered' | 'kept' | 'untrusted'
+  status: 'linked' | 'layered' | 'kept' | 'untrusted' | 'failed' | (string & {})
   at?: string
   /** `.mcp.json`'s servers, each with the name the session gets it under. */
   servers?: { name: string; as: string }[]

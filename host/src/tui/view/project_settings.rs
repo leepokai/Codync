@@ -23,7 +23,7 @@ pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style
     ];
     for file in &s.files {
         let agent = app.agent_name(&file.agent);
-        let style = if file.status == FileStatus::Untrusted { t.amber } else { t.text };
+        let style = if matches!(file.status, FileStatus::Untrusted | FileStatus::Failed) { t.amber } else { t.text };
         lines.push((format!("{}  {agent}  {}", file.path, status_label(file)), style));
         if file.status == FileStatus::Untrusted {
             let fix = tr("Open the project once with Codex and trust it; Codync then trusts the bot's folder too.");
@@ -56,6 +56,7 @@ fn status_label(file: &ProjectFile) -> String {
         },
         FileStatus::Kept => tr("Not used: the bot has its own").into_owned(),
         FileStatus::Untrusted => tr("Codex doesn't trust this project yet").into_owned(),
+        FileStatus::Failed => tr("Couldn't link it").into_owned(),
         FileStatus::Unknown => String::new(),
     }
 }
@@ -160,7 +161,7 @@ mod tests {
         terminal.draw(|frame| super::super::draw(frame, &mut app)).expect("draw the form");
         let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
         for shown in [
-            "Project settings    ◉ On   ○ Off",
+            "Project agent settings ◉ On   ○ Off",
             "Use the project's agent settings in the chat",
             "From app",
             "Live links: edits in the project",

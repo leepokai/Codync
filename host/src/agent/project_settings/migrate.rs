@@ -3,14 +3,14 @@
 //! folders (`hub::projects::migrate`) and read these files there, so this gives back what they had; asking each of
 //! many bots would be one question many times over. Each chat says so once, and its settings turn it off.
 
-use super::{State, folder_name, listed, state};
+use super::offer::{folder_name, listed};
+use super::{State, find, state};
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane, ProjectChoice};
 use anyhow::Result;
 use serde_json::{Map, json};
-use std::path::Path;
 
 const DONE: &str = "project_settings.migrated";
 
@@ -38,7 +38,7 @@ fn migrate_all(hub: &Hub) -> Result<usize> {
     for row in hub.store.bots()?.into_iter().filter(|row| !row.deleted) {
         let mut cfg = row.config;
         let Some((project, State::Ask)) = state(&cfg) else { continue };
-        let found = codync_agent::project_config::find(Path::new(project));
+        let found = find(&cfg, project);
         if found.is_empty() {
             continue;
         }
@@ -53,7 +53,7 @@ fn migrate_all(hub: &Hub) -> Result<usize> {
             hub.store.save_bot(&cfg)?;
         }
         super::sync(hub, &cfg);
-        super::answer_offer(hub, &cfg, true);
+        super::offer::answer(hub, &cfg, true);
         let data = json!({"text": text, "style": "info"});
         hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.max_turn(&cfg.id), &data);
         count += 1;

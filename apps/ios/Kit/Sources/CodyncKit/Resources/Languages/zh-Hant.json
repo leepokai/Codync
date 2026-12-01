@@ -2636,5 +2636,6 @@
   "Not using the project's agent settings": "未使用專案的代理設定",
   "runs as {name}": "以 {name} 執行",
   "use project settings": "使用專案設定",
-  "not now": "暫時不要"
+  "not now": "暫時不要",
+  "Couldn't link it": "無法連結"
 }

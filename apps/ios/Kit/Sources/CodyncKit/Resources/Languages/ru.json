@@ -2636,5 +2636,6 @@
   "Not using the project's agent settings": "Настройки агента из проекта не используются",
   "runs as {name}": "работает как {name}",
   "use project settings": "использовать настройки проекта",
-  "not now": "не сейчас"
+  "not now": "не сейчас",
+  "Couldn't link it": "Не удалось связать"
 }

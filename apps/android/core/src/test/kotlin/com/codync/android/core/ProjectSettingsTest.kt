@@ -22,11 +22,12 @@ class ProjectSettingsTest {
             {"path":"CLAUDE.md","agent":"claude","status":"linked"},
             {"path":"AGENTS.md","agent":"codex","status":"layered","at":".codex/AGENTS.md"},
             {"path":".mcp.json","agent":"claude","status":"linked","servers":[{"name":"memory","as":"project-memory"},{"name":"docs"}]},
-            {"path":".codex/config.toml","agent":"codex","status":"untrusted"}]}}""").projectSettings)
+            {"path":".codex/config.toml","agent":"codex","status":"untrusted"},
+            {"path":"GEMINI.md","agent":"gemini","status":"failed"}]}}""").projectSettings)
         assertEquals("/code/app", settings.project)
         assertTrue("on is the switch on", settings.on)
         assertEquals(listOf(ProjectSettingsFileStatus.Linked, ProjectSettingsFileStatus.Layered, ProjectSettingsFileStatus.Linked,
-            ProjectSettingsFileStatus.Untrusted), settings.files.map { it.status })
+            ProjectSettingsFileStatus.Untrusted, ProjectSettingsFileStatus.Failed), settings.files.map { it.status })
         assertEquals(".codex/AGENTS.md", settings.files[1].at)
         val servers = requireNotNull(settings.files[2].servers)
         assertEquals("project-memory", servers[0].runsAs)
@@ -35,6 +36,7 @@ class ProjectSettingsTest {
         assertEquals("Under the bot's own", settings.files[1].statusTitle)
         assertEquals("Codex doesn't trust this project yet", settings.files[3].statusTitle)
         assertNotNull("untrusted says how to fix it", settings.files[3].fix)
+        assertEquals("Couldn't link it", settings.files[4].statusTitle)
         assertNull("linked has nothing to fix", settings.files[0].fix)
     }
 

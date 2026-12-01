@@ -27,16 +27,17 @@ private actor Recorder: HostTransport {
       {"path":"CLAUDE.md","agent":"claude","status":"layered","at":".claude/CLAUDE.md"},
       {"path":"AGENTS.md","agent":"codex","status":"kept"},
       {"path":".codex/config.toml","agent":"codex","status":"untrusted"},
+      {"path":"GEMINI.md","agent":"gemini","status":"failed"},
       {"path":".mcp.json","agent":"claude","status":"linked","servers":[{"name":"db","as":"db"},{"name":"memory","as":"project-memory"}],"error":"bad json"}
     ]}}
     """)
     let s = try #require(b.projectSettings)
     #expect(s.project == "/code/app" && s.state == .on && s.isOn)
-    #expect(s.files.map(\.status) == [.layered, .kept, .untrusted, .linked])
+    #expect(s.files.map(\.status) == [.layered, .kept, .untrusted, .failed, .linked])
     #expect(s.files[0].at == ".claude/CLAUDE.md" && s.files[1].at == nil)
-    let servers = try #require(s.files[3].servers)
+    let servers = try #require(s.files[4].servers)
     #expect(servers.map(\.renamed) == [false, true] && servers[1].runsAs == "project-memory")
-    #expect(s.files[3].error == "bad json")
+    #expect(s.files[4].error == "bad json")
 }
 
 @Test func projectSettingsAreOptionalAndTolerateUnknownValues() throws {

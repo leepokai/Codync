@@ -15,8 +15,9 @@ export function offerOf(data: EntryData, bot: Bot | undefined): ProjectSettingsO
 export const answerLine = (answer: 'on' | 'off') =>
   answer === 'on' ? "Using the project's agent settings" : "Not using the project's agent settings"
 
-/** A file's status as settings show it (an English key for `tr`), and the line under it that says how to fix it. */
-export function statusLabel(file: ProjectSettingsFile): { label: string; fix: string | null } {
+/** A file's status as settings show it (an English key for `tr`; none for a status this version doesn't know), and the
+ * line under it that says how to fix it. */
+export function statusLabel(file: ProjectSettingsFile): { label: string | null; fix: string | null } {
   switch (file.status) {
     case 'linked':
       return { label: 'Linked', fix: null }
@@ -26,6 +27,10 @@ export function statusLabel(file: ProjectSettingsFile): { label: string; fix: st
       return { label: 'Not used: the bot has its own', fix: null }
     case 'untrusted':
       return { label: "Codex doesn't trust this project yet", fix: "Open the project once with Codex and trust it; Codync then trusts the bot's folder too." }
+    case 'failed':
+      return { label: "Couldn't link it", fix: null }
+    default:
+      return { label: null, fix: null }
   }
 }
 

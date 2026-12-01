@@ -31,6 +31,8 @@ clap = { version = "4.6.7", features = ["derive", "env"] }
 croner = "3"
 crossterm = { version = "0.29", features = ["event-stream"] }
 dirs = "7.0.0"
+# A real path without Windows' `\\?\` prefix, as other programs key folders (Codex's trusted projects).
+dunce = "1.0.5"
 ed25519-dalek = "3.0.0"
 flate2 = "1.1.10"
 fs2 = "0.4.3"

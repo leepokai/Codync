@@ -18,6 +18,11 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
 
+/// Codync's own MCP servers, by the name a session knows each by (`Actor::mcp_servers` picks the ones a bot gets). No
+/// other server of the session (a project's, `agent::project_settings`) takes one of these names.
+pub(crate) const BUILTIN_SERVERS: [&str; 9] =
+    ["connectors", "chat", "team", "manage", "memory", "routines", "workflows", "computer", "composio"];
+
 /// ACP `McpServer` for `codync-host mcp <args…> --port <port>`. Its env names the data directory, where the token
 /// is: some agents start MCP servers with a filtered environment (Hermes keeps only PATH, HOME and a few more), so a
 /// custom `CODYNC_HOME` wouldn't reach the server otherwise.

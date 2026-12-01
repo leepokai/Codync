@@ -2636,5 +2636,6 @@
   "Not using the project's agent settings": "Sem usar as configurações de agente do projeto",
   "runs as {name}": "roda como {name}",
   "use project settings": "usar configurações do projeto",
-  "not now": "agora não"
+  "not now": "agora não",
+  "Couldn't link it": "Não foi possível vincular"
 }

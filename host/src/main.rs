@@ -332,9 +332,6 @@ enum McpServer {
         port: u16,
         #[arg(long)]
         dir: std::path::PathBuf,
-        /// `KEY=value`, once per variable of the server's `env`.
-        #[arg(long)]
-        env: Vec<String>,
         /// The server's command and its arguments.
         #[arg(last = true, required = true)]
         command: Vec<String>,
@@ -552,16 +549,9 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
-        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, env, command } } => {
-            agent::project_settings::run::serve(agent::project_settings::run::Args {
-                bot,
-                name,
-                port,
-                dir,
-                env,
-                command,
-            })
-            .await
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
         }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,

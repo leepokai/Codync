@@ -926,6 +926,7 @@ dependencies = [
  "crossterm",
  "dbus-secret-service",
  "dirs",
+ "dunce",
  "ed25519-dalek",
  "flate2",
  "fs2",

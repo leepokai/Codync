@@ -71,6 +71,26 @@ mod tests {
     }
 
     #[test]
+    fn a_patch_never_changes_the_project_settings_answer() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))
+        .expect("a bot config");
+        let answer = |patch| patched(&stored, &patch).expect("a valid patch").project_settings;
+        let kept = stored.project_settings.clone();
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "on": false}})),
+            kept,
+            "an older app's echo"
+        );
+        assert_eq!(answer(json!({"projectSettings": null})), kept);
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "state": "on", "files": []}})),
+            kept,
+            "the wire shape"
+        );
+    }
+
+    #[test]
     fn a_fallback_sent_without_a_login_profile_keeps_its_saved_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "codex", "fallbacks": [

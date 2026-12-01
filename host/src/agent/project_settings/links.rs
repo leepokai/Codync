@@ -19,6 +19,9 @@ pub(super) struct Record {
     /// The links it made, relative to the bot's own folder.
     #[serde(default)]
     pub links: Vec<String>,
+    /// The links it couldn't make the last time it tried, relative to the bot's own folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
     /// The Codex config it added the bot's folder to as trusted (`trust`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_trust: Option<PathBuf>,
@@ -38,6 +41,15 @@ pub(super) fn save(id: &str, record: &Record) -> Result<()> {
         std::fs::create_dir_all(dir).context("creating the bot's data folder")?;
     }
     std::fs::write(&file, serde_json::to_vec_pretty(record)?).context("saving the project links")
+}
+
+/// Drops the bot's record, once nothing it lists is left.
+pub(super) fn remove(id: &str) {
+    if let Err(error) = std::fs::remove_file(record_file(id))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(bot = id, error = %error, "couldn't remove the project links' record");
+    }
 }
 
 /// How one project file reaches the chat.
@@ -93,9 +105,17 @@ pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> 
         .collect()
 }
 
+/// What [`apply`] did.
+pub(super) struct Applied {
+    /// The project's files that reach the chat.
+    pub linked: Vec<Planned>,
+    /// Why each link it couldn't make failed (also listed in `Record::failed`).
+    pub failed: Vec<anyhow::Error>,
+}
+
 /// Makes the links `project` (none: no project settings) asks for in `own`, and removes the ones Codync made that it
-/// no longer does. Returns what it linked. A link that can't be made is logged and left out.
-pub(super) fn apply(id: &str, own: &Path, project: Option<&Path>, record: &mut Record) -> Result<Vec<Planned>> {
+/// no longer does. A link that can't be made is left out, and listed with why.
+pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> Result<Applied> {
     let planned = project.map(|p| plan(own, p, record)).unwrap_or_default();
     let wanted: Vec<(String, PathBuf)> = planned
         .iter()
@@ -111,6 +131,8 @@ pub(super) fn apply(id: &str, own: &Path, project: Option<&Path>, record: &mut R
             remove_link(&at).with_context(|| format!("removing the link {old}"))?;
         }
     }
+    record.failed.clear();
+    let mut failed = Vec::new();
     for (link, source) in &wanted {
         if record.links.contains(link) {
             continue;
@@ -118,13 +140,15 @@ pub(super) fn apply(id: &str, own: &Path, project: Option<&Path>, record: &mut R
         match make_link(source, &own.join(link)) {
             Ok(()) => record.links.push(link.clone()),
             Err(error) => {
-                tracing::warn!(bot = id, link = %link, error = format!("{error:#}"), "couldn't link a project file");
+                record.failed.push(link.clone());
+                failed.push(error.context(format!("linking {link}")));
             }
         }
     }
     record.links.sort();
     exclude(own, &record.links)?;
-    Ok(planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.links.contains(l))).collect())
+    let linked = planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.links.contains(l))).collect();
+    Ok(Applied { linked, failed })
 }
 
 fn make_link(source: &Path, at: &Path) -> Result<()> {
@@ -221,7 +245,7 @@ mod tests {
         let dir = temp();
         let (own, project) = (dir.join("own"), dir.join("project"));
         let mut record = Record::default();
-        let linked = apply("b", &own, Some(&project), &mut record).unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
         assert_eq!(
             statuses(&linked),
             [
@@ -237,11 +261,11 @@ mod tests {
         let exclude = std::fs::read_to_string(own.join(".git/info/exclude")).unwrap();
         assert!(exclude.contains("/CLAUDE.md\n") && exclude.contains("/.claude/skills/review\n"), "{exclude}");
         // Applied again: nothing changes.
-        let again = apply("b", &own, Some(&project), &mut record).unwrap();
+        let again = apply(&own, Some(&project), &mut record).unwrap().linked;
         assert_eq!(statuses(&again), statuses(&linked));
         // Off: Codync's links go, the project and the bot's own files stay.
         std::fs::write(own.join("notes.md"), "mine").unwrap();
-        apply("b", &own, None, &mut record).unwrap();
+        apply(&own, None, &mut record).unwrap();
         assert_eq!(record.links, [] as [String; 0]);
         assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err());
         assert!(own.join("notes.md").exists() && project.join("CLAUDE.md").exists());
@@ -256,7 +280,7 @@ mod tests {
         std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
         std::fs::write(own.join("AGENTS.md"), "bot's own").unwrap();
         let mut record = Record::default();
-        let linked = apply("b", &own, Some(&project), &mut record).unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
         let by_path = |path: &str| linked.iter().find(|p| p.found.path == path).map(|p| (p.status, p.link.clone()));
         assert_eq!(by_path("CLAUDE.md"), Some((Status::Layered, Some(".claude/CLAUDE.md".into()))));
         assert_eq!(by_path("AGENTS.md"), Some((Status::Kept, None)));
@@ -264,13 +288,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(own.join("AGENTS.md")).unwrap(), "bot's own");
         assert_eq!(std::fs::read_to_string(own.join(".claude/CLAUDE.md")).unwrap(), "CLAUDE.md");
         // A link of someone else's at the place is the bot's too.
-        apply("b", &own, None, &mut record).unwrap();
+        apply(&own, None, &mut record).unwrap();
         std::fs::remove_file(own.join("AGENTS.md")).unwrap();
         make_link(&dir.join("elsewhere"), &own.join("AGENTS.md")).unwrap();
-        let linked = apply("b", &own, Some(&project), &mut record).unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
         assert!(linked.iter().any(|p| p.found.path == "AGENTS.md" && p.status == Status::Kept));
-        apply("b", &own, None, &mut record).unwrap();
+        apply(&own, None, &mut record).unwrap();
         assert!(std::fs::symlink_metadata(own.join("AGENTS.md")).is_ok(), "not Codync's to remove");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_cant_be_made_is_listed_with_why() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        std::fs::create_dir_all(own.join(".claude")).unwrap();
+        std::fs::set_permissions(own.join(".claude"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let mut record = Record::default();
+        let applied = apply(&own, Some(&project), &mut record).unwrap();
+        std::fs::set_permissions(own.join(".claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(record.failed, [".claude/skills/review"]);
+        assert_eq!(applied.failed.len(), 1);
+        assert!(format!("{:#}", applied.failed[0]).starts_with("linking .claude/skills/review"));
+        assert!(!applied.linked.iter().any(|p| p.found.path == ".claude/skills/review"));
+        assert_eq!(record.links, ["AGENTS.md", "CLAUDE.md"]);
+        // Made the next time: no longer listed.
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert_eq!(record.failed, [] as [String; 0]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -282,8 +328,8 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("CLAUDE.md"), "other").unwrap();
         let mut record = Record::default();
-        apply("b", &own, Some(&dir.join("project")), &mut record).unwrap();
-        apply("b", &own, Some(&other), &mut record).unwrap();
+        apply(&own, Some(&dir.join("project")), &mut record).unwrap();
+        apply(&own, Some(&other), &mut record).unwrap();
         assert_eq!(record.links, ["CLAUDE.md"]);
         assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "other");
         assert!(std::fs::symlink_metadata(own.join("AGENTS.md")).is_err());

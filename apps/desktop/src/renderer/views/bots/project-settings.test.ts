@@ -26,12 +26,14 @@ test('an answered offer shows its answer, whatever the bot says now', () => {
 })
 
 test('each status has its label, and only untrusted a fix under it', () => {
-  const file = (status: 'linked' | 'layered' | 'kept' | 'untrusted') => ({ path: 'CLAUDE.md', agent: 'claude', status })
+  const file = (status: string) => ({ path: 'CLAUDE.md', agent: 'claude', status })
   assert.deepEqual(statusLabel(file('linked')), { label: 'Linked', fix: null })
   assert.deepEqual(statusLabel(file('layered')), { label: "Under the bot's own", fix: null })
   assert.deepEqual(statusLabel(file('kept')), { label: 'Not used: the bot has its own', fix: null })
   assert.equal(statusLabel(file('untrusted')).label, "Codex doesn't trust this project yet")
   assert.match(statusLabel(file('untrusted')).fix ?? '', /trust it; Codync then trusts/)
+  assert.deepEqual(statusLabel(file('failed')), { label: "Couldn't link it", fix: null })
+  assert.deepEqual(statusLabel(file('copied')), { label: null, fix: null }, 'a newer host: no status, as on the other clients')
 })
 
 test(".mcp.json's servers: a renamed one says what it runs as", () => {

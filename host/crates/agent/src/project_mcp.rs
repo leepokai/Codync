@@ -3,7 +3,8 @@
 //! variables as `${VAR}` or `${VAR:-default}`, which Claude Code fills in when it starts the server ([`expand`]).
 
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 /// How a server is reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +64,27 @@ fn transport(entry: &Value) -> Result<Transport, String> {
     }
 }
 
+/// The project servers the user turned off in Claude Code (`disabledMcpjsonServers`), which it doesn't start: in the
+/// project's `.claude/settings.json` and `.claude/settings.local.json`, the user's `~/.claude/settings.json`, and the
+/// project's entry of `~/.claude.json` (where `/mcp` keeps them). Blocking: it reads them.
+pub fn disabled(project: &Path, home: Option<&Path>) -> HashSet<String> {
+    let read = |file: &Path| -> Value {
+        std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    };
+    let mut lists =
+        vec![read(&project.join(".claude/settings.json")), read(&project.join(".claude/settings.local.json"))];
+    if let Some(home) = home {
+        lists.push(read(&home.join(".claude/settings.json")));
+        lists.push(read(&home.join(".claude.json"))["projects"][project.to_string_lossy().as_ref()].clone());
+    }
+    lists
+        .iter()
+        .flat_map(|settings| settings["disabledMcpjsonServers"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// `text` with each `${VAR}` replaced by `var("VAR")`, and each `${VAR:-default}` by it or, when unset or empty, the
 /// default. An unset variable without a default is left as written, as Claude Code leaves it.
 pub fn expand(text: &str, var: impl Fn(&str) -> Option<String>) -> String {
@@ -117,6 +139,27 @@ mod tests {
         let skipped: Vec<&str> = skipped.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(skipped, ["broken", "empty"]);
         assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn reads_the_servers_turned_off_in_each_settings_file() {
+        let dir = std::env::temp_dir().join(format!("codync-agent-mcp-off-{}", uuid::Uuid::new_v4()));
+        let (project, home) = (dir.join("project"), dir.join("home"));
+        std::fs::create_dir_all(project.join(".claude")).expect("project");
+        std::fs::create_dir_all(home.join(".claude")).expect("home");
+        let off = |names: &[&str]| json!({"disabledMcpjsonServers": names}).to_string();
+        std::fs::write(project.join(".claude/settings.local.json"), off(&["deploy"])).expect("local");
+        std::fs::write(home.join(".claude/settings.json"), off(&["db"])).expect("user");
+        let projects = json!({"projects": {project.to_string_lossy(): {"disabledMcpjsonServers": ["slack"]}}});
+        std::fs::write(home.join(".claude.json"), projects.to_string()).expect("claude.json");
+        let names = |set: HashSet<String>| -> Vec<String> {
+            let mut names: Vec<String> = set.into_iter().collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(disabled(&project, Some(&home))), ["db", "deploy", "slack"]);
+        assert_eq!(names(disabled(&project, None)), ["deploy"]);
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]

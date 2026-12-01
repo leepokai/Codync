@@ -58,6 +58,8 @@ pub enum FileStatus {
     Kept,
     /// Linked, but Codex doesn't trust the project yet.
     Untrusted,
+    /// Its link couldn't be made.
+    Failed,
     #[serde(other)]
     Unknown,
 }
@@ -154,6 +156,7 @@ mod tests {
             {"path": ".codex/config.toml", "agent": "codex", "status": "untrusted"},
             {"path": ".mcp.json", "agent": "claude", "status": "linked",
              "servers": [{"name": "db", "as": "db"}, {"name": "memory", "as": "project-memory"}]},
+            {"path": "GEMINI.md", "agent": "gemini", "status": "failed"},
             {"path": "opencode.json", "agent": "opencode", "status": "copied"},
         ]})
     }
@@ -178,7 +181,10 @@ mod tests {
         let s = bot("ask").project_settings.expect("parsed");
         assert_eq!((s.project.as_str(), s.state), ("/code/app", Answer::Ask));
         let statuses: Vec<FileStatus> = s.files.iter().map(|f| f.status).collect();
-        assert_eq!(statuses, [FileStatus::Layered, FileStatus::Untrusted, FileStatus::Linked, FileStatus::Unknown]);
+        assert_eq!(
+            statuses,
+            [FileStatus::Layered, FileStatus::Untrusted, FileStatus::Linked, FileStatus::Failed, FileStatus::Unknown]
+        );
         assert_eq!(s.files[0].at.as_deref(), Some(".claude/CLAUDE.md"));
         let renamed: Vec<Option<&str>> = s.files[2].servers.iter().map(ProjectServer::renamed).collect();
         assert_eq!(renamed, [None, Some("project-memory")]);

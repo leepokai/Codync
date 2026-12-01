@@ -27,15 +27,22 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | OpenCode | `opencode.json` | link |
 
 - **Links** are symlinks (on Windows, file and folder symlinks: they need Developer Mode or the right to make them; a
-  link that can't be made is logged, counted and left out). Codync records the links it made in
-  `<data>/bots/<id>/project-links.json` and only ever removes those; it lists them in the folder's
-  `.git/info/exclude`, so the bot's [versions](bot-workspaces.md#versions) never save them.
+  link that can't be made is left out, counted (`project_settings_link_failed`) and recorded, and settings show it as
+  *Couldn't link it*). Codync records the links it made in `<data>/bots/<id>/project-links.json` and only ever
+  removes those; it lists them in the folder's `.git/info/exclude`, so the bot's
+  [versions](bot-workspaces.md#versions) never save them. Deleting the bot removes its links, the Codex trust Codync
+  added for its folder, and the record.
 - **`.mcp.json` isn't linked**: Claude Code would start its servers in the bot's folder, where a relative path
   (`node ./mcp/server.js`) is wrong, and a server that fails would just be missing. Instead each local server runs
   through `codync-host mcp project --bot … --name … --dir <project> -- <command> <args>` in the project folder, with
-  `${VAR}` and `${VAR:-default}` filled in from the agent's environment as Claude Code does. Remote servers (`type`
+  `${VAR}` and `${VAR:-default}` filled in from the agent's environment as Claude Code does. The server's `env` goes
+  in the wrapper's environment (`CODYNC_PROJECT_MCP_ENV`), never its command line, which other local users can read.
+  A server the user turned off in Claude Code (`disabledMcpjsonServers` in the project's `.claude/settings.json` or
+  `.claude/settings.local.json`, `~/.claude/settings.json`, or the project's entry of `~/.claude.json`) isn't handed
+  over, nor listed. Remote servers (`type`
   `http` / `sse`) go to the session as they are, their `${VAR}`s filled in from the host's environment. Only for a
-  Claude Code session: `.mcp.json` is Claude Code's file.
+  Claude Code session: `.mcp.json` is Claude Code's file, so a bot whose agent isn't Claude Code doesn't list it in
+  settings, isn't offered it, and its instructions don't mention its servers.
 - **When it is read**: links are made again before the bot's agent starts, so a skill added to the project later
   appears at the next start; a linked file's edits apply at once, to the next session that reads it. A change of the
   answer, or of the default project, starts the agent again before its next turn (it resumes its session).
@@ -61,7 +68,8 @@ name), the bot's own wins. Codync never overwrites or moves it, nor a link someo
 
 Codex reads a folder's `.codex/config.toml` only when that folder is trusted in its own config
 (`[projects."<real path>"] trust_level = "trusted"` in `$CODEX_HOME/config.toml`; a `-c` override isn't read for it,
-tested with codex-cli 0.172). Codync follows the user's own decision: for a bot that runs Codex (its agent, a fallback
+tested with codex-cli 0.172). A folder without an entry of its own counts as its git repository's root does, as in
+Codex; the path is the real one, without Windows' `\\?\` prefix. Codync follows the user's own decision: for a bot that runs Codex (its agent, a fallback
 or its threads'), when the project is trusted in Codex, it adds the bot's folder as trusted too, and takes that entry
 out again when the link goes (only an entry it added). When the project isn't trusted, the file is still linked but
 settings show *Codex doesn't trust this project yet*, with how to fix it: open the project once with `codex` and trust
@@ -70,10 +78,10 @@ it. `CODEX_HOME` is the one saved for Codex in Codync, else the host's, else `~/
 ## When a project MCP server fails
 
 `codync-host mcp project` passes the server's stdio through and keeps the end of its stderr. When it can't start the
-command, or the server ends before it ever answered, or exits with a failing code, it calls the host
-(`projectMcpFailed`, loopback only), and the chat gets an error notice: "The project's MCP server db (.mcp.json in
+command, or the server ends before it ever answered, it calls the host (`projectMcpFailed {botId, name, stage:
+start | exit, error}`, loopback only), and the chat gets an error notice: "The project's MCP server db (.mcp.json in
 /code/app) didn't start: couldn't start node: …", at most once in 10 minutes per server. Ending by a signal (the agent
-closing the session) isn't a failure. A remote server's failure isn't seen by Codync. A server in a linked
+closing the session) isn't a failure, nor is any end of a server that answered (the session closing its pipes). A remote server's failure isn't seen by Codync. A server in a linked
 `.codex/config.toml` is started by Codex itself, from the bot's folder: give it a `cwd` there if it uses relative
 paths.
 
@@ -96,12 +104,12 @@ the field, as it does `lead`).
 
 ## Wire
 
-`setProjectSettings {botId, on, via?: "offer"}` → `{bot}`. Each agent bot gains `projectSettings` (null without a
+`setProjectSettings {botId, on, via?: "offer" | "settings"}` → `{bot}`. Each agent bot gains `projectSettings` (null without a
 default project, or when it has no agent config and isn't on):
 
 ```json
 {"project": "/code/app", "state": "ask | on | off",
- "files": [{"path": "CLAUDE.md", "agent": "claude", "status": "linked | layered | kept | untrusted",
+ "files": [{"path": "CLAUDE.md", "agent": "claude", "status": "linked | layered | kept | untrusted | failed",
             "at": ".claude/CLAUDE.md", "servers": [{"name": "memory", "as": "project-memory"}], "error": "…"}]}
 ```
 
@@ -118,7 +126,8 @@ All four show the same things:
 - **Bot settings → Workspace → Project agent settings**, under Projects, shown when `projectSettings` isn't null: a
   switch *Use the project's agent settings in the chat* (on = `state` `on`), the default project's name, and the
   files, each with its agent and status: *Linked*, *Under the bot's own* (layered), *Not used: the bot has its own*
-  (kept), *Codex doesn't trust this project yet* (untrusted, with the fix in a line under it), and for `.mcp.json`
+  (kept), *Codex doesn't trust this project yet* (untrusted, with the fix in a line under it), *Couldn't link it*
+  (failed; a status a client doesn't know shows none), and for `.mcp.json`
   its servers (`name → as` where renamed) or its `error`. Turning it off removes the links; the files stay in the
   project.
 

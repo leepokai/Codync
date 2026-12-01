@@ -62,6 +62,8 @@ public struct ProjectSettingsFile: Codable, Hashable, Sendable, Identifiable {
         case kept
         /// Linked, but Codex doesn't trust the project, so it doesn't read it.
         case untrusted
+        /// Its link couldn't be made (on Windows: links need Developer Mode).
+        case failed
         /// A status this version doesn't know.
         case unknown
 

@@ -43,9 +43,11 @@ function ProjectFileRow({ file }: { file: ProjectSettingsFile }) {
           <Text mono truncate title={file.path}>{file.path}</Text>
           <Text size="caption" tone="secondary" truncate>{store.backendName(file.agent)}</Text>
         </HStack>
-        <Text size="caption" tone={file.status === 'untrusted' ? 'attention' : 'secondary'}>
-          {file.at ? `${tr(status.label)} · ${file.at}` : tr(status.label)}
-        </Text>
+        {status.label ? (
+          <Text size="caption" tone={file.status === 'untrusted' || file.status === 'failed' ? 'attention' : 'secondary'}>
+            {file.at ? `${tr(status.label)} · ${file.at}` : tr(status.label)}
+          </Text>
+        ) : null}
         {status.fix ? <Text size="caption" tone="secondary">{tr(status.fix)}</Text> : null}
         {serverLines(file).map((s) => (
           <Text key={s.name} size="caption" tone="secondary" mono truncate>

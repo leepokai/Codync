@@ -91,7 +91,8 @@ The chat works in the bot's own folder, so by itself its agent wouldn't see what
 - **When it's on:** bots that already had a project when you updated use it right away; their chat says so once. A new bot, or a bot whose default project changes, asks in its chat: **Use project settings** or **Not now**. A project without agent files asks nothing.
 - **Settings:** **Workspace** → **Project agent settings** in the bot's **Settings** turns it on or off and lists each file and how it's used. Off removes the links; the project's files stay. Terminal UI: the **Project agent settings** field.
 - **The bot's own files come first.** If the bot's folder already has its own `CLAUDE.md`, it stays; the project's loads under it (as `.claude/CLAUDE.md`). Where the agent reads only one file of a name (`AGENTS.md`, `.claude/settings.json`, a skill), the bot's own is used and the project's shows as **Not used: the bot has its own**. A project MCP server named like one of the bot's own runs as `project-<name>`.
-- **MCP servers** from `.mcp.json` run in the project folder, so relative paths work. One that doesn't start shows an error in the chat instead of going missing.
+- **MCP servers** from `.mcp.json` run in the project folder, so relative paths work. One that doesn't start shows an error in the chat instead of going missing. A server you turned off in Claude Code stays off. Only a Claude Code bot gets them.
+- **Windows:** the links need **Developer Mode** (Settings → System → For developers). Without it settings show each file as **Couldn't link it**.
 - **Codex** reads `.codex/config.toml` only in a folder it trusts. When you've trusted the project in Codex, Codync trusts the bot's folder too; otherwise settings say **Codex doesn't trust this project yet**: open the project once with `codex` and trust it.
 
 The agent's own memory for the project folder isn't brought in. Threads in the project load all of the project's files themselves, as before.

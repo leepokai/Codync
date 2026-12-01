@@ -2636,5 +2636,6 @@
   "Not using the project's agent settings": "프로젝트의 에이전트 설정을 사용하지 않음",
   "runs as {name}": "{name}(으)로 실행",
   "use project settings": "프로젝트 설정 사용",
-  "not now": "나중에"
+  "not now": "나중에",
+  "Couldn't link it": "연결하지 못했습니다"
 }

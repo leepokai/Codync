@@ -342,10 +342,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "setProjectSettings" => {
             let id = str_arg(&b, "botId")?.to_owned();
             let on = b["on"].as_bool().context("`on` is required")?;
-            let via = if b["via"] == "offer" {
-                crate::agent::project_settings::Via::Offer
-            } else {
+            let via = if b["via"].is_null() {
                 crate::agent::project_settings::Via::Settings
+            } else {
+                serde_json::from_value(b["via"].clone()).context("`via` is `offer` or `settings`")?
             };
             let hub = hub.clone();
             let bot = tokio::task::spawn_blocking(move || crate::agent::project_settings::set(&hub, &id, on, via));
@@ -357,6 +357,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 hub,
                 str_arg(&b, "botId")?,
                 str_arg(&b, "name")?,
+                serde_json::from_value(b["stage"].clone()).context("`stage` is `start` or `exit`")?,
                 str_arg(&b, "error")?,
             )?;
             json!({})

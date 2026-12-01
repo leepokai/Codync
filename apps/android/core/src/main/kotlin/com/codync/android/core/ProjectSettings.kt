@@ -43,6 +43,7 @@ data class ProjectSettingsFile(
         ProjectSettingsFileStatus.Layered -> "Under the bot's own"
         ProjectSettingsFileStatus.Kept -> "Not used: the bot has its own"
         ProjectSettingsFileStatus.Untrusted -> "Codex doesn't trust this project yet"
+        ProjectSettingsFileStatus.Failed -> "Couldn't link it"
         ProjectSettingsFileStatus.Unknown -> null
     }
 
@@ -66,7 +67,7 @@ enum class ProjectSettingsState(val wire: String) { Ask("ask"), On("on"), Off("o
 
 @Serializable(with = ProjectSettingsFileStatusSerializer::class)
 enum class ProjectSettingsFileStatus(val wire: String) {
-    Linked("linked"), Layered("layered"), Kept("kept"), Untrusted("untrusted"), Unknown("unknown")
+    Linked("linked"), Layered("layered"), Kept("kept"), Untrusted("untrusted"), Failed("failed"), Unknown("unknown")
 }
 
 /** A state a newer host adds reads as unknown (no offer, the switch off), rather than losing the bot. */

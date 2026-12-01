@@ -68,6 +68,7 @@ private struct ProjectFileRow: View {
         case .layered: [L10n.tr("Under the bot's own"), file.at].compactMap(\.self).joined(separator: " · ")
         case .kept: L10n.tr("Not used: the bot has its own")
         case .untrusted: L10n.tr("Codex doesn't trust this project yet")
+        case .failed: L10n.tr("Couldn't link it")
         case .unknown: nil
         }
     }

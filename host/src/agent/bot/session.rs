@@ -113,7 +113,7 @@ impl Actor {
     }
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
-    pub(super) fn mcp_servers(&self) -> Result<Value> {
+    pub(super) async fn mcp_servers(&self) -> Result<Value> {
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
         if self.cfg.plain && self.cfg.workflow.is_none() {
             return Ok(json!([]));
@@ -123,6 +123,9 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
+        if crate::api::agent_scope::enabled(&self.hub.store)? {
+            return self.scoped_mcp_servers(&exe, port).await;
+        }
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
@@ -159,6 +162,9 @@ impl Actor {
         if !crate::agent::project_settings::applies(&self.cfg) {
             return;
         }
+        // Scoped mode keeps only the servers a bot token may use: the project's own are left out, as connectors are.
+        // An unreadable mode counts as on (`mcp_servers` already refused such a start).
+        let scoped = crate::api::agent_scope::enabled(&self.hub.store).unwrap_or(true);
         let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
@@ -167,7 +173,11 @@ impl Actor {
             if starting {
                 crate::agent::project_settings::sync(&hub, &cfg);
             }
-            crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            if scoped {
+                Vec::new()
+            } else {
+                crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            }
         })
         .await;
         match (project, servers.as_array_mut()) {
@@ -177,6 +187,23 @@ impl Actor {
             }
             _ => {}
         }
+    }
+
+    /// Scoped mode (`setScopedAgents`): only the servers whose methods a bot token may call, in a data folder that
+    /// holds the bot's token and never the operator's. A bot's connectors, routines, workflows, management and
+    /// computer control are left out, since the host would refuse them.
+    async fn scoped_mcp_servers(&self, exe: &std::path::Path, port: u16) -> Result<Value> {
+        if self.cfg.plain {
+            return Ok(json!([]));
+        }
+        // Folder, token file and rename are blocking file work.
+        let (hub, id) = (self.hub.clone(), self.cfg.id.clone());
+        let home = tokio::task::spawn_blocking(move || crate::api::agent_scope::home_for(&hub, &id))
+            .await
+            .context("the token folder task failed")??;
+        let servers = ["chat", "team", "memory"]
+            .map(|name| crate::mcp::acp_server_in(name, exe, &[name, "--bot", &self.cfg.id], port, &home));
+        Ok(json!(servers))
     }
 
     /// Starts the agent one way: resolved first (a registry build can download), with the harness's own memory set
@@ -231,7 +258,12 @@ impl Actor {
         {
             self.kill_agent().await;
         }
-        let mut servers = self.mcp_servers()?;
+        // Read before the servers are made: a change in between only makes the record older than the servers, which
+        // the next host treats as a changed mode.
+        let scope = crate::api::agent_scope::scope_of(&self.hub.store)
+            .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't read the scoped mode"))
+            .unwrap_or_else(|_| crate::api::agent_scope::UNKNOWN.to_owned());
+        let mut servers = self.mcp_servers().await?;
         self.add_project_servers(&mut servers).await;
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
@@ -265,6 +297,7 @@ impl Actor {
             .await?;
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
+            conn.scope = Some(scope);
             conn.codex_home =
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);

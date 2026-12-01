@@ -48,6 +48,10 @@ pub(crate) struct Kept {
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
+    /// The scoped-mode state its servers were made under (`api::agent_scope::scope_of`): the next host keeps the agent
+    /// only when that is still the mode. Absent in a record from before the field, which reads as the mode off.
+    #[serde(default)]
+    pub scope: Option<String>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -90,6 +94,9 @@ pub(crate) enum Unkept {
     NotSaved,
     /// The record couldn't be read.
     Unreadable,
+    /// Scoped agent access was turned on or off (or the mode couldn't be read) since the agent started: its servers
+    /// and tokens are the other mode's.
+    ScopeChanged,
 }
 
 /// Reports `keeping` for a turn on `backend`.
@@ -122,6 +129,7 @@ impl Unkept {
             Self::NotResumed => "not_resumed",
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",
+            Self::ScopeChanged => "scope_changed",
         }
     }
 }
@@ -223,6 +231,7 @@ mod tests {
             seg: None,
             message: None,
             renamed: None,
+            scope: None,
         }
     }
 
@@ -239,5 +248,22 @@ mod tests {
         saved.as_object_mut().unwrap().remove("profile");
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!(read.profile, None);
+    }
+
+    #[test]
+    fn a_record_from_before_the_mode_field_reads_as_the_mode_off() {
+        let mut saved = serde_json::to_value(kept(None)).unwrap();
+        saved.as_object_mut().unwrap().remove("scope");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!(read.scope, None);
+        assert!(crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("off")), "default operation");
+        assert!(!crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("on:synthetic-epoch")));
+    }
+
+    #[test]
+    fn the_mode_survives_the_record() {
+        let saved = serde_json::to_string(&Kept { scope: Some("on:synthetic-epoch".into()), ..kept(None) }).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.scope.as_deref(), Some("on:synthetic-epoch"));
     }
 }

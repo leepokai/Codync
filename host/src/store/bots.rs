@@ -4,9 +4,24 @@ use super::entries::NOT_REMOVED;
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, thread_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
+
+/// The kv key prefix of a bot's deletion count ([`Store::deletions`]).
+const DELETIONS: &str = "botDeletions.";
+
+/// The stored deletion count of `id`: 0 when none is stored, an error when the value isn't the canonical text of a
+/// non-negative number (what [`Store::delete_bot`] writes).
+fn read_deletions(c: &rusqlite::Connection, id: &str) -> Result<i64> {
+    let stored: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k = ?", [format!("{DELETIONS}{id}")], |r| r.get(0)).optional()?;
+    let Some(stored) = stored else { return Ok(0) };
+    match stored.parse::<i64>() {
+        Ok(count) if count >= 0 && count.to_string() == stored => Ok(count),
+        _ => bail!("the deletion count of a bot is damaged"),
+    }
+}
 
 /// Raw `bots` row before the config JSON is parsed.
 type RawBot = (String, String, i64, bool, Option<String>, i64);
@@ -111,10 +126,25 @@ impl Store {
         Ok(())
     }
 
+    /// How many times bot `id` was deleted: a bot that comes back under the same id (a group reply thread) is a new
+    /// identity, and what was issued to the old one (scoped agent tokens) names the old count. Unlike the rest of a
+    /// deleted bot's state it is kept, so a count never goes back to an earlier value. No count yet is 0; a stored
+    /// count that isn't a plain non-negative number is an error, never 0, so a damaged value can't repeat an earlier
+    /// count and revive a token issued under it.
+    pub fn deletions(&self, id: &str) -> Result<i64> {
+        read_deletions(&self.db.locked(), id)
+    }
+
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
         let c = self.db.locked();
+        // Read first: a damaged count fails the delete before anything changes, and is never reset.
+        let deleted = read_deletions(&c, id)?.checked_add(1).context("the deletion count overflowed")?;
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
+        c.execute(
+            "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2",
+            params![format!("{DELETIONS}{id}"), deleted.to_string()],
+        )?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
         // Its dreaming bookmark, notices' revisions and the record of its moved memory.

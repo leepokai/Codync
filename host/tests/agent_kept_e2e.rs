@@ -203,3 +203,97 @@ async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
     assert!(!common::alive(&pid), "the old agent stopped with the host");
     assert_eq!(starts(&folder).len(), 2);
 }
+
+#[tokio::test]
+async fn a_scoped_mode_stop_waiting_for_the_turn_stops_its_agent_with_the_host() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+    // The mode changes during the turn: the agent stops once the turn ends, which the next host wouldn't know.
+    host.call("setScopedAgents", json!({"enabled": true})).await;
+
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    assert!(!common::alive(&pid), "the old agent, started with the other mode's servers, stopped with the host");
+    assert_eq!(starts(&folder).len(), 2);
+}
+
+/// Sets the scoped-mode flag the way `setScopedAgents` stores it, while no host runs (a change no actor handled).
+fn set_scoped(home: &Path, on: bool) {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("the test database takes it");
+    let set = "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2";
+    if on {
+        db.execute(set, ["scopedAgentsEpoch", "synthetic-epoch-2"]).expect("the test database takes it");
+    }
+    db.execute(set, ["scopedAgents", if on { "1" } else { "0" }]).expect("the test database takes it");
+}
+
+fn drop_scope_field(home: &Path) {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("the test database takes it");
+    let sql = "UPDATE kv SET v = json_remove(v, '$.scope') WHERE k LIKE 'agent.kept.%'";
+    assert_eq!(db.execute(sql, []).expect("the test database takes it"), 1, "the record exists");
+}
+
+/// Starts a turn, stops the host in the middle of it with `change` made while it is down, and reports whether the
+/// next host kept the same agent (`true`) or stopped it and resumed the turn (`false`).
+async fn kept_after(scoped_first: bool, change: impl FnOnce(&Path)) -> bool {
+    let mut host = kept_host().await;
+    if scoped_first {
+        host.call("setScopedAgents", json!({"enabled": true})).await;
+    }
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+    host.restart(change).await;
+    // Released at once: a kept agent finishes the turn itself ("Finished."), and a stopped one is resumed ("Resumed.").
+    std::fs::write(folder.join("release"), "").expect("the test database takes it");
+    let mut kept = false;
+    common::eventually("the kept turn finishes or is resumed", Duration::from_mins(1), async || {
+        let history = entries(&host, &bot).await;
+        kept = history.iter().any(says("Finished."));
+        kept || history.iter().any(says("Resumed."))
+    })
+    .await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder).len(), if kept { 1 } else { 2 }, "{kept}: the agents started");
+    assert!(kept || !common::alive(&pid), "the stale agent stopped");
+    kept
+}
+
+#[tokio::test]
+async fn a_kept_agent_started_under_another_scoped_mode_is_stopped_not_taken_over() {
+    if common::python_missing() {
+        return;
+    }
+    // Mode turned on while the host was down: the old agent holds the operator's servers.
+    assert!(!kept_after(false, |home| set_scoped(home, true)).await, "turned on");
+    // Turned off, or off and on again (a new epoch) while the host was down.
+    assert!(!kept_after(true, |home| set_scoped(home, false)).await, "turned off");
+    assert!(!kept_after(true, |home| set_scoped(home, true)).await, "a new epoch");
+    // A record from before the field is the mode off: stopped once the mode is on.
+    assert!(
+        !kept_after(false, |home| {
+            drop_scope_field(home);
+            set_scoped(home, true);
+        })
+        .await
+    );
+}
+
+#[tokio::test]
+async fn a_kept_agent_in_an_unchanged_mode_is_still_taken_over() {
+    if common::python_missing() {
+        return;
+    }
+    assert!(kept_after(false, |_| {}).await, "mode off, unchanged");
+    assert!(kept_after(true, |_| {}).await, "mode on, unchanged");
+    // The default operation is unchanged for a record from before the field.
+    assert!(kept_after(false, drop_scope_field).await, "an old record, mode off");
+}

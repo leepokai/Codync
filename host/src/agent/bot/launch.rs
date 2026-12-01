@@ -260,6 +260,7 @@ impl Conn {
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
+            scope: None,
         }
     }
 }

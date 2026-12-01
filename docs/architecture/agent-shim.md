@@ -63,7 +63,7 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
-  `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
+  `initialize` answer, the scoped-mode state its servers were made under, the login profile it runs on (held again by the next host, so it isn't removed under the
   agent) and what the turn has shown so far (tool entries, plan, sent
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
@@ -74,7 +74,8 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). Its next turn starts a fresh process
   (`restart_before_turn`), set up and loaded by this host.
-- Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes)
+- Anything that can't be taken over (another agent now, scoped agent access turned on or off since the agent started
+  or unreadable (the record names the mode its servers were made under), the shim gone, a record no actor claims within 2 minutes)
   stops the kept agent **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two
   agents.
 

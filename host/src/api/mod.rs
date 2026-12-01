@@ -2,6 +2,7 @@
 //! apps and helpers (loopback + `Authorization: Bearer <token>`), and `GET /channel`, the
 //! direct end-to-end encrypted channel phones use (see `channel`).
 
+pub mod agent_scope;
 mod bots;
 pub mod devices;
 mod events;
@@ -59,7 +60,8 @@ fn str_arg<'a>(b: &'a Value, k: &str) -> Result<&'a str> {
 
 /// Runs one API method for `caller` (permissions per spec §6.6).
 pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<Value> {
-    devices::permit(caller, method)?;
+    let b = devices::authorize_call(caller, method, b)
+        .inspect_err(|_| crate::analytics::agent_call_refused(hub, caller, method))?;
     let observed = crate::analytics::observe_call(hub, caller, method, &b);
     let result = route(hub, caller, method, b).await;
     let report = observed.and_then(|(event, properties)| match &result {

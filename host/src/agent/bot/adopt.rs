@@ -44,13 +44,26 @@ impl Actor {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
+        // The mode is compared before the agent is touched: one started under the other mode (the change reached this
+        // bot after its host stopped, or the mode can't be read) holds servers and tokens that no longer apply.
+        let now = crate::api::agent_scope::scope_of(&self.hub.store)
+            .inspect_err(
+                |e| tracing::warn!(bot = %self.cfg.id, error = format!("{e:#}"), "couldn't read the scoped mode"),
+            )
+            .ok();
+        if !crate::api::agent_scope::scope_unchanged(kept.scope.as_deref(), now.as_deref()) {
+            return Err(Unkept::ScopeChanged);
+        }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
         let attached = Acp::attach(&kept.socket, kept.ack, Some(kept.prompt)).await.map_err(|error| {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't reach a kept agent");
             Unkept::ShimGone
         })?;
         let Attached { acp, inbox, answer } = attached;
-        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        let mut conn = Conn::new(acp, inbox, kept.init.clone(), &kept.command);
+        // Compared equal above, so the mode it has now is the one it vouches for (a record from before the field too).
+        conn.scope = now;
+        self.restore_conn(conn, kept);
         self.restore_turn(lane, kept, &marked);
         await_answer(answer, done_tx);
         Ok(())
@@ -124,6 +137,9 @@ impl Actor {
             || self.held_done.is_some()
             // A switch waiting for the turn to end (`restart_after_turn`) leaves this process no longer the bot's.
             || self.restart_after_turn
+            // The same for a stop waiting for the turn to end (`stop_after_turn`, scoped mode changed): the next host
+            // doesn't know it, and this process would keep the old mode's servers and tokens.
+            || self.stop_after_turn
             || !self.steers_in_flight.is_empty()
             || Inflight::load(&self.hub.store, &self.cfg.id).is_none()
         {
@@ -164,6 +180,8 @@ impl Actor {
             seg,
             message: self.hub.runtime(&self.cfg.id).message,
             renamed: conn.renamed.get(&session).cloned(),
+            // A conn without a record (not started by `ensure_session`) can't vouch for its mode.
+            scope: Some(conn.scope.clone().unwrap_or_else(|| crate::api::agent_scope::UNKNOWN.to_owned())),
         };
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept turn");

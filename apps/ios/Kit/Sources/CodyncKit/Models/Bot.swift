@@ -124,6 +124,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Per project path: folders of its main checkout, relative to it, linked into each new worktree of it
     /// (`node_modules`). Nil from an older host: no setting to show.
     public var sharedFolders: [String: [String]]?
+    /// Whether its chat uses its default project's agent settings, and the files that brings (`ProjectSettings`).
+    /// Nil without a default project, when that project has no agent config, or from an older host.
+    public var projectSettings: ProjectSettings?
 
     /// `path` is one of its projects and in a git repository: looked up by path, so a reorder or an unsaved add in
     /// a form can't shift it.
@@ -243,6 +246,7 @@ extension Bot {
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []
         worktreeMode = try? c.decodeIfPresent(WorktreeMode.self, forKey: .worktreeMode)
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
+        projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0

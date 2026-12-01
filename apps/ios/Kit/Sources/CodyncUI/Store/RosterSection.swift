@@ -11,7 +11,7 @@ public struct RosterSection: Sendable {
 
     /// Section names as the roster lists them: the way the user's language sorts ("İş" in Turkish),
     /// "work" before "Work", digits one by one ("Sprint 10" before "Sprint 2"), as every client does.
-    static func sorted(_ names: some Sequence<String>) -> [String] {
+    public static func sorted(_ names: some Sequence<String>) -> [String] {
         names.sorted {
             let order = $0.localizedCompare($1)
             return order == .orderedSame ? $0 < $1 : order == .orderedAscending

@@ -106,7 +106,7 @@ import kotlin.math.roundToInt
     else ModalHeader({ heading() }, trailing)
 }
 
-/** A tab's dot at its icon's corner, no number (iOS `.badge` with empty text): its [color], what TalkBack says
+/** A tab's dot at its icon's corner, no number (iOS: `tabDot`, the tab badge's `●` on a clear badge): its [color], what TalkBack says
  *  ([label], translated) and what UI tests find it by ([tag]). */
 class TabDot(val color: Color, val label: String, val tag: String)
 
@@ -129,7 +129,7 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val d
                     Box {
                         Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
                         tab.dot?.let { dot ->
-                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 2.dp).size(10.dp).clip(CircleShape).background(dot.color)
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 1.dp).size(TAB_DOT).clip(CircleShape).background(dot.color)
                                 .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
                         }
                     }
@@ -141,6 +141,9 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val d
 }
 
 private val TAB_WIDTH = 82.dp
+
+/** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
+private val TAB_DOT = 8.dp
 
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts

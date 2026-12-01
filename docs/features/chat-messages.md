@@ -214,7 +214,7 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - iPhone: earlier messages load when the top of the chat comes into view, so a short chat never
   shows a lasting spinner. Pulling down past the top sweeps in the `arrow.clockwise` symbol; letting
   go of a full sweep (`PullToRefresh.swift`) reconnects to the computer while the chat waits just
-  below the turning arrow, then eases back. A pull that isn't full refreshes nothing. The desktop
+  below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
   300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.

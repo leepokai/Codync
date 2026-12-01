@@ -483,6 +483,14 @@ public extension HostClient {
         let _: Empty = try await self.call("setLead", ["botId": botId])
     }
 
+    /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
+    func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var on: Bool; var via: String? }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setProjectSettings", Body(botId: botId, on: on, via: via))
+        return res.bot
+    }
+
     /// A call's audio is live: a lead opens it, and its opening is the call's.
     func callStarted(_ botId: String, call: String) async throws {
         let _: Empty = try await self.call("callStarted", ["botId": botId, "callId": call])

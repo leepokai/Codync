@@ -59,6 +59,8 @@ const LOCAL_ONLY: &[&str] = &[
     "memoryCall",
     "routineCall",
     "workflowCall",
+    // A project MCP server Codync runs for a bot (`codync-host mcp project`) telling it didn't start.
+    "projectMcpFailed",
     "composioCall",
     "connectorTarget",
     "connectorRuntime",

@@ -199,7 +199,10 @@ until its task ends. Moving the bot home flips `workspace::is_managed`, so the m
 ### What the chat gives up
 
 At home the chat's agent no longer loads the project's `CLAUDE.md` / `AGENTS.md`, `.mcp.json`, project skills or
-the agent's memory for that folder; threads in the project still do. Questions about the code are answered by
+the agent's memory for that folder; threads in the project still do. **Built since:** the default project's agent
+config comes back to the chat as live links (on by default for bots that had a project, offered to new ones):
+[project agent settings](../features/project-agent-settings.md). The agent's own memory for the project folder
+doesn't. Questions about the code are answered by
 reading with explicit paths or by a thread. That is the point (daily context stays clean), and a visible change for
 users who chat with a "coding bot": the manual says it.
 

@@ -10,9 +10,11 @@ struct RootView: View {
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
     /// Chose to go on without signing in (docs/plans/optional-sign-in.md); signing in or starting over ends it.
     @AppStorage("withoutAccount") private var withoutAccount = false
-    /// The Bots tab's computers left out and its section order, which the Threads tab follows.
+    /// The Bots tab's computers left out, its section order and layout, which the Threads tab follows.
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
     @AppStorage("rosterSectionOrder") private var sectionOrderData = Data()
+    @AppStorage(ListLayout.botsByComputer) private var botsByComputer = true
+    @AppStorage(MergedRoster.storageKey) private var mergedOrder = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// First launch only: past the welcome, on to setup.
     @State private var welcomed = false
@@ -145,7 +147,8 @@ struct RootView: View {
     /// The system tab bar; every tab stays alive (scroll position, open chat) and the bar hides while a
     /// chat is open.
     private var tabs: some View {
-        let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData))
+        let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
+                                            merged: botsByComputer ? nil : mergedOrder)
         // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
         let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
         let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
@@ -160,12 +163,12 @@ struct RootView: View {
                         }
                 }
             }
-            .badge(botsDot == nil ? nil : Text(verbatim: ""))
+            .tabDot(botsDot)
             Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
                 ThreadsTab(roster: threads)
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
-            .badge(threadsDot == nil ? nil : Text(verbatim: ""))
+            .tabDot(threadsDot)
             Tab(L10n.tr("Workflows"), image: "workflow", value: AppTab.workflows) {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
@@ -176,7 +179,7 @@ struct RootView: View {
             }
         }
         .tint(Palette.text)
-        .tabDotColors([0: botsDot, 1: threadsDot])
+        .tabDots([0: botsDot, 1: threadsDot])
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in

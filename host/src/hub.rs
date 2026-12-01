@@ -178,6 +178,10 @@ pub struct Hub {
     pub model_lists: crate::agent::auth::InFlight,
     /// The programs bots keep running, and what they left running through their own shells.
     pub dev_servers: crate::dev_servers::DevServers,
+    /// Each bot's `projectSettings`, so its snapshot never reads the disk under `emit_lock`.
+    pub project_settings: crate::agent::project_settings::Cache,
+    /// This hub, for work a `&self` method hands to another thread.
+    me: std::sync::Weak<Self>,
 }
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
@@ -202,7 +206,9 @@ impl Hub {
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
         let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            project_settings: crate::agent::project_settings::Cache::default(),
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
             workflows: crate::workflows::Workflows::default(),
@@ -253,6 +259,7 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
@@ -391,7 +398,12 @@ impl Hub {
         rx
     }
 
-    fn bot_value(&self, id: &str) -> Option<Value> {
+    /// This hub, while it lives.
+    pub(crate) fn me(&self) -> Option<Arc<Self>> {
+        self.me.upgrade()
+    }
+
+    pub(crate) fn bot_value(&self, id: &str) -> Option<Value> {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
     }
 
@@ -410,11 +422,15 @@ impl Hub {
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
-        let _g = self.emit_lock.locked();
-        if self.store.touch_bot(id).is_ok()
-            && let Some(v) = self.bot_value(id)
-        {
+        // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
+        for _ in 0..3 {
+            let g = self.emit_lock.locked();
+            let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
             let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            drop(g);
+            if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
+                return;
+            }
         }
     }
 
@@ -666,9 +682,12 @@ impl Hub {
         let mut usage = self.usage.locked();
         let before = usage.clone();
         change(&mut usage);
-        if *usage != before {
-            let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        if *usage == before {
+            return;
         }
+        let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        // A thread's header ring reads the plan: the boxes whose rings moved go out again.
+        crate::chat::work::plan_ring::resend_moved(self, usage);
     }
 
     // MARK: devices

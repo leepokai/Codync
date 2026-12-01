@@ -19,6 +19,10 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var addFallback: Bool?
     /// notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once.
     public var continueChain: Bool?
+    /// notice (info): offers the bot's chat this project's agent settings (`setProjectSettings`).
+    public var projectSettings: String?
+    /// The offer's answer: `on` or `off`; then it shows no actions.
+    public var projectSettingsAnswer: String?
     public var text: String?
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired

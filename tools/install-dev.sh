@@ -22,7 +22,7 @@ failed=()
 ios_app="$root/build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
 # The connected phone's UDID, or nothing; a failing lookup only means no phone and must not stop the run.
 connected_iphone() {
-  xcrun devicectl list devices --json-output /dev/stdout 2>/dev/null \
+  xcrun devicectl --timeout 20 list devices --json-output /dev/stdout 2>/dev/null \
     | jq -r '[(.result.devices // [])[] | select(.hardwareProperties.reality == "physical" and .hardwareProperties.platform == "iOS"
         and .connectionProperties.tunnelState == "connected")][0].hardwareProperties.udid // empty' 2>/dev/null || true
 }

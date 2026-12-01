@@ -641,52 +641,51 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     };
     // The agent whose limit tasks wait on, for "Waiting: Claude Code usage near limit".
     let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
-    let mut rings = Vec::new();
-    let work = Value::Array(
-        shown
-            .into_iter()
-            .map(|Shown { task, status, activity, wait, background, dot }| {
-                // It takes one of the bot's seats, waiting on the user too.
-                let seat = task.source.seated() && status.live();
-                let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
-                let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
-                let planned;
-                let on = if let Some(thread) = thread {
-                    runs(&hub.store, thread)
-                } else {
-                    // A task waiting for its thread already knows the agent and model that thread will start on.
-                    planned = task.setup.over(&crate::agent::fallback::threads(cfg));
-                    let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
-                };
-                let ring = super::plan_ring::ring(hub, &on.plan);
-                rings.push((on.plan.clone(), ring.clone()));
-                let near_limit = wait == Some(Wait::Usage);
-                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
-                if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
-                    row["wait"]["agent"] = agent.as_str().into();
-                }
-                if let Some(dot) = dot {
-                    row["dot"] = json!(dot);
-                }
-                on.put(&mut row);
-                if !background.is_empty() {
-                    row["background"] = json!(background);
-                }
-                // How full its conversation is, as its agent last said: none from an agent that doesn't.
-                if let Some(context) = context {
-                    row["context"] = context;
-                }
-                // How much of its plan the account it runs on has used: its header's ring.
-                if let Some(ring) = ring {
-                    row["plan"] = json!(ring);
-                }
-                row
-            })
-            .collect(),
-    );
-    hub.work.rings.sent(&cfg.id, rings);
-    work
+    let mut keys = Vec::new();
+    let mut rows: Vec<Value> = shown
+        .into_iter()
+        .map(|Shown { task, status, activity, wait, background, dot }| {
+            // It takes one of the bot's seats, waiting on the user too.
+            let seat = task.source.seated() && status.live();
+            let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
+            let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
+            let planned;
+            let on = if let Some(thread) = thread {
+                runs(&hub.store, thread)
+            } else {
+                // A task waiting for its thread already knows the agent and model that thread will start on.
+                planned = task.setup.over(&crate::agent::fallback::threads(cfg));
+                let plan = super::plan_ring::Key::of(&hub.store, &planned);
+                Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
+            };
+            keys.push(on.plan.clone());
+            let near_limit = wait == Some(Wait::Usage);
+            let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
+                row["wait"]["agent"] = agent.as_str().into();
+            }
+            if let Some(dot) = dot {
+                row["dot"] = json!(dot);
+            }
+            on.put(&mut row);
+            if !background.is_empty() {
+                row["background"] = json!(background);
+            }
+            // How full its conversation is, as its agent last said: none from an agent that doesn't.
+            if let Some(context) = context {
+                row["context"] = context;
+            }
+            row
+        })
+        .collect();
+    // How much of its plan the account each runs on has used: its header's ring, read and noted as sent under one
+    // usage lock, so a reading that lands meanwhile sends this `work` again (`plan_ring::resend_moved`).
+    for (row, ring) in rows.iter_mut().zip(super::plan_ring::read_and_note(hub, &cfg.id, keys)) {
+        if let Some(ring) = ring {
+            row["plan"] = json!(ring);
+        }
+    }
+    Value::Array(rows)
 }
 
 /// What a thread runs on, as its work row shows it.

@@ -30,9 +30,13 @@ impl Key {
     }
 }
 
-/// The ring of the plan `key` reads, now; none without a reading of it.
-pub fn ring(hub: &Hub, key: &Key) -> Option<Ring> {
-    key.ring_in(&hub.usage.locked())
+/// The rings of the plans `keys` read now, one each (none without a reading), noted as what `bot`'s `work` carries.
+/// Read and noted under the usage lock, which [`resend_moved`] compares under: a reading can't land between them unseen.
+pub fn read_and_note(hub: &Hub, bot: &str, keys: Vec<Key>) -> Vec<Option<Ring>> {
+    let usage = hub.usage.locked();
+    let rings: Vec<Option<Ring>> = keys.iter().map(|key| key.ring_in(&usage)).collect();
+    hub.work.rings.sent(bot, keys.into_iter().zip(rings.iter().cloned()).collect());
+    rings
 }
 
 /// The rings of a bot's `work` rows, each with whose plan it read.
@@ -97,7 +101,7 @@ mod tests {
             std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "bot").count()
         };
         assert_eq!(sent(&mut events), 1, "the ring appeared");
-        let ring = ring(&hub, &key).expect("read");
+        let ring = key.ring_in(&hub.usage.locked()).expect("read");
         assert_eq!((ring.id.as_str(), ring.percent), ("seven_day", 40));
         hub.work.rings.sent("b1", vec![(key, Some(ring))]);
         read(40.4);
@@ -166,12 +170,12 @@ mod tests {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let key = Key::of(&hub.store, &bot("b1", "Mika", "/tmp"));
         hub.update_usage(|u| u.land_for_test("claude", vec![Window::new("seven_day", "Weekly", 40.0, None)]));
-        let read = ring(&hub, &key);
+        let read = key.ring_in(&hub.usage.locked());
         assert!(read.is_some());
         hub.work.rings.sent("b1", vec![(key.clone(), read)]);
         let mut events = hub.events.subscribe();
         crate::usage::set_shown(&hub, "claude", false).expect("hidden");
-        assert_eq!(ring(&hub, &key), None, "as the Usage tab shows none of it");
+        assert_eq!(key.ring_in(&hub.usage.locked()), None, "as the Usage tab shows none of it");
         let bots = std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "bot").count();
         assert_eq!(bots, 1, "its ring went");
         hub.work.rings.sent("b1", vec![(key, None)]);

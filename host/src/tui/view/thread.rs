@@ -23,22 +23,32 @@ use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
 
-/// A thread's plan ring as the heading says it, "Weekly 42% used": amber near the limit, coral used up, then
-/// "(out of date)" when its agent's checks fail.
+/// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
+/// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
+/// "(out of date)", when its agent's checks fail, as the apps grey a stale ring.
 fn plan_spans(plan: &Ring) -> Vec<Span<'static>> {
     let t = theme();
     let secondary = t.secondary.patch(t.panel);
     let style = match plan.level {
+        _ if plan.out_of_date => secondary,
         Level::Low => secondary,
         Level::Near => t.amber.patch(t.panel),
         Level::Exhausted => t.dot_failed.patch(t.panel),
     };
     let used = fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())]);
-    let mut spans = vec![Span::styled(format!("{} {used}", tr(&plan.label)), style)];
+    let mut spans = vec![Span::styled(format!("{} {used}", tr(window_title(&plan.label))), style)];
     if plan.out_of_date {
         spans.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
     }
     spans
+}
+
+/// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label (the apps' `windowTitle`).
+fn window_title(label: &str) -> &str {
+    if label == "5-hour" {
+        return "Session";
+    }
+    label.split_once(" · ").map_or(label, |(_, model)| model)
 }
 
 /// What a thread was told shows this many lines until `T` unfolds it.
@@ -530,9 +540,11 @@ mod tests {
         };
         let stale = json!({"id": "stale", "title": "Fix login", "status": "working", "thread": "stale",
             "plan": {"id": "five_hour", "label": "5-hour", "percent": 100, "level": "exhausted", "outOfDate": true}});
+        let full = json!({"id": "full", "title": "Fix login", "status": "working", "thread": "full",
+            "plan": {"id": "seven_day_opus", "label": "Weekly · Opus", "percent": 100, "level": "exhausted"}});
         bot(
             &mut app,
-            &json!([task("low", 15, "low"), task("high", 88, "near"), stale,
+            &json!([task("low", 15, "low"), task("high", 88, "near"), stale, full,
                 {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
         );
         let heading = |id: &str| {
@@ -544,7 +556,7 @@ mod tests {
                 .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
                 .expect("how it stands");
             let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
-            let at = row.find("Weekly").or_else(|| row.find("5-hour")).map(|at| row[..at].chars().count());
+            let at = ["Weekly", "Session", "Opus"].iter().find_map(|w| row.find(w)).map(|at| row[..at].chars().count());
             (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
         };
         let t = theme();
@@ -555,7 +567,10 @@ mod tests {
         assert_eq!(high, "◷ Working · Weekly 88% used · Context 88% full");
         assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near the limit");
         let (stale, fg) = heading("stale");
-        assert_eq!(stale, "◷ Working · 5-hour 100% used (out of date)");
+        assert_eq!(stale, "◷ Working · Session 100% used (out of date)", "named as the apps name it");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg, "grey while out of date, as the apps' ring");
+        let (full, fg) = heading("full");
+        assert_eq!(full, "◷ Working · Opus 100% used");
         assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
         assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
     }

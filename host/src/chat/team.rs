@@ -52,7 +52,46 @@ conversation, working directory, tools and permissions, not your context. Coordi
 asking for edits in a shared project. Native subagents are managed by your own harness; these tools are for \
 collaborating with the user's existing bots.";
 
+/// Team tools. The five hop-limit tools are included only when `expose_lift` is set.
+pub fn tools_for(expose_lift: bool) -> Value {
+    let mut tools = all_tools();
+    if !expose_lift && let Some(list) = tools.as_array_mut() {
+        list.retain(|tool| {
+            !matches!(
+                tool["name"].as_str(),
+                Some(
+                    "explain_hop_block"
+                        | "ask_hop_clarification"
+                        | "answer_hop_clarification"
+                        | "reset_hop_count"
+                        | "deny_hop_reset"
+                )
+            )
+        });
+    }
+    tools
+}
+
+/// Every team tool, including the lift tools. Tests check names against this catalog.
+#[cfg(test)]
 pub fn tools() -> Value {
+    tools_for(true)
+}
+
+/// Whether `bot`'s team server should list the five hop-limit tools.
+///
+/// A non-lead has them whenever review is on: it calls `explain_hop_block` in the turn that opens
+/// the lift, so a list taken only after the lift exists would miss that call. The lead judges on
+/// a later turn and sees them only while a lift is open.
+pub fn expose_lift_tools(hub: &Hub, bot: &str) -> bool {
+    if bot.is_empty() || !hub.hop_review_enabled() {
+        return false;
+    }
+    let is_lead = hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && row.config.lead);
+    !is_lead || hub.team.any_lift_open() || hub.team.in_control(bot)
+}
+
+fn all_tools() -> Value {
     json!([
         {
             "name": "list_bots",
@@ -999,6 +1038,9 @@ pub(super) fn on_hop_limit(
             true,
             true,
         )?);
+        // The notice is the lead's next turn. Mark the process stale so that turn lists tools again,
+        // now that a lift is open. A lead with no actor yet lists them on its first start.
+        let _ = hub.send_cmd(&lead.id, Cmd::RefreshTools);
         lifetime.deliver(&lead.id, Access::Allow, prompt)
     })();
     if let Err(delivery) = notice {

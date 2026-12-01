@@ -1228,3 +1228,50 @@ fn the_team_tools_are_never_deferred_behind_tool_search() {
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true, "{} is always loaded", tool["name"]);
     }
 }
+
+fn tool_names(value: &Value) -> Vec<&str> {
+    value.as_array().expect("tools are a list").iter().map(|tool| tool["name"].as_str().unwrap()).collect()
+}
+
+/// The five lift tools follow hop review and whether a lift is open. A non-lead still has them
+/// whenever review is on, because it explains in the turn that opens the lift.
+#[tokio::test]
+async fn lift_tools_follow_hop_review_and_an_open_lift() {
+    assert_eq!(tool_names(&tools_for(false)), ["list_bots", "message_bot"]);
+    assert_eq!(
+        tool_names(&tools_for(true)),
+        [
+            "list_bots",
+            "message_bot",
+            "explain_hop_block",
+            "ask_hop_clarification",
+            "answer_hop_clarification",
+            "reset_hop_count",
+            "deny_hop_reset",
+        ]
+    );
+
+    let f = Fixture::new();
+    f.hub.make_lead("c").unwrap();
+    assert!(!expose_lift_tools(&f.hub, "a"));
+    assert!(!expose_lift_tools(&f.hub, "c"));
+
+    f.hub.set_hop_review(true).unwrap();
+    assert!(expose_lift_tools(&f.hub, "a"));
+    assert!(!expose_lift_tools(&f.hub, "c"));
+    assert!(!expose_lift_tools(&f.hub, ""));
+
+    assert!(f.hub.team.open_lift("a", "a", f.hub.team.generation("a")).is_some());
+    assert!(expose_lift_tools(&f.hub, "a"));
+    assert!(expose_lift_tools(&f.hub, "c"));
+
+    f.hub.team.user_message_started("a");
+    assert!(!expose_lift_tools(&f.hub, "c"));
+    assert!(expose_lift_tools(&f.hub, "a"));
+
+    f.hub.set_hop_review(false).unwrap();
+    let _ = f.hub.team.open_lift("a", "a", f.hub.team.generation("a"));
+    assert!(!expose_lift_tools(&f.hub, "a"));
+    assert!(!expose_lift_tools(&f.hub, "c"));
+    f.shutdown().await;
+}

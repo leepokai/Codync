@@ -622,6 +622,11 @@ impl Requests {
         self.0.locked().actors.get(actor).is_some_and(|entry| entry.control)
     }
 
+    /// Whether any actor still has an open hop-limit lift.
+    pub fn any_lift_open(&self) -> bool {
+        self.0.locked().actors.values().any(|entry| entry.lift.is_some())
+    }
+
     /// `true` once, when a chat start for this generation should begin at hop 0.
     ///
     /// The grant is consumed and a carry is recorded under the same lock: if the turn that takes it never starts,

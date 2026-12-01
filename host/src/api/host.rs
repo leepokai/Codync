@@ -375,6 +375,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.screen.state()
         }
         "computerTools" => crate::screen::computer_tools(hub).await,
+        "teamTools" => {
+            let bot = b["botId"].as_str().unwrap_or("");
+            json!({"tools": crate::chat::team::tools_for(crate::chat::team::expose_lift_tools(hub, bot))})
+        }
         "computerCall" => {
             let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
             crate::screen::computer(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, args).await?

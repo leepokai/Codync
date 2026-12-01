@@ -75,7 +75,7 @@ impl Actor {
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
         }
         self.lane = lane.clone();
-        self.turn = Some(self.hub.store.max_turn(&lane.chat));
+        self.turn = Some(kept.turn);
         self.turn_session = Some(kept.session.clone());
         self.reset_turn_state();
         self.hidden_turn();
@@ -115,18 +115,21 @@ impl Actor {
     /// is stopped as before.
     pub(super) async fn leave_running(&mut self) -> bool {
         if !self.hub.is_stopping()
-            || self.turn.is_none()
             || !self.resumes()
             || self.active_routine.is_some()
             || self.compacting.is_some()
             || self.agent_turn.is_some()
             || self.held_done.is_some()
+            // A switch waiting for the turn to end (`restart_after_turn`) leaves this process no longer the bot's.
+            || self.restart_after_turn
             || !self.steers_in_flight.is_empty()
             || Inflight::load(&self.hub.store, &self.cfg.id).is_none()
         {
             return false;
         }
-        let (Some(prompt), Some(session)) = (self.prompt_id, self.turn_session.clone()) else { return false };
+        let (Some(prompt), Some(session), Some(turn)) = (self.prompt_id, self.turn_session.clone(), self.turn) else {
+            return false;
+        };
         // What it said that this host already took in is in the chat before the next host adds to it.
         self.flush(true);
         let seg = match &self.seg {
@@ -146,6 +149,7 @@ impl Actor {
             socket,
             ack,
             prompt,
+            turn,
             session: session.clone(),
             backend: self.cfg.backend.clone(),
             command: conn.command.clone(),

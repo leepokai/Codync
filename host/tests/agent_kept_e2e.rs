@@ -168,3 +168,42 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
         assert_eq!(starts(&folder).len(), 2, "{change}");
     }
 }
+
+#[tokio::test]
+async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go with a tool"})).await;
+    let started = wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    // Queued behind the running turn, it holds the turn after it.
+    host.call("send", json!({"botId": bot, "text": "later"})).await;
+
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    let tool = wait_for(&host, &bot, "the kept turn's tool call", |e| e["kind"] == "tool").await;
+    assert_eq!(tool["turn"], started["turn"], "{tool}");
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+#[tokio::test]
+async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+    // Another command, same backend: the switch waits for the turn to end.
+    host.call("updateBot", json!({"id": bot, "command": common::fixture_command("kept_agent.py", "switched")})).await;
+
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    assert!(!common::alive(&pid), "the old agent stopped with the host");
+    assert_eq!(starts(&folder).len(), 2);
+}

@@ -27,6 +27,8 @@ pub(crate) struct Kept {
     pub ack: u64,
     /// The turn's `session/prompt`.
     pub prompt: i64,
+    /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
+    pub turn: i64,
     pub session: String,
     pub backend: String,
     pub command: String,

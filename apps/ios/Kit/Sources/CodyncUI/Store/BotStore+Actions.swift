@@ -255,6 +255,25 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { show(before) }) { try await $0.setLead(bot.id) } }
     }
 
+    /// Turns the bot's use of its default project's agent settings on or off from its settings; a refusal turns the
+    /// switch back.
+    public func setProjectSettings(_ bot: Bot, on: Bool) {
+        let before = bots[bot.id]?.projectSettings
+        bots[bot.id]?.projectSettings?.state = on ? .on : .off
+        Task {
+            await attempt(replay: true, undo: { self.bots[bot.id]?.projectSettings = before }) {
+                self.putHostBot(try await $0.setProjectSettings(bot.id, on: on))
+            }
+        }
+    }
+
+    /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
+    public func answerProjectSettings(_ entry: Entry, on: Bool) {
+        answer(entry, on ? "on" : "off") {
+            self.putHostBot(try await $0.setProjectSettings(entry.botId, on: on, via: "offer"))
+        }
+    }
+
     public func setHidden(_ bot: Bot, _ hidden: Bool) {
         var d = BotDraft(bot)
         d.hidden = hidden

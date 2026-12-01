@@ -612,6 +612,28 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
   }
 
+  /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
+   * refusal turns it back), or from the chat's `offer` notice, whose buttons wait on the host. */
+  setProjectSettings(bot: Bot, on: boolean, offer?: Entry) {
+    const op = async (c: HostClient) => {
+      const res = await c.call<{ bot: Bot }>('setProjectSettings', { botId: bot.id, on, ...(offer ? { via: 'offer' } : {}) })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }
+    if (offer) {
+      this.answer(offer, on ? 'on' : 'off', op)
+      return
+    }
+    const show = (settings: Bot['projectSettings']) => {
+      const current = this.bots.get(bot.id)
+      if (current) this.bots.set(bot.id, { ...current, projectSettings: settings })
+      this.changed()
+    }
+    const before = bot.projectSettings
+    if (before) show({ ...before, state: on ? 'on' : 'off' })
+    this.perform(op, true, () => show(before))
+  }
+
   setHidden(bot: Bot, hidden: boolean) {
     this.patchBot(bot, { hidden })
   }

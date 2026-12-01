@@ -102,6 +102,14 @@ private fun AppStore.setFastMode(bot: Bot, on: Boolean) {
     command("updateBot", buildJsonObject { put("id", bot.id); put("fastMode", on) }, "roster:" + bot.id)
 }
 
+/** Whether the bot's chat uses its default project's agent settings (`setProjectSettings`); [fromOffer]: answered on the chat's
+ *  offer, which the host then marks answered. */
+fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
+    buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
+
+/** The busy key of [setProjectSettings] for [bot]. */
+internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
+
 /** The bot's own agent again while it runs on a fallback: now if idle, else from its next turn. The host posts the chat line. */
 fun AppStore.switchBack(bot: Bot) = command("switchBack", body("botId" to bot.id), "switchBack:" + bot.id)
 

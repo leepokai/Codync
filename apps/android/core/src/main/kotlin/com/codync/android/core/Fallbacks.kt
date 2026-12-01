@@ -32,6 +32,23 @@ sealed interface ChatRun {
     data class Gone(val login: Login, val model: String?) : ChatRun
 }
 
+/** What a login picked in the message box of a bot on a fallback does ([seatPick]). */
+enum class FallbackSeatPick {
+    /** The fallback it runs on: nothing changes. */
+    Stay,
+    /** The bot's own login: it switches back now. */
+    SwitchBack,
+    /** Another login: saved as the bot's own, then the bot switches back to it. */
+    SaveThenSwitchBack,
+}
+
+/** What picking [login] in the message box does while the bot runs on fallback [running] ([own]: the bot's own login). */
+fun seatPick(login: Login, running: Login, own: Login): FallbackSeatPick = when (login) {
+    running -> FallbackSeatPick.Stay
+    own -> FallbackSeatPick.SwitchBack
+    else -> FallbackSeatPick.SaveThenSwitchBack
+}
+
 val Bot.chatRun: ChatRun get() {
     val step = agentStep ?: return ChatRun.Own
     val at = step.step - 1

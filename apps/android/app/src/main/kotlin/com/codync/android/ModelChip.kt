@@ -36,17 +36,21 @@ import java.io.IOException
     val saved = BotDraft.from(bot)
     var draft by rememberBotDraft(saved, state)
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
-    // A login picked while the bot is on a fallback: once saved, the bot goes back to it.
-    var backAfterSave by remember(bot.id) { mutableStateOf(false) }
+    // A login picked while the bot is on a fallback: once a save of it lands, the bot goes back to it.
+    var backTo by remember(bot.id) { mutableStateOf<Login?>(null) }
     // Keyed on the saved bot too (`BotDetailsView`): an edit made while the previous save was still out (and so skipped)
     // is sent once that save lands.
     LaunchedEffect(draft, online, saved) {
         if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
         delay(600)
-        store.saveSettings(draft) { error ->
+        val sent = draft
+        store.saveSettings(sent) { error ->
             if (open) saveError = error else error?.let { store.showError(IOException(it)) }
-            if (error == null && backAfterSave) {
-                backAfterSave = false
+            val back = backTo
+            if (error != null) {
+                backTo = null
+            } else if (back != null && sent.login == back) {
+                backTo = null
                 store.switchBack(bot)
             }
         }
@@ -57,7 +61,22 @@ import java.io.IOException
         is ChatRun.Gone -> run.model
     }
     ModelChipLabel(agentRegistry(state, bot.runningAgent), shown, enabled = online) { open = true }
-    CodyncSheet(open, { open = false }) { ModelSheet(bot, draft, { draft = it }, saveError, state, store) { backAfterSave = true } }
+    // A login picked on a fallback ([seatPick]): its own goes back right away, another is saved as its own first.
+    fun pickOnFallback(running: Login, login: Login) {
+        when (seatPick(login, running, own = bot.login)) {
+            FallbackSeatPick.Stay -> return
+            FallbackSeatPick.SwitchBack -> {
+                draft = draft.withAgent(login)
+                backTo = null
+                store.switchBack(bot)
+            }
+            FallbackSeatPick.SaveThenSwitchBack -> {
+                draft = draft.withAgent(login)
+                backTo = login
+            }
+        }
+    }
+    CodyncSheet(open, { open = false }) { ModelSheet(bot, draft, { draft = it }, saveError, state, store, ::pickOnFallback) }
 }
 
 /** The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default); [open] opens its picker. */
@@ -70,16 +89,14 @@ import java.io.IOException
 
 /**
  * The bot's agent, login and model. On a fallback, that step's agent, login and model; how the bot is approved and Fast
- * mode stay its own agent's, in its settings. [goBack]: a login other than the fallback's was picked.
+ * mode stay its own agent's, in its settings. [pickOnFallback]: a login picked on a fallback, and the one it runs on.
  */
-@Composable private fun ModelSheet(bot: Bot, draft: BotDraft, edit: (BotDraft) -> Unit, error: String?, state: AppState, store: AppStore, goBack: () -> Unit) {
+@Composable private fun ModelSheet(bot: Bot, draft: BotDraft, edit: (BotDraft) -> Unit, error: String?, state: AppState, store: AppStore, pickOnFallback: (running: Login, login: Login) -> Unit) {
     val notes = buildList {
         bot.restOf(draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
         add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
         error?.let { add(tr(it) to Palette.danger) }
     }
-    // Another login than the fallback's is the bot's own, which it goes back to.
-    val leave = { running: Login -> { login: Login -> if (login != running) { edit(draft.withAgent(login)); goBack() } } }
     when (val run = bot.chatRun) {
         ChatRun.Own -> ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> edit(draft.copy(model = model, modelOptions = options)) }, fast = draft.fastMode ?: false,
@@ -90,10 +107,10 @@ import java.io.IOException
             ModelPanel(state, store, backend = run.login.backend, loginProfile = run.login.loginProfile, model = step?.model,
                 options = step?.modelOptions.orEmpty(),
                 choose = { model, options -> if (step != null) edit(draft.copy(fallbacks = draft.fallbacks?.withStepModel(run.at, model, options))) },
-                fast = null, setFast = null, bot = bot, seats = readySeats(state, run.login), pickSeat = leave(run.login), notes = notes)
+                fast = null, setFast = null, bot = bot, seats = readySeats(state, run.login), pickSeat = { pickOnFallback(run.login, it) }, notes = notes)
         }
         is ChatRun.Gone -> ModelPanel(state, store, backend = run.login.backend, loginProfile = run.login.loginProfile, model = run.model,
             options = emptyMap(), choose = { _, _ -> }, fast = null, setFast = null, bot = bot, seats = readySeats(state, run.login),
-            pickSeat = leave(run.login), notes = notes)
+            pickSeat = { pickOnFallback(run.login, it) }, notes = notes)
     }
 }

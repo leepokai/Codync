@@ -122,14 +122,14 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
-    /** The login profile of the fallback its thread runs on; null on its own agent (whose login is [loginProfile]), on a
-     *  fallback on the default login, and from an older host. */
+    /** The login profile of the fallback its thread runs on, from an older host, whose [loginProfile] left a fallback out
+     *  (a newer one puts the step's login there); null otherwise. */
     val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
     val model: ThreadSetup.Model? = null,
-    /** The login of the agent its thread runs on; null for that agent's default login. */
+    /** The login of the agent its thread runs on (a fallback's while on one); null for that agent's default login. */
     val loginProfile: String? = null,
     /** What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host, and for an agent that doesn't say. */
     val background: List<BackgroundTask> = emptyList(),

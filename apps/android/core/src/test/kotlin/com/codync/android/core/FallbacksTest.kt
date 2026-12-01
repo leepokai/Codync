@@ -38,6 +38,13 @@ class FallbacksTest {
         assertEquals(Fallback("antigravity", model = "gemini-4-carbon", modelOptions = mapOf("thinking_level" to "low")), changed[0])
     }
 
+    @Test fun `a login picked on a fallback goes back to it, the bot's own right away`() {
+        val (codex, own) = Login("codex") to Login("claude")
+        assertEquals(FallbackSeatPick.Stay, seatPick(codex, running = codex, own = own))
+        assertEquals(FallbackSeatPick.SwitchBack, seatPick(own, running = codex, own = own))
+        assertEquals(FallbackSeatPick.SaveThenSwitchBack, seatPick(Login("claude", "p1"), running = codex, own = own))
+    }
+
     @Test fun `bots mix agents when they run more than one, counting a fallback and leaving groups out`() {
         fun bot(json: String) = HostClient.decode(Json.parseToJsonElement(json).jsonObject)
         val claude = bot("""{"id":"a","name":"A","backend":"claude"}""")

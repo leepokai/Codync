@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatRun, clockTime, freeLogins, mixesAgents, moveFallback, restLine, restOf, restPhrase, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withStepModel, withThreadBackend } from './fallbacks.ts'
+import { chatRun, clockTime, modelPicked, freeLogins, mixesAgents, moveFallback, restLine, restOf, restPhrase, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withStepModel, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -197,4 +197,15 @@ test("a model picked on a fallback is that step's", () => {
   const changed = withStepModel(fallbacks, 0, { id: 'gemini-4-carbon', options: { thinking_level: 'low' } })
   assert.deepEqual(changed[0], { backend: 'antigravity', loginProfile: null, model: 'gemini-4-carbon', modelOptions: { thinking_level: 'low' } })
   assert.equal(changed[1], fallbacks[1])
+})
+
+test("a model picked in the message box is the bot's own, the step's, or nowhere on a step the chain no longer has", () => {
+  const fallbacks = [{ backend: 'codex', loginProfile: null, model: 'gpt', modelOptions: {} }]
+  const own = normalizeBot({ id: 'b', backend: 'claude', model: 'opus', fallbacks })
+  const o4 = { id: 'o4', options: { effort: 'low' } }
+  assert.deepEqual(modelPicked(own, chatRun(own), o4), { model: 'o4', modelOptions: { effort: 'low' } })
+  const onStep = normalizeBot({ ...own, agentStep: { step: 1, agent: 'codex', loginProfile: null, model: 'gpt', since: 0, reason: 'usageLimit' } })
+  assert.deepEqual(modelPicked(onStep, chatRun(onStep), o4), { fallbacks: [{ ...fallbacks[0], model: 'o4', modelOptions: { effort: 'low' } }] })
+  const gone = normalizeBot({ ...onStep, fallbacks: [] })
+  assert.equal(modelPicked(gone, chatRun(gone), o4), null, "the bot's own model stays")
 })

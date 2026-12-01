@@ -1,5 +1,5 @@
 import { AUTO_MODE } from './approvals.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type Resting } from './models.ts'
+import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type ModelPick, type Resting } from './models.ts'
 
 /** The host refuses more. */
 export const MAX_FALLBACKS = 3
@@ -49,10 +49,7 @@ export const runningAgent = (bot: Bot) => bot.agentStep?.agent ?? bot.backend
 /** What a bot's chat runs on now, as its message box shows and changes it: `own`, its own agent; `step`, the fallback it
  *  is on (`at` its place in `fallbacks`), whose model a pick changes; `gone`, a fallback the chain no longer has, shown
  *  until the bot moves off it. */
-export type ChatRun =
-  | { kind: 'own'; login: Login; model: { id: string | null; options: Record<string, string> } }
-  | { kind: 'step'; at: number; login: Login; model: { id: string | null; options: Record<string, string> } }
-  | { kind: 'gone'; login: Login; model: { id: string | null; options: Record<string, string> } }
+export type ChatRun = ({ kind: 'own' } | { kind: 'step'; at: number } | { kind: 'gone' }) & { login: Login; model: ModelPick }
 
 export function chatRun(bot: Bot): ChatRun {
   const step = bot.agentStep
@@ -66,8 +63,15 @@ export function chatRun(bot: Bot): ChatRun {
 }
 
 /** The bot's fallbacks with step `at` on model `model`. */
-export const withStepModel = (fallbacks: Fallback[], at: number, model: { id: string | null; options: Record<string, string> }): Fallback[] =>
+export const withStepModel = (fallbacks: Fallback[], at: number, model: ModelPick): Fallback[] =>
   fallbacks.map((f, i) => (i === at ? { ...f, model: model.id, modelOptions: model.options } : f))
+
+/** What a model picked in a bot's message box changes: its own model, else the model of the step it runs on; nothing
+ *  on a step the chain no longer has, which keeps the model it runs on. */
+export const modelPicked = (bot: Bot, run: ChatRun, model: ModelPick): Partial<BotDraft> | null =>
+  run.kind === 'own' ? { model: model.id, modelOptions: model.options }
+    : run.kind === 'step' ? { fallbacks: withStepModel(bot.fallbacks, run.at, model) }
+      : null
 
 /** The bots run more than one agent, so the roster marks each with its agent's logo. */
 export const mixesAgents = (bots: Bot[]) => new Set(bots.filter((b) => !isGroup(b)).map(runningAgent)).size > 1

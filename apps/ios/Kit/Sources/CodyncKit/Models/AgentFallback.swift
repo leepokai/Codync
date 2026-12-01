@@ -80,6 +80,22 @@ public enum ChatRun: Hashable, Sendable {
         case let .step(_, login), let .gone(login, _): login
         }
     }
+
+    /// What picking `login` in the message box does while the bot runs on this fallback (`own`: the bot's own login).
+    public func seatPick(_ login: AgentLogin, own: AgentLogin) -> FallbackSeatPick {
+        if login == stepLogin { return .stay }
+        return login == own ? .switchBack : .saveThenSwitchBack
+    }
+}
+
+/// What a login picked in the message box of a bot on a fallback does (`ChatRun.seatPick`).
+public enum FallbackSeatPick: Hashable, Sendable {
+    /// The fallback it runs on: nothing changes.
+    case stay
+    /// The bot's own login: it switches back now.
+    case switchBack
+    /// Another login: saved as the bot's own, then the bot switches back to it.
+    case saveThenSwitchBack
 }
 
 extension Bot {

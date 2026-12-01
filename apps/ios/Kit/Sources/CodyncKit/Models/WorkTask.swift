@@ -188,8 +188,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
-    /// The login profile of the fallback its thread runs on; nil on its own agent (whose login is `loginProfile`), on a
-    /// fallback on the default login, and from an older host.
+    /// The login profile of the fallback its thread runs on, from an older host, whose `loginProfile` left a fallback
+    /// out (a newer one puts the step's login there); nil otherwise.
     public var runsOnLogin: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
     public var startedBy: StartedBy?
@@ -219,7 +219,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// of threads without a bot).
     public func agent(of bot: Bot) -> String? { runsOn ?? agent ?? (bot.plain ? nil : bot.backend) }
 
-    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own.
+    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one (an older
+    /// host's `runsOnLogin`), else `loginProfile`.
     public var runningLogin: String? { runsOnLogin ?? loginProfile }
 
     /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.

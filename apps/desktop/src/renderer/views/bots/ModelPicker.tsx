@@ -9,11 +9,10 @@ import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
+import type { ModelPick } from '@shared/models'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
-
-export interface ModelPick { id: string | null; options: Record<string, string> }
 
 /** The model setting that is its effort (how hard it thinks), listed in the panel's own column. */
 const isEffort = (o: ModelOption) => /effort|reasoning|thinking/i.test(`${o.id} ${o.name}`)

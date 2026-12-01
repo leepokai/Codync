@@ -220,6 +220,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
 }
 
 /** One step of a bot's fallback chain: another agent and the model to use on it. */
+/** A model with its own settings, as a model panel picks it (null: the agent's default). */
+export interface ModelPick { id: string | null; options: Record<string, string> }
+
 export interface Fallback {
   backend: string
   /** A custom command, only from the bot itself (the apps don't offer one). */

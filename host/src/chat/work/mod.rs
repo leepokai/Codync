@@ -267,6 +267,10 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     for thread in &mut threads {
         if let Some(chain) = chains.iter().find(|chain| login(chain) == login(thread)) {
             thread.fallbacks.clone_from(&chain.fallbacks);
+            // A step's model the user picked in the thread stays the thread's (`setThreadModel` on a fallback).
+            if let Some(task) = tasks.iter().find(|t| t.thread.as_deref() == Some(thread.id.as_str())) {
+                task.setup.keep_step_models(thread);
+            }
         }
         follow(cfg, &tasks, thread);
     }

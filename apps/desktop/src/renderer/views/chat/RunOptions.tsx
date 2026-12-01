@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { approvals, withApproval } from '@shared/approvals'
-import { chatRun, sameLogin, withBackend, withStepModel, type Login } from '@shared/fallbacks'
-import { draftOf, type Bot } from '@shared/models'
+import { chatRun, modelPicked, sameLogin, withBackend, type Login } from '@shared/fallbacks'
+import { draftOf, type Bot, type ModelPick } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
@@ -12,7 +12,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
 import { normalized } from '../bots/drafts'
-import { ModelPicker, type ModelPick } from '../bots/ModelPicker'
+import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
 
 export interface Approval { permission: string; mode?: string | null }
@@ -62,7 +62,10 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const save = (change: Partial<ReturnType<typeof draftOf>>) => store.save(normalized({ ...draftOf(bot), ...change })).catch((e: unknown) => { store.setError(String(e)); return null })
   // How it is approved is the bot's own setting, on its own agent: a fallback's panel leaves it (and Fast mode) to Settings.
   const ways = useApprovalMenu({ permission: bot.permission, mode: bot.mode }, own, (a) => void save({ permission: a.permission, mode: a.mode ?? null }))
-  const setModel = (m: ModelPick) => void (run.kind === 'step' ? save({ fallbacks: withStepModel(bot.fallbacks, run.at, m) }) : save({ model: m.id, modelOptions: m.options }))
+  const setModel = (m: ModelPick) => {
+    const change = modelPicked(bot, run, m)
+    if (change) void save(change)
+  }
   // Another login is the bot's changed, as in its settings; on a fallback the bot goes back to it.
   const pick = (backend: string, loginProfile: string | null) => {
     if (run.kind !== 'own' && sameLogin(run.login, { backend, loginProfile })) return

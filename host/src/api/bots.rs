@@ -194,10 +194,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "startThread" => {
             let text = str_arg(&b, "text")?.to_owned();
             // One that can't be read is refused: a thread never starts on other approvals than the user chose.
-            let setup: work::Setup = match &b["setup"] {
+            let mut setup: work::Setup = match &b["setup"] {
                 Value::Null => work::Setup::default(),
                 setup => serde_json::from_value(setup.clone()).context("a thread's setup")?,
             };
+            // Only `setThreadModel` picks a fallback step's model, once the thread runs on it.
+            setup.step_models.clear();
             let bot = match b["botId"].as_str() {
                 Some(bot) => bot.to_owned(),
                 None if setup.backend.is_some() => work::plain::owner(hub).await?,

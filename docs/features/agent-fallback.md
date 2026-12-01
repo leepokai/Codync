@@ -139,7 +139,10 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   notice.
 - **Going back.** Each turn starts on the first step that isn't resting, so the bot goes back on its first turn after
   the reset, never mid-turn; after signing in to a signed-out agent, on its next message. Switch back (`switchBack`)
-  clears its own agent's rest and moves an idle bot now.
+  clears its own agent's rest and moves an idle bot now. Picking another agent or login in the message box's model
+  chip while on a fallback does the same onto that login: a bot's chat saves it as the bot's own, then calls
+  `switchBack` (the bot's own login picked: `switchBack` alone); a thread's chip sends `setThreadModel`, which makes it
+  the thread's own and ends its rest (`Cmd::SwitchBack` to a running thread).
 
 ## The handover ledger
 
@@ -222,6 +225,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   signed-out agent also posts its sign-in card (`connectionRequest` kind `agent`), whose Sign in opens the agent's
   sign-in sheet. A failure with
   `addFallback` offers **Add a fallback**, which opens the bot's Settings at the Agent card.
+- **Message box**: the model chip of the bot's chat (`chatRun`) and of a thread (its row's `model` and `loginProfile`)
+  show the fallback in use, its logo and model. A model picked there is that step's (a thread keeps its own in its task,
+  over the bot's chain); another agent or login goes back to it, as **Switch back** does. The bot's chat panel leaves
+  out Approvals and Fast mode then, which stay with its own agent in Settings. The terminal has no model chip.
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next free agent or cycles a fallback's model,
   `a` changes its agent, `c` changes its login profile, `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
   then Advisor mode (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and

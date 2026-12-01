@@ -16,8 +16,8 @@ struct ModelChip: View {
     /// The save sent last: not cancelled with the next change (the host applies it anyway), and awaited before the
     /// next one is weighed against the bot.
     @State private var saving: Task<Void, Never>?
-    /// A login picked while the bot is on a fallback: once saved, the bot goes back to it.
-    @State private var backAfterSave = false
+    /// A login picked while the bot is on a fallback: once a save of it lands, the bot goes back to it.
+    @State private var backTo: AgentLogin?
 
     init(bot: Bot) {
         self.bot = bot
@@ -37,11 +37,15 @@ struct ModelChip: View {
         .accessibilityLabel("Model")
         .help("Model")
         .codyncSheet(isPresented: $open) {
-            ModelSheet(bot: bot, draft: $draft, error: saveError, goBack: { backAfterSave = true })
+            ModelSheet(bot: bot, draft: $draft, error: saveError, pickOnFallback: pickOnFallback)
         }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
         .onChange(of: BotDraft(bot)) { base, fresh in
-            draft = base.id == fresh.id ? draft.rebased(from: base, onto: fresh) : fresh
+            guard base.id == fresh.id else {
+                (draft, backTo) = (fresh, nil)
+                return
+            }
+            draft = draft.rebased(from: base, onto: fresh)
         }
         .task(id: draft) { await autosave(draft) }
     }
@@ -64,16 +68,31 @@ struct ModelChip: View {
             do {
                 _ = try await model.save(draft.normalized)
                 saveError = nil
-                if backAfterSave {
-                    backAfterSave = false
+                if let back = backTo, draft.login == back {
+                    backTo = nil
                     model.switchBack(bot.id)
                 }
             } catch {
+                backTo = nil
                 if open { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }
             }
         }
         saving = save
         await save.value
+    }
+
+    /// A login picked while the bot runs on a fallback (`ChatRun.seatPick`): its own goes back right away, another is
+    /// saved as its own first.
+    private func pickOnFallback(_ login: AgentLogin) {
+        let pick = bot.chatRun.seatPick(login, own: BotDraft(bot).login)
+        guard pick != .stay else { return }
+        draft.setAgent(login)
+        if pick == .switchBack {
+            backTo = nil
+            model.switchBack(bot.id)
+        } else {
+            backTo = login
+        }
     }
 }
 
@@ -83,8 +102,8 @@ private struct ModelSheet: View {
     let bot: Bot
     @Binding var draft: BotDraft
     let error: String?
-    /// A login other than the fallback's was picked: the bot goes back to it once saved.
-    let goBack: () -> Void
+    /// A login picked on a fallback (`ModelChip.pickOnFallback`).
+    let pickOnFallback: (AgentLogin) -> Void
     @Environment(BotStore.self) private var model
 
     var body: some View {
@@ -96,19 +115,12 @@ private struct ModelSheet: View {
                        notes: notes)
         case let .step(at, login):
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: stepModel(at, login),
-                       options: stepOptions(at, login), seats: model.readySeats(on: login), pickSeat: { pick($0, on: login) },
+                       options: stepOptions(at, login), seats: model.readySeats(on: login), pickSeat: pickOnFallback,
                        notes: notes)
         case let .gone(login, shown):
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: .constant(shown), options: .constant([:]),
-                       seats: model.readySeats(on: login), pickSeat: { pick($0, on: login) }, notes: notes)
+                       seats: model.readySeats(on: login), pickSeat: pickOnFallback, notes: notes)
         }
-    }
-
-    /// Another login than the fallback's is the bot's own, which it goes back to.
-    private func pick(_ login: AgentLogin, on running: AgentLogin) {
-        guard login != running else { return }
-        draft.setAgent(login)
-        goBack()
     }
 
     /// Step `at` of the draft's chain, if it has one there.

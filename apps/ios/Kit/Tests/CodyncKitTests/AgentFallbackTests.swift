@@ -308,3 +308,12 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     let gone = try bot(#"{"id":"b","backend":"claude","fallbacks":[],"agentStep":{"step":1,"agent":"antigravity","model":"m","since":1}}"#)
     #expect(gone.chatRun == .gone(login: AgentLogin(backend: "antigravity"), model: "m"))
 }
+
+@Test func aLoginPickedOnAFallbackGoesBackToIt() {
+    let run = ChatRun.step(at: 0, login: AgentLogin(backend: "codex"))
+    let own = AgentLogin(backend: "claude")
+    #expect(run.seatPick(AgentLogin(backend: "codex"), own: own) == .stay)
+    // The bot's own login has nothing to save: it switches back right away.
+    #expect(run.seatPick(own, own: own) == .switchBack)
+    #expect(run.seatPick(AgentLogin(backend: "claude", loginProfile: "p1"), own: own) == .saveThenSwitchBack)
+}

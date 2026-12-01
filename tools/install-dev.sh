@@ -20,16 +20,25 @@ failed=()
 
 # --- iPhone: built in the background while the desktop app builds; best-effort, its log's last line is its report ---
 ios_app="$root/build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
-udid=${IPHONE_UDID:-$(xcrun devicectl list devices --json-output /dev/stdout 2>/dev/null \
-  | jq -r '[.result.devices[] | select(.hardwareProperties.reality == "physical" and .hardwareProperties.platform == "iOS"
-      and .connectionProperties.tunnelState == "connected")][0].hardwareProperties.udid // empty')}
-# Why devicectl refused, from its output: a locked phone answers 4016.
-iphone_reason() { grep -qiE '4016|locked' "$1" && echo locked || echo 'not reachable'; }
+# The connected phone's UDID, or nothing; a failing lookup only means no phone and must not stop the run.
+connected_iphone() {
+  xcrun devicectl list devices --json-output /dev/stdout 2>/dev/null \
+    | jq -r '[(.result.devices // [])[] | select(.hardwareProperties.reality == "physical" and .hardwareProperties.platform == "iOS"
+        and .connectionProperties.tunnelState == "connected")][0].hardwareProperties.udid // empty' 2>/dev/null || true
+}
+udid=${IPHONE_UDID:-$(connected_iphone)}
+# Why devicectl refused, from its output (a locked phone answers error 4016); anything else stays in the log.
+iphone_reason() {
+  if grep -qE '(error |Code=)4016([^0-9]|$)' "$1" || grep -qiw locked "$1"; then echo locked
+  elif grep -qiE 'timed out|not connected|disconnected|unreachable|could not connect' "$1"; then echo 'not reachable'
+  else echo 'devicectl failed, see log'
+  fi
+}
 install_iphone() {
   # xcodegen rewrites the project file; put it back when this checkout had it clean, so the tree stays as found.
   local clean=0 built=0 out="$logs/devicectl.log"
   git diff --quiet -- apps/Codync.xcodeproj && clean=1
-  xcodegen generate --spec apps/project.yml >/dev/null
+  xcodegen generate --spec apps/project.yml >/dev/null || { echo "skipped: xcodegen failed (log above)"; return; }
   tools/xcodebuild.sh build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
     -derivedDataPath build/dd -destination "platform=iOS,id=$udid" -quiet || built=$?
   if ((clean)); then git checkout -- apps/Codync.xcodeproj; fi
@@ -38,13 +47,13 @@ install_iphone() {
   if ! xcrun devicectl --timeout 120 device install app --device "$udid" "$ios_app" 2>&1 | tee "$out"; then
     echo "skipped: $(iphone_reason "$out"); app at $ios_app"
   elif ! xcrun devicectl --timeout 30 device process launch --terminate-existing --device "$udid" "$IOS_BUNDLE_ID" 2>&1 | tee "$out"; then
-    echo "installed, not launched ($(iphone_reason "$out")): unlock the iPhone and open $APP_NAME"
+    echo "installed, not launched: $(iphone_reason "$out")"
   else
     echo "installed and launched"
   fi
 }
 if [[ -n $udid ]]; then
-  (set +e; install_iphone) >"$logs/iphone.log" 2>&1 &
+  install_iphone >"$logs/iphone.log" 2>&1 &
   iphone_pid=$!
 else
   echo "skipped: no iPhone connected or reachable" >"$logs/iphone.log"

@@ -19,6 +19,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Android 12 以下打開 artifact 不再閃退。
 - Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
+- 移除的連接器或技能不再顯示已加入。
 ### en-US
 - Group by status replaces Sort by status.
 - Chats link project agent settings (.mcp.json, CLAUDE.md…) live again.
@@ -29,6 +30,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Effort slider: visible track, haptic ticks.
 - Android ≤12 artifact fix; Mac/Linux updates keep bots running.
 - Smaller tab dots, dot orb loader, cross-computer bot drag.
+- Removed connectors and skills lose Added.
 
 ## 2.56.0
 ### zh-Hant

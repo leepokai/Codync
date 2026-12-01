@@ -26,7 +26,8 @@ returns a path) or `codync-host export <file>` call `exportBots {path}` (loopbac
 have it say `hello.botExport`). It writes every bot and group chat (not thread or plain bots) in Codync's own
 `codync-import.json` format, so the import below reads it back: name, description, `provider` (the agent),
 `avatarColor` / `avatarShape`, the custom icon as `avatar.png`, the section (as `settings.sidebarSections`), each skill
-the bot has on or wrote (whole folder, links left out), routines (one per trigger: cron as `custom`, intervals in whole
+the bot has on or wrote (whole folder, without links or what the import leaves out; one that would take the file past
+the import's 5000 files or 500 MB is left out with a warning), routines (one per trigger: cron as `custom`, intervals in whole
 minutes, hours or days, future one-time runs; webhook and event triggers are left out with a warning) and the facts of
 its `MEMORY.md`. Groups become `channels` with their first member as lead. Keys come from the name (`bot`, `bot-2` for
 names without ASCII letters). The zip is written to `<file>.part` and renamed when complete. Chats, connectors, keys,

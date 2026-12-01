@@ -4,7 +4,6 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
-import { exportBots, type ExportResult } from '../../store/bot-import'
 import { useApp } from '../../store/context'
 import { ImportBotsSheet } from '../bots/ImportBotsView'
 import { errorText } from './parts'
@@ -15,17 +14,10 @@ export function BotTransferSection() {
   const tr = useTr()
   const app = useApp()
   const local = useModel(app.local)
+  const { busy, done } = useModel(local?.botExport) ?? {}
   const [importing, setImporting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<ExportResult | null>(null)
   if (!local || local.connection.kind !== 'online') return null
-  const runExport = () => {
-    setBusy(true)
-    setDone(null)
-    exportBots(local)
-      .then(setDone, (e: unknown) => app.setError(errorText(e)))
-      .finally(() => setBusy(false))
-  }
+  const runExport = () => void local.botExport.run().catch((e: unknown) => app.setError(errorText(e)))
   const footer = done
     ? [tr('Exported {bots} bots and {groups} group chats to {path}').replace('{bots}', String(done.bots)).replace('{groups}', String(done.groups)).replace('{path}', () => done.path), ...done.warnings].join('\n')
     : 'Chats, connectors, keys and workspace files stay on this computer.'

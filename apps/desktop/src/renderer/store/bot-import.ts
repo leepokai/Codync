@@ -22,11 +22,35 @@ export interface ExportResult {
   warnings: string[]
 }
 
-/** This computer's bots and group chats to a file picked in the save dialog (the host's `exportBots`); null when cancelled. */
-export async function exportBots(store: BotStore): Promise<ExportResult | null> {
-  const path = await window.codync.app.saveExport()
-  if (!path) return null
-  return (await store.ready()).call<ExportResult>('exportBots', { path }, 600_000)
+/** This computer's bots and group chats to a file picked in the save dialog (the host's `exportBots`). Kept on the
+ * computer's store, so an export still running when Settings closes can't be started twice. */
+export class BotExport extends Observable {
+  busy = false
+  /** The last export that finished. */
+  done: ExportResult | null = null
+
+  private store: BotStore
+
+  constructor(store: BotStore) {
+    super()
+    this.store = store
+  }
+
+  /** Rejects with the host's error; does nothing when the dialog is cancelled. */
+  async run() {
+    if (this.busy) return
+    const path = await window.codync.app.saveExport()
+    if (!path) return
+    this.busy = true
+    this.done = null
+    this.changed()
+    try {
+      this.done = await (await this.store.ready()).call<ExportResult>('exportBots', { path }, 600_000)
+    } finally {
+      this.busy = false
+      this.changed()
+    }
+  }
 }
 
 export type ImportStep =

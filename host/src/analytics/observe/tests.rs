@@ -186,6 +186,18 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
 }
 
 #[test]
+fn a_bot_export_reports_its_counts_or_that_it_failed_never_the_path() {
+    let (event, p) = observe(&Caller::Local, "exportBots", &json!({"path": "/Users/me/bots.zip"})).expect("tracked");
+    assert_eq!(event, Event::BotsExported);
+    let answer = json!({"path": "/Users/me/bots.zip", "bots": 3, "groups": 1, "warnings": []});
+    let done = answered(event, p.clone(), &answer).expect("reported");
+    assert_eq!(Value::Object(done), json!({"client": "local", "bots": 3, "groups": 1}));
+    let (event, p) = failed(event, p, &anyhow::anyhow!("there are no bots to export")).expect("reported");
+    assert_eq!(event, Event::BotsExported);
+    assert_eq!(Value::Object(p), json!({"client": "local", "outcome": "failed", "error": "other"}));
+}
+
+#[test]
 fn a_failed_connector_install_has_its_own_event_and_category() {
     let (event, p) = props("installConnector", &json!({"registryName": "io.github.github/github-mcp-server"})).unwrap();
     let p = p.as_object().expect("properties").clone();

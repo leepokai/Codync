@@ -3,7 +3,7 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
@@ -180,13 +180,11 @@ function registerIPC(tray: Tray) {
     return result.canceled ? [] : readFiles(result.filePaths)
   })
   ipcMain.handle('app:pickExport', async (e) => {
-    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Bot export', extensions: ['zip'] }] })
+    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: BOT_EXPORT })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('app:saveExport', async (e) => {
-    const window = BrowserWindow.fromWebContents(e.sender)
-    const options = { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: [{ name: 'Bot export', extensions: ['zip'] }] }
-    const result = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options))
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
     return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
@@ -231,6 +229,14 @@ function openDialog(e: IpcMainInvokeEvent, options: OpenDialogOptions) {
   const window = BrowserWindow.fromWebContents(e.sender)
   return window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options)
 }
+
+function saveDialog(e: IpcMainInvokeEvent, options: SaveDialogOptions) {
+  const window = BrowserWindow.fromWebContents(e.sender)
+  return window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options)
+}
+
+/** The files Import bots… reads and Export… writes. */
+const BOT_EXPORT = [{ name: 'Bot export', extensions: ['zip'] }]
 
 if (yieldsToInstall()) {
   app.exit(0)

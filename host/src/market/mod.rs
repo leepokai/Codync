@@ -346,7 +346,7 @@ fn ensure_name_available(name: &str, all: &[Connector], except_id: Option<&str>)
     Ok(())
 }
 
-fn unique_id(base: &str, taken: &[String]) -> String {
+pub(crate) fn unique_id(base: &str, taken: &[String]) -> String {
     let base = slug(base);
     let mut id = base.clone();
     let mut n = 2;

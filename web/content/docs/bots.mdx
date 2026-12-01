@@ -224,13 +224,17 @@ On the iPhone details sheet or the desktop details panel, **Create template** sh
 
 Bring your Grok Bot agents over without setting each one up again. Each agent becomes a bot with its instructions, avatar, skills, scheduled tasks (as routines), memories and, if you choose, its workspace files; group chats become groups.
 
-1. In the desktop app, click **+** and choose **Import bots…**, then **Copy export skill**.
+1. In the desktop app, click **+** and choose **Import bots…** (or **Settings → General → Bots → Import…**), then **Copy export skill**.
 2. In Grok Bot, paste it as a skill of one agent (or into its instructions) and send that agent: *Export my agents for Codync*. It asks which agents to include and whether to add workspace files, then saves `codync-export-<date>.zip` to Downloads.
 3. Back in Codync, click **Choose file…**, pick that file, turn off any bot or group chat you don't want, and click **Import**.
 
 Chats aren't copied: the export keeps what matters in them as memories. The file is read on your computer and isn't uploaded. Codync leaves out secrets it finds in the file (`.env` files, private keys) and anything it can't read, and lists what it left out. An avatar picture needs the computer signed in, like any [custom icon](#custom-icons); otherwise the bot keeps a Codync character. A group chat's routines and memories go to its lead bot.
 
 Exports other apps make from Grok Bot, and their own transfer files, import the same way. From a terminal: `codync-host import <file>` (`--dry-run` lists what the file holds, `--skill` prints the export skill).
+
+## Move bots to another computer
+
+In the desktop app, open **Settings → General → Bots** and click **Export…**, then choose where to save the `.zip`. It holds every bot and group chat on this computer with its instructions, agent, look and avatar picture, section, skills, routines and memories. On the other computer, import it with **Import…** in the same place (or **+ → Import bots…**). Chats, connectors, keys, workspace files and memory notes other than the bot's main memory stay behind, and so do webhook and event routines and one-time runs already past. From a terminal: `codync-host export <file>`.
 
 ## Custom icons
 

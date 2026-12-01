@@ -59,9 +59,12 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
-  turn of the agent's own, and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
+  turn of the agent's own, no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
+  folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
-  turn's `session/prompt` id, the `initialize` answer and what the turn has shown so far (tool entries, plan, sent
+  turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
+  `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
+  agent) and what the turn has shown so far (tool entries, plan, sent
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
@@ -89,7 +92,8 @@ working bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
 restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
 through two restarts, a crash that resumes as before, a record for another agent or one that can't be read stopping
-the kept agent before the turn resumes), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
+the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
+switch waiting for the turn to end stopping the agent with the host), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`.
 

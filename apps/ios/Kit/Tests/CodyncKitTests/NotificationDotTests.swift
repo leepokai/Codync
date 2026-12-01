@@ -67,8 +67,8 @@ private func task(_ status: WorkTask.Status, origin: WorkTask.ThreadOrigin? = .u
     let older = try bot(#"{"id":"b","unread":1,"work":[{"id":"t","status":"failed","thread":"thread-1"}]}"#)
     #expect(older.work[0].dot == nil)
     #expect(ThreadSections.dot(in: [older]) { $0 } == nil)
-    // Its row shows the plain mark, as a bot's thread does.
-    #expect(older.work[0].threadMark == .status(.failed))
+    // A host before dots says nothing about who started it: its row shows the plain mark, the switch or not.
+    #expect(older.work[0].threadMark(botStatus: false) == .status(.failed))
 }
 
 @Test func aFoldedGroupShowsTheHighestDotOfItsThreads() throws {
@@ -78,33 +78,55 @@ private func task(_ status: WorkTask.Status, origin: WorkTask.ThreadOrigin? = .u
     #expect(sections.groups.map(\.dot) == [.unread])
 }
 
-@Test func aFoldedHeadingShowsItsDotElseWhatFailedElseWhatWorks() throws {
-    func mark(_ work: [WorkTask]) throws -> ThreadMark? {
-        var b = try bot(#"{"id":"b","name":"Builder"}"#)
-        b.work = work
-        return ThreadSections([b], grouping: .bot, key: \.id, computer: { _ in "Mac" }, bot: { $0 }).groups.first?.foldedMark
-    }
-    #expect(try mark([task(.done, dot: .unread), task(.failed, origin: .bot)]) == .dot(.unread))
-    #expect(try mark([task(.done), task(.failed, origin: .bot), task(.working, origin: .bot)]) == .status(.failed))
-    // A failure already seen stays dimmed on the heading, as on its row.
-    #expect(try mark([task(.failed), task(.working, origin: .bot)]) == .seenFailure(.failed))
-    #expect(try mark([task(.done, origin: .bot), task(.working, origin: .bot)]) == .status(.working))
-    #expect(try mark([task(.done, origin: .bot)]) == nil)
+private func heading(_ work: [WorkTask], botStatus: Bool = false) throws -> ThreadMark? {
+    var b = try bot(#"{"id":"b","name":"Builder"}"#)
+    b.work = work
+    return ThreadSections([b], grouping: .bot, key: \.id, computer: { _ in "Mac" }, bot: { $0 }, botStatus: { _ in botStatus })
+        .groups.first?.folded?.mark
+}
+
+@Test func aFoldedHeadingTakesNothingFromABotsThreadsByDefault() throws {
+    #expect(try heading([task(.done, dot: .unread), task(.failed, origin: .bot)]) == .dot(.unread))
+    // The bug: a group with only a bot's failed run kept a coral dot nobody could clear.
+    #expect(try heading([task(.done), task(.failed, origin: .bot), task(.working, origin: .bot)]) == nil)
+    #expect(try heading([task(.failed), task(.working, origin: .bot)]) == nil, "a failure already seen isn't news")
+    #expect(try heading([task(.needsYou, origin: .bot), task(.working)]) == .status(.working))
+    #expect(try heading([task(.done, origin: .bot)]) == nil)
+}
+
+@Test func withTheSwitchOnAFoldedHeadingTakesTheHighestStatusOfABotsThreads() throws {
+    #expect(try heading([task(.done), task(.working, origin: .bot)], botStatus: true) == .status(.working))
+    #expect(try heading([task(.working, origin: .bot), task(.stopped, origin: .bot)], botStatus: true) == .status(.failed))
+    #expect(try heading([task(.failed, origin: .bot), task(.done, dot: .unread)], botStatus: true) == .dot(.unread))
+}
+
+@Test func aBotStartedThreadWaitingOnTheUserIsUnderNeedsYouOnlyWithTheSwitchOn() throws {
+    var b = try bot(#"{"id":"b","name":"Builder"}"#)
+    b.work = [task(.needsYou, origin: .bot)]
+    let off = ThreadSections([b], grouping: .none, key: \.id, computer: { _ in "Mac" }, bot: { $0 })
+    #expect(off.needsYou.isEmpty && off.recent.map(\.mark) == [nil], "its bot's chat carries its card")
+    let on = ThreadSections([b], grouping: .none, key: \.id, computer: { _ in "Mac" }, bot: { $0 }, botStatus: { _ in true })
+    #expect(on.needsYou.map(\.mark) == [.status(.needsYou)])
 }
 
 @Test func aThreadRowHasOneMarkThatIsItsDotWhileUnseen() {
     // The user's thread: the dot while unseen, the spinner while working, a dimmed coral mark once a failure is seen.
-    #expect(task(.needsYou, dot: .needsYou).threadMark == .dot(.needsYou))
-    #expect(task(.working, dot: .unread).threadMark == .status(.working))
-    #expect(task(.done, dot: .unread).threadMark == .dot(.unread))
-    #expect(task(.done).threadMark == nil)
-    #expect(task(.failed, dot: .failed).threadMark == .dot(.failed))
-    #expect(task(.stopped).threadMark == .seenFailure(.stopped))
-    #expect(task(.waiting).threadMark == .status(.waiting))
-    // A bot's thread: its plain mark, never dimmed, nothing once done.
-    #expect(task(.failed, origin: .bot).threadMark == .status(.failed))
-    #expect(task(.done, origin: .bot).threadMark == nil)
-    #expect(task(.needsYou, origin: .bot).threadMark == .status(.needsYou))
+    #expect(task(.needsYou, dot: .needsYou).threadMark(botStatus: false) == .dot(.needsYou))
+    #expect(task(.working, dot: .unread).threadMark(botStatus: false) == .status(.working))
+    #expect(task(.done, dot: .unread).threadMark(botStatus: false) == .dot(.unread))
+    #expect(task(.done).threadMark(botStatus: false) == nil)
+    #expect(task(.failed, dot: .failed).threadMark(botStatus: false) == .dot(.failed))
+    #expect(task(.stopped).threadMark(botStatus: false) == .seenFailure(.stopped))
+    #expect(task(.waiting).threadMark(botStatus: false) == .status(.waiting))
+    // A bot's thread, by default: no mark at all.
+    for status in [WorkTask.Status.failed, .stopped, .done, .needsYou, .working, .waiting] {
+        #expect(task(status, origin: .bot).threadMark(botStatus: false) == nil)
+    }
+    // With the switch on: its plain mark, never dimmed, nothing once done, and still never a dot.
+    #expect(task(.failed, origin: .bot).threadMark(botStatus: true) == .status(.failed))
+    #expect(task(.done, origin: .bot).threadMark(botStatus: true) == nil)
+    #expect(task(.needsYou, origin: .bot).threadMark(botStatus: true) == .status(.needsYou))
+    #expect(task(.working, origin: .bot).threadMark(botStatus: true) == .status(.working))
     #expect(ThreadMark.seenFailure(.failed).accessibilityID == "mark-failed-seen")
     #expect(ThreadMark.status(.stopped).accessibilityID == "mark-failed")
     #expect(ThreadMark.dot(.unread).accessibilityID == "dot-unread")

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod bot_thread_status;
 mod bots;
 mod dot;
 mod groups;
@@ -29,6 +30,7 @@ pub(crate) mod projects;
 pub use pause::{PROMPT_WRITE_TIMEOUT, Pause};
 mod reactions;
 mod sections;
+mod switch;
 mod sync;
 mod validate;
 pub use dot::Dot;

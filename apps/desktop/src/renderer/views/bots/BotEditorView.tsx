@@ -22,7 +22,6 @@ import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, useP
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
 import { AnchoredPanel, AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
-import { NetworkSwitches } from './NetworkSwitches'
 import { FolderPicker } from './FolderPicker'
 import { GitStateLine } from './GitStateLine'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
@@ -338,7 +337,23 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               onChange={(on) => set('manageTeam', on)}
             />
           ) : null}
-          <NetworkSwitches draft={draft} set={set} />
+          {/* Each only where it applies: the computer is in a network, cloud assistants are on. */}
+          {draft.offeredToNetwork !== undefined && store.network?.joined ? (
+            <SwitchRow
+              title="Offered to the network"
+              detail="Bots on your other computers can see and message this bot."
+              on={draft.offeredToNetwork}
+              onChange={(on) => set('offeredToNetwork', on)}
+            />
+          ) : null}
+          {draft.reachableByAssistants !== undefined && store.network?.assistants ? (
+            <SwitchRow
+              title="Reachable by cloud assistants"
+              detail="ChatGPT or Claude in your Codync account can see and message this bot."
+              on={draft.reachableByAssistants}
+              onChange={(on) => set('reachableByAssistants', on)}
+            />
+          ) : null}
         </CardSection>
 
         <PluginToggles

@@ -27,8 +27,13 @@ pub(crate) struct Kept {
     pub ack: u64,
     /// The turn's `session/prompt`.
     pub prompt: i64,
+    /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
+    pub turn: i64,
     pub session: String,
     pub backend: String,
+    /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
+    #[serde(default)]
+    pub profile: Option<String>,
     pub command: String,
     /// The agent's `initialize` answer.
     pub init: Value,
@@ -193,4 +198,46 @@ fn forget(store: &Store, key: &str) {
 /// Stops the agent `kept` names.
 pub(crate) async fn stop(kept: &Kept) {
     codync_agent::shim::kill(&kept.socket).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn kept(profile: Option<&str>) -> Kept {
+        Kept {
+            socket: PathBuf::from("/tmp/shim.sock"),
+            ack: 3,
+            prompt: 7,
+            turn: 2,
+            session: "s".into(),
+            backend: "claude".into(),
+            profile: profile.map(str::to_owned),
+            command: "claude-agent-acp".into(),
+            init: json!({}),
+            tools: HashMap::new(),
+            plan_entry: None,
+            sent: Vec::new(),
+            last_text: None,
+            seg: None,
+            message: None,
+            renamed: None,
+        }
+    }
+
+    #[test]
+    fn the_login_profile_survives_the_record() {
+        let saved = serde_json::to_string(&kept(Some("work"))).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.profile.as_deref(), Some("work"));
+    }
+
+    #[test]
+    fn a_record_from_before_profiles_reads_as_none() {
+        let mut saved = serde_json::to_value(kept(Some("work"))).unwrap();
+        saved.as_object_mut().unwrap().remove("profile");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!(read.profile, None);
+    }
 }

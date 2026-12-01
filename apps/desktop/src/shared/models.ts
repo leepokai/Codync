@@ -746,6 +746,9 @@ export interface Hello {
   analytics?: boolean
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
+  /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
+   * older hosts, which hide nothing. */
+  botThreadStatus?: boolean
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number

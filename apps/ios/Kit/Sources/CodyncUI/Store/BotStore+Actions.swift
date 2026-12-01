@@ -347,6 +347,16 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
+    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
+    /// default), and always on an older host, which has none and hides nothing.
+    public var showsBotThreadStatus: Bool { hello?.botThreadStatus ?? true }
+
+    /// *Show bot threads' status*, kept by the computer for every device of the account.
+    public func setBotThreadStatus(_ on: Bool) {
+        hello?.botThreadStatus = on
+        Task { await attempt(replay: true, undo: { self.hello?.botThreadStatus = !on }) { try await $0.setBotThreadStatus(on) } }
+    }
+
     /// How many days after a thread last finished this computer deletes it, 0 never; the older threads listed start
     /// over, as the computer deletes the ones past it.
     public func setThreadKeepDays(_ days: Int) {

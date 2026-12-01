@@ -90,6 +90,10 @@ fn settings_routines_screen_and_devices() {
         setting("setAutoOrder", json!({"enabled": true})),
         Some((Event::SettingChanged, json!("auto_order"), json!(true)))
     );
+    assert_eq!(
+        setting("setBotThreadStatus", json!({"enabled": false})),
+        Some((Event::SettingChanged, json!("bot_thread_status"), json!(false)))
+    );
     let keep = props("setThreadKeepDays", &json!({"days": 30}))
         .map(|(_, p)| (p["setting"].clone(), p["on"].clone(), p["days"].clone()));
     assert_eq!(keep, Some((json!("thread_keep_days"), json!(true), json!(30))));

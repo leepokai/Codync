@@ -122,6 +122,15 @@ public enum ListLayout {
         Toggle(L10n.tr(title), isOn: isOn).menuActionDismissBehavior(.disabled)
     }
 
+    /// A choice with a line under its title that says what it does.
+    @MainActor public static func option(_ title: String, detail: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(L10n.tr(title))
+            Text(L10n.tr(detail))
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
+
     /// `value`, reporting a change (`list_layout_changed`) and animating the list to it.
     @MainActor public static func tracked(_ value: Binding<Bool>, _ list: AnalyticsEvent.ListName, _ option: AnalyticsEvent.ListOption,
                                reduceMotion: Bool) -> Binding<Bool> {

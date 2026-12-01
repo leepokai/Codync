@@ -345,6 +345,17 @@ export class BotStore extends BotSync {
     }
   }
 
+  /** Shown at once, put back if the computer refuses. */
+  async setBotThreadStatus(enabled: boolean) {
+    this.showBotThreadStatus(enabled)
+    try {
+      await (await this.ready()).call('setBotThreadStatus', { enabled })
+    } catch (e) {
+      this.showBotThreadStatus(!enabled)
+      throw e
+    }
+  }
+
   /** Days after a thread last ended that this computer deletes it (0: never); undefined before hello or on older hosts. */
   get threadKeepDays() {
     return this.hello?.threadKeepDays

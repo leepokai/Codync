@@ -2612,5 +2612,7 @@
   "Running one thread at a time: near the usage limit": "Un hilo a la vez: cerca del límite de uso",
   "Rename thread": "Renombrar hilo",
   "Thread name": "Nombre del hilo",
-  "R renames": "R cambia el nombre"
+  "R renames": "R cambia el nombre",
+  "Show bot threads' status": "Mostrar el estado de los hilos de bots",
+  "Working, needs-you and failed marks on threads your bots started": "Marcas de en curso, te necesita y fallido en los hilos que iniciaron tus bots"
 }

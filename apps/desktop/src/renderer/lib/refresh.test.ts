@@ -121,6 +121,31 @@ test("another device's auto order switch shows here", async () => {
   store.retire()
 })
 
+test("Show bot threads' status switched on another device shows here; an older host hides nothing", async () => {
+  let send!: (event: object) => void
+  const ready = deferred()
+  const store = sync({
+    call: async () => ({ version: '2.57.0', name: 'Test', backends: [], botThreadStatus: false }),
+    stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
+  })
+  store.start()
+  await ready.promise
+  assert.equal(store.botThreadStatus, false, 'off by default')
+  assert.equal(store.showsBotThreadStatus, false)
+  send({ type: 'botThreadStatus', enabled: true })
+  assert.equal(store.showsBotThreadStatus, true)
+  send({ type: 'botThreadStatus', enabled: false })
+  assert.equal(store.showsBotThreadStatus, false)
+  store.retire()
+  const opened = deferred()
+  const older = sync({ call: async () => ({ version: '2.56.0', name: 'Old', backends: [] }), stream: () => { opened.resolve(); return () => {} } })
+  older.start()
+  await opened.promise
+  assert.equal(older.botThreadStatus, undefined, 'no switch to offer')
+  assert.equal(older.showsBotThreadStatus, true, 'its threads show as before')
+  older.retire()
+})
+
 test("another device's choice of when old threads are deleted shows here", async () => {
   let send!: (event: object) => void
   const ready = deferred()

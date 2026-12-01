@@ -24,6 +24,7 @@ export class FakeHost {
   /** Already chosen, so the demo never asks for consent. */
   private analytics = true
   private threadKeepDays = 0
+  private botThreadStatus = false
 
   constructor(
     readonly version: string,
@@ -205,7 +206,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
@@ -326,6 +327,9 @@ export class FakeHost {
       case 'setThreadKeepDays':
         this.threadKeepDays = typeof b.days === 'number' ? b.days : 0
         return { days: this.threadKeepDays }
+      case 'setBotThreadStatus':
+        this.botThreadStatus = b.enabled === true
+        return { enabled: this.botThreadStatus }
       case 'threadEntries':
         return { entries: this.threadEntries.filter((e) => e.botId === str('threadId')) }
       case 'olderThreads':

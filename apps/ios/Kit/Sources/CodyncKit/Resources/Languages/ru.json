@@ -2612,5 +2612,7 @@
   "Running one thread at a time: near the usage limit": "По одному потоку: лимит использования близко",
   "Rename thread": "Переименовать поток",
   "Thread name": "Название потока",
-  "R renames": "R переименовывает"
+  "R renames": "R переименовывает",
+  "Show bot threads' status": "Показывать статус потоков ботов",
+  "Working, needs-you and failed marks on threads your bots started": "Отметки «в работе», «нужны вы» и «ошибка» у потоков, начатых ботами"
 }

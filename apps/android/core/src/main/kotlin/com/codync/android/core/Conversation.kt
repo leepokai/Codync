@@ -225,6 +225,8 @@ sealed interface MirrorEvent {
     data class Name(val name: String) : MirrorEvent
     /** The computer's automatic bot order was switched (from any device): live only, its `hello` says it from now on. */
     data class AutoOrder(val enabled: Boolean) : MirrorEvent
+    /** *Show bot threads' status* was switched (from any device): live only, its `hello` says it from now on. */
+    data class BotThreadStatus(val enabled: Boolean) : MirrorEvent
     /** How many days after a thread last finished the computer deletes it (0: never) changed (from any device): live only, its `hello` says it from now on. */
     data class ThreadKeepDays(val days: Int) : MirrorEvent
     /** A workflow changed. Live only, no `rev`, so it never moves the sync cursor. */
@@ -262,6 +264,7 @@ sealed interface MirrorEvent {
             "agentSetups" -> AgentSetups(AgentSetup.list(value["setups"]))
             "name" -> value.text("name")?.let(::Name) ?: Ignored
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
+            "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored
             // A workflow event this app cannot read is ignored. It has no rev, so sync does not rewind.
             "workflow" -> runCatching { workflowEvent(value) }.getOrDefault(Ignored)

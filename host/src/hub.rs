@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod bot_thread_status;
 mod bots;
 mod dot;
 mod groups;

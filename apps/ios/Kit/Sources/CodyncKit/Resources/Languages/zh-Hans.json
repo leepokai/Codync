@@ -2612,5 +2612,7 @@
   "Running one thread at a time: near the usage limit": "接近用量上限：一次只运行一个 thread",
   "Rename thread": "重命名 thread",
   "Thread name": "Thread 名称",
-  "R renames": "R 重命名"
+  "R renames": "R 重命名",
+  "Show bot threads' status": "显示 bot 开的 thread 状态",
+  "Working, needs-you and failed marks on threads your bots started": "在 bot 开的 thread 上显示进行中、需要你和失败的标记"
 }

@@ -2612,5 +2612,7 @@
   "Running one thread at a time: near the usage limit": "Un thread alla volta: vicino al limite di utilizzo",
   "Rename thread": "Rinomina thread",
   "Thread name": "Nome del thread",
-  "R renames": "R rinomina"
+  "R renames": "R rinomina",
+  "Show bot threads' status": "Mostra lo stato dei thread dei bot",
+  "Working, needs-you and failed marks on threads your bots started": "Segni di in corso, serve te e non riuscito sui thread avviati dai tuoi bot"
 }

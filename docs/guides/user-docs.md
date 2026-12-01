@@ -54,6 +54,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 | `mcp-access` | Letting coding agents and other apps start threads and run routines over MCP: levels, keys, limits | [MCP access](../features/mcp-access.md), [cloud assistants](../features/cloud-assistants.md), [access rules](../features/codync-network.md#access-rules), [threads talking to each other](../features/work.md#threads-talking-to-each-other) | — |
 | `routines` | Schedules, webhooks, runs | [routines](../features/routines.md) | — |
 | `workflows` | The canvas and step list, building by talking, runs, approvals, webhooks and schedules, versions, pins | [workflows](../features/workflows.md) | [workflows design](../design/workflows.md) |
+| `scoped-agents` | Limiting what a bot's agent may ask of Codync: turning it on, what stays allowed, what is refused, limits | [scoped agent access](../features/scoped-agent-access.md) | `host/src/api/agent_scope.rs` |
 | `dev-servers` | Programs a bot keeps running: starting, ports, stopping | [dev servers](../features/dev-servers.md) | — |
 | `artifacts` | Artifacts, the Library | [artifacts](../features/artifacts.md) | — |
 | `memory` | Layers, dreaming, the agent's own memory | [context and memory](../features/context-and-memory.md) | [bot memory](../design/bot-memory.md) |

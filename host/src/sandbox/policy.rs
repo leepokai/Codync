@@ -437,6 +437,20 @@ mod tests {
     }
 
     #[test]
+    fn a_sandboxed_agent_reads_no_bots_token_file() {
+        let cfg = crate::chat::calls::context::tests::bot("bot-1", "Mika", "/Users/me/project");
+        let tokens = crate::service::data_dir().join(crate::api::agent_scope::TOKEN_FOLDERS);
+        for profile in [Profile::PlanReadOnly, Profile::AppThread, Profile::Bot] {
+            let policy = build(profile, &cfg, &[], None, &[]);
+            assert!(policy.hidden.contains(&crate::service::data_dir()), "{profile:?}: the data folder is hidden");
+            assert!(
+                !policy.readable.iter().any(|r| tokens.join("bot-2/token").starts_with(r)),
+                "{profile:?}: another bot's token file stays unreadable"
+            );
+        }
+    }
+
+    #[test]
     fn a_thread_reads_the_files_sent_to_it_and_no_other_threads() {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.thread_of = Some("bot-1".into());

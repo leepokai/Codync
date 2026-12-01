@@ -51,10 +51,29 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
+        let now = self.scope_when_kept(kept)?;
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
-        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        let mut conn = Conn::new(acp, inbox, kept.init.clone(), &kept.command);
+        conn.scope = now;
+        self.restore_conn(conn, kept);
         self.keep_cards(&kept.cards);
         Ok(())
+    }
+
+    /// The scoped mode as it is now, when the kept agent was started under the same one. Compared before the agent is
+    /// touched: one started under the other mode (the change reached this bot after its host stopped, or the mode can't
+    /// be read) holds servers and tokens that no longer apply.
+    fn scope_when_kept(&self, kept: &Kept) -> Result<Option<String>, Unkept> {
+        let now = crate::api::agent_scope::scope_of(&self.hub.store)
+            .inspect_err(
+                |e| tracing::warn!(bot = %self.cfg.id, error = format!("{e:#}"), "couldn't read the scoped mode"),
+            )
+            .ok();
+        if crate::api::agent_scope::scope_unchanged(kept.scope.as_deref(), now.as_deref()) {
+            Ok(now)
+        } else {
+            Err(Unkept::ScopeChanged)
+        }
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
@@ -94,6 +113,7 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
+        let now = self.scope_when_kept(kept)?;
         let marked = kept
             .side
             .as_ref()
@@ -112,7 +132,10 @@ impl Actor {
             self.active_group = Some(side);
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
-        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        let mut conn = Conn::new(acp, inbox, kept.init.clone(), &kept.command);
+        // Compared equal above, so the mode it has now is the one it vouches for (a record from before the field too).
+        conn.scope = now;
+        self.restore_conn(conn, kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         if self.mode_is_set(None) {
             // Nothing waits, also when the agent left the bot's mode by itself since: that stands until the next session.
@@ -282,8 +305,9 @@ impl Actor {
             Some(Tie::AgentTurn)
         } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
             Some(Tie::Steer)
-        } else if self.restart_after_turn {
-            // A switch waiting for the turn to end leaves this process no longer the bot's.
+        } else if self.restart_after_turn || self.stop_after_turn {
+            // A switch or a stop (scoped mode changed) waiting for the turn to end leaves this process no longer the
+            // bot's: the next host doesn't know it, and the agent would keep the old mode's servers and tokens.
             Some(Tie::Restart)
         } else if self.prompt_id.is_none() || self.turn_session.is_none() {
             // Its prompt hasn't gone out yet.
@@ -312,7 +336,7 @@ impl Actor {
             agent_turn: self.agent_turn.is_some(),
             steer: self.held_done.is_some() || !self.steers_in_flight.is_empty(),
             cancel: self.cancel_deadline.is_some(),
-            restart: self.restart_after_turn || self.restart_before_turn || conn.spent,
+            restart: self.restart_after_turn || self.stop_after_turn || self.restart_before_turn || conn.spent,
             opening: conn.opening,
         })
     }
@@ -408,6 +432,8 @@ impl Actor {
             fast_option: conn.fast_options.get(&session).cloned(),
             model: conn.current_model.get(&session).cloned(),
             cards: self.agents_cards(),
+            // A conn without a record (not started by `ensure_session`) can't vouch for its mode.
+            scope: Some(conn.scope.clone().unwrap_or_else(|| crate::api::agent_scope::UNKNOWN.to_owned())),
             session,
         })
     }
@@ -625,6 +651,7 @@ mod tests {
         ("last_text", Row::Actor("last_text")),
         ("turn_notes", Row::Actor("turn_notes")),
         ("sent", Row::Actor("sent")),
+        ("scope", Row::Actor("scope")),
         ("agent_text", Row::Actor("agent_text")),
         ("pending_limit_notice", Row::Actor("pending_limit_notice")),
         ("last_chunk_unrecognized_limit", Row::Actor("last_chunk_unrecognized_limit")),
@@ -655,7 +682,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v8.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v3.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();

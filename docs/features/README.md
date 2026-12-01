@@ -41,6 +41,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [Codync Cloud](codync-cloud.md): a cloud computer on the user's own provider account, its keys, providers, sleep, updates and secrets
 - [Cloud assistants](cloud-assistants.md): ChatGPT, Claude and others message the bots
 - [MCP access](mcp-access.md): outside apps start and follow threads
+- [Scoped agent access](scoped-agent-access.md): opt-in least privilege for the MCP servers a bot's agent starts
 - [Computer identity and list order](computer-order.md)
 
 ## In the apps

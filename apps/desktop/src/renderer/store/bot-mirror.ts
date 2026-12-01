@@ -198,6 +198,24 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** *Show bot threads' status* as this computer keeps it for the account; undefined before hello or on older hosts. */
+  get botThreadStatus() {
+    return this.hello?.botThreadStatus
+  }
+
+  /** Whether this computer's bot-started threads show their status marks: its switch, always on an older host, which
+   * has none and hides nothing, and hidden until its hello says which (the cache keeps no hello). */
+  get showsBotThreadStatus() {
+    return this.hello ? (this.hello.botThreadStatus ?? true) : false
+  }
+
+  /** *Show bot threads' status* as the computer has it: switched here, or its `botThreadStatus` event (another device). */
+  showBotThreadStatus(on: boolean) {
+    if (!this.hello || this.hello.botThreadStatus === on) return
+    this.hello = { ...this.hello, botThreadStatus: on }
+    this.changed()
+  }
+
   /** When old threads are deleted as the computer has it: chosen here, or its `threadKeepDays` event (another device). */
   showThreadKeepDays(days: number) {
     if (!this.hello || this.hello.threadKeepDays === days) return

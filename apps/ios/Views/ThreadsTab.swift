@@ -26,10 +26,12 @@ struct ThreadsTab: View {
 
     var body: some View {
         let key = { (item: RosterItem) in "\(item.ref.computerId)/\(item.ref.botId)" }
+        let shows = { (item: RosterItem) in accounts.store(for: item.ref.computerId)?.showsBotThreadStatus ?? false }
         let sections = ThreadSections(roster, grouping: ThreadGrouping(rawValue: grouping) ?? .folder, byStatus: byStatus,
-                                      byActivity: byActivity, key: key, computer: { $0.computer.name }, bot: \.bot)
+                                      byActivity: byActivity, key: key, computer: { $0.computer.name }, bot: \.bot,
+                                      botStatus: shows)
         let query = query.trimmingCharacters(in: .whitespaces)
-        let found = query.isEmpty ? nil : ThreadSections.found(roster, matching: query, key: key, bot: \.bot)
+        let found = query.isEmpty ? nil : ThreadSections.found(roster, matching: query, key: key, bot: \.bot, botStatus: shows)
         NavigationStack {
             Group {
                 if found?.isEmpty == true {
@@ -68,6 +70,11 @@ struct ThreadsTab: View {
                         Divider()
                         ListLayout.option("Sort by status", ListLayout.tracked($byStatus, .threads, .status, reduceMotion: reduceMotion))
                         ListLayout.option("Sort by last active", ListLayout.tracked($byActivity, .threads, .activity, reduceMotion: reduceMotion))
+                        if !statusKeepers.isEmpty {
+                            Divider()
+                            ListLayout.option("Show bot threads' status",
+                                              detail: "Working, needs-you and failed marks on threads your bots started", botStatus)
+                        }
                     }
                     Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
                     if !threadBots.isEmpty || plainStore != nil {
@@ -115,6 +122,18 @@ struct ThreadsTab: View {
         ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.lazy
             .compactMap { accounts.store(for: $0) }
             .first { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
+    }
+
+    /// The shown computers that keep *Show bot threads' status* (hosts before it don't): the computer keeps it, so it
+    /// reaches every device of the account.
+    private var statusKeepers: [BotStore] {
+        shownStores.filter { $0.connection == .online && $0.hello?.botThreadStatus != nil }
+    }
+
+    private var botStatus: Binding<Bool> {
+        Binding(get: { statusKeepers.allSatisfy(\.showsBotThreadStatus) }, set: { on in
+            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { for store in statusKeepers { store.setBotThreadStatus(on) } }
+        })
     }
 
     private var shownStores: [BotStore] {

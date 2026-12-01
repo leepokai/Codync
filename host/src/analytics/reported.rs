@@ -211,6 +211,12 @@ pub enum Reported {
         option: ListOption,
         on: bool,
     },
+    /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it (`user` | `bot`)
+    /// and whether *Show bot threads' status* was on. `bot` with it off is the folded-heading bug fixed in 2.56.2 (always 0).
+    ThreadsHeadingMark {
+        source: ThreadSource,
+        bot_status: bool,
+    },
     DesktopNotificationsSet {
         on: bool,
     },
@@ -394,6 +400,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// Who started the thread behind a folded heading's mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadSource {
+    User,
+    Bot,
     #[serde(other)]
     Other,
 }
@@ -780,6 +796,10 @@ mod tests {
             (
                 json!({"event": "list_layout_changed", "app": "desktop", "list": "threads", "option": "computer", "on": true}),
                 Event::ListLayoutChanged,
+            ),
+            (
+                json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
+                Event::ThreadsHeadingMark,
             ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),

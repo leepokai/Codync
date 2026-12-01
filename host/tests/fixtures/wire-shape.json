@@ -273,6 +273,8 @@
     "hello.agentSetups": "array",
     "hello.analytics": "bool",
     "hello.autoOrder": "bool",
+    "hello.botExport": "bool",
+    "hello.botThreadStatus": "bool",
     "hello.boxKey": "string",
     "hello.canJoinAccount": "bool",
     "hello.canUpdate": "bool",

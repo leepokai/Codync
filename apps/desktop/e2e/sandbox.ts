@@ -50,6 +50,12 @@ export function sandbox() {
   return { name, home, port, cdp: port + 10000, headless }
 }
 
+/** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */
+export function d1(sql: string): unknown[] {
+  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local', '--persist-to', join(sandbox().home, 'cloud/wrangler'), '--json', '--command', sql], { cwd: join(root, 'cloud'), encoding: 'utf8' })
+  return (JSON.parse(out.slice(out.indexOf('['))) as { results: unknown[] }[]).flatMap((r) => r.results)
+}
+
 /** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
 export function freezeHost() {
   const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())

@@ -50,7 +50,7 @@ not finish the task.
    before the host was ready. Do not report installation complete before both
    checks pass.
 
-When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build.
+When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build. The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice error 4016) or unreachable is reported as skipped, never retried or waited for, and never fails the run.
 
 For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).
@@ -108,7 +108,7 @@ xcrun devicectl device install app --device <device-id> "build/dd/Build/Products
 xcrun devicectl device process launch --terminate-existing --device <device-id> com.pokai.Codync.ios.dev
 ```
 
-Unlock the phone when required. Build, install, launch, and visual inspection are separate checks; report which actually completed.
+Unlock the phone when required; when it is locked or away, report it and move on rather than retrying or waiting. Build, install, launch, and visual inspection are separate checks; report which actually completed.
 
 ## Component checks
 

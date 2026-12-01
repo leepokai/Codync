@@ -2622,5 +2622,15 @@
   "Running one thread at a time: near the usage limit": "接近用量上限：一次只运行一个 thread",
   "Rename thread": "重命名 thread",
   "Thread name": "Thread 名称",
-  "R renames": "R 重命名"
+  "R renames": "R 重命名",
+  "Show bot threads' status": "显示 bot 开的 thread 状态",
+  "Working, needs-you and failed marks on threads your bots started": "在 bot 开的 thread 上显示进行中、需要你和失败的标记",
+  "Import…": "导入…",
+  "Export bots": "导出 bot",
+  "Export…": "导出…",
+  "Exporting…": "正在导出…",
+  "From a Codync export, or agents exported from Grok Bot.": "来自 Codync 的导出文件，或从 Grok Bot 导出的 agent。",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "所有 bot 和群聊，连同指令、技能、例行任务和记忆，打包成一个 .zip 文件。",
+  "Chats, connectors, keys and workspace files stay on this computer.": "聊天、连接器、密钥和工作区文件都留在这台电脑上。",
+  "Exported {bots} bots and {groups} group chats to {path}": "已将 {bots} 个 bot 和 {groups} 个群聊导出到 {path}"
 }

@@ -1,5 +1,6 @@
 # An ACP agent whose turn waits on the test: it notes each start of its process in agent.pid (in its folder), says
-# "Started." and finishes only once the file `release` appears there; "ask" first asks a permission and waits for it.
+# "Started." and finishes only once the file `release` appears there ("... tool" runs a tool call first); "ask" first
+# asks a permission and waits for it.
 # A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
 import json, os, sys, threading, time
 
@@ -35,6 +36,9 @@ def turn(rid, text):
         say("Started.")
         while not os.path.exists("release"):
             time.sleep(0.05)
+        if text.endswith("tool"):
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Check", "kind": "read", "status": "completed"}}})
         say("Finished.")
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 

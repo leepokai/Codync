@@ -124,7 +124,8 @@ function FreeRow() {
  */
 export function WorkRow({ task, number, line, time, open, always, onHover }: { task: WorkTask; number?: number; line: string; time?: ReactNode; open?: () => void; always?: ReactNode; onHover?: ReactNode }) {
   const store = useStore()
-  const mark = threadMark(task)
+  // The bot's own list of its work: its threads' status always shows here (only the Threads list hides it).
+  const mark = threadMark({ task, shown: true })
   const where = whereLine(task, store.hello?.home ?? '')
   const Open = open ? 'button' : 'div'
   const whole = heldForUsage(task)

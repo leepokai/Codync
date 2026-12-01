@@ -2622,5 +2622,15 @@
   "Running one thread at a time: near the usage limit": "По одному потоку: лимит использования близко",
   "Rename thread": "Переименовать поток",
   "Thread name": "Название потока",
-  "R renames": "R переименовывает"
+  "R renames": "R переименовывает",
+  "Show bot threads' status": "Показывать статус потоков ботов",
+  "Working, needs-you and failed marks on threads your bots started": "Отметки «в работе», «нужны вы» и «ошибка» у потоков, начатых ботами",
+  "Import…": "Импорт…",
+  "Export bots": "Экспорт ботов",
+  "Export…": "Экспорт…",
+  "Exporting…": "Экспорт…",
+  "From a Codync export, or agents exported from Grok Bot.": "Из экспорта Codync или агентов, экспортированных из Grok Bot.",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "Все боты и групповые чаты с инструкциями, навыками, рутинами и памятью в одном файле .zip.",
+  "Chats, connectors, keys and workspace files stay on this computer.": "Чаты, коннекторы, ключи и файлы рабочей папки остаются на этом компьютере.",
+  "Exported {bots} bots and {groups} group chats to {path}": "Экспортировано ботов: {bots}, групповых чатов: {groups} — в {path}"
 }

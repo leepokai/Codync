@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install this checkout's Codync Dev everywhere the user tests it: this Mac, the connected iPhone and the Mac mini.
 # Touches only Codync Dev (com.pokai.Codync.dev, host com.pokai.codync.dev.host, port 19223); data directories stay.
+# The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice 4016) or unreachable is reported
+# as skipped, never retried or waited for, and never makes the run fail. Only this Mac and the Mac mini can fail it.
 # Usage: tools/install-dev.sh   (IPHONE_UDID=<udid> picks the phone when more than one is connected)
 set -euo pipefail
 
@@ -16,29 +18,45 @@ app="$root/apps/desktop/dist/mac-arm64/$APP_NAME.app"
 logs=$(mktemp -d)
 failed=()
 
-# --- iPhone: built in the background while the desktop app builds ---
-udid=${IPHONE_UDID:-$(xcrun devicectl list devices --json-output /dev/stdout 2>/dev/null \
-  | jq -r '[.result.devices[] | select(.hardwareProperties.reality == "physical" and .hardwareProperties.platform == "iOS"
-      and .connectionProperties.tunnelState == "connected")][0].hardwareProperties.udid // empty')}
+# --- iPhone: built in the background while the desktop app builds; best-effort, its log's last line is its report ---
+ios_app="$root/build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
+# The connected phone's UDID, or nothing; a failing lookup only means no phone and must not stop the run.
+connected_iphone() {
+  xcrun devicectl --timeout 20 list devices --json-output /dev/stdout 2>/dev/null \
+    | jq -r '[(.result.devices // [])[] | select(.hardwareProperties.reality == "physical" and .hardwareProperties.platform == "iOS"
+        and .connectionProperties.tunnelState == "connected")][0].hardwareProperties.udid // empty' 2>/dev/null || true
+}
+udid=${IPHONE_UDID:-$(connected_iphone)}
+# Why devicectl refused, from its output (a locked phone answers error 4016); anything else stays in the log.
+iphone_reason() {
+  if grep -qE '(error |Code=)4016([^0-9]|$)' "$1" || grep -qiw locked "$1"; then echo locked
+  elif grep -qiE 'timed out|not connected|disconnected|unreachable|could not connect' "$1"; then echo 'not reachable'
+  else echo 'devicectl failed, see log'
+  fi
+}
 install_iphone() {
   # xcodegen rewrites the project file; put it back when this checkout had it clean, so the tree stays as found.
-  local clean=0 built=0
+  local clean=0 built=0 out="$logs/devicectl.log"
   git diff --quiet -- apps/Codync.xcodeproj && clean=1
-  xcodegen generate --spec apps/project.yml >/dev/null
+  xcodegen generate --spec apps/project.yml >/dev/null || { echo "skipped: xcodegen failed (log above)"; return; }
   tools/xcodebuild.sh build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
     -derivedDataPath build/dd -destination "platform=iOS,id=$udid" -quiet || built=$?
   if ((clean)); then git checkout -- apps/Codync.xcodeproj; fi
-  ((built == 0)) || return "$built"
-  xcrun devicectl device install app --device "$udid" "build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
-  # A locked phone refuses the launch; the new build is installed either way.
-  xcrun devicectl device process launch --terminate-existing --device "$udid" "$IOS_BUNDLE_ID" \
-    || echo "installed; unlock the iPhone and open $APP_NAME"
+  if ((built)); then echo "skipped: build failed (log above)"; return; fi
+  # One try each, with a timeout, so an away or locked phone never holds up the run.
+  if ! xcrun devicectl --timeout 120 device install app --device "$udid" "$ios_app" 2>&1 | tee "$out"; then
+    echo "skipped: $(iphone_reason "$out"); app at $ios_app"
+  elif ! xcrun devicectl --timeout 30 device process launch --terminate-existing --device "$udid" "$IOS_BUNDLE_ID" 2>&1 | tee "$out"; then
+    echo "installed, not launched: $(iphone_reason "$out")"
+  else
+    echo "installed and launched"
+  fi
 }
 if [[ -n $udid ]]; then
   install_iphone >"$logs/iphone.log" 2>&1 &
   iphone_pid=$!
 else
-  failed+=("iPhone: none connected")
+  echo "skipped: no iPhone connected or reachable" >"$logs/iphone.log"
 fi
 
 # --- This Mac: build first, so the old app and host keep running through the build and stay up if it fails ---
@@ -72,13 +90,13 @@ else
 fi
 
 if [[ -n ${iphone_pid:-} ]]; then
-  wait "$iphone_pid" || failed+=("iPhone: see $logs/iphone.log")
+  wait "$iphone_pid" || true
 fi
 
 echo
 echo "this Mac: ${local_health:-failed}"
 echo "Mac mini: $(grep -h '^installed on' "$logs/mini.log" || tail -n 3 "$logs/mini.log")"
-echo "iPhone:   $([[ -n $udid ]] && tail -n 1 "$logs/iphone.log" || echo 'none connected')"
+echo "iPhone:   $(tail -n 1 "$logs/iphone.log") (best-effort, log: $logs/iphone.log)"
 if ((${#failed[@]})); then
   printf 'failed: %s\n' "${failed[@]}" >&2
   exit 1

@@ -2622,5 +2622,15 @@
   "Running one thread at a time: near the usage limit": "使用上限が近いため、スレッドは一度に1つ",
   "Rename thread": "スレッド名を変更",
   "Thread name": "スレッド名",
-  "R renames": "R で名前を変更"
+  "R renames": "R で名前を変更",
+  "Show bot threads' status": "ボットのスレッドの状態を表示",
+  "Working, needs-you and failed marks on threads your bots started": "ボットが始めたスレッドに作業中・要対応・失敗のマークを表示",
+  "Import…": "インポート…",
+  "Export bots": "ボットをエクスポート",
+  "Export…": "エクスポート…",
+  "Exporting…": "エクスポート中…",
+  "From a Codync export, or agents exported from Grok Bot.": "Codync のエクスポート、または Grok Bot からエクスポートしたエージェント。",
+  "Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.": "すべてのボットとグループチャットを、指示・スキル・ルーティン・メモリーとともに 1 つの .zip ファイルにまとめます。",
+  "Chats, connectors, keys and workspace files stay on this computer.": "チャット、コネクター、キー、ワークスペースのファイルはこのコンピューターに残ります。",
+  "Exported {bots} bots and {groups} group chats to {path}": "{bots} 個のボットと {groups} 個のグループチャットを {path} にエクスポートしました"
 }

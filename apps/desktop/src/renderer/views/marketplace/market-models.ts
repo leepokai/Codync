@@ -108,9 +108,15 @@ export interface InstalledSkill {
 export interface MarketSkill {
   /** Folder name in anthropics/skills. */
   source: string
+  /** The id the host installs it under (absent from hosts before 2.56.2). */
+  installedId?: string
   name: string
   description: string
 }
+
+/** The id a catalog skill has once installed: the host's, or its lowercased folder from a host before 2.56.2. */
+export const installedSkillId = (skill: Pick<MarketSkill, 'source' | 'installedId'>) =>
+  skill.installedId ?? skill.source.toLowerCase()
 
 export interface ConnectionRequest {
   toolkit?: string | null

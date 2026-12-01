@@ -163,9 +163,14 @@ public struct InstalledSkill: Codable, Hashable, Sendable, Identifiable {
 public struct MarketSkill: Codable, Hashable, Sendable, Identifiable {
     /// Folder name in anthropics/skills.
     public var source: String
+    /// The id the host installs it under (absent from hosts before 2.56.2).
+    public var installedId: String?
     public var name: String
     public var description: String
     public var id: String { source }
+
+    /// The id it has once installed: the host's, or its lowercased folder from a host before 2.56.2.
+    public var installedSkillId: String { installedId ?? source.lowercased() }
 }
 
 private struct Items<T: Decodable>: Decodable { var items: [T] }

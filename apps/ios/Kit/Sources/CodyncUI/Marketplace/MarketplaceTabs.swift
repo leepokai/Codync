@@ -91,8 +91,7 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(connectors.items.items) { c in
-                    // From what's installed now, not the catalog page loaded earlier: a removal shows at once.
-                    let added = model.installedConnectors.contains { $0.registryName == c.name }
+                    let added = model.hasConnector(registryName: c.name)
                     MarketRow(title: c.title, subtitle: c.description ?? c.name, added: added,
                               open: added ? nil : { viewingConnector = c }) {
                         ServiceLogo(website: c.website, name: c.title, registryName: c.name)
@@ -123,9 +122,9 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(shownSkills) { s in
-                    let added = model.installedSkills.contains { $0.id == s.source.lowercased() }
+                    let added = model.hasSkill(s)
                     MarketRow(title: s.name, subtitle: s.description, added: added, busy: busySkill == s.source,
-                              open: { viewingSkill = SkillRef(s, installed: added) }) {
+                              open: { viewingSkill = SkillRef(s) }) {
                         SkillGlyph()
                     } add: {
                         busySkill = s.source

@@ -52,11 +52,10 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   )
 }
 
-export function ConnectorsPanel({ catalog, query, installedRegistryNames, onAddConnector, onInstall, onView }: {
+export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onInstall, onView }: {
   catalog: ConnectorCatalog<MarketConnector>
   query: string
-  /** The installed connectors' registry names: rows read Added from them, not the catalog page loaded earlier. */
-  installedRegistryNames: string[]
+  isAdded: (connector: MarketConnector) => boolean
   onAddConnector: () => void
   onInstall: (connector: MarketConnector) => void
   onView: (connector: MarketConnector) => void
@@ -82,7 +81,7 @@ export function ConnectorsPanel({ catalog, query, installedRegistryNames, onAddC
           <>
             <ItemGrid>
               {rows.map((c) => {
-                const added = installedRegistryNames.includes(c.name)
+                const added = isAdded(c)
                 return (
                   <MarketRow
                     key={c.name}
@@ -104,11 +103,11 @@ export function ConnectorsPanel({ catalog, query, installedRegistryNames, onAddC
   )
 }
 
-export function SkillsPanel({ skills, loading, query, installedSkillIds, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
+export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
   skills: MarketSkill[]
   loading: boolean
   query: string
-  installedSkillIds: string[]
+  isAdded: (skill: MarketSkill) => boolean
   busySkill: string | null
   onWriteSkill: () => void
   onInstallSkill: (skill: MarketSkill) => void
@@ -137,7 +136,7 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
                 key={s.source}
                 title={s.name}
                 subtitle={s.description}
-                added={installedSkillIds.includes(s.source.toLowerCase())}
+                added={isAdded(s)}
                 busy={busySkill === s.source}
                 icon={<SkillGlyph />}
                 onAdd={() => onInstallSkill(s)}

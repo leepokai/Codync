@@ -185,7 +185,11 @@ impl Store {
             let mut rows = st.query([before])?;
             while let Some(row) = rows.next()? {
                 let rowid: i64 = row.get(0)?;
-                let thread: Option<String> = row.get(1)?;
+                let Ok(thread) = row.get_ref(1)?.as_str_or_null() else {
+                    tracing::warn!(category = "storage", "couldn't read an expired archived task's thread");
+                    continue;
+                };
+                let thread = thread.map(str::to_owned);
                 let task =
                     row.get_ref(2)?.as_str().map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
                 match task {
@@ -205,7 +209,14 @@ impl Store {
                    AND NOT EXISTS (SELECT 1 FROM bots WHERE id = old.thread)
                  ORDER BY old.thread",
             )?;
-            st.query_map([before], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+            let mut rows = st.query([before])?;
+            let mut candidates = Vec::new();
+            while let Some(row) = rows.next()? {
+                if let Ok(id) = row.get_ref(0)?.as_str() {
+                    candidates.push(id.to_owned());
+                }
+            }
+            candidates
         };
         let mut threads = Vec::new();
         for id in candidates {
@@ -349,6 +360,34 @@ mod tests {
         let dropped = s.drop_archived_before(20, |data| serde_json::from_str::<String>(data)).expect("dropped").tasks;
         assert_eq!(dropped, ["t1"]);
         assert_eq!(s.drop_archived_of("b1").expect("all"), ["\"t3\""]);
+    }
+
+    #[test]
+    fn an_unreadable_archived_thread_does_not_block_expiry_of_other_tasks() {
+        let s = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let cfg = thread("thread-expired");
+        s.save_bot(&cfg).expect("saved");
+        s.park_thread(&cfg).expect("parked");
+        s.archive_tasks(
+            "b1",
+            &[
+                ("bad".to_owned(), None, 10, "\"bad\"".to_owned()),
+                ("good".to_owned(), Some(cfg.id.clone()), 10, "\"good\"".to_owned()),
+            ],
+        )
+        .expect("archived");
+        s.db.locked()
+            .execute("UPDATE thread_archive SET thread = x'ff' WHERE bot = 'b1' AND task = 'bad'", [])
+            .expect("unreadable thread ID");
+
+        let expired =
+            s.drop_archived_before(20, |data| serde_json::from_str::<String>(data)).expect("expired valid rows");
+        assert_eq!(expired.tasks, ["good"]);
+        let [(id, result)] = expired.threads.as_slice() else { panic!("expected one expired thread") };
+        assert_eq!(id, &cfg.id);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(s.archived_task("b1", "bad").expect("read").as_deref(), Some("\"bad\""));
+        assert_eq!(s.archived_task("b1", "good").expect("read"), None);
     }
 
     #[test]

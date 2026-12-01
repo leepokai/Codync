@@ -556,11 +556,7 @@ impl Actor {
             self.routine_deadline = None;
             self.routine_timed_out = false;
             self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
-            if !keep {
-                let slot = crate::workflows::session_slot(&step);
-                self.set_session(Some(&slot), None);
-            }
+            self.finish_workflow_step(&step, output.as_deref(), error.as_deref(), stopped_step);
         }
         if routine {
             let (status, detail) = if self.routine_timed_out {

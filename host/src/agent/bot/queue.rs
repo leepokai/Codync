@@ -291,6 +291,13 @@ impl Actor {
         self.forget_session();
     }
 
+    pub(super) fn finish_workflow_step(&mut self, id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        if !self.hub.workflows.finish(&self.hub, id, output, error, stopped) {
+            let slot = crate::workflows::session_slot(id);
+            self.set_session(Some(&slot), None);
+        }
+    }
+
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
@@ -313,7 +320,7 @@ impl Actor {
                             if let Err(error) = result {
                                 self.routine_deadline = None;
                                 self.start_failed(&error);
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                                self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -321,7 +328,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                            self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }

@@ -181,7 +181,7 @@ impl Actor {
         Ok(conn)
     }
 
-    /// Bounds a routine's session setup and retires any agent left with an unfinished opening.
+    /// Bounds a routine's session setup and cleans up an unfinished opening when the agent can stop.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
         let setup = if let Some(deadline) = self.routine_deadline {
             tokio::time::timeout_at(deadline.into(), self.ensure_session(slot))
@@ -193,6 +193,7 @@ impl Actor {
         };
         if setup.is_err() {
             self.drop_unanswered().await;
+            self.retire_unprepared_reopen().await;
         }
         setup
     }
@@ -299,7 +300,8 @@ impl Actor {
             let about_agent = drop_replay(conn);
             match res {
                 Ok(res) => {
-                    conn.opening = true;
+                    conn.loaded.remove(&sid);
+                    conn.unprepared_reopen = Some(Retired::SessionNotClosed);
                     let as_bot = context::as_bot(&self.cfg, &self.task_source);
                     let prepared = async {
                         if !as_bot && let Some(s) = &snapshot {
@@ -326,21 +328,23 @@ impl Actor {
                             match closed {
                                 Ok(true) => {
                                     if let Some(conn) = self.conn.as_mut() {
-                                        conn.opening = false;
+                                        conn.unprepared_reopen = None;
                                     }
                                 }
                                 Ok(false) => {}
                                 Err(elapsed) => {
                                     tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
-                                    self.retire(Retired::SessionCloseTimeout).await;
+                                    if let Some(conn) = self.conn.as_mut() {
+                                        conn.unprepared_reopen = Some(Retired::SessionCloseTimeout);
+                                    }
                                 }
                             }
                             return Err(error);
                         }
                     };
+                    conn.unprepared_reopen = None;
                     conn.loaded.insert(sid.clone(), Instant::now());
                     conn.renamed.insert(sid.clone(), renamed);
-                    conn.opening = false;
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
@@ -436,7 +440,7 @@ impl Actor {
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
-    /// Retires a resumable agent that may hold a session whose opening or preparation didn't finish.
+    /// Retires a resumable agent whose session-opening request was cut short.
     async fn drop_unanswered(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::take(&mut conn.opening) {

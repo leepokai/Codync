@@ -3209,6 +3209,9 @@ async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: Reopen
     .await;
 
     let gate = flag(&host, &bot, &format!("hold-load-{session}"));
+    if close == ReopenClose::Refused {
+        flag(&host, &bot, &format!("fail-close-{session}"));
+    }
     assert_eq!(tell(&host, &bot, &done, "reopen with B").await["reopened"], true);
     let reopens = || -> Vec<Value> {
         sessions().into_iter().filter(|e| e["method"] == method && e["session"] == session).collect()
@@ -3217,9 +3220,7 @@ async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: Reopen
     assert_eq!(accepted["gate"], "initial");
     assert!(accepted["system"].as_str().unwrap().contains("- B: Release steps."));
     let workspace = host.workspace(&bot);
-    let background = if close == ReopenClose::Unsupported {
-        None
-    } else {
+    let background = if close == ReopenClose::Supported {
         Some(
             wait("the detached worker to start under the reopening agent", async || {
                 let parent = format!(" {}", accepted["pid"]);
@@ -3227,6 +3228,8 @@ async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: Reopen
             })
             .await,
         )
+    } else {
+        None
     };
     let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -3242,9 +3245,6 @@ async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: Reopen
          END;",
     )
     .unwrap();
-    if close == ReopenClose::Refused {
-        flag(&host, &bot, &format!("fail-close-{session}"));
-    }
     let retry_gate = flag(&host, &bot, &format!("hold-retry-load-{session}"));
     let retry_text = "retry the same session HOLD:reopen_retry";
     assert_eq!(tell(&host, &bot, &done, retry_text).await["queued"], true);

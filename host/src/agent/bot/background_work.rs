@@ -39,9 +39,9 @@ fn host_program() -> Option<String> {
     std::env::current_exe().ok()?.file_name()?.to_str().map(str::to_owned)
 }
 
-/// Whether stopping an agent that dropped Codync's MCP servers (#508) would end work it runs detached, so it stays.
-/// Windows can't tell: once the servers are gone, the agent's own engine or an MCP server from the user's config looks
-/// like a dev server there ([`runs_something_else`]), so the agent starts again regardless.
+/// Whether detached work holds a restart after the agent loses its servers or fails to reopen a session.
+/// On Windows only reported tasks hold a restart: a process listing groups the agent's engine and its MCP servers
+/// with background work ([`runs_something_else`]).
 #[cfg(unix)]
 pub(super) async fn holds_restart(acp: &Acp) -> bool {
     background_work(acp).await

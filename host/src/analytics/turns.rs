@@ -153,7 +153,7 @@ pub enum Retired {
     Idle,
     /// A routine run ended with no other session open.
     RoutineFinished,
-    /// A routine run ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
+    /// The agent couldn't close a finished routine's session or a failed reopen.
     SessionNotClosed,
     /// The agent did not answer a close request after a failed session reopen.
     SessionCloseTimeout,

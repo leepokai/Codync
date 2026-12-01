@@ -7,7 +7,7 @@
 mod common;
 
 use common::host::Host;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 #[tokio::test]
@@ -143,7 +143,7 @@ async fn stop_reaches_a_retry_after_an_unanswered_close_on_a_failed_resume() {
 
     host.reply(&bot, "after Stop").await;
     let prompts = host.requests(&bot, "session/prompt");
-    let [_, retry, after]: [serde_json::Value; 3] = prompts.try_into().unwrap();
+    let [_, retry, after]: [Value; 3] = prompts.try_into().unwrap();
     for prompt in [&retry, &after] {
         assert_eq!(prompt["params"]["sessionId"], original);
         assert_eq!(prompt["held"], json!([original]));
@@ -154,4 +154,106 @@ async fn stop_reaches_a_retry_after_an_unanswered_close_on_a_failed_resume() {
         "retired PID {} after {close_wait:.2?}, cancellation and the later chat used PID {} holding {original}",
         closing["pid"], cancelled["pid"]
     );
+}
+
+#[tokio::test]
+async fn a_failed_load_with_no_background_work_can_switch_agents() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Loads", "resume_agent.py", "load without-close").await;
+    let fallback = common::fixture_command("mode_agent.py", "");
+    host.call(
+        "updateBot",
+        json!({"id": bot, "model": "fixture", "fallbacks": [{"backend": "codex", "command": fallback}]}),
+    )
+    .await;
+    host.reply(&bot, "before restart").await;
+    std::fs::write(host.workspace(&bot).join("model.refused"), "").unwrap();
+    host.restart(|_| {}).await;
+
+    host.reply(&bot, "after the loaded model is rejected").await;
+    assert_eq!(host.requests(&bot, "session/load").len(), 1);
+    assert_eq!(host.requests(&bot, "session/prompt").len(), 1);
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["method"] == "session/new"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_load_keeps_background_work_when_the_session_cannot_close() {
+    if common::python_missing() {
+        return;
+    }
+    for close in ["unsupported", "refused", "unanswered"] {
+        let mut host = Host::start().await;
+        let args = if close == "unsupported" { "load without-close" } else { "load" };
+        let bot = host.fixture_bot("Loads", "resume_agent.py", args).await;
+        let fallback = common::fixture_command("mode_agent.py", "");
+        host.call(
+            "updateBot",
+            json!({"id": bot, "model": "fixture", "fallbacks": [{"backend": "codex", "command": fallback}]}),
+        )
+        .await;
+        host.reply(&bot, "before restart").await;
+        let original = host.requests(&bot, "session/prompt")[0]["params"]["sessionId"].clone();
+
+        let workspace = host.workspace(&bot);
+        let refused = workspace.join("model.refused");
+        std::fs::write(&refused, "").unwrap();
+        std::fs::write(workspace.join("background.start"), "").unwrap();
+        if close != "unsupported" {
+            std::fs::write(workspace.join(format!("close.{close}")), "").unwrap();
+        }
+        host.restart(|_| {}).await;
+        host.call("send", json!({"botId": bot, "text": "load with a rejected model", "clientNonce": "refuse"})).await;
+        let history_contains = async |text: &str| {
+            let history = host.call("history", json!({"botId": bot})).await;
+            history["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["data"]["text"].as_str().is_some_and(|entry| entry.contains(text)))
+        };
+        let fallback_started = || workspace.join("calls.jsonl").exists();
+        common::eventually("the failed load to settle", Duration::from_secs(15), async || {
+            history_contains("Couldn't select model fixture: unknown model option").await || fallback_started()
+        })
+        .await;
+        assert!(!fallback_started(), "{close}: fallback replaced an agent with background work");
+        let first_load = &host.requests(&bot, "session/load")[0];
+        let first_pid = first_load["pid"].as_u64().unwrap();
+        assert_eq!(first_load["params"]["sessionId"], original);
+        assert_eq!(host.requests(&bot, "session/close").len(), usize::from(close != "unsupported"));
+        let ready = std::fs::read_to_string(workspace.join("background.ready")).unwrap();
+        assert!(ready.ends_with(&format!(" {first_pid}")), "{ready}");
+        assert!(
+            host.requests(&bot, "exit").iter().all(|exit| exit["pid"] != first_pid),
+            "{close}: the failed load retired PID {first_pid} with background worker {ready}"
+        );
+
+        std::fs::remove_file(refused).unwrap();
+        host.call("send", json!({"botId": bot, "text": "retry while busy", "clientNonce": "busy"})).await;
+        common::eventually("the retry to wait for background work", Duration::from_secs(10), async || {
+            history_contains("Try again after its background work finishes").await
+        })
+        .await;
+        assert_eq!(host.requests(&bot, "session/load").len(), 1);
+        assert_eq!(host.requests(&bot, "session/prompt").len(), 1);
+        std::fs::write(workspace.join("background.release"), "").unwrap();
+        common::eventually("the worker to finish with its original agent", Duration::from_secs(5), async || {
+            workspace.join("background.finished").exists()
+        })
+        .await;
+
+        host.reply(&bot, "retry after background completes").await;
+        let loads: [Value; 2] = host.requests(&bot, "session/load").try_into().unwrap();
+        assert_ne!(loads[1]["pid"], first_pid);
+        assert_eq!(loads[1]["params"]["sessionId"], original);
+        let prompts: [Value; 2] = host.requests(&bot, "session/prompt").try_into().unwrap();
+        assert_eq!(prompts[1]["params"]["sessionId"], original);
+        assert_eq!(prompts[1]["pid"], loads[1]["pid"]);
+        assert_eq!(host.requests(&bot, "session/new").len(), 1);
+        eprintln!("{close}: background worker {ready} completed before PID {} reopened {original}", loads[1]["pid"]);
+    }
 }

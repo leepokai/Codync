@@ -411,7 +411,7 @@ impl Actor {
             return false;
         };
         let mut start_error: Option<anyhow::Error> = None;
-        loop {
+        while self.conn.as_ref().is_none_or(|c| c.unprepared_reopen.is_none()) {
             let now = now_ms();
             let (agent, key) = (self.cfg.backend.clone(), fallback::login::of(&self.cfg));
             let login = Login::of(&self.hub.store, &self.cfg);
@@ -436,13 +436,7 @@ impl Actor {
                     let entries = self.turn_entries.clone();
                     self.sign_in_card(&first, &entries);
                 }
-                return match start_error {
-                    Some(e) => {
-                        self.start_failed(&e);
-                        true
-                    }
-                    None => false,
-                };
+                break;
             };
             self.settle_context(false);
             if reason == Reason::SignedOut {
@@ -468,6 +462,12 @@ impl Actor {
                     start_error = Some(e);
                 }
             }
+        }
+        if let Some(error) = start_error {
+            self.start_failed(&error);
+            true
+        } else {
+            false
         }
     }
 
@@ -563,7 +563,7 @@ impl Actor {
     pub(super) async fn switch_back(&mut self) {
         let own = fallback::login(&self.base, 0);
         fallback::end_rest(&self.hub, &own);
-        if self.turn.is_none() && fallback::login::of(&self.cfg) != own {
+        if self.turn.is_none() && fallback::login::of(&self.cfg) != own && self.retire_unprepared_reopen().await {
             let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
@@ -578,6 +578,9 @@ impl Actor {
         // A model or mode the agent lacked may be one the bot no longer asks for.
         self.relay.skipped.clear();
         if self.step().is_none() && self.turn.is_none() {
+            if !self.retire_unprepared_reopen().await {
+                return;
+            }
             let from = self.cfg.clone();
             self.idle_relay();
             let target = self.next_step(now_ms()).unwrap_or(0);

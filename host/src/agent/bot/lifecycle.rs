@@ -7,7 +7,7 @@
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::Actor;
-use super::background_work::background_work;
+use super::background_work::{background_work, holds_restart};
 use crate::analytics::Retired;
 use serde_json::json;
 use std::collections::HashMap;
@@ -83,6 +83,10 @@ impl Actor {
         }
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {
+            return;
+        }
+        if conn.unprepared_reopen.is_some() {
+            self.retire_unprepared_reopen().await;
             return;
         }
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, Instant::now());
@@ -170,6 +174,17 @@ impl Actor {
         if conn.spent && self.turn.is_none() && self.queue.is_empty() && !background_work(&conn.acp).await {
             self.retire(Retired::SessionNotClosed).await;
         }
+    }
+
+    /// Releases an agent holding an unprepared reopen once its other work has finished.
+    pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
+        let Some(conn) = &self.conn else { return true };
+        let Some(reason) = conn.unprepared_reopen else { return true };
+        if self.runs_in_background() || holds_restart(&conn.acp).await {
+            return false;
+        }
+        self.retire(reason).await;
+        true
     }
 
     /// Stops the agent with everything it started, to give that back; the next turn starts it again and reopens its

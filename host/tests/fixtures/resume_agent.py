@@ -4,10 +4,25 @@ it refuses the bot's model. It logs every request to requests.jsonl in its folde
 
 import json
 import os
+import pathlib
+import subprocess
 import sys
+import threading
 import time
 import uuid
 
+if "background-worker" in sys.argv:
+    identity = f"{os.getpid()} {os.getppid()}"
+    pathlib.Path("background.ready").write_text(identity, encoding="utf-8")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if pathlib.Path("background.release").exists():
+            sys.exit(0 if identity == f"{os.getpid()} {os.getppid()}" else 1)
+        time.sleep(0.02)
+    sys.exit(1)
+
+LOAD = "load" in sys.argv
+CAN_CLOSE = "without-close" not in sys.argv
 MODELS = {"configOptions": [{"id": "model", "category": "model", "type": "select", "currentValue": "fixture",
                              "options": [{"value": "fixture", "name": "Fixture"}]}]}
 
@@ -25,6 +40,11 @@ def log_request(method, params):
                               "at": time.monotonic()}) + "\n")
 
 
+def finish_background(child):
+    if child.wait() == 0:
+        pathlib.Path("background.finished").write_text("", encoding="utf-8")
+
+
 for line in sys.stdin:
     message = json.loads(line)
     method, rid = message.get("method"), message.get("id")
@@ -33,24 +53,42 @@ for line in sys.stdin:
     params = message.get("params", {})
     log_request(method, params)
     if method == "initialize":
-        capabilities = {"sessionCapabilities": {"resume": {}, "close": {}}}
+        sessions = {} if LOAD else {"resume": {}}
+        if CAN_CLOSE:
+            sessions["close"] = {}
+        capabilities = {"loadSession": LOAD, "sessionCapabilities": sessions}
         send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
         sid = str(uuid.uuid4())
         holding.add(sid)
         send({"id": rid, "result": {"sessionId": sid, **MODELS}})
-    elif method == "session/resume":
+    elif method == ("session/load" if LOAD else "session/resume"):
         if params["sessionId"] in holding:
             send({"id": rid, "error": {"code": -32602, "message": "session is already active"}})
         else:
             holding.add(params["sessionId"])
+            background = pathlib.Path("background.start")
+            if background.exists():
+                background.unlink()
+                child = subprocess.Popen(
+                    [sys.executable, __file__, "background-worker"], start_new_session=os.name == "posix",
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                threading.Thread(target=finish_background, args=(child,), daemon=True).start()
+                ready = pathlib.Path("background.ready")
+                deadline = time.monotonic() + 3
+                while not ready.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
             send({"id": rid, "result": MODELS})
     elif method == "session/set_config_option" and os.path.exists("model.refused"):
         send({"id": rid, "error": {"code": -32602, "message": "unknown model option"}})
     elif method == "session/set_config_option":
         send({"id": rid, "result": MODELS})
-    elif method == "session/close":
+    elif method == "session/close" and CAN_CLOSE:
         if os.path.exists("close.unanswered"):
+            continue
+        if os.path.exists("close.refused"):
+            send({"id": rid, "error": {"code": -32603, "message": "Fixture rejected the close"}})
             continue
         holding.discard(params["sessionId"])
         send({"id": rid, "result": {}})

@@ -179,6 +179,11 @@ impl Actor {
             crate::chat::team::Turn::Chat(self.reply_hops.unwrap_or(0))
         };
         self.hub.team.start_turn(&self.cfg.id, team_turn);
+        if !self.retire_unprepared_reopen().await {
+            return Err(anyhow!(
+                "The agent couldn't prepare its session. Try again after its background work finishes."
+            ));
+        }
         if hidden {
             self.hidden_turn();
         } else {

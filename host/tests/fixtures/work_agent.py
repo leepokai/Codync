@@ -659,7 +659,7 @@ for line in sys.stdin:
             if held_gate is not None:
                 gate_kind, gate_path = held_gate
                 event["gate"] = gate_kind
-                if gate_kind == "initial" and CAN_CLOSE:
+                if gate_kind == "initial" and CAN_CLOSE and not pathlib.Path(f"fail-close-{session}").exists():
                     child = subprocess.Popen(
                         [sys.executable, __file__, "background-worker"],
                         start_new_session=os.name == "posix",

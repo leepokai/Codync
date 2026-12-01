@@ -216,8 +216,10 @@ pub(crate) struct Conn {
     /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
     started: Instant,
-    /// An opening or preparation is still in progress, or a failed reopen has not been closed.
+    /// A session-opening request is waiting for its reply.
     opening: bool,
+    /// An accepted reopen has not been prepared or closed.
+    unprepared_reopen: Option<crate::analytics::Retired>,
     /// Each live session's Fast mode option, as the agent last listed it.
     fast_options: HashMap<String, Value>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.

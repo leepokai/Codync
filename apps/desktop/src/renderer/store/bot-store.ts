@@ -28,6 +28,7 @@ import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
+import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
@@ -65,6 +66,7 @@ export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }
 
@@ -357,6 +359,18 @@ export class BotStore extends BotSync {
       await (await this.ready()).call('setHopReview', { enabled })
     } catch (e) {
       this.showHopReview(!enabled)
+      throw e
+    }
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setBotThreadStatus(enabled: boolean) {
+    const before = this.botThreadStatus
+    this.showBotThreadStatus(enabled)
+    try {
+      await (await this.ready()).call('setBotThreadStatus', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showBotThreadStatus(before)
       throw e
     }
   }

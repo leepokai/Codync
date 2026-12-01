@@ -90,6 +90,10 @@ fn settings_routines_screen_and_devices() {
         setting("setAutoOrder", json!({"enabled": true})),
         Some((Event::SettingChanged, json!("auto_order"), json!(true)))
     );
+    assert_eq!(
+        setting("setBotThreadStatus", json!({"enabled": false})),
+        Some((Event::SettingChanged, json!("bot_thread_status"), json!(false)))
+    );
     let keep = props("setThreadKeepDays", &json!({"days": 30}))
         .map(|(_, p)| (p["setting"].clone(), p["on"].clone(), p["days"].clone()));
     assert_eq!(keep, Some((json!("thread_keep_days"), json!(true), json!(30))));
@@ -183,6 +187,18 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
     let (event, p) = observe(&Caller::Local, "removeLoginProfile", &json!({"loginProfile": "a1"})).unwrap();
     let (_, other) = failed(event, p, &anyhow::anyhow!("removing /Users/me/slot")).expect("reported");
     assert_eq!(other["error"], "other", "never the error's own words");
+}
+
+#[test]
+fn a_bot_export_reports_its_counts_or_that_it_failed_never_the_path() {
+    let (event, p) = observe(&Caller::Local, "exportBots", &json!({"path": "/Users/me/bots.zip"})).expect("tracked");
+    assert_eq!(event, Event::BotsExported);
+    let answer = json!({"path": "/Users/me/bots.zip", "bots": 3, "groups": 1, "warnings": []});
+    let done = answered(event, p.clone(), &answer).expect("reported");
+    assert_eq!(Value::Object(done), json!({"client": "local", "bots": 3, "groups": 1}));
+    let (event, p) = failed(event, p, &anyhow::anyhow!("there are no bots to export")).expect("reported");
+    assert_eq!(event, Event::BotsExported);
+    assert_eq!(Value::Object(p), json!({"client": "local", "outcome": "failed", "error": "other"}));
 }
 
 #[test]

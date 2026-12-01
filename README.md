@@ -33,7 +33,7 @@ Bring your own agent and subscription — Claude Code, Codex, Gemini CLI, Cursor
 <img src="docs/screenshots/desktop-macos.png" width="760" alt="Codync desktop app on macOS: bots on two computers in the sidebar, one waiting for approval, and a group chat where three bots answer about shipping a change">
 
 <a href="https://apps.apple.com/app/codync/id6760984418"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="40" alt="Download on the App Store"></a>
-<a href="https://play.google.com/store/apps/details?id=com.pokai.Codync.android"><img src="docs/images/google-play-badge.svg" height="40" alt="Get it on Google Play"></a>
+<a href="https://play.google.com/store/apps/details?id=com.pokai.Codync.android"><img src="web/public/google-play-badge.svg" height="40" alt="Get it on Google Play"></a>
 <a href="https://github.com/leepokai/Codync/releases/latest/download/codync-macos.dmg"><img src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&amp;logo=apple&amp;logoColor=white" height="40" alt="Download for macOS"></a>
 <a href="https://github.com/leepokai/Codync/releases/latest/download/codync-windows-x64.exe"><img src="https://img.shields.io/badge/Windows_x64-000000?style=for-the-badge&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTF2MTFIMHptMTMgMGgxMXYxMUgxM3pNMCAxM2gxMXYxMUgwem0xMyAwaDExdjExSDEzeiIvPjwvc3ZnPg==&amp;logoColor=white" height="40" alt="Download for Windows x64"></a>
 <a href="https://github.com/leepokai/Codync/releases/latest/download/codync-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux_x86__64-000000?style=for-the-badge&amp;logo=linux&amp;logoColor=white" height="40" alt="Download for Linux x86_64"></a>
@@ -163,6 +163,7 @@ and computer identity; do not use **Reset all data**, a cleanup utility, or Home
 | `codync-host tui [--url … --token …]` | message your bots from a terminal (this computer by default; SSH-friendly) |
 | `codync-host send --bot <id-or-name> [--wait] [--json] <text>...` | send from a script, optionally waiting for the final reply |
 | `codync-host import <file> [--dry-run] [--only a,b] [--skill]` | import bots from another app's export file; `--skill` prints the skill that writes one |
+| `codync-host export <file>` | write this computer's bots and group chats to a .zip another computer imports |
 | `codync-host pair [--json]` | pairing QR code / link |
 | `codync-host status` | installed? running? |
 | `codync-host serve [--port 19222]` | run in the foreground |

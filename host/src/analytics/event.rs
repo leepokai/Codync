@@ -208,6 +208,7 @@ pub enum Event {
     ConnectorInstallFailed,
     ConnectorsImported,
     BotsImported,
+    BotsExported,
     ConnectorRemoved,
     ConnectorUpdated,
     ConnectorSigninStarted,
@@ -271,6 +272,8 @@ pub enum Event {
     PreviewOpened,
     /// Group by computer or Sort by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
+    /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
+    ThreadsHeadingMark,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -429,6 +432,7 @@ impl Event {
             Self::ConnectorInstallFailed => "connector_install_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
+            Self::BotsExported => "bots_exported",
             Self::ConnectorRemoved => "connector_removed",
             Self::ConnectorUpdated => "connector_updated",
             Self::ConnectorSigninStarted => "connector_signin_started",
@@ -466,6 +470,7 @@ impl Event {
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
+            Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

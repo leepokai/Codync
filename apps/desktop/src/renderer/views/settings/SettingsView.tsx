@@ -26,6 +26,7 @@ import { VoiceChatSettingsView } from './VoiceChatSettingsView'
 import { ComputerAccessView } from '../computer-access/ComputerAccessView'
 import { FormSheet } from '../marketplace/pieces'
 import { AnalyticsSheet } from './AnalyticsSheet'
+import { BotTransferSection } from './BotTransferSection'
 import { HiddenBotsSection } from './HiddenBotsSection'
 
 /** The chat window's settings pages. Computers, Network and Usage are each an entry of the window's rail; the rest
@@ -251,6 +252,7 @@ function GeneralSettings() {
         </Switch>
       </CardSection>
       <PrivacySettings />
+      <BotTransferSection />
       <HiddenBotsSection />
       {/* One row a link, as the card's other rows: the card is their fill, so they need none of their own. */}
       <CardSection title="Support">

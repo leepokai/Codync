@@ -137,6 +137,8 @@ enum Sub {
     Network(network_cli::NetworkArgs),
     /// Import bots from another app's export file (`--skill` prints the skill that writes one in Grok Bot).
     Import(import_cli::ImportArgs),
+    /// Write this computer's bots and group chats to a file another computer's import reads.
+    Export(import_cli::ExportArgs),
     /// Install and start the host as a background service (launchd / systemd --user).
     Install {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -394,6 +396,7 @@ async fn main() -> Result<()> {
         Sub::Info { port, json } => info(port, json).await,
         Sub::Send(args) => send_cli::run(args).await,
         Sub::Import(args) => import_cli::run(args).await,
+        Sub::Export(args) => import_cli::export(args).await,
         Sub::Devices { port, action } => match action.unwrap_or(DevicesAction::List) {
             DevicesAction::List => {
                 let v = local_call(port, "devices", json!({})).await?;

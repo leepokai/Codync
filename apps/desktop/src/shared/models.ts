@@ -748,6 +748,9 @@ export interface Hello {
   autoOrder?: boolean
   /** Another bot may review a chain stopped at the hop limit (`setHopReview`). Absent from older hosts. Off when false. */
   hopReview?: boolean
+  /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
+   * older hosts, which hide nothing. */
+  botThreadStatus?: boolean
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number
@@ -765,6 +768,8 @@ export interface Hello {
   routineFolder?: boolean
   /** `resetCredentials` can be used on this computer (absent from older hosts, false on a Codync Cloud computer). */
   credentialsReset?: boolean
+  /** `exportBots` writes this computer's bots to a file Import bots reads. Absent from older hosts. */
+  botExport?: boolean
   /** The host can store workflows. Missing means it cannot. */
   workflows?: boolean
   /** Bots have `projects` and `worktreeMode`, and `cwd` is always the bot's own folder. */

@@ -31,7 +31,7 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 7] = [
+const SETTINGS: [(&str, &str); 8] = [
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
     ("setHostAutomaticUpdates", "automatic_updates"),
@@ -39,6 +39,7 @@ const SETTINGS: [(&str, &str); 7] = [
     ("setAssistants", "cloud_assistants"),
     ("setAutoOrder", "auto_order"),
     ("setHopReview", "hop_review"),
+    ("setBotThreadStatus", "bot_thread_status"),
 ];
 
 /// `setVoiceServer`'s setting, the one switch whose failure is reported (`failed`).
@@ -206,6 +207,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "importConnectors" => Event::ConnectorsImported,
         "importBots" => Event::BotsImported,
+        "exportBots" => Event::BotsExported,
         "removeConnector" => Event::ConnectorRemoved,
         "updateConnector" => Event::ConnectorUpdated,
         "connectorSignIn" => Event::ConnectorSigninStarted,
@@ -382,6 +384,11 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].as_array().map_or(0, Vec::len).into());
             }
         }
+        Event::BotsExported => {
+            for key in ["bots", "groups"] {
+                p.insert(key.into(), answer[key].as_u64().unwrap_or(0).into());
+            }
+        }
         // A room or a bot request gets no card (`card` says why); a quiet update refreshes the card it has.
         Event::ArtifactPublished => {
             let quiet = answer["quiet"] == true;
@@ -444,7 +451,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("stage".into(), "action".into());
             Some((Event::NetworkFailed, p))
         }
-        Event::CredentialsReset | Event::ComputerRenamed => {
+        Event::CredentialsReset | Event::ComputerRenamed | Event::BotsExported => {
             p.insert("outcome".into(), "failed".into());
             p.insert("error".into(), "other".into());
             Some((event, p))

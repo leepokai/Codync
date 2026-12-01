@@ -29,6 +29,8 @@ public enum HostEvent: Sendable {
     case autoOrder(Bool)
     /// Hop-limit review was switched (from any device): its `hello` says it from now on.
     case hopReview(Bool)
+    /// *Show bot threads' status* was switched (from any device): its `hello` says it from now on.
+    case botThreadStatus(Bool)
     /// How long the computer keeps ended threads changed (from any device): its `hello` says it from now on.
     case threadKeepDays(Int)
     case resync
@@ -188,6 +190,9 @@ public struct HostClient: Sendable {
         case "hopReview":
             struct HopReviewWrap: Decodable { var enabled: Bool }
             return (try? d.decode(HopReviewWrap.self, from: data)).map { .hopReview($0.enabled) }
+        case "botThreadStatus":
+            struct StatusWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(StatusWrap.self, from: data)).map { .botThreadStatus($0.enabled) }
         case "threadKeepDays":
             struct KeepWrap: Decodable { var days: Int }
             return (try? d.decode(KeepWrap.self, from: data)).map { .threadKeepDays($0.days) }
@@ -462,6 +467,11 @@ public extension HostClient {
     /// Whether another bot may review a chain stopped at the hop limit.
     func setHopReview(_ enabled: Bool) async throws {
         let _: Empty = try await self.call("setHopReview", ["enabled": enabled])
+    }
+
+    /// Whether the Threads lists show bot-started threads' status marks, for every device of the account.
+    func setBotThreadStatus(_ enabled: Bool) async throws {
+        let _: Empty = try await self.call("setBotThreadStatus", ["enabled": enabled])
     }
 
     /// How many days after a thread last finished the computer deletes it (0 never, else 7 to 3650); answers the

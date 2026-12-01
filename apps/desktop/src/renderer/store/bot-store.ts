@@ -417,19 +417,23 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs. */
-  private answer(entry: Entry, choice: string, op: (c: HostClient) => Promise<unknown>) {
-    if (this.answering.has(entry.id)) return
+  /** A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs. Resolves to whether
+   *  the host took it, for a caller that must wait (the schedule sheet keeps its words until one did). */
+  private answer(entry: Entry, choice: string, op: (c: HostClient) => Promise<unknown>): Promise<boolean> {
+    if (this.answering.has(entry.id)) return Promise.resolve(false)
     this.answering.set(entry.id, choice)
     this.changed()
-    void (async () => {
+    return (async () => {
       try {
         await this.withLink(op, true)
+        return true
       } catch (error) {
         this.lastError = error instanceof Error ? error.message : String(error)
+        return false
+      } finally {
+        this.answering.delete(entry.id)
+        this.changed()
       }
-      this.answering.delete(entry.id)
-      this.changed()
     })()
   }
 
@@ -468,10 +472,11 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }), true, () => show(entry))
   }
 
-  /** Schedules a message for later (`scheduleSend`): the tray shows it until the host's sweep delivers it. */
-  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null }: { nonce?: string; replyTo?: ReplyQuote | null } = {}) {
+  /** Schedules a message for later (`scheduleSend`): the tray shows it until the host's sweep delivers it.
+   *  Resolves to whether the host took it, so the sheet keeps the draft until it did. */
+  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null }: { nonce?: string; replyTo?: ReplyQuote | null } = {}): Promise<boolean> {
     const trimmed = text.trim()
-    if (!trimmed || this.retired) return
+    if (!trimmed || this.retired) return Promise.resolve(false)
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
     if (replyTo) data.replyTo = replyTo
@@ -480,21 +485,24 @@ export class BotStore extends BotSync {
       turn: 0, data, createdAt: Date.now(), updatedAt: 0,
     })
     this.changed()
-    void (async () => {
+    return (async () => {
       try {
         const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo), true)
         this.upsert(e)
         this.changed()
         noteActiveDay()
+        return true
       } catch (error) {
         this.markLocal(nonce, botId, 'failed')
+        this.lastError = error instanceof Error ? error.message : String(error)
+        return false
       }
     })()
   }
 
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in
-   * the live queue can be edited too, and a time holds it for then. */
-  updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number }) {
+   * the live queue can be edited too, and a time holds it for then. Resolves to whether the host took it. */
+  updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number }): Promise<boolean> {
     // A schedule sitting below the loaded history is only in `hello.held` (`trackHeld`): putting it into the
     // transcript would leave `loadOlder` asking for rows before its seq and skipping every message between it
     // and the window. Both the copy shown now and the computer's own answer go to the held copy the tray shows.
@@ -507,7 +515,7 @@ export class BotStore extends BotSync {
     // A waiting message given a time leaves the live queue: it shows as held right away.
     const held = patch.notBefore !== undefined && entry.data.status === 'queued'
     show({ ...entry, data: { ...entry.data, ...patch, ...(held ? { status: 'scheduled' } : {}) } })
-    this.perform(
+    return this.perform(
       async (c) => {
         const e = await c.updateScheduled(entry.botId, entry.id, { ...patch, expectedRev: entry.rev })
         if (e) show(e)
@@ -545,9 +553,10 @@ export class BotStore extends BotSync {
 
   /** Delivers a scheduled message right now: it enters the ordinary queue as the sweep would, with the text
    * the user has just edited when that differs from the saved draft. Its revision goes with it, so a newer
-   * save from another window is not overwritten by this sheet's older words. */
-  sendScheduledNow(entry: Entry, text?: string) {
-    this.answer(entry, 'sendScheduledNow', async (c) => {
+   * save from another window is not overwritten by this sheet's older words. Resolves to whether the host
+   * took it. */
+  sendScheduledNow(entry: Entry, text?: string): Promise<boolean> {
+    return this.answer(entry, 'sendScheduledNow', async (c) => {
       const e = await c.sendScheduledNow(entry.botId, entry.id, entry.rev, text?.trim())
       this.upsert(e)
       this.changed()

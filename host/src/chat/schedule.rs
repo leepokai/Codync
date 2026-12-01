@@ -240,6 +240,46 @@ mod tests {
         assert_eq!(hub.store.queued_messages("b").unwrap().len(), 0, "a scheduled message is not queued yet");
     }
 
+    /// Two asks to hold the same words (a doubled press, a retry whose answer was dropped) carry one
+    /// `clientNonce`. The lookup and the save are one transaction, so only one message is saved and the sweep
+    /// can never deliver it twice.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn schedule_sends_racing_on_one_nonce_are_saved_once() {
+        let f = Fixture::new();
+        let nonce = "one-send";
+        let mut racing = Vec::new();
+        for _ in 0..8 {
+            let hub = f.hub.clone();
+            racing.push(tokio::spawn(async move {
+                crate::api::dispatch(
+                    &hub,
+                    &crate::api::devices::Caller::Local,
+                    "scheduleSend",
+                    json!({"botId": "b", "text": "only once", "notBefore": crate::store::now_ms() + 120_000,
+                           "clientNonce": nonce}),
+                )
+                .await
+            }));
+        }
+        let mut ids = Vec::new();
+        for task in racing {
+            ids.push(task.await.unwrap().unwrap()["entry"]["id"].as_str().unwrap().to_owned());
+        }
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 1, "every racer is answered with the one save: {ids:?}");
+        let saved = f.hub.store.scheduled_due("b", crate::store::now_ms() + 1_000_000).unwrap();
+        assert_eq!(
+            saved.len(),
+            1,
+            "one message waits for its time: {:?}",
+            saved.iter().map(|e| &e.id).collect::<Vec<_>>()
+        );
+        assert_eq!(saved[0].id, ids[0]);
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     #[test]
     fn a_scheduled_message_must_be_in_the_future_and_a_group_cannot_have_one() {
         let hub = crate::chat::calls::context::tests::hub();

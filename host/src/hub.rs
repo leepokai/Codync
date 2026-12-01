@@ -547,6 +547,30 @@ impl Hub {
         Ok((entry, added))
     }
 
+    /// [`Self::add_entry_once`] keyed by the message's `clientNonce` instead of an id: a retry that races the
+    /// first save finds it instead of saving a second copy, and only the copy that was saved is broadcast.
+    pub fn add_entry_once_nonce(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        client_nonce: &str,
+    ) -> Result<(Entry, bool)> {
+        let (entry, added) = {
+            let _guard = self.emit_lock.locked();
+            let (entry, added) = self.store.insert_entry_once_nonce(lane, kind, turn, data, client_nonce)?;
+            if added {
+                let _ = self.events.send(entry_event(&entry));
+            }
+            (entry, added)
+        };
+        if added {
+            self.order_on_message(&entry);
+        }
+        Ok((entry, added))
+    }
+
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)

@@ -4,6 +4,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
+import { sheetAfter, type SheetAnswer } from './schedule-sheet'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -39,6 +40,10 @@ export function ScheduleSheet({
   const [time, setTime] = useState(() => defaultTime(entry?.data.notBefore))
   // A held message's own time is already a pick; a new or waiting one asks for one.
   const [touched, setTouched] = useState(entry?.data.notBefore !== undefined)
+  // The host's answer to the last Save, Clear the time or Schedule send: the sheet waits for it, and a refusal
+  // leaves the sheet and its words where they are instead of closing over them.
+  const [answer, setAnswer] = useState<SheetAnswer>({ pending: false, accepted: null })
+  const busy = sheetAfter(answer) === 'busy'
   const invalid = useMemo(() => {
     const at = parseLocal(time)
     if (at === null) return tr('Pick a time')
@@ -49,6 +54,17 @@ export function ScheduleSheet({
   useEffect(() => {
     ref.current?.focus()
   }, [])
+  /** Hands `action` to the host: the sheet closes only once the host took it, and stays - words intact - when
+   *  it refused (a stale revision, the link down). */
+  const settle = (action: Promise<boolean>) => {
+    setAnswer({ pending: true, accepted: null })
+    void action.then((accepted) => {
+      setAnswer({ pending: false, accepted })
+      if (sheetAfter({ pending: false, accepted }) !== 'close') return
+      onScheduled?.()
+      onClose()
+    })
+  }
   return (
     <Sheet open onClose={onClose}>
       <VStack gap={3} className="schedule-sheet">
@@ -76,31 +92,29 @@ export function ScheduleSheet({
             // Back to an ordinary queued message: it goes out as one typed now would.
             <button
               className="press schedule-cancel"
-              disabled={!text.trim()}
+              disabled={!text.trim() || busy}
               onClick={() => {
                 // Clearing the time is a send now: it carries the edit in the sheet, not the saved draft.
-                store.sendScheduledNow(entry, text.trim())
-                onClose()
+                settle(store.sendScheduledNow(entry, text.trim()))
               }}
             >
               {tr('Clear the time')}
             </button>
           ) : null}
-          <button className="press schedule-cancel" onClick={onClose}>
+          <button className="press schedule-cancel" disabled={busy} onClick={onClose}>
             {tr('Cancel')}
           </button>
           <button
             className="press schedule-confirm"
-            disabled={!ready}
+            disabled={!ready || busy}
             onClick={() => {
               const at = parseLocal(time)
               if (at === null) return
-              if (entry) store.updateScheduled(entry, { text: text.trim(), notBefore: at })
-              else {
-                store.scheduleSend(text, botId, at, { replyTo })
-                onScheduled?.()
-              }
-              onClose()
+              settle(
+                entry
+                  ? store.updateScheduled(entry, { text: text.trim(), notBefore: at })
+                  : store.scheduleSend(text, botId, at, { replyTo }),
+              )
             }}
           >
             {held ? tr('Save') : tr('Schedule send')}

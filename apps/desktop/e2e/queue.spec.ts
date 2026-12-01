@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canSteer } from '../src/renderer/views/chat/queued-messages.ts'
-import { api, attach, echoBot, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, echoBot, heldMessage, steerBot, typeMessage } from './sandbox.ts'
 
 type History = { entries: { id: string; seq: number; createdAt: number; kind: string; data: { text?: string; status?: string; notBefore?: number } }[] }
 
@@ -136,11 +136,7 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     const bot = await echoBot(page, name)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
-    await api(page, 'scheduleSend', {
-      botId, text: 'first\nsecond', notBefore: Date.now() + 120_000, clientNonce: 'schedule-edit-e2e',
-    })
-    const row = page.locator('.queued-row')
-    await expect(row).toHaveCount(1)
+    const { row } = await heldMessage(page, botId, 'first\nsecond')
     await expect(row).toContainText('first')
     await expect(row.locator('.schedule-text, .schedule-time, .queued-edit')).toHaveCount(0)
 
@@ -149,6 +145,7 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     const sheet = page.locator('.schedule-sheet')
     await sheet.locator('.schedule-text').fill('edited\nin the sheet')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(sheet).toBeHidden() // saved: the sheet closes
     await expect.poll(async () => {
       const { entries } = await api<History>(page, 'history', { botId })
       return entries[0]?.data.text
@@ -182,6 +179,26 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     const refusal = page.getByRole('alertdialog')
     await expect(refusal).toContainText('changed underneath you')
     await refusal.getByRole('button', { name: 'OK', exact: true }).click()
+    // The refused clear-time did not close the sheet over the sheet's own words.
+    await expect(sheet).toBeVisible()
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+    // A refused Save keeps the sheet, and the words in it: a stale revision is corrected, not thrown away.
+    await row.getByRole('button', { name: 'Edit schedule' }).click()
+    await sheet.locator('.schedule-text').fill('typed here, then refused')
+    await api(page, 'updateScheduled', { botId, entryId: (await api<History>(page, 'history', { botId })).entries[0]!.id, text: 'newer still, from the other window' })
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(sheet).toBeVisible()
+    await expect(sheet.locator('.schedule-text')).toHaveValue('typed here, then refused')
+    await expect(refusal).toContainText('changed underneath you')
+    await refusal.getByRole('button', { name: 'OK', exact: true }).click()
+    // The newer words are what the message holds; the refused draft is still the user's to correct.
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries[0]?.data.text
+    }).toBe('newer still, from the other window')
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(sheet).toBeHidden()
 
     await row.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(row).toHaveCount(0)
@@ -204,13 +221,9 @@ test('a delivered schedule moves behind the chat written after it was scheduled'
     const bot = await echoBot(page, name)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
-    await api(page, 'scheduleSend', {
-      botId, text: 'scheduled first, delivered last', notBefore: Date.now() + 120_000, clientNonce: 'schedule-order-e2e',
-    })
+    const { row } = await heldMessage(page, botId, 'scheduled first, delivered last')
     await api(page, 'send', { botId, text: 'written second, delivered second' })
     await expect(page.locator('.transcript')).toContainText('written second, delivered second')
-    const row = page.locator('.queued-row')
-    await expect(row).toHaveCount(1)
     await row.getByRole('button', { name: 'Send now', exact: true }).click()
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript .message.user').last()).toContainText('scheduled first, delivered last')

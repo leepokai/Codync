@@ -120,9 +120,16 @@ pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms
         data["side"] = true.into();
     }
     let turn = hub.store.max_turn(&cfg.id) + 1;
-    let e = hub
-        .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
-        .ok_or_else(|| anyhow!("couldn't save the message"))?;
+    // One message per `clientNonce`: the lookup and the save are one transaction, so two calls racing on the
+    // same token (a retry whose answer was lost, a double press) cannot both be saved - and delivered twice.
+    let nonce = data["clientNonce"].as_str().unwrap_or_default().to_owned();
+    let (e, saved) = hub
+        .add_entry_once_nonce(&Lane::main(&cfg.id), EntryKind::User, turn, &data, &nonce)
+        .map_err(|error| anyhow!("couldn't save the message: {error:#}"))?;
+    // A retry finds the message the first call saved: it is not a second one, so nothing is marked read again.
+    if !saved {
+        return Ok(e);
+    }
     if let Err(error) = hub.mark_read(&cfg.id) {
         tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after scheduling a send");
     }

@@ -104,6 +104,24 @@ test('a refused below-window edit puts the held copy back', async () => {
   store.retire()
 })
 
+test('an edit resolves to whether the host took it, so the sheet knows to stay open', async () => {
+  const held = heldEntry()
+  const saved: Entry = { ...held, rev: 2, data: { ...held.data, text: 'saved' } }
+  const transport: HostTransport = {
+    call: (method, body) =>
+      method === 'updateScheduled' && (body as { text?: string }).text === 'saved'
+        ? Promise.resolve({ entry: saved })
+        : Promise.reject(new Error('that message changed underneath you; take another look')),
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [held])
+
+  assert.equal(await store.updateScheduled(held, { text: 'saved' }), true, 'the host took the words')
+  assert.equal(await store.updateScheduled(held, { text: 'refused' }), false, 'a refusal is reported, not closed over')
+  store.retire()
+})
+
 test('cancelling a schedule below the loaded window takes it back without touching the transcript', async () => {
   const held = heldEntry()
   const newer: Entry = { ...held, id: 'newer', seq: 100, rev: 5, data: { text: 'newest in the loaded window', status: 'sent' } }

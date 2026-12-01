@@ -54,31 +54,81 @@ pub struct Expired {
     pub decisions: usize,
 }
 
+/// One entry's row at `rev`, on a connection the caller already holds (and, when it has one, its transaction):
+/// the one place [`Store::insert_entry`] and [`Store::insert_entry_once_nonce`] write it.
+fn insert_row(
+    c: &rusqlite::Connection,
+    rev: i64,
+    lane: &Lane,
+    kind: EntryKind,
+    turn: i64,
+    data: &Value,
+) -> Result<Entry> {
+    let now = now_ms();
+    let id = uuid::Uuid::new_v4().to_string();
+    let added = c.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(Entry {
+        id,
+        seq: c.last_insert_rowid(),
+        bot_id: lane.chat.clone(),
+        rev,
+        kind: kind.as_str().to_owned(),
+        turn,
+        data: data.clone(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+/// The newest of `bot_id`'s messages carrying `nonce` (`clientNonce`), if the chat kept one.
+fn nonce_entry(c: &rusqlite::Connection, bot_id: &str, nonce: &str) -> rusqlite::Result<Option<Entry>> {
+    c.query_row(
+        &format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
+               AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
+        ),
+        params![bot_id, nonce],
+        row_entry,
+    )
+    .optional()
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
         let c = self.db.locked();
         let rev = next_rev(&c)?;
-        let now = now_ms();
-        let id = uuid::Uuid::new_v4().to_string();
-        let added = c.execute(
-            &format!(
-                "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
-            ),
-            params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
-        )?;
-        ensure!(added == 1, "the chat was deleted");
-        Ok(Entry {
-            id,
-            seq: c.last_insert_rowid(),
-            bot_id: lane.chat.clone(),
-            rev,
-            kind: kind.as_str().to_owned(),
-            turn,
-            data: data.clone(),
-            created_at: now,
-            updated_at: now,
-        })
+        insert_row(&c, rev, lane, kind, turn, data)
+    }
+
+    /// [`Self::insert_entry`] unless `lane`'s chat already holds this `client_nonce`: the lookup and the save
+    /// are one transaction, so two retries of a single send racing each other cannot both pass the lookup, be
+    /// saved, and be delivered twice. An empty nonce is never matched - it names no send.
+    pub fn insert_entry_once_nonce(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        client_nonce: &str,
+    ) -> Result<(Entry, bool)> {
+        let mut c = self.db.locked();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !client_nonce.is_empty()
+            && let Some(entry) = nonce_entry(&tx, &lane.chat, client_nonce)?
+        {
+            return Ok((entry, false));
+        }
+        let rev = next_rev(&tx)?;
+        let entry = insert_row(&tx, rev, lane, kind, turn, data)?;
+        tx.commit()?;
+        Ok((entry, true))
     }
 
     /// Deterministic IDs make routine transcript publication retryable after a crash.
@@ -188,15 +238,7 @@ impl Store {
     }
 
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(
-            &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
-            ),
-            params![bot_id, nonce],
-            row_entry,
-        );
-        logged("entry by nonce", row.optional()).flatten()
+        logged("entry by nonce", nonce_entry(&self.db.locked(), bot_id, nonce)).flatten()
     }
 
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.

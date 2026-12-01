@@ -20,9 +20,8 @@ async function call<T>(store: BotStore, method: string, body: object = {}, timeo
 export async function refreshNetwork(store: BotStore) {
   try {
     store.setNetwork(await call<NetworkView>(store, 'networkView'))
-  } catch {
-    // A host without the network screens, or one that went away: the next connection reads it again.
-  }
+  // eslint-disable-next-line no-restricted-syntax -- a host without the network screens, or one that went away: the next connection reads it again
+  } catch {}
 }
 
 async function changing<T>(store: BotStore, work: () => Promise<T>): Promise<T> {

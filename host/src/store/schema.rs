@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 14;
+pub const SCHEMA: i64 = 15;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -25,6 +25,7 @@ pub const SCHEMA: i64 = 14;
 /// 12: a workflow a bot creates records that bot. User-created workflows have no owner.
 /// 13: a saved version records whether it was a graph or a script.
 /// 14: a bot's `threadWorktrees` (a bool) becomes `worktreeMode` (see [`worktree_modes`]).
+/// 15: Slow down near usage limit goes off for every bot (see [`slow_near_limit_off`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -64,6 +65,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 14 {
         worktree_modes(c)?;
+    }
+    if version < 15 {
+        slow_near_limit_off(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -222,6 +226,17 @@ fn worktree_modes(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Slow down near usage limit (`slowNearLimit`) was on by default and is now off. The store wrote the default into every
+/// bot's config, so a stored `true` can't tell the default from a choice: every bot goes off, and from here a stored
+/// `true` is the user's own.
+fn slow_near_limit_off(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "UPDATE bots SET config = json_set(config, '$.slowNearLimit', json('false'))
+           WHERE json_valid(config) AND json_type(config, '$.slowNearLimit') = 'true';",
+    )?;
+    Ok(())
+}
+
 fn migrate_10(c: &Connection) -> Result<()> {
     if table_exists(c, "workflows")? {
         return Ok(());
@@ -348,7 +363,7 @@ mod tests {
         }
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty());
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
@@ -371,7 +386,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
     }
 
     #[test]
@@ -422,7 +437,36 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("14"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
+    }
+
+    #[test]
+    fn slow_near_limit_goes_off_for_bots_that_had_the_old_default() {
+        let db = temp_db();
+        {
+            let c = Connection::open(&db).unwrap();
+            Store::open(&db).unwrap();
+            c.execute_batch(
+                "UPDATE kv SET v = '14' WHERE k = 'schema';
+                 INSERT INTO bots(id, rev, config) VALUES
+                   ('on', 1, '{\"id\":\"on\",\"name\":\"A\",\"backend\":\"claude\",\"slowNearLimit\":true}'),
+                   ('off', 2, '{\"id\":\"off\",\"name\":\"B\",\"backend\":\"claude\",\"slowNearLimit\":false}'),
+                   ('old', 3, '{\"id\":\"old\",\"name\":\"C\",\"backend\":\"claude\"}');",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        for id in ["on", "off", "old"] {
+            assert!(!s.bot(id).unwrap().expect("the bot").config.slow_near_limit, "{id}");
+        }
+        // Turned on after the migration, it stays on when the store opens again.
+        let mut on = s.bot("on").unwrap().expect("the bot").config;
+        on.slow_near_limit = true;
+        s.save_bot(&on).unwrap();
+        drop(s);
+        let s = Store::open(&db).unwrap();
+        assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
+        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
     }
 
     #[test]

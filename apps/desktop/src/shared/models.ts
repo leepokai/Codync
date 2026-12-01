@@ -741,6 +741,8 @@ export interface Hello {
   canUpdate?: boolean
   /** The latest release the computer found; null while unknown (development builds, Homebrew, Windows; absent from older hosts). */
   latestVersion?: string | null
+  /** Bots' agents outlive the host, so an update doesn't interrupt them (absent from older hosts: it does). */
+  keepsWork?: boolean
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean

@@ -42,7 +42,9 @@ function computerName() {
   if (process.platform === 'darwin') {
     try {
       return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8' }).trim()
-    } catch {}
+    } catch (error) {
+      console.error('scutil: could not read the computer name', error)
+    }
   }
   return hostname()
 }
@@ -201,9 +203,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('app:resetAllData', async () => {
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
-    await host.call('unclaim', {}, 30_000).catch(() => {})
+    await host.call('unclaim', {}, 30_000).catch((error: unknown) => console.error('reset: could not unclaim this computer', error))
     const devices = await host.call<{ devices: { key: string }[] }>('devices').catch(() => ({ devices: [] }))
-    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch(() => {})
+    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch((error: unknown) => console.error('reset: could not revoke a device', error))
     await account.signOutAll()
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
     // Codync Screen is a login item of its own, which deleting the data leaves behind.

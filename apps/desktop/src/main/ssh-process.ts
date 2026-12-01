@@ -62,7 +62,8 @@ export async function scanHostKeys(r: Resolved): Promise<string> {
   const file = join(dir, 'known_hosts')
   await run(SSH, presentedKeyArguments(r, file))
   const text = await fs.readFile(file, 'utf8').catch(() => '')
-  await fs.rm(dir, { recursive: true, force: true }).catch(() => { /* A scratch folder left in temp is harmless. */ })
+  // eslint-disable-next-line no-restricted-syntax -- a scratch folder left in temp is harmless
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   return text
 }
 
@@ -106,7 +107,8 @@ export async function sshListens(pid: number, port: number): Promise<boolean> {
       const link = await fs.readlink(`/proc/${pid}/fd/${fd}`).catch(() => '')
       if (inodes.includes(link)) return true
     }
-  } catch { /* A process can exit while its sockets are inspected. */ }
+  // eslint-disable-next-line no-restricted-syntax -- a process can exit while its sockets are inspected
+  } catch {}
   return false
 }
 
@@ -121,7 +123,8 @@ export async function killOrphanTunnels(dir: string) {
   try {
     for (const candidate of JSON.parse(result.stdout) as WindowsProcess[]) {
       if (!ownsWindowsTunnel(candidate, SSH, dir)) continue
-      try { process.kill(candidate.ProcessId) } catch { /* Already exited. */ }
+      // eslint-disable-next-line no-restricted-syntax -- it already exited
+      try { process.kill(candidate.ProcessId) } catch {}
     }
   } catch (error) { console.error('ssh: could not inspect leftover tunnels', error) }
 }

@@ -24,6 +24,7 @@ export function rememberClip(nodes: Node[], edges: Edge[], strokes: Stroke[] = [
   const item = typeof ClipboardItem === 'undefined' ? null : new ClipboardItem({
     [WORKFLOW_CLIPBOARD_MIME]: new Blob([clip.key], { type: WORKFLOW_CLIPBOARD_MIME }),
   })
+  // eslint-disable-next-line no-restricted-syntax -- the in-app copy above still pastes when the system clipboard refuses
   if (item && navigator.clipboard?.write) void navigator.clipboard.write([item]).catch(() => {})
   return clip
 }

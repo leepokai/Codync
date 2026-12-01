@@ -181,6 +181,71 @@ async fn a_failed_load_with_no_background_work_can_switch_agents() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_failed_workflow_start_leaves_the_chat_ready_to_retry() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Loads", "resume_agent.py", "load without-close").await;
+    host.call("updateBot", json!({"id": bot, "model": "fixture"})).await;
+    host.reply(&bot, "before restart").await;
+    let original = host.requests(&bot, "session/prompt")[0]["params"]["sessionId"].clone();
+    let workspace = host.workspace(&bot);
+    let refused = workspace.join("model.refused");
+    std::fs::write(&refused, "").unwrap();
+    std::fs::write(workspace.join("background.start"), "").unwrap();
+    host.restart(|_| {}).await;
+    host.call("send", json!({"botId": bot, "text": "try to load", "clientNonce": "refuse"})).await;
+    common::eventually("the first reopen to fail after selecting a model", Duration::from_secs(15), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"].as_array().unwrap().iter().any(|e| {
+            e["data"]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Couldn't select model fixture: unknown model option"))
+        })
+    })
+    .await;
+    let old_pid = host.requests(&bot, "session/load")[0]["pid"].clone();
+
+    let workflow = host.call("createWorkflow", json!({"title": "Busy agent"})).await;
+    let id = &workflow["workflow"]["id"];
+    let graph = json!({
+        "nodes": [{"id": "agent", "kind": "agent", "at": {"x": 80, "y": 80},
+            "fields": {"botId": bot, "task": "Try a workflow step"}}],
+        "edges": []
+    });
+    let saved = host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    assert_eq!(saved["ok"], true);
+    let started = host.call("runWorkflowStep", json!({"id": id, "nodeId": "agent", "requestId": "while-busy"})).await;
+    let step = &started["step"]["id"];
+    common::eventually(
+        "the workflow to fail while the earlier work remains busy",
+        Duration::from_secs(10),
+        async || {
+            let state = host.call("workflowStep", json!({"stepId": step})).await;
+            state["step"]["status"] == "failed"
+                && state["step"]["error"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Try again after its background work finishes"))
+        },
+    )
+    .await;
+    assert_eq!(host.requests(&bot, "session/prompt").len(), 1);
+
+    std::fs::remove_file(refused).unwrap();
+    std::fs::write(workspace.join("background.release"), "").unwrap();
+    common::eventually("the earlier work to finish", Duration::from_secs(5), async || {
+        workspace.join("background.finished").exists()
+    })
+    .await;
+    host.reply(&bot, "chat after the failed workflow").await;
+    let prompts: [Value; 2] = host.requests(&bot, "session/prompt").try_into().unwrap();
+    assert_eq!(prompts[1]["params"]["sessionId"], original);
+    assert_ne!(prompts[1]["pid"], old_pid);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_failed_load_keeps_background_work_when_the_session_cannot_close() {
     if common::python_missing() {
         return;

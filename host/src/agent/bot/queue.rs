@@ -312,6 +312,7 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
+                                self.start_failed(&error);
                                 self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {

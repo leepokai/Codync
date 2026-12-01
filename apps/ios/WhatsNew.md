@@ -17,6 +17,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 - Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
 - 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧。
+- 關閉「依電腦分組」時，Bots 列表就是一份跨電腦的清單：可以把一台電腦的 bot 拖到另一台電腦的 bot 之間，同名的區段也合成一個。每台電腦自己的 bot 順序照樣同步到你的所有裝置。
 
 ### en-US
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
@@ -28,6 +29,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
 - The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
 - Loading indicators are now Codync's own dot orb instead of a turning arc.
+- With Group by computer off, Bots is one list across your computers: drag a bot in among another computer's bots, and same-named sections become one. Each computer's own bot order still syncs to all your devices.
 
 ## 2.56.0
 ### zh-Hant

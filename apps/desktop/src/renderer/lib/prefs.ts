@@ -94,6 +94,8 @@ export const prefs = {
   panelLayout: pref<PanelLayout>('panelLayout', DEFAULT_PANEL),
   hiddenComputers: pref('hiddenComputers', ''),
   computerOrder: pref<string[]>('computerOrder', []),
+  /** How the computers' bots interleave with Group by computer off (`computer/bot` keys, `mergedRoster`): on this device only. */
+  mergedBotOrder: pref<string[]>('mergedBotOrder', []),
   collapsedComputers: pref<string[]>('collapsedComputerSections', []),
   /** Folded roster sections, by name: on this device only. */
   rosterSectionOrder: pref<Record<string, string[]>>('rosterSectionOrder', {}),

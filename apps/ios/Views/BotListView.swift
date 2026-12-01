@@ -5,8 +5,9 @@ import SwiftUI
 /// The roster: every bot on every computer is a person you can message (Grok Bot sidebar, phone-sized).
 /// A `List` with its styling taken away, for the system's reordering: touch and hold opens a bot's
 /// menu, and dragging it (before or after the menu shows) moves it among its computer's bots with
-/// the same pin state and section. Dragging a computer's heading moves the computer with its bots;
-/// a section's heading folds its bots away and holds its menu.
+/// the same pin state and section; with Group by computer off, among every shown computer's
+/// (`MergedRoster`). Dragging a computer's heading moves the computer with its bots; a section's
+/// heading folds its bots away and holds its menu.
 struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
@@ -35,6 +36,8 @@ struct BotListView: View {
     @AppStorage("collapsedRosterSections") private var collapsedRosterSections = ""
 
     @AppStorage("rosterSectionOrder") private var sectionOrderData = Data()
+    /// How the computers' bots interleave with Group by computer off, on this device only.
+    @AppStorage(MergedRoster.storageKey) private var mergedOrder = ""
     /// The filter menu's layout: a heading per computer, and each computer's bots by status.
     @AppStorage(ListLayout.botsByComputer) private var byComputer = true
     @AppStorage(ListLayout.botsByStatus) private var byStatus = false
@@ -63,22 +66,25 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { foldedSections = names }
     }
 
-    /// Renames or removes (nil) a section on `store`'s computer; a folded one stays folded under its
-    /// new name, on this device, at once. A refusal puts the folds back, unless one was folded or
-    /// unfolded meanwhile.
+    /// Renames or removes (nil) a section on `store`'s computer (merged: on every shown computer that
+    /// has it); a folded one stays folded under its new name, on this device, at once. A refusal puts
+    /// the folds back, unless one was folded or unfolded meanwhile.
     private func renameSection(_ name: String, to newName: String?, on store: BotStore) {
+        let scope = scope(store.computer.id)
+        let stores = merged ? shownStores.filter { $0.supportsSections && $0.sections.contains(name) } : [store]
         Task {
             // Right before the call, which moves the bots before it waits: one update shows both.
             let orderBefore = sectionOrderData
             var renamedOrder = sectionOrder
-            renamedOrder.set(sectionLines(store).compactMap { $0.sectionName(on: store.computer.id) }, on: store.computer.id)
-            renamedOrder.rename(name, to: newName, on: store.computer.id)
+            renamedOrder.set(sectionLines(scope).compactMap { $0.sectionName(on: scope) }, on: scope)
+            // It keeps its place in the merged list's order and in each renamed computer's, whichever shows.
+            for each in [scope, MergedRoster.scope] + stores.map(\.computer.id) { renamedOrder.rename(name, to: newName, on: each) }
             sectionOrder = renamedOrder
             let orderAfter = sectionOrderData
             let before = foldedSections
             let moved = RosterSection.folds(before, renaming: name, to: newName)
             foldedSections = moved
-            if await store.renameSection(from: name, to: newName) { return }
+            if await accounts.renameSection(name, to: newName, on: stores) { return }
             if sectionOrderData == orderAfter { sectionOrderData = orderBefore }
             foldedSections = RosterSection.folds(foldedSections, refused: moved, before: before)
         }
@@ -108,6 +114,38 @@ struct BotListView: View {
 
     private var grouped: Bool { shownStores.count > 1 && byComputer }
 
+    /// Several computers' bots as one list (Group by computer off): pins on top, same-named sections
+    /// together, bots moving across computers, in this device's interleaving.
+    private var merged: Bool { shownStores.count > 1 && !byComputer }
+
+    /// What a computer's sections and drags belong to: the computer, or the merged list.
+    private func scope(_ computer: ComputerID) -> ComputerID { merged ? MergedRoster.scope : computer }
+
+    /// The shown computers' bots as one list (`merged`), in host order within each computer.
+    private var mergedItems: [RosterItem] { accounts.mergedRoster(shownIDs, stored: mergedOrder) }
+
+    /// The bots a drag in `scope` moves among: one computer's, or the merged list's.
+    private func scopeItems(_ scope: ComputerID) -> [RosterItem] {
+        scope == MergedRoster.scope ? mergedItems : accounts.roster.filter { $0.ref.computerId == scope }
+    }
+
+    /// Sends each computer its own bots' order and, merged, saves the interleaving here; `animated` unless the
+    /// system's reordering already moved the row.
+    private func apply(_ items: [RosterItem]?, animated: Bool = true) {
+        guard let items else { return }
+        // The merged-list bug: a move that springs back (stays at 0 since its fix).
+        if merged && !MergedRoster.holds(items) { Analytics.shared.capture(.botDragRefused(grouped: false)) }
+        withAnimation(animated ? Motion.reduced(Motion.layout, reduceMotion) : nil) {
+            accounts.reorder(items)
+            if merged { mergedOrder = MergedRoster.stored(items, over: mergedOrder) }
+        }
+    }
+
+    /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver).
+    private func moveBot(_ item: RosterItem, by offset: Int) {
+        apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId))))
+    }
+
     /// Moves a computer one place up (-1) or down (+1) among the shown ones.
     private func move(_ id: ComputerID, _ offset: Int) {
         let ids = shownStores.map(\.computer.id)
@@ -127,38 +165,53 @@ struct BotListView: View {
     }
 
     /// The roster's rows: each shown computer's heading (with several computers), in the order
-    /// they were dragged into, followed by its bots and sections unless it's folded away.
+    /// they were dragged into, followed by its bots and sections unless it's folded away; or, merged,
+    /// every computer's pinned workflows over the one list.
     private var lines: [RosterLine] {
         let query = query.trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
             // Search: the matching bots of every shown computer, flat, folded ones included.
+            if merged {
+                return RosterSection.onScreen(mergedItems, order: sectionOrder.saved(on: MergedRoster.scope), matching: query) { $0.bot }
+                    .compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.bot(item, $0) } }
+            }
             return shownStores.flatMap { store in
                 accounts.onScreen(store.computer.id, order: sectionOrder, matching: query).map { RosterLine.bot($0, store) }
             }
         }
+        if merged {
+            return shownStores.flatMap(pinLines) + sectionLines(MergedRoster.scope)
+        }
         return shownStores.flatMap { store -> [RosterLine] in
             let id = store.computer.id
-            let rows = grouped && collapsedIDs.contains(id) ? [] : sectionLines(store)
+            let rows = grouped && collapsedIDs.contains(id) ? [] : pinLines(store) + sectionLines(id)
             return grouped ? [.computer(id, store)] + rows : rows
         }
     }
 
-    /// A computer's bots: pinned ones, then each section's heading with its bots (none while
-    /// folded), then the bots in no section (under the "Bots" label when there are sections).
-    private func sectionLines(_ store: BotStore) -> [RosterLine] {
+    /// A computer's pinned workflows.
+    private func pinLines(_ store: BotStore) -> [RosterLine] {
         let id = store.computer.id
         let _ = pinRevision
-        let roster = accounts.roster.filter { $0.ref.computerId == id }
-        let items = byStatus ? RosterSection.byStatus(roster) { $0.bot } : roster
-        let pins = PinnedWorkflows.ids(id).compactMap { workflowId -> RosterLine? in
+        return PinnedWorkflows.ids(id).compactMap { workflowId -> RosterLine? in
             guard store.workflows.contains(where: { $0.id == workflowId }) else { return nil }
             return .workflow(workflowId, id, store)
         }
-        return pins + RosterSection.lines(items, folded: foldedSections, order: sectionOrder.saved(on: id)) { $0.bot }.map { line -> RosterLine in
+    }
+
+    /// A computer's bots, or the merged list's (`MergedRoster.scope`): pinned ones, then each section's heading with
+    /// its bots (none while folded), then the bots in no section (under the "Bots" label when there are
+    /// sections). A merged section's heading speaks for the first computer that has it.
+    private func sectionLines(_ scope: ComputerID) -> [RosterLine] {
+        let roster = scopeItems(scope)
+        let items = byStatus ? RosterSection.byStatus(roster) { $0.bot } : roster
+        return RosterSection.lines(items, folded: foldedSections, order: sectionOrder.saved(on: scope)) { $0.bot }.compactMap { line -> RosterLine? in
             switch line {
-            case let .header(section): .section(section, id, store)
-            case .label: .label(id)
-            case let .bot(item): .bot(item, store)
+            case let .header(section):
+                let first = roster.first { !$0.bot.pinned && $0.bot.section == section.name }
+                return first.flatMap { accounts.store(for: $0.ref.computerId) }.map { RosterLine.section(section, scope, $0) }
+            case .label: return .label(scope)
+            case let .bot(item): return accounts.store(for: item.ref.computerId).map { RosterLine.bot(item, $0) }
             }
         }
     }
@@ -186,8 +239,8 @@ struct BotListView: View {
                 ForEach(lines) { line in
                     switch line {
                     case let .computer(_, store): computerHeading(store, roster: roster, folded: movingComputer)
-                    case let .section(section, _, store):
-                        if movingComputer { Color.clear.frame(height: 0) } else { sectionHeading(section, store: store) }
+                    case let .section(section, scope, store):
+                        if movingComputer { Color.clear.frame(height: 0) } else { sectionHeading(section, scope: scope, store: store) }
                     case .label:
                         if movingComputer { Color.clear.frame(height: 0) } else {
                             RosterBotsLabel().itemProvider { lift(line) }
@@ -200,9 +253,9 @@ struct BotListView: View {
                         // A dragged heading folds every computer's bots into their headings. Each
                         // row stays, empty: taking it out would move the lifted heading's place in
                         // the list, and the system then drops the drag.
-                        if movingComputer || movingSection == item.ref.computerId { Color.clear.frame(height: 0) } else { row(item, store: store) }
+                        if movingComputer || movingSection == scope(item.ref.computerId) { Color.clear.frame(height: 0) } else { row(item, store: store) }
                     case let .workflow(id, computerId, store):
-                        if movingComputer || movingSection == computerId {
+                        if movingComputer || movingSection == scope(computerId) {
                             Color.clear.frame(height: 0)
                         } else {
                             workflowRow(id, store: store).moveDisabled(true)
@@ -333,9 +386,10 @@ struct BotListView: View {
     }
 
     /// A row the system's reordering dropped. A heading moves its computer and its bots (an order
-    /// kept on this device); a bot moves only among its computer's bots with the same pin state and
-    /// section, an order the host syncs to every device: dropped among others (another section,
-    /// another computer), it goes first or last of its own. Section headings and the Bots label move as groups on this device.
+    /// kept on this device); a bot moves only among its computer's bots (merged: every shown
+    /// computer's) with the same pin state and section, an order each host syncs to every device (the
+    /// merged interleaving stays on this one): dropped among others (another section, another
+    /// computer), it goes first or last of its own. Section headings and the Bots label move as groups on this device.
     private func moveLines(from source: IndexSet, to destination: Int) {
         let before = lines
         guard let from = source.first, before.indices.contains(from) else { return }
@@ -346,8 +400,13 @@ struct BotListView: View {
             let old = before.compactMap(\.computerId), new = after.compactMap(\.computerId)
             guard let to = new.firstIndex(of: id), old[to] != id else { return }
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { accounts.move(id, to: old[to]) }
-        case let .bot(item, store):
-            store.drop(item.bot.id, in: after.compactMap { $0.botId(on: item.ref.computerId) })
+        case let .bot(item, _):
+            let dropped = MergedRoster.dropping(item.ref, in: after.compactMap(\.botRef), list: scopeItems(scope(item.ref.computerId)))
+            // The merged-list bug: a drop refused (stays at 0 since its fix). Search shows only some of the bots it moves among.
+            if merged && dropped == nil && query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Analytics.shared.capture(.botDragRefused(grouped: false))
+            }
+            apply(dropped, animated: merged)
         case .workflow:
             break
         case .section, .label:
@@ -393,14 +452,16 @@ struct BotListView: View {
     }
 
     /// A section's heading: tap folds its bots away (on this device); touch and hold to rename or
-    /// remove it, its bots staying without one. An older computer has no section menu.
-    @ViewBuilder private func sectionHeading(_ section: RosterSection, store: BotStore) -> some View {
+    /// remove it, its bots staying without one (merged: on every computer that has it). An older
+    /// computer has no section menu.
+    @ViewBuilder private func sectionHeading(_ section: RosterSection, scope: ComputerID, store: BotStore) -> some View {
+        let line = RosterLine.section(section, scope, store)
         let header = RosterSectionHeader(section: section, hasMenu: store.supportsSections, toggle: { toggleSection(section.name) },
-                                         moving: lines.first { $0.id == lifted }?.sectionComputer == store.computer.id)
-            .itemProvider { lift(.section(section, store.computer.id, store)) }
+                                         moving: lines.first { $0.id == lifted }?.sectionComputer == scope)
+            .itemProvider { lift(line) }
             .accessibilityActions {
-                Button(L10n.tr("Move up")) { moveSection(.section(section, store.computer.id, store), by: -1) }
-                Button(L10n.tr("Move down")) { moveSection(.section(section, store.computer.id, store), by: 1) }
+                Button(L10n.tr("Move up")) { moveSection(line, by: -1) }
+                Button(L10n.tr("Move down")) { moveSection(line, by: 1) }
             }
         if store.supportsSections {
             header.contextActions {
@@ -452,8 +513,8 @@ struct BotListView: View {
         .moveDisabled(byStatus)
         .accessibilityActions {
             if !byStatus {
-                Button(L10n.tr("Move up")) { withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.move(bot.id, by: -1) } }
-                Button(L10n.tr("Move down")) { withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.move(bot.id, by: 1) } }
+                Button(L10n.tr("Move up")) { moveBot(item, by: -1) }
+                Button(L10n.tr("Move down")) { moveBot(item, by: 1) }
             }
         }
         .contextActions {
@@ -485,10 +546,12 @@ struct BotListView: View {
         }
     }
 
-    /// "Move to section ▸": the computer's other sections (by the names the user gave them, never
-    /// translated), a new one, and out of its own.
+    /// "Move to section ▸": the computer's other sections (merged: every shown computer's, as a section
+    /// shows once for all of them; by the names the user gave them, never translated), a new one, and
+    /// out of its own.
     private func sectionMenu(_ bot: Bot, store: BotStore) -> MenuItem {
-        var rows = store.sections.filter { $0 != bot.section }.map { name in
+        let names = merged ? RosterSection.sorted(Set(shownStores.flatMap(\.sections))) : store.sections
+        var rows = names.filter { $0 != bot.section }.map { name in
             MenuItem(name, icon: "tray", verbatim: true) { store.setSection(bot, to: name) }
         }
         rows.append(MenuItem("New section…", icon: "plus", divider: !rows.isEmpty) {

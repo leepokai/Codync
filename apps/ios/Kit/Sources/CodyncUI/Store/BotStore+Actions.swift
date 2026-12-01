@@ -382,28 +382,6 @@ extension BotStore {
         Task { await attempt { self.hello?.name = try await $0.setComputerName(name) } }
     }
 
-    /// One place up (-1) or down (+1) among the bots it moves with (`isRosterPeer`: its band and, below the top, its section; VoiceOver).
-    public func move(_ botId: String, by offset: Int) {
-        guard let bot = bots[botId] else { return }
-        var peers = roster.filter { $0.isRosterPeer(of: bot) }.map(\.id)
-        guard let i = peers.firstIndex(of: botId), peers.indices.contains(i + offset) else { return }
-        peers.swapAt(i, i + offset)
-        drop(botId, in: peers)
-    }
-
-    /// A drop of `botId` where `order` (the rows on screen, top first) puts it among the bots it
-    /// moves with; every other bot keeps its place. Dropped among others (another section, the
-    /// pinned bots), it goes first or last of its own. Nothing moves unless `order` holds all of them.
-    public func drop(_ botId: String, in order: [String]) {
-        guard let bot = bots[botId] else { return }
-        let ids = roster.map(\.id)
-        let isPeer = { (id: String) in self.bots[id]?.isRosterPeer(of: bot) == true }
-        let placed = order.filter(isPeer)
-        guard Set(placed) == Set(ids.filter(isPeer)) else { return }
-        var next = placed.makeIterator()
-        reorder(ids.map { isPeer($0) ? next.next() ?? $0 : $0 })
-    }
-
     // MARK: sections
 
     /// Puts the bot in `section` (nil: out of its own), shown at once and taken back if the

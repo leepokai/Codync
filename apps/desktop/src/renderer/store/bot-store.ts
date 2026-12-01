@@ -622,6 +622,9 @@ export class BotStore extends BotSync {
 
   /** The roster as the user dragged it, top first: shown at once, then saved on the host. */
   reorder(ids: string[]) {
+    // An order the host already has: nothing to tell it.
+    const roster = this.roster
+    if (ids.length === roster.length && ids.every((id, index) => id === roster[index].id)) return
     ids.forEach((id, position) => {
       const bot = this.bots.get(id)
       if (bot) this.bots.set(id, { ...bot, position })

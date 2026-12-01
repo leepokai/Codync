@@ -19,6 +19,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
 - 分頁上的通知點變小了。
 - 載入圖示改用 Codync 自己的點陣圖示。
+- 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 ### en-US
 - Bot threads show no status by default; Show bot threads' status brings it back.
 - Threads: plan usage ring, Try again, … menu with Rename.
@@ -30,6 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Mac/Linux updates say bots keep working.
 - Smaller tab dots.
 - Loading shows Codync's own dot orb.
+- Group by computer off: drag bots across computers.
 
 ## 2.56.0
 ### zh-Hant

@@ -52,9 +52,11 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   )
 }
 
-export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onView }: {
+export function ConnectorsPanel({ catalog, query, installedRegistryNames, onAddConnector, onInstall, onView }: {
   catalog: ConnectorCatalog<MarketConnector>
   query: string
+  /** The installed connectors' registry names: rows read Added from them, not the catalog page loaded earlier. */
+  installedRegistryNames: string[]
   onAddConnector: () => void
   onInstall: (connector: MarketConnector) => void
   onView: (connector: MarketConnector) => void
@@ -79,17 +81,20 @@ export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onV
         ) : (
           <>
             <ItemGrid>
-              {rows.map((c) => (
-                <MarketRow
-                  key={c.name}
-                  title={c.title}
-                  subtitle={c.description ?? c.name}
-                  added={c.installed}
-                  icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
-                  onAdd={() => onInstall(c)}
-                  onOpen={c.installed ? undefined : () => onView(c)}
-                />
-              ))}
+              {rows.map((c) => {
+                const added = installedRegistryNames.includes(c.name)
+                return (
+                  <MarketRow
+                    key={c.name}
+                    title={c.title}
+                    subtitle={c.description ?? c.name}
+                    added={added}
+                    icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
+                    onAdd={() => onInstall(c)}
+                    onOpen={added ? undefined : () => onView(c)}
+                  />
+                )
+              })}
             </ItemGrid>
             {catalog.cursor !== null ? <LoadMoreRow cursor={catalog.cursor} failed={catalog.error !== null} onLoad={() => void catalog.loadMore()} /> : null}
           </>
@@ -132,7 +137,7 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
                 key={s.source}
                 title={s.name}
                 subtitle={s.description}
-                added={s.installed || installedSkillIds.includes(s.source.toLowerCase())}
+                added={installedSkillIds.includes(s.source.toLowerCase())}
                 busy={busySkill === s.source}
                 icon={<SkillGlyph />}
                 onAdd={() => onInstallSkill(s)}

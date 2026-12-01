@@ -197,6 +197,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             <ConnectorsPanel
               catalog={connectors}
               query={query}
+              installedRegistryNames={plugins.installedConnectors.flatMap((c) => c.registryName ?? [])}
               onAddConnector={() => setAddingConnector(true)}
               onInstall={setInstalling}
               onView={setViewingConnector}

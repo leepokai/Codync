@@ -89,7 +89,6 @@ public struct MarketConnector: Codable, Hashable, Sendable, Identifiable {
     public var description: String?
     public var version: String?
     public var website: String?
-    public var installed: Bool
     public var options: [InstallOption]
     public var id: String { name }
 
@@ -166,7 +165,6 @@ public struct MarketSkill: Codable, Hashable, Sendable, Identifiable {
     public var source: String
     public var name: String
     public var description: String
-    public var installed: Bool
     public var id: String { source }
 }
 

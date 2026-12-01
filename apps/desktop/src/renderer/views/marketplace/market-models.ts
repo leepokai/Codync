@@ -94,7 +94,6 @@ export interface MarketConnector {
   description?: string | null
   version?: string | null
   website?: string | null
-  installed: boolean
   options: InstallOption[]
 }
 
@@ -111,7 +110,6 @@ export interface MarketSkill {
   source: string
   name: string
   description: string
-  installed: boolean
 }
 
 export interface ConnectionRequest {

@@ -1,0 +1,38 @@
+//! Windows has no shim (`crate::shim`): the same calls, with agents that end with the app.
+#![allow(clippy::unused_async, clippy::unused_async_trait_impl, reason = "the same signatures as on Unix")]
+
+use super::{Acp, Attached, Incoming};
+use anyhow::Result;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+impl Acp {
+    /// [`spawn`](Self::spawn): no shim on Windows.
+    pub async fn spawn_shimmed(
+        command: &str,
+        cwd: &str,
+        env: &[(String, String)],
+        _shim: &crate::shim::Shim,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
+        Self::spawn(command, cwd, env)
+    }
+
+    pub async fn attach(_socket: &Path, _ack: u64, _adopt: Option<i64>) -> Result<Attached> {
+        anyhow::bail!("agent shims run on macOS and Linux")
+    }
+
+    pub fn socket(&self) -> Option<&Path> {
+        None
+    }
+
+    pub async fn detach(
+        &self,
+        _inbox: &mut mpsc::UnboundedReceiver<Incoming>,
+        _waiting: Option<i64>,
+    ) -> Option<(PathBuf, u64)> {
+        None
+    }
+
+    pub async fn ack(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) {}
+}

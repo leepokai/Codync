@@ -15,7 +15,7 @@ const IDENTITY: [&str; 2] = ["toolName", "parentToolUseId"];
 
 /// What the tool calls of one agent said so far.
 #[derive(Default)]
-pub(super) struct Calls {
+pub(crate) struct Calls {
     known: HashMap<String, Known>,
     order: VecDeque<String>,
 }
@@ -32,7 +32,7 @@ struct Known {
 
 impl Calls {
     /// A `session/update`'s `params`: a tool call's update gets back the identity keys it left out.
-    pub(super) fn update(&mut self, params: &mut Value) {
+    pub(crate) fn update(&mut self, params: &mut Value) {
         let Some(u) = params.get_mut("update").filter(|u| u.is_object()) else { return };
         let started = u["sessionUpdate"] == "tool_call";
         if !started && u["sessionUpdate"] != "tool_call_update" {
@@ -73,7 +73,7 @@ impl Calls {
     }
 
     /// A `session/request_permission`'s `params`: its `toolCall` gets back the kind and the file change it left out.
-    pub(super) fn permission(&self, params: &mut Value) {
+    pub(crate) fn permission(&self, params: &mut Value) {
         let Some(tool) = params.get_mut("toolCall").and_then(Value::as_object_mut) else { return };
         let Some(known) = tool.get("toolCallId").and_then(Value::as_str).and_then(|id| self.known.get(id)) else {
             return;

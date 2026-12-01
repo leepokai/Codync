@@ -158,7 +158,8 @@ cancels its pending work. Missed intervals coalesce rather than replaying a back
 
 Pending runs survive a restart. A run is claimed only when a thread takes it (in the chat: when it reaches the
 front of the bot's queue), using the latest saved instruction. A run in the box that a restart cut off goes on in
-its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
+its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
+([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
 lost the run, it becomes `interrupted` at once. Runs in the chat interrupted during
 execution become `recovering` and load their existing agent session. If the
 provider cannot load it, they become `interrupted` instead of replaying the task

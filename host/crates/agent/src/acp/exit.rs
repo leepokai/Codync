@@ -1,11 +1,22 @@
 //! Why an agent process went away: the stderr it left, read before its exit is reported.
 
 use super::{Failure, FailureKind, Incoming};
+use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// How long an exited agent's last stderr lines get to be read before its exit is reported.
-pub(super) const STDERR_FLUSH: Duration = Duration::from_secs(1);
+pub(crate) const STDERR_FLUSH: Duration = Duration::from_secs(1);
+/// stderr lines kept to explain a crash: enough to reach the error line above a Bun stack trace (oh-my-pi's).
+pub(crate) const STDERR_TAIL_LINES: usize = 24;
+
+/// Keeps `line` in `tail`, the last [`STDERR_TAIL_LINES`] the agent wrote on stderr.
+pub(crate) fn push_tail(tail: &mut VecDeque<String>, line: String) {
+    if tail.len() == STDERR_TAIL_LINES {
+        tail.pop_front();
+    }
+    tail.push_back(line);
+}
 
 /// What an agent that failed with `e` printed to stderr, when `e` is its process going away: the reader reports
 /// the tail right after it fails the waiters. `None` when it's still running or says nothing in time.

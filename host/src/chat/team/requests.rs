@@ -16,9 +16,9 @@ use super::MAX_PENDING_MESSAGES;
 const MAX_REQUEST_HOPS: u8 = 8;
 const _: () = assert!(MAX_REQUEST_HOPS == 8, "limit::NOTICE and its translations say 8");
 // No production caller sets the limit yet. Tests cover the bounds; the running host stays at 8.
-#[cfg_attr(not(test), allow(dead_code, reason = "tests read both bounds"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "tests read both bounds"))]
 const MIN_HOP_LIMIT: u8 = MAX_REQUEST_HOPS;
-#[cfg_attr(not(test), allow(dead_code, reason = "tests read both bounds"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "tests read both bounds"))]
 const MAX_HOP_LIMIT: u8 = 32;
 /// Successful `approve` calls for one actor since that actor's last user message.
 const MAX_RESETS: u8 = 3;
@@ -261,7 +261,7 @@ impl Requests {
     }
     /// `limit` is the handoffs one chain may use, from 8 through 32. Anything else leaves the current limit.
     /// Nothing outside tests calls this yet, so a running host stays at [`MAX_REQUEST_HOPS`].
-    #[cfg_attr(not(test), allow(dead_code, reason = "tests call it, no setting yet"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "tests call it, no setting yet"))]
     pub fn set_hop_limit(&self, limit: u8) -> Result<()> {
         if !(MIN_HOP_LIMIT..=MAX_HOP_LIMIT).contains(&limit) {
             bail!("hop limit must be from {MIN_HOP_LIMIT} through {MAX_HOP_LIMIT}");

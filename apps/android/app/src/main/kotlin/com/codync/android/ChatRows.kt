@@ -1,4 +1,4 @@
-package com.codync.android
+﻿package com.codync.android
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -229,14 +229,14 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val tap = if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = tr("Show the quoted message"), onClick = open)
     Row(modifier.then(tap).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Symbol("text.bubble", size = 14.dp, tint = Palette.secondary)
-        Text("“${messagePreview(text)}”", style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("â€œ${messagePreview(text)}â€", style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable private fun SendStatusLine(status: String?) {
     val text = when (status) {
-        "sending" -> "Sending…"
-        "cancelled" -> "Not sent — stopped"
+        "sending" -> "Sendingâ€¦"
+        "cancelled" -> "Not sent â€” stopped"
         "delivering" -> "Delivered to the computer"
         else -> null
     }
@@ -273,11 +273,11 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     retry: () -> Unit = { store.retry(send) }, discard: () -> Unit = { store.discard(send) }) {
     Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = 56.dp),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
+        for (file in send.files) Text(file.name + " Â· " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
             .background(Palette.surface).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = Palette.text)
         if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp))) { UserText(send.text, send.replyTo) }
         when (send.status) {
-            SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { "Uploading files · $it%" } ?: "Sending…",
+            SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { "Uploading files Â· $it%" } ?: "Sendingâ€¦",
                 style = Type.caption2, color = Palette.tertiary)
             SendStatus.Delivering -> Text("Delivered to the computer", style = Type.caption2, color = Palette.tertiary)
             SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -348,7 +348,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
 
 /**
  * A reply carrying a voice note, as a messaging app shows one with a caption: the player at the top of its bubble,
- * the message under it. The player row is one element — "Voice note, <caption>" — with the card's play and download
+ * the message under it. The player row is one element â€” "Voice note, <caption>" â€” with the card's play and download
  * actions; download has no button here, the bubble's menu and those actions carry it.
  */
 @Composable private fun VoiceNoteMessage(text: String, file: SharedFile, audio: SharedAudio, download: FileDownloadState?,
@@ -438,31 +438,36 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 }
 
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, continueChain: () -> Unit) {
-    val text = tr(entry.text)
+ *  chain stopped at its handoff limit, lets it go on. A notice whose own row was too large to decode keeps its stub's
+ *  sentence as its line and opens the stored message when tapped, like every other stub. */
+@Composable internal fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, continueChain: () -> Unit) {
+    val showStored = LocalShowStoredMessage.current
+    val stub = entry.isStoredStub
+    // A stub's text is the stored id; its sentence is the label, so it is not handed to tr() a second time.
+    val text = if (stub) entry.stubLabel() else tr(entry.text)
+    val openStub = if (stub) Modifier.clickable(role = Role.Button) { showStored?.invoke(entry) } else Modifier
     val length = callLength(entry)
     when {
-        length.isNotEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        length.isNotEmpty() -> Row(Modifier.fillMaxWidth().then(openStub), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Symbol("waveform", size = 15.dp, tint = Palette.secondary)
             Spacer(Modifier.width(6.dp))
             Text(text + length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         entry.data.text("style") == "error" -> Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
-            .background(Palette.danger.copy(alpha = 0.12f)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            .background(Palette.danger.copy(alpha = 0.12f)).then(openStub).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Symbol("exclamationmark.triangle.fill", size = 16.dp, tint = Palette.danger)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
+                SelectionContainer { Text(text, style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
                 if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
             }
         }
-        entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth(),
+        entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth().then(openStub),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr(text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+            Text(text, style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             if (continuing) Spinner(14.dp) else SecondaryButton("Continue", action = continueChain)
         }
-        else -> Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+        else -> Text(text, Modifier.fillMaxWidth().then(openStub), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
     }
 }
 
@@ -503,7 +508,7 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
             Row(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).then(toggle),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThinkingOrb(if (needs) ThinkingOrbState.Listening else ThinkingOrbState.Working, 16.dp, if (needs) Palette.warning else Palette.secondary)
-                Text(tr(bot.activity.ifEmpty { "Working…" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
+                Text(tr(bot.activity.ifEmpty { "Workingâ€¦" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
                     color = if (needs) Palette.warning else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 bot.startedAt?.let { Elapsed(it) }
                 if (details) Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.tertiary)
@@ -553,9 +558,9 @@ internal fun timerText(millis: Long): String {
         BotAvatar(bot, state.bots, 72.dp)
         Text(bot.name, style = Type.title2.semibold, color = Palette.text)
         val lines = if (bot.kind == "group") listOfNotNull(
-            members.joinToString(" · ") { it.name }.takeIf { bot.name != members.joinToString(", ") { it.name } },
+            members.joinToString(" Â· ") { it.name }.takeIf { bot.name != members.joinToString(", ") { it.name } },
             bot.description.ifEmpty { null }) else listOfNotNull(
-            if (bot.managedWorkspace) "${backendName(state, bot.backend)} · ${tr("Own folder")}"
+            if (bot.managedWorkspace) "${backendName(state, bot.backend)} Â· ${tr("Own folder")}"
             else fill(tr("{agent} in {path}"), "agent" to backendName(state, bot.backend), "path" to bot.cwd),
             bot.description.ifEmpty { null })
         for (line in lines) Text(line, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)

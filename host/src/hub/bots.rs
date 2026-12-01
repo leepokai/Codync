@@ -49,8 +49,8 @@ impl Hub {
         }
         {
             let _g = self.emit_lock.locked();
-            self.settle_config(&mut cfg, None)?;
             check()?;
+            self.settle_config(&mut cfg, None)?;
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);

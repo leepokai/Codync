@@ -1,4 +1,4 @@
-use super::{Host, entry, result, row, task, task_prompts, tell, wait};
+use super::{Host, entry, result, row, task, task_prompts, tell, thread_prompts, wait};
 use serde_json::{Value, json};
 
 const TITLE: &str = "Ship it";
@@ -145,7 +145,7 @@ async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
     );
     assert_eq!(counts, [1, 1, 0], "repeat the revocation once after its turn compacted");
     assert!(text(&retried).contains("\nSkills: none.\n"), "{retried}");
-    assert!(std::fs::read_to_string(overlay).unwrap().contains("\nSkills: none.\n"));
+    assert!(std::fs::read_to_string(overlay).unwrap().lines().any(|line| line == "Skills: none."));
 }
 
 #[tokio::test]
@@ -164,6 +164,49 @@ async fn a_compacted_task_clears_its_last_disabled_skill() {
     let resumed = prompt(&host, &bot, resume).await;
     assert_eq!(resumed["session"], opening["session"]);
     assert!(text(&resumed).contains("\nSkills: none.\n</skills_update>"), "{resumed}");
+}
+
+#[tokio::test]
+async fn a_compacted_task_gets_a_skill_reenabled_after_its_opening_was_rendered() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release COMPACT_AGAIN").await;
+    let done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    assert!(text(&opening).contains(SKILL), "{opening}");
+    let session = opening["session"].as_str().unwrap();
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TABLE fixture_skill_reenable(snapshot TEXT PRIMARY KEY, bot TEXT NOT NULL, skills TEXT NOT NULL);
+         CREATE TRIGGER reenable_skill AFTER UPDATE OF v ON kv
+         WHEN CASE WHEN EXISTS (SELECT 1 FROM fixture_skill_reenable WHERE snapshot = NEW.k)
+                   THEN json_extract(NEW.v, '$.systemIdentity.skills_brief') = '' END
+         BEGIN
+             UPDATE bots SET config = json_set(config, '$.skills', json((SELECT skills FROM fixture_skill_reenable)))
+             WHERE id = (SELECT bot FROM fixture_skill_reenable);
+             DELETE FROM fixture_skill_reenable;
+         END;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO fixture_skill_reenable SELECT ?1, id, json_extract(config, '$.skills') FROM bots WHERE id = ?2",
+        [&format!("context.{bot}.{session}"), &bot],
+    )
+    .unwrap();
+    disable_skills(&host, &bot).await;
+
+    let resume = "continue with the reenabled skill";
+    assert_eq!(tell(&host, &bot, &done, resume).await["reopened"], true);
+    let resumed =
+        wait(resume, async || thread_prompts(&host, &bot).into_iter().find(|p| text(p).contains(resume))).await;
+    assert_eq!(resumed["session"], session);
+    let pending: i64 = db.query_row("SELECT count(*) FROM fixture_skill_reenable", [], |r| r.get(0)).unwrap();
+    assert_eq!(pending, 0, "the skill was reenabled after the opening was rendered");
+    let (opening, rest) = text(&resumed).split_once("</bot-profile>").unwrap();
+    assert!(opening.contains("Your context was summarized") && !opening.contains(SKILL), "{opening}");
+    assert!(rest.contains("<skills_update>") && rest.contains(SKILL), "missing refreshed skill list: {rest}");
 }
 
 #[tokio::test]

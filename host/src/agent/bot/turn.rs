@@ -71,6 +71,7 @@ impl Actor {
         if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
+        let mut resend_skills = instructions == Instructions::SystemPrompt && snapshot.needs_resend();
         if snapshot.unprompted && instructions == Instructions::FirstMessage {
             prompt = format!("<bot-profile>\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
         } else if resend {
@@ -78,9 +79,10 @@ impl Actor {
                 snapshot.announced = snapshot.system_identity.clone();
                 PROFILE_AGAIN
             } else {
-                if !snapshot.system_identity.skills_brief.is_empty() {
-                    snapshot.announced.skills_brief.clone_from(&snapshot.system_identity.skills_brief);
-                }
+                let opening_skills = &snapshot.system_identity.skills_brief;
+                // An empty opening can leave previously announced skills in effect.
+                resend_skills = opening_skills.is_empty() && !snapshot.announced.skills_brief.is_empty();
+                snapshot.announced.skills_brief.clone_from(opening_skills);
                 TASK_AGAIN
             };
             self.announce = Some((snapshot.clone(), snapshot.announced.clone()));
@@ -89,7 +91,6 @@ impl Actor {
         let update = if as_bot {
             context::profile_update(&self.hub.store, &snapshot, &self.cfg)
         } else {
-            let resend_skills = instructions == Instructions::SystemPrompt && snapshot.needs_resend();
             context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills)
         };
         if let Some((update, identity)) = update {

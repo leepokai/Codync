@@ -41,7 +41,9 @@ export function pref<T>(key: string, fallback: T) {
       value = next
       try {
         localStorage.setItem(key, JSON.stringify(next))
-      } catch {}
+      } catch (error) {
+        console.warn('prefs: could not save', key, error)
+      }
       for (const l of listeners) l()
     },
     subscribe(l: () => void) {

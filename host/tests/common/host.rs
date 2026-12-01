@@ -1,7 +1,5 @@
 //! A real host on disposable data, and what the end-to-end tests ask of it.
 
-#![allow(dead_code, reason = "each test binary compiles `common` and uses only part of this")]
-
 use serde_json::{Value, json};
 use std::{
     ffi::{OsStr, OsString},

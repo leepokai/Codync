@@ -38,8 +38,8 @@ export class AnalyticsQueue {
         // Unless the limit already dropped it while it was on its way.
         if (this.pending[0] === next) this.pending.shift()
       }
+    // eslint-disable-next-line no-restricted-syntax -- the host can't be reached: the event stays first in line for the next connect or event
     } catch {
-      // The host can't be reached: the event stays first in line for the next connect or event.
     } finally {
       this.sending = false
     }

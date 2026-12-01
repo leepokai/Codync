@@ -1,6 +1,6 @@
 //! Controlled transport failures and event ordering that a fast real host cannot guarantee.
 
-#![allow(
+#![expect(
     clippy::disallowed_methods,
     reason = "integration tests can't reach the host binary's LockExt; a panic is the test's failure report"
 )]

@@ -3,8 +3,9 @@
 //! starts a thread, waits on it, reads it, writes to it and stops another; a retry with the same request id starts
 //! or sends nothing more; a narrowed call can't write; a revoked token stops at once.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
 
+#[expect(dead_code, reason = "each test binary uses only part of common")]
 mod common;
 
 use common::host::Host;

@@ -132,7 +132,7 @@ export class CallLink {
 
   private serial<T>(op: () => Promise<T>): Promise<T> {
     const run = this.queue.then(op)
-    this.queue = run.catch(() => {})
+    this.queue = Promise.allSettled([run])
     return run
   }
 }

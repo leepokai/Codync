@@ -1,12 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import type { SignInFailure, SignInProvider } from '../shared/analytics'
 import type { AccountState } from '../shared/ipc'
 import { authenticate, AuthenticationEnded } from './auth'
 import { dropDeviceKey, revokeThisDevice } from './cloud'
 import { buildConfig, identity } from './environment'
+import { readSealed, writeSealed } from './sealed-file'
 
 /**
  * The Codync account through Clerk's Frontend API, the way ClerkKit drives it on the native
@@ -136,10 +137,7 @@ export class AccountService extends EventEmitter {
   /** Clerk restores the persisted session first; fresh sign-in choices wait for it. */
   private async restore() {
     if (!this.base) return
-    try {
-      const sealed = await fs.readFile(this.storePath)
-      this.deviceToken = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(sealed) : sealed.toString('utf8')
-    } catch {}
+    this.deviceToken = await readSealed(this.storePath, 'the saved account session')
     // A saved session counts until Clerk turns it down, so the app isn't shown signed out (the welcome waits
     // for `ready`) while offline, behind a captive portal or while Clerk is failing: asked again every 30 seconds.
     while (this.deviceToken) {
@@ -170,10 +168,10 @@ export class AccountService extends EventEmitter {
   private async persist() {
     try {
       if (!this.deviceToken) return await fs.rm(this.storePath, { force: true })
-      const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(this.deviceToken) : Buffer.from(this.deviceToken)
-      await fs.mkdir(app.getPath('userData'), { recursive: true })
-      await fs.writeFile(this.storePath, data, { mode: 0o600 })
-    } catch {}
+      await writeSealed(this.storePath, this.deviceToken)
+    } catch (error) {
+      console.error('account: could not save the session', error)
+    }
   }
 
   private async request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: Record<string, string | boolean>, query?: Record<string, string>, accept?: (response: T) => boolean): Promise<T> {
@@ -326,7 +324,7 @@ export class AccountService extends EventEmitter {
       await this.request('POST', `/v1/client/sessions/${session.id}/remove`)
       this.cachedToken = null
       if (session.user) {
-        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch(() => {})
+        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch((error: unknown) => console.error('account: could not revoke this device', error))
         await dropDeviceKey(session.user.id)
       }
       await this.refreshClient()
@@ -365,7 +363,9 @@ export class AccountService extends EventEmitter {
   async signOutAll() {
     try {
       await this.request('DELETE', '/v1/client/sessions')
-    } catch {}
+    } catch (error) {
+      console.error('account: could not sign out on the server', error)
+    }
     this.deviceToken = null
     this.cachedToken = null
     await this.persist()

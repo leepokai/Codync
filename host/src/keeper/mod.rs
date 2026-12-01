@@ -55,7 +55,7 @@ mod paths {
 
 /// `codync-host keeper`: runs until stopped (or replaced by an update, which systemd restarts).
 #[cfg(not(unix))]
-#[allow(clippy::unused_async, reason = "the same call as the unix keeper's")]
+#[expect(clippy::unused_async, reason = "the same call as the unix keeper's")]
 pub async fn run() -> anyhow::Result<()> {
     anyhow::bail!("the keeper runs only on a Codync Cloud computer (Linux)")
 }

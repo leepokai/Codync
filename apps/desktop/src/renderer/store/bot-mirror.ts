@@ -280,7 +280,8 @@ export class BotMirror extends Observable {
   hostVersionLine(now = Date.now()): HostVersionLine | null {
     if (!this.hello) return null
     return hostVersionLine(this.hello.version, this.hello.latestVersion, this.mismatch,
-      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null)
+      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null,
+      this.hello.keepsWork === true)
   }
 
   /** Out of reach while an update asked from here installs: the computer restarts on its own, so it
@@ -531,7 +532,9 @@ export class BotMirror extends Observable {
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries.map(fromOldEntry)) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: unreadable, starting from the host', error)
+    }
   }
 
   protected scheduleSave() {
@@ -555,7 +558,9 @@ export class BotMirror extends Observable {
     const cache = { stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept }
     try {
       localStorage.setItem(this.cacheKey, JSON.stringify(cache))
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: could not save', error)
+    }
   }
 }
 

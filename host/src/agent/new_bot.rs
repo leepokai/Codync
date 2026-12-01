@@ -85,7 +85,9 @@ mod tests {
         let mut wire = asked;
         wire["projectSettings"] = json!({"project": "/code/app", "state": "on", "files": []});
         assert_eq!(with_defaults(&hub, wire).await.unwrap().project_settings, None, "the shape clients get, sent back");
-        std::fs::remove_dir_all(dir).unwrap();
+        // Windows can't delete the database while the hub holds it open.
+        drop(hub);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

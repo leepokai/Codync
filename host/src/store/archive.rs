@@ -53,6 +53,12 @@ pub(crate) struct ExpiredArchive<T> {
     pub threads: Vec<(String, Result<(), UnparkError>)>,
 }
 
+#[derive(serde::Deserialize)]
+struct ArchivedTaskThread {
+    #[serde(alias = "task")]
+    thread: Option<String>,
+}
+
 /// Leaves out the tasks whose thread is gone (a host from before the archive deleted it a week after it ended): they
 /// can't be opened any more, only recalled.
 const THREAD_KEPT: &str = "(thread IS NULL OR thread IN (SELECT id FROM parked_threads)
@@ -185,13 +191,18 @@ impl Store {
             let mut rows = st.query([before])?;
             while let Some(row) = rows.next()? {
                 let rowid: i64 = row.get(0)?;
+                let data = row.get_ref(2)?.as_str();
                 let Ok(thread) = row.get_ref(1)?.as_str_or_null() else {
                     tracing::warn!(category = "storage", "couldn't read an expired archived task's thread");
+                    if let Ok(data) = data
+                        && let Ok(ArchivedTaskThread { thread }) = serde_json::from_str(data)
+                    {
+                        kept_threads.extend(thread);
+                    }
                     continue;
                 };
                 let thread = thread.map(str::to_owned);
-                let task =
-                    row.get_ref(2)?.as_str().map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
+                let task = data.map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
                 match task {
                     Ok(task) => decoded.push((rowid, thread, task)),
                     Err(category) => {
@@ -363,16 +374,22 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_archived_thread_does_not_block_expiry_of_other_tasks() {
+    fn an_unreadable_archived_thread_keeps_its_session_without_blocking_other_expiry() {
         let s = Store::open(std::path::Path::new(":memory:")).expect("store");
-        let cfg = thread("thread-expired");
-        s.save_bot(&cfg).expect("saved");
-        s.park_thread(&cfg).expect("parked");
+        let shared = thread("thread-shared");
+        let unrelated = thread("thread-expired");
+        for cfg in [&shared, &unrelated] {
+            s.save_bot(cfg).expect("saved");
+            s.set_session(&cfg.id, Some("s1")).expect("session");
+            s.park_thread(cfg).expect("parked");
+        }
+        let bad_data = serde_json::json!({"thread": shared.id}).to_string();
         s.archive_tasks(
             "b1",
             &[
-                ("bad".to_owned(), None, 10, "\"bad\"".to_owned()),
-                ("good".to_owned(), Some(cfg.id.clone()), 10, "\"good\"".to_owned()),
+                ("bad".to_owned(), None, 10, bad_data.clone()),
+                ("shared".to_owned(), Some(shared.id.clone()), 10, "\"shared\"".to_owned()),
+                ("good".to_owned(), Some(unrelated.id.clone()), 10, "\"good\"".to_owned()),
             ],
         )
         .expect("archived");
@@ -380,14 +397,18 @@ mod tests {
             .execute("UPDATE thread_archive SET thread = x'ff' WHERE bot = 'b1' AND task = 'bad'", [])
             .expect("unreadable thread ID");
 
-        let expired =
-            s.drop_archived_before(20, |data| serde_json::from_str::<String>(data)).expect("expired valid rows");
-        assert_eq!(expired.tasks, ["good"]);
+        let expired = s
+            .drop_archived_before(20, |data| serde_json::from_str::<serde_json::Value>(data))
+            .expect("expired valid rows");
+        assert_eq!(expired.tasks, [serde_json::json!("good")]);
         let [(id, result)] = expired.threads.as_slice() else { panic!("expected one expired thread") };
-        assert_eq!(id, &cfg.id);
+        assert_eq!(id, &unrelated.id);
         assert!(result.is_ok(), "{result:?}");
-        assert_eq!(s.archived_task("b1", "bad").expect("read").as_deref(), Some("\"bad\""));
+        assert_eq!(s.archived_task("b1", "bad").expect("read"), Some(bad_data));
+        assert_eq!(s.archived_task("b1", "shared").expect("read").as_deref(), Some("\"shared\""));
         assert_eq!(s.archived_task("b1", "good").expect("read"), None);
+        assert!(s.unpark_thread(&shared.id).expect("restore parked thread").is_some());
+        assert_eq!(s.bot(&shared.id).expect("read").unwrap().session_id.as_deref(), Some("s1"));
     }
 
     #[test]

@@ -246,10 +246,24 @@ fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
 }
 
-/// Makes the bot's folder match its answer: the project's links when it uses them, none when it doesn't, and Codex's
-/// trust with them, and the bot's snapshot ([`Cache`]) brought up to date. Called before its agent starts and when the
-/// answer changes. Blocking.
+/// Makes the bot's folder match its saved answer: the project's links when it uses them, none when it doesn't, and
+/// Codex's trust with them, and the bot's snapshot ([`Cache`]) brought up to date. Re-reads the live row under the
+/// bot's settings lock so a stale config from before a newer `set` or delete never wins. Called before its agent
+/// starts and during migration. Blocking.
 pub fn sync(hub: &Hub, cfg: &BotConfig) {
+    if !applies(cfg) || cfg.cwd.is_empty() {
+        return;
+    }
+    let lock = hub.project_settings.lock(&cfg.id);
+    let _g = lock.locked();
+    let Some(live) = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted) else {
+        return;
+    };
+    sync_locked(hub, &live.config);
+}
+
+/// Applies links, Codex trust, and cache refresh for `cfg`. Caller holds `hub.project_settings.lock(&cfg.id)`.
+fn sync_locked(hub: &Hub, cfg: &BotConfig) {
     if !applies(cfg) || cfg.cwd.is_empty() {
         return;
     }
@@ -320,21 +334,31 @@ fn sync_trust(cfg: &BotConfig, configs: &[PathBuf], project: Option<&Path>, reco
 }
 
 /// For a bot being deleted: forgets its open offer, and returns the blocking work that undoes what project settings
-/// made outside its data (its links, the trust Codync gave its folder in Codex's config) and drops its record.
+/// made outside its data (its links, the trust Codync gave its folder in Codex's config) and drops its record,
+/// serialized against any in-flight `set` or `sync` for the bot.
 pub fn forget(hub: &Hub, cfg: &BotConfig) -> impl FnOnce() + Send + use<> {
     offer::forget(hub, &cfg.id);
     hub.project_settings.forget(&cfg.id);
+    let lock = hub.project_settings.lock(&cfg.id);
+    let me = hub.me();
     let cfg = cfg.clone();
     move || {
-        if !applies(&cfg) || cfg.cwd.is_empty() {
-            return;
+        let guard = lock.locked();
+        if applies(&cfg) && !cfg.cwd.is_empty() {
+            let mut record = links::load(&cfg.id);
+            if let Err(error) = links::apply(Path::new(&cfg.cwd), None, &mut record) {
+                tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't remove a deleted bot's project links");
+            }
+            sync_trust(&cfg, &[], None, &mut record);
+            links::remove(&cfg.id);
         }
-        let mut record = links::load(&cfg.id);
-        if let Err(error) = links::apply(Path::new(&cfg.cwd), None, &mut record) {
-            tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't remove a deleted bot's project links");
+        if let Some(hub) = me.as_ref() {
+            hub.project_settings.forget(&cfg.id);
         }
-        sync_trust(&cfg, &[], None, &mut record);
-        links::remove(&cfg.id);
+        drop(guard);
+        if let Some(hub) = me {
+            hub.project_settings.release_lock(&cfg.id, lock);
+        }
     }
 }
 
@@ -364,8 +388,11 @@ pub enum Via {
 }
 
 /// The user's answer for the bot's default project (`setProjectSettings`): saved, the folder made to match, the
-/// agent started again before its next turn so it reads them, and the chat's offer answered. Blocking.
+/// agent started again before its next turn so it reads them, and the chat's offer answered. Serialized per bot so
+/// overlapping requests never apply links or send `Reconfigure` out of order. Blocking.
 pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
+    let lock = hub.project_settings.lock(id);
+    let _bot = lock.locked();
     let (cfg, project) = {
         let _g = hub.emit_lock.locked();
         let row = hub.store.bot(id)?.filter(|row| !row.deleted).context("unknown bot")?;
@@ -375,7 +402,7 @@ pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
         hub.store.save_bot(&cfg)?;
         (cfg, project)
     };
-    sync(hub, &cfg);
+    sync_locked(hub, &cfg);
     offer::answer(hub, &cfg, on);
     let properties = Map::from_iter([
         ("on".to_owned(), on.into()),
@@ -384,9 +411,15 @@ pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
         ("agent".to_owned(), cfg.backend.clone().into()),
     ]);
     analytics::capture(hub, Event::ProjectSettingsSet, properties);
-    // A bot whose actor doesn't run reads the saved answer when it starts.
-    let _ = hub.offer_cmd(id, Cmd::Reconfigure(Box::new(cfg)));
-    hub.emit_bot(id);
+    // Re-read the live row so a concurrent bot edit or delete never loses to a stale config.
+    if let Some(live) = hub.store.bot(id)?.filter(|row| !row.deleted) {
+        if live.config.projects != cfg.projects || live.config.project_settings != cfg.project_settings {
+            sync_locked(hub, &live.config);
+        }
+        // A bot whose actor doesn't run reads the saved answer when it starts.
+        let _ = hub.offer_cmd(id, Cmd::Reconfigure(Box::new(live.config)));
+        hub.emit_bot(id);
+    }
     Ok(hub.bot_value(id).unwrap_or(Value::Null))
 }
 

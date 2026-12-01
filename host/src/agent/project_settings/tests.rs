@@ -290,3 +290,49 @@ fn switching_to_a_login_profile_sharing_the_default_codex_config_keeps_trust() {
     assert!(!trust::trusted(&trust::load(&default_cfg), &own));
     assert_eq!(record.codex_trust, [] as [PathBuf; 0]);
 }
+
+#[test]
+fn a_stale_sync_uses_the_saved_answer_and_skips_a_deleted_bot() {
+    let w = world();
+    bot(&w, "t12-a", Some("project"));
+    set(&w.hub, "t12-a", true, Via::Settings).unwrap();
+    let stale_on = saved(&w, "t12-a");
+    set(&w.hub, "t12-a", false, Via::Settings).unwrap();
+    // A session starting with an older BotConfig must not re-link after the user turned it off.
+    sync(&w.hub, &stale_on);
+    assert!(std::fs::symlink_metadata(w.dir.join("t12-a/CLAUDE.md")).is_err());
+
+    // After the bot is deleted, a stale sync never recreates its links or record.
+    set(&w.hub, "t12-a", true, Via::Settings).unwrap();
+    let live = saved(&w, "t12-a");
+    let cleanup = forget(&w.hub, &live);
+    w.hub.store.delete_bot("t12-a").unwrap();
+    cleanup();
+    sync(&w.hub, &live);
+    assert!(std::fs::symlink_metadata(w.dir.join("t12-a/CLAUDE.md")).is_err());
+    assert_eq!(links::load("t12-a"), Record::default());
+}
+
+#[tokio::test]
+async fn overlapping_set_calls_keep_folder_and_reconfigure_in_step_with_saved_answer() {
+    let w = world();
+    bot(&w, "t13-a", Some("project"));
+    let mut rx = w.hub.attach_bot_for_test("t13-a");
+    std::thread::scope(|scope| {
+        for n in 0..20 {
+            let hub = w.hub.clone();
+            scope.spawn(move || set(&hub, "t13-a", n % 2 == 0, Via::Settings).unwrap());
+        }
+    });
+    let live = saved(&w, "t13-a");
+    let on = linked(&live).is_some();
+    assert_eq!(w.dir.join("t13-a/CLAUDE.md").exists(), on, "folder matches saved answer");
+    assert_eq!(snapshot(&w.hub, &live)["state"], if on { "on" } else { "off" }, "cache matches saved answer");
+    let mut last = None;
+    while let Ok(cmd) = rx.try_recv() {
+        if let Cmd::Reconfigure(cfg) = cmd {
+            last = Some(linked(&cfg).is_some());
+        }
+    }
+    assert_eq!(last, Some(on), "last Reconfigure matches saved answer");
+}

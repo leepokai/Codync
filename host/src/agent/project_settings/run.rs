@@ -67,16 +67,30 @@ pub async fn serve(args: Args) -> Result<()> {
 
 /// The server's program, as named, and its command, `${VAR}`s filled in from the environment, run in the project.
 fn command(args: &Args) -> Result<(String, tokio::process::Command)> {
+    command_with_env(args, std::env::var(SERVER_ENV).ok().as_deref())
+}
+
+/// Builds the command using the JSON-encoded server `env`, resolving the program on the server's `PATH` when set.
+fn command_with_env(args: &Args, server_env: Option<&str>) -> Result<(String, tokio::process::Command)> {
     let var = |name: &str| std::env::var(name).ok();
+    let mut extra = Vec::new();
+    if let Some(raw) = server_env {
+        let env: BTreeMap<String, String> = serde_json::from_str(raw).context("reading the server's env")?;
+        for (key, value) in env {
+            extra.push((key, expand(&value, var)));
+        }
+    }
+    let server_path = extra
+        .iter()
+        .rfind(|(key, _)| if cfg!(windows) { key.eq_ignore_ascii_case("PATH") } else { key == "PATH" })
+        .map(|(_, value)| value.as_str());
     let mut words = args.command.iter().map(|w| expand(w, var));
     let program = words.next().context("no command")?;
-    let mut child = tokio::process::Command::new(codync_agent::shell::program(&program));
+    let resolved = codync_agent::shell::program_in(&program, server_path);
+    let mut child = tokio::process::Command::new(resolved);
     child.args(words).current_dir(&args.dir).env_remove(SERVER_ENV);
-    if let Ok(env) = std::env::var(SERVER_ENV) {
-        let env: BTreeMap<String, String> = serde_json::from_str(&env).context("reading the server's env")?;
-        for (key, value) in env {
-            child.env(key, expand(&value, var));
-        }
+    for (key, value) in extra {
+        child.env(key, value);
     }
     Ok((program, child))
 }
@@ -132,7 +146,7 @@ async fn report(args: &Args, stage: Stage, error: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::failure;
+    use super::*;
 
     #[test]
     fn only_a_server_that_never_answered_failed() {
@@ -144,5 +158,25 @@ mod tests {
             failure(Some(1), false, "Error: Cannot find module './db.js'").as_deref(),
             Some("it exited with code 1: Error: Cannot find module './db.js'")
         );
+    }
+
+    #[test]
+    fn server_path_wins_over_the_hosts_path() {
+        let dir = std::env::temp_dir().join(format!("codync-project-mcp-path-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bin, file) = if cfg!(windows) { ("cmd", dir.join("cmd.exe")) } else { ("sh", dir.join("sh")) };
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let args = Args { bot: "b".into(), name: "s".into(), port: 1, dir: dir.clone(), command: vec![bin.into()] };
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let env = json!({"PATH": format!("{}{sep}${{PATH}}", dir.display())}).to_string();
+        let (program, cmd) = command_with_env(&args, Some(&env)).unwrap();
+        assert_eq!(program, bin);
+        assert_eq!(cmd.as_std().get_program(), file.as_os_str());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,6 +1,7 @@
 //! The chat's offer to use a new default project's agent config, and its answer.
 
 use super::{State, find, state};
+use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, EntryKind, Lane};
@@ -15,7 +16,12 @@ fn key(bot: &str) -> String {
 /// After a save that took the bot from `before` (none: it's new) to `cfg`: a new default project with agent config
 /// the user wasn't asked about gets an offer in the chat. The bot's snapshot is brought up to date too. Blocking.
 pub fn offer(hub: &Hub, before: Option<&BotConfig>, cfg: &BotConfig) {
-    super::cache::refresh(hub, cfg);
+    {
+        let lock = hub.project_settings.lock(&cfg.id);
+        let _g = lock.locked();
+        let Some(live) = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted) else { return };
+        super::cache::refresh(hub, &live.config);
+    }
     let Some((project, State::Ask)) = state(cfg) else { return };
     if before.and_then(crate::agent::workspace::default_project) == Some(project) {
         return;

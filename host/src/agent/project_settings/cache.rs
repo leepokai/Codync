@@ -11,12 +11,13 @@ use crate::hub::Hub;
 use crate::store::BotConfig;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-/// The bots' `projectSettings`, by bot id.
+/// The bots' `projectSettings` cache and per-bot locks that serialize settings changes, link syncs, and cleanup.
 #[derive(Default)]
 pub struct Cache {
     bots: Mutex<HashMap<String, Cached>>,
+    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 struct Cached {
@@ -43,6 +44,22 @@ fn inputs(cfg: &BotConfig) -> Value {
 }
 
 impl Cache {
+    /// Per-bot lock serializing `set`, `sync`, `offer`, `forget`, and background snapshot refreshes.
+    /// Always acquired before `Hub::emit_lock`, never while holding it.
+    pub(super) fn lock(&self, id: &str) -> Arc<Mutex<()>> {
+        self.locks.locked().entry(id.to_owned()).or_default().clone()
+    }
+
+    /// Drops the per-bot lock entry after a deleted bot's cleanup finishes, when no other waiter holds it.
+    pub(super) fn release_lock(&self, id: &str, lock: Arc<Mutex<()>>) {
+        let mut locks = self.locks.locked();
+        if locks.get(id).is_some_and(|entry| Arc::ptr_eq(entry, &lock) && Arc::strong_count(entry) == 2) {
+            locks.remove(id);
+        }
+        drop(locks);
+        drop(lock);
+    }
+
     /// The bot is gone: its value with it.
     pub(super) fn forget(&self, id: &str) {
         self.bots.locked().remove(id);
@@ -79,12 +96,18 @@ pub(crate) fn snapshot(hub: &Hub, cfg: &BotConfig) -> Value {
         cached.wire.clone()
     };
     let Some(hub) = hub.me() else { return last };
-    let (cfg, before) = (cfg.clone(), last.clone());
+    let (id, before) = (cfg.id.clone(), last.clone());
     let work = move || {
-        refresh(&hub, &cfg);
-        let changed = hub.project_settings.bots.locked().get(&cfg.id).is_some_and(|c| c.wire != before);
+        let lock = hub.project_settings.lock(&id);
+        let _g = lock.locked();
+        let Some(live) = hub.store.bot(&id).ok().flatten().filter(|row| !row.deleted) else {
+            hub.project_settings.forget(&id);
+            return;
+        };
+        refresh(&hub, &live.config);
+        let changed = hub.project_settings.bots.locked().get(&id).is_some_and(|c| c.wire != before);
         if changed {
-            hub.emit_bot(&cfg.id);
+            hub.emit_bot(&id);
         }
     };
     spawn_blocking(work);

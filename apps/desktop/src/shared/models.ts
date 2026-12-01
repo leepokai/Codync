@@ -1044,7 +1044,8 @@ export function draftOf(bot: Bot): BotDraft {
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),
-    paused: bot.paused,
+    // A group cannot be paused. A draft that still carries paused is refused, so the profile does not save.
+    ...(isGroup(bot) ? {} : { paused: bot.paused }),
     ...(bot.sharedFolders === null ? {} : { sharedFolders: bot.sharedFolders }),
   }
 }

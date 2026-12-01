@@ -246,7 +246,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 31] = [
+pub const FIELDS: [Field; 32] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,

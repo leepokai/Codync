@@ -25,7 +25,7 @@
 //! - `after_pause_changed` — a pause or resume notice has finished its effects. A test counts one
 //!   entry per notice so it can look at the turn only after the whole backlog has been applied.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -50,19 +50,82 @@ pub(crate) async fn wait(name: &str) {
 #[cfg(debug_assertions)]
 async fn wait_armed(name: &str) {
     let Some(dir) = dir() else { return };
+    wait_in(dir, name).await;
+}
+
+/// File checks run on tokio's blocking pool. `dir()` is read once per process, so tests pass their own directory.
+#[cfg(any(debug_assertions, test))]
+async fn wait_in(dir: &Path, name: &str) {
     let hold = dir.join(format!("{name}.hold"));
-    if !hold.exists() {
+    if tokio::fs::metadata(&hold).await.is_err() {
         return;
     }
     let entered = dir.join(format!("{name}.entered"));
-    let _ = std::fs::write(&entered, "1");
+    let _ = tokio::fs::write(&entered, "1").await;
     let deadline = Instant::now() + HOLD_LIMIT;
-    while hold.exists() {
+    while tokio::fs::metadata(&hold).await.is_ok() {
         if Instant::now() >= deadline {
             tracing::warn!(gate = name, "a pause race gate was still held; continuing");
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let _ = std::fs::remove_file(&entered);
+    let _ = tokio::fs::remove_file(&entered).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past the epoch").as_nanos();
+        let dir = std::env::temp_dir().join(format!("codync-race-gate-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the scratch directory can be made");
+        dir
+    }
+
+    #[tokio::test]
+    async fn an_armed_gate_writes_entered_and_clears_it_when_the_hold_goes() {
+        let dir = scratch("held");
+        let hold = dir.join("sample.hold");
+        let entered = dir.join("sample.entered");
+        std::fs::write(&hold, "1").expect("the hold file can be written");
+        let body = dir.clone();
+        let gate = tokio::spawn(async move { wait_in(&body, "sample").await });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !entered.exists() {
+            assert!(Instant::now() < deadline, "the gate never wrote its entered file");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        std::fs::remove_file(&hold).expect("the hold file can be removed");
+        tokio::time::timeout(Duration::from_secs(5), gate)
+            .await
+            .expect("the gate returned once the hold was gone")
+            .expect("the gate task did not panic");
+        assert!(!entered.exists(), "the gate left its entered file behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_unarmed_gate_returns_without_writing_entered() {
+        let dir = scratch("free");
+        wait_in(&dir, "sample").await;
+        assert!(!dir.join("sample.entered").exists(), "a gate with no hold file wrote an entered file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Blocking filesystem calls in the async gate fail this. The behavior tests above still pass if they come back.
+    #[test]
+    fn the_armed_gate_keeps_filesystem_work_off_the_async_worker() {
+        let source = include_str!("race_gate.rs");
+        let production = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+        let gate = &production[production.find("fn wait").expect("the gate is still named wait")..];
+        assert!(
+            gate.contains("tokio::fs::") || gate.contains("spawn_blocking"),
+            "the gate must hand its file checks to tokio::fs or spawn_blocking"
+        );
+        assert!(!gate.contains("std::fs::"), "the gate must not call std::fs from the async worker");
+        assert!(!gate.contains(".exists()"), "the gate must not call Path::exists from the async worker");
+    }
 }

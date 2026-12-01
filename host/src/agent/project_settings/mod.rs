@@ -417,7 +417,7 @@ pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
             sync_locked(hub, &live.config);
         }
         // A bot whose actor doesn't run reads the saved answer when it starts.
-        let _ = hub.offer_cmd(id, Cmd::Reconfigure(Box::new(live.config)));
+        let _ = hub.offer_cmd(id, Cmd::Reconfigure { base: Box::new(live.config) });
         hub.emit_bot(id);
     }
     Ok(hub.bot_value(id).unwrap_or(Value::Null))

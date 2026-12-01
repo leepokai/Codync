@@ -348,7 +348,7 @@ enum class ThreadGrouping { None, Folder, Bot, Computer }
 enum class ThreadGroupKind { Folder, Routine, Bot, Computer }
 
 /** One row of the Threads list; [shown]: whether its status shows ([WorkTask.statusShown]). */
-data class ThreadRow<T>(val of: T, val task: WorkTask, val shown: Boolean = task.statusShown(botStatus = false))
+data class ThreadRow<T>(val of: T, val task: WorkTask, val shown: Boolean)
 
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"

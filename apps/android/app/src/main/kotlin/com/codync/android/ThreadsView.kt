@@ -287,7 +287,8 @@ private object HeadingMarkReport {
 
     fun report(mark: ThreadMark, from: ThreadRow<WorkingBot>) {
         val coral = mark == ThreadMark.Status(WorkStatus.Failed) || mark == ThreadMark.Dot(NotificationDot.Failed)
-        if (reported || !coral) return
+        // Counted only once its computer's hello says whether bot threads' status shows.
+        if (reported || !coral || from.of.state.hello == null) return
         reported = true
         Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, showsBotThreadStatus(from.of.state.hello)))
     }

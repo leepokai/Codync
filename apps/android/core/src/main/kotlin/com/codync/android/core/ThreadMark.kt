@@ -68,6 +68,3 @@ val <T> ThreadGroup<T>.folded: FoldedMark<T>? get() {
     }
     return null
 }
-
-/** What a folded heading shows ([folded]'s mark). */
-val <T> ThreadGroup<T>.foldedMark: ThreadMark? get() = folded?.mark

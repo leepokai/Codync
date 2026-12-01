@@ -283,14 +283,16 @@ internal fun AppStore.showAutoOrder(on: Boolean) =
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 
-/** Whether this computer's bot-started threads show their status marks (iOS `showsBotThreadStatus`): its switch, and always on
- *  an older host, which has none and hides nothing. */
-internal fun showsBotThreadStatus(hello: JsonObject?): Boolean = botThreadStatus(hello) ?: true
+/** Whether this computer's bot-started threads show their status marks (iOS `showsBotThreadStatus`): its switch, always on an
+ *  older host, which has none and hides nothing, and hidden until its hello says which. */
+internal fun showsBotThreadStatus(hello: JsonObject?): Boolean = hello?.let { botThreadStatus(it) ?: true } ?: false
 
 /** Turns *Show bot threads' status* on or off for every device of the account, shown at once and put back if the computer refuses. */
 internal fun AppStore.setBotThreadStatus(on: Boolean) {
+    val was = botThreadStatus(state.value.hello) ?: return
+    if (was == on) return
     showBotThreadStatus(on)
-    command("setBotThreadStatus", buildJsonObject { put("enabled", on) }, "botThreadStatus", onFailure = { showBotThreadStatus(!on) })
+    command("setBotThreadStatus", buildJsonObject { put("enabled", on) }, "botThreadStatus", onFailure = { showBotThreadStatus(was) })
 }
 
 /** The switch as the computer has it: switched here, or its `botThreadStatus` event (switched from another device). */

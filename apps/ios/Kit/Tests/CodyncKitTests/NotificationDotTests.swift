@@ -82,7 +82,7 @@ private func heading(_ work: [WorkTask], botStatus: Bool = false) throws -> Thre
     var b = try bot(#"{"id":"b","name":"Builder"}"#)
     b.work = work
     return ThreadSections([b], grouping: .bot, key: \.id, computer: { _ in "Mac" }, bot: { $0 }, botStatus: { _ in botStatus })
-        .groups.first?.foldedMark
+        .groups.first?.folded?.mark
 }
 
 @Test func aFoldedHeadingTakesNothingFromABotsThreadsByDefault() throws {

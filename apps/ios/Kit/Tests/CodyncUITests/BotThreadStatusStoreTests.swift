@@ -33,6 +33,7 @@ import Testing
     let fake = FakeRemote(.ready(.relay))
     let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
     defer { store.retire() }
+    #expect(!store.showsBotThreadStatus, "hidden until its hello says")
     store.setActive(true)
     #expect(await until { await fake.subscribed })
     #expect(store.hello?.botThreadStatus == nil)

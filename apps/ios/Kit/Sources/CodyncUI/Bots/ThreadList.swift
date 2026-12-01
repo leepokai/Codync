@@ -247,8 +247,9 @@ private extension View {
     static var reported = false
 
     static func report(_ mark: ThreadMark, from: ThreadSections<RosterItem>.Item, store: (RosterItem) -> BotStore?) {
-        guard !reported, mark == .status(.failed) || mark == .dot(.failed) else { return }
+        // Counted only once its computer's hello says whether bot threads' status shows.
+        guard !reported, mark == .status(.failed) || mark == .dot(.failed), let store = store(from.of), store.hello != nil else { return }
         reported = true
-        Analytics.shared.capture(.threadsHeadingMark(from.task.origin ?? .bot, botStatus: store(from.of)?.showsBotThreadStatus ?? true))
+        Analytics.shared.capture(.threadsHeadingMark(from.task.origin ?? .bot, botStatus: store.showsBotThreadStatus))
     }
 }

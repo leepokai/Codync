@@ -347,11 +347,12 @@ export class BotStore extends BotSync {
 
   /** Shown at once, put back if the computer refuses. */
   async setBotThreadStatus(enabled: boolean) {
+    const before = this.botThreadStatus
     this.showBotThreadStatus(enabled)
     try {
       await (await this.ready()).call('setBotThreadStatus', { enabled })
     } catch (e) {
-      this.showBotThreadStatus(!enabled)
+      if (before !== undefined) this.showBotThreadStatus(before)
       throw e
     }
   }

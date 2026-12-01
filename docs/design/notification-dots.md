@@ -95,6 +95,8 @@ sorting choices.
 - **Older hosts** don't send `hello.botThreadStatus`: apps offer no switch for them and hide nothing on them (their
   threads show as before; a host before dots says nothing about who started a thread anyway). Older apps ignore the
   field and show bot threads' marks as before.
+- **Before `hello`** (a cold launch drawn from the cache, which keeps no `hello`), apps hide bot-started threads'
+  status until the computer's `hello` says which, and report no `threads_heading_mark` until then.
 - Analytics: `setting_changed` with `setting: bot_thread_status`.
 - The terminal UI has no cross-bot Threads list (only each bot's own Details, which lists that bot's work with its
   status as a queue), so it has no switch.

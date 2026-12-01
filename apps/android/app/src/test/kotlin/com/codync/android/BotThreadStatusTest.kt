@@ -17,6 +17,7 @@ class BotThreadStatusTest {
         // A host before the switch: no switch to offer, and its threads show as before.
         assertNull(botThreadStatus(hello("""{"version":"2.56.0"}""")))
         assertEquals(true, showsBotThreadStatus(hello("""{"version":"2.56.0"}""")))
+        assertEquals("hidden until its hello says", false, showsBotThreadStatus(null))
     }
 
     @Test fun anotherDevicesSwitchShowsHere() {

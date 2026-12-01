@@ -11,14 +11,12 @@ const BOT_THREAD_STATUS: &str = "botThreadStatus";
 impl Hub {
     /// Whether the Threads lists show bot-started threads' status marks.
     pub fn bot_thread_status(&self) -> bool {
-        self.store.kv_get(BOT_THREAD_STATUS).as_deref() == Some("1")
+        self.switch(BOT_THREAD_STATUS)
     }
 
     /// Apps connected now hear the switch as a `botThreadStatus` event, the others in their next `hello`.
     pub fn set_bot_thread_status(&self, on: bool) -> Result<()> {
-        if on { self.store.kv_set(BOT_THREAD_STATUS, "1") } else { self.store.kv_delete(BOT_THREAD_STATUS) }?;
-        let _ = self.events.send(serde_json::json!({"type": "botThreadStatus", "enabled": on}));
-        Ok(())
+        self.set_switch(BOT_THREAD_STATUS, "botThreadStatus", on)
     }
 }
 

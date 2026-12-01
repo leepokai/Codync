@@ -19,7 +19,7 @@ class NotificationDotTest {
     }
 
     private fun heading(vararg work: WorkTask, botStatus: Boolean = false) =
-        ThreadGroup("g", ThreadGroupKind.Bot, "Builder", work.map { ThreadRow(Unit, it, it.statusShown(botStatus)) }).foldedMark
+        ThreadGroup("g", ThreadGroupKind.Bot, "Builder", work.map { ThreadRow(Unit, it, it.statusShown(botStatus)) }).folded?.mark
 
     @Test fun aFoldedHeadingTakesNothingFromABotsThreadsByDefault() {
         assertEquals(ThreadMark.Dot(NotificationDot.Unread), heading(task(WorkStatus.Done, dot = NotificationDot.Unread), task(WorkStatus.Failed, ThreadOrigin.Bot)))

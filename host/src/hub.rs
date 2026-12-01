@@ -28,6 +28,7 @@ mod patch;
 pub(crate) mod projects;
 mod reactions;
 mod sections;
+mod switch;
 mod sync;
 mod validate;
 pub use dot::Dot;

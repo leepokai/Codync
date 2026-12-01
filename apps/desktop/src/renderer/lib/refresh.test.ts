@@ -139,6 +139,7 @@ test("Show bot threads' status switched on another device shows here; an older h
   store.retire()
   const opened = deferred()
   const older = sync({ call: async () => ({ version: '2.56.0', name: 'Old', backends: [] }), stream: () => { opened.resolve(); return () => {} } })
+  assert.equal(older.showsBotThreadStatus, false, 'hidden until its hello says')
   older.start()
   await opened.promise
   assert.equal(older.botThreadStatus, undefined, 'no switch to offer')

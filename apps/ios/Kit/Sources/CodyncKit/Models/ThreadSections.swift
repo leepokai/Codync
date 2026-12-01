@@ -60,9 +60,6 @@ public struct ThreadSections<Row> {
             }
             return nil
         }
-
-        /// What its heading shows while folded (`folded`'s mark).
-        public var foldedMark: ThreadMark? { folded?.mark }
     }
 
     public let needsYou: [Item]

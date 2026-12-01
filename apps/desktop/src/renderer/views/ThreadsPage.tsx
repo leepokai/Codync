@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon'
 import { Text } from '../components/Text'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
-import { analytics, openLink, useScreenViewed } from '../store/analytics'
+import { openLink, useHeadingMarkReported, useScreenViewed } from '../store/analytics'
 import { refKey, sameRef, type BotRef, type RosterItem } from '../store/app-model'
 import { StoreContext, useStore } from '../store/context'
 import { relativeTime } from './chat/chat-items'
@@ -64,6 +64,11 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   const [asking, setAsking] = useState<{ of: RosterItem; task: WorkTask; kind: 'stop' | 'cutIn' } | null>(null)
   const [naming, setNaming] = useState<Naming | null>(null)
   const { needsYou, groups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, { status: byStatus, active: byActivity }, (of) => of.store.showsBotThreadStatus)
+  // Folded, a heading still says what is new in it, else the highest status its rows show.
+  const headingMarks = new Map(groups.filter((g) => folded.includes(g.key)).map((g) => [g.key, foldedGroupMark(g.rows)]))
+  const coral = [...headingMarks.values()].find((m) => m?.mark === 'failed')?.from
+  // Counted only once its computer's hello says whether bot threads' status shows.
+  useHeadingMarkReported(coral?.of.store.hello ? { source: coral.task.origin, botStatus: coral.of.store.showsBotThreadStatus } : null)
   const row = ({ of, task, shown }: ThreadRowOf<RosterItem>, label = task.title) => (
     <StoreContext.Provider key={`${refKey(of.ref)}/${task.id}`} value={of.store}>
       <ThreadRow
@@ -118,9 +123,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
               // Its `+` starts a thread with its bot; the No bot group's, which spans computers, with no bot on the first that can.
               const plainOn = plain ? plainStores(roster)[0] : undefined
               const starter = group.kind !== 'bot' ? undefined : plain ? plainOn && { computerId: plainOn.ref.computerId, botId: '' } : threadBots([of])[0]?.ref
-              // Folded, its heading still says what is new in it, else the highest status its rows show.
-              const loud = isFolded ? foldedGroupMark(group.rows) : null
-              if (loud?.mark === 'failed') reportHeadingMark(loud.from)
+              const loud = headingMarks.get(group.key)
               return (
                 <div key={group.key} className="thread-group" role="group" aria-label={title}>
                   <ListSectionHeading
@@ -163,15 +166,6 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
         clean={(typed) => (typed.trim() && typed.trim() !== naming?.name ? typed.trim() : null)} onClose={() => setNaming(null)} />
     </>
   )
-}
-
-let headingMarkReported = false
-
-/** `threads_heading_mark`, once per app session: a folded heading shows coral, from the thread `from`. */
-function reportHeadingMark({ of, task }: ThreadRowOf<RosterItem>) {
-  if (headingMarkReported) return
-  headingMarkReported = true
-  analytics.track({ event: 'threads_heading_mark', source: task.origin, bot_status: of.store.showsBotThreadStatus })
 }
 
 /** The list's end: `reached` while it is in view (watched again on each render, so a page that leaves it in view asks for the next). */

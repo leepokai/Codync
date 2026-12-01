@@ -386,7 +386,9 @@ private fun AppState.chatItems(bot: Bot) =
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
     // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it.
     val shown = entries.size
-    val floor = state.entries.filter { it.botId == bot.id }.minOfOrNull { it.seq } ?: Long.MAX_VALUE
+    // The chat's own oldest row, not a stub kept past the window's edge: that one sits below every page that loads,
+    // so its seq would pin this floor and stop the earlier-messages row from asking for more.
+    val floor = state.entries.windowFloor(bot.id) ?: Long.MAX_VALUE
     val more = Residency.needsEarlier(shown, bot.id in state.historyEnd)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()

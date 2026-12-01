@@ -613,6 +613,43 @@ class HistoryPagingTest {
         assertEquals("only the card is past the edge", 1, kept.count { it.isBeyondWindow })
     }
 
+    @Test fun `an approval kept past the window's edge does not pin the chat's paging floor`() {
+        // The same production state as the test above: a small pending card older than the rows that fill the window,
+        // admitted past its edge from the approval reserve. Its `seq` is now the smallest in the chat.
+        val conversation = (2L..301L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        }
+        val approval = WireJson.encodeToString(row(1, "permission").copy(createdAt = 1, data = buildJsonObject {
+            put("status", "pending")
+            put("toolKind", "execute")
+            put("title", "npm test")
+            put("options", buildJsonArray {
+                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
+            })
+        }))
+        val stored = (listOf(approval) + conversation).reversed()
+        val kept = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW, 160_000)
+        val card = kept.single { it.kind == "permission" }
+        assertTrue("the card the reserve kept sits past the window's edge", card.isBeyondWindow)
+        assertEquals("and before every row the chat shows", 1L, kept.minOf { it.seq })
+        // What the chat's earlier-messages row pages from: the window's own oldest row, never the reserved card.
+        val floor = kept.windowFloor()
+        assertNotNull("a window with rows has a floor", floor)
+        assertEquals("the floor is the oldest row the window itself holds", kept.filterNot { it.isBeyondWindow }.minOf { it.seq }, floor)
+        assertTrue("which is not the card's seq", floor!! > 1L)
+        // The window grows over an older page. Its own floor moves back; the card's seq does not.
+        val wider = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW * 2, 160_000)
+        val widerFloor = wider.windowFloor()!!
+        assertTrue("a page of older rows moves the floor back", widerFloor < floor)
+        val shown = kept.size
+        // A page whose rows a queued removal hides leaves the count the screen shows where it was, so the floor is the
+        // only thing that can say a page arrived. Pinned at the card's seq it never moves and paging stops there.
+        assertTrue("the window's own floor moving asks for the next page", pageEarlier(
+            settled = true, visible = true, loading = false, shown = shown, floor = widerFloor, askedShown = shown, askedFloor = floor))
+        assertFalse("the card's seq as the floor never does", pageEarlier(
+            settled = true, visible = true, loading = false, shown = shown, floor = 1L, askedShown = shown, askedFloor = 1L))
+    }
+
     @Test fun `an approval whose status sits in the middle the walk cannot read is still a candidate`() {
         // The host writes `status` after `command`, `detail` and `diffs`, then the thread marker, so a long request
         // followed by a long marker leaves `status` in neither the head nor the tail the bounded walk keeps.

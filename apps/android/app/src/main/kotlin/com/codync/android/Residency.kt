@@ -1,4 +1,4 @@
-package com.codync.android
+﻿package com.codync.android
 
 import com.codync.android.core.Entry
 import com.codync.android.core.WireJson
@@ -117,7 +117,7 @@ internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Lo
  * decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
  * A row that does not fit stops the rows the chat shows, but pending approvals older than them still join from
  * [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill the
- * budget, or the chat's [target] rows, are newer — and that includes the row that trips the edge itself. Each stub is
+ * budget, or the chat's [target] rows, are newer â€” and that includes the row that trips the edge itself. Each stub is
  * charged to the reserve, so the cards kept past that edge together stay within it. Which candidates are still pending
  * is settled before a candidate is admitted: the stub's own status when the head holds it, else the row's
  * [StoredRow.resolvedStatus], so the cards that were answered before the request was finished elsewhere cannot spend the
@@ -268,6 +268,14 @@ private fun Entry.beyondWindow(): Entry =
 
 /** [this] row carrying [stub]'s beyond-window marker, when the stub the window built had one. */
 internal fun Entry.keepingBeyondWindow(stub: Entry): Entry = if (stub.isBeyondWindow) beyondWindow() else this
+
+/**
+ * The oldest row a chat's window holds, which is where its rows stop for paging; `null` when it holds none.
+ * A stub kept past the budget's edge (the approval reserve) sits before the window's own rows, so it does not count:
+ * taking its `seq` as the floor would pin it below every page that loads and stop older messages arriving.
+ */
+internal fun Iterable<Entry>.windowFloor(botId: String? = null): Long? =
+    asSequence().filter { botId == null || it.botId == botId }.filterNot { it.isBeyondWindow }.minOfOrNull { it.seq }
 
 /**
  * [this] with `data.thread` carrying [thread] as its id, or without a `thread` when the check found none. The strict
@@ -441,7 +449,7 @@ internal fun statusOf(payload: String): String? {
 /**
  * The author a whole [payload] holds, wherever it holds it: the host writes who wrote a reply after its body, and a
  * quoted reply's own `author` follows it, so a bounded head or tail can miss it. A name only appears outside a string
- * in a JSON payload (a body that mentions one has its quotes escaped), so the first mention is the field's — unless it
+ * in a JSON payload (a body that mentions one has its quotes escaped), so the first mention is the field's â€” unless it
  * sits inside the row's `replyTo`. A quote names the bot that wrote the message being answered, and a user's message
  * carries no `author` of its own (api/bots.rs), so there the first name is the quoted bot's. That row names no author.
  */

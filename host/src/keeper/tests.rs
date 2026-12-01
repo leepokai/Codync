@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
+#![expect(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
 
 use super::client;
 use super::daemon::{Keeper, start};

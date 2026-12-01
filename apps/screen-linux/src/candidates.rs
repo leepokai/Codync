@@ -111,7 +111,7 @@ pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
     use crate::stream::Session;
     use serde_json::Value;

@@ -59,6 +59,15 @@ import Testing
         == HostVersionLine(version: "2.28.0", detail: ["Updating Codync on Mac. This takes a few minutes."], accessory: .updating))
 }
 
+@Test func anUpdateToAComputerThatKeepsItsBotsWorkingSaysSo() {
+    let line = { (keepsWork: Bool) in
+        HostVersionLine.make(version: "2.56.0", latest: "2.57.0", mismatch: nil, offer: .available(last: nil), host: "Mac", os: "macos",
+                             keepsWork: keepsWork).detail
+    }
+    #expect(line(true) == ["Version 2.57.0 is available.", "Bots and threads won't be interrupted."])
+    #expect(line(false) == ["Version 2.57.0 is available."])
+}
+
 @Test func aComputerTooOldOrAnUpdateThatDidntTakeIsAProblem() {
     let behind = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let old = HostVersionLine.make(version: "2.20.0", latest: nil, mismatch: behind, offer: .available(last: nil), host: "Mac", os: "linux")

@@ -235,7 +235,7 @@ export class ScreenSession extends Observable {
   }
 
   #closeSession(session: string) {
-    this.#client.call('screenClose', { session }).catch(() => {})
+    this.#client.call('screenClose', { session }).catch((error: unknown) => console.warn('screenClose failed', error))
   }
 
   #clearConnectTimer() {

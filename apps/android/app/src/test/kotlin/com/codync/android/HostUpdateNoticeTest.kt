@@ -77,6 +77,12 @@ class HostUpdateNoticeTest {
             line("2.29.0", update = HostUpdate.Requested(now)))
     }
 
+    @Test fun anUpdateToAComputerThatKeepsItsBotsWorkingSaysSo() {
+        fun line(keepsWork: Boolean) = hostVersionLine("2.56.0", "2.57.0", null, true, null, "Mini", "macos", now, keepsWork = keepsWork).detail
+        assertEquals(listOf("Version 2.57.0 is available.", "Bots and threads won't be interrupted."), line(true))
+        assertEquals(listOf("Version 2.57.0 is available."), line(false))
+    }
+
     @Test fun aComputerTooOldOrAnUpdateThatDidntTakeIsAProblem() {
         assertEquals(HostVersionLine("2.28.0", listOf("Mini needs Codync 2.26.0 or newer."), warns = true, accessory = update), line(null, behind))
         val busy = "A bot is working on this computer. Update it once the bot is done."

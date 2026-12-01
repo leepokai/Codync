@@ -71,7 +71,7 @@ test('changes go one after another in the order they were made', async () => {
   await turn()
   assert.deepEqual(sent, [1], 'the second waits for the first')
   finish[0](new Error('refused'))
-  await first.catch(() => {})
+  await assert.rejects(first, /refused/)
   await turn()
   assert.deepEqual(sent, [1, 2], 'and goes on after it, failed or not')
   finish[1]()

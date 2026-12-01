@@ -42,4 +42,5 @@ unwrap_used = "warn"
 dbg_macro = "warn"
 # An `allow` says why, so a silenced lint is a decision, not an escape hatch.
 allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 todo = "warn"

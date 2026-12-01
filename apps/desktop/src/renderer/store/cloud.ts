@@ -99,7 +99,9 @@ function moveClaimsToUser(userId: string) {
     if (raw === null) return
     localStorage.removeItem('claimedComputerIds')
     for (const id of JSON.parse(raw) as string[]) include(claimedIds(userId), id)
-  } catch {}
+  } catch (error) {
+    console.warn('cloud: unreadable claimed computers', error)
+  }
 }
 
 /**

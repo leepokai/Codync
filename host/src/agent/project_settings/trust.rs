@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(follow(&config, &project, &own, false).unwrap(), Followed::Untrusted, "the project isn't trusted");
         assert!(!config.exists(), "nothing written");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let mine = format!("model = \"gpt-5\"\n\n[projects.\"{}\"]\ntrust_level = \"trusted\"\n", key(&project));
+        let mine = format!("model = \"gpt-5\"\n\n[projects.'{}']\ntrust_level = \"trusted\"\n", key(&project));
         std::fs::write(&config, &mine).unwrap();
         assert_eq!(follow(&config, &project, &own, false).unwrap(), Followed::Added);
         assert!(trusted(&load(&config), &own));
@@ -186,7 +186,7 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(&own).unwrap();
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let entry = |folder: &Path| format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", key(folder));
+        let entry = |folder: &Path| format!("[projects.'{}']\ntrust_level = \"trusted\"\n", key(folder));
         std::fs::write(&config, entry(&project)).unwrap();
         assert_eq!(follow(&config, &project, &own, false).unwrap(), Followed::Added);
         // The user takes the project's trust back: Codync's entry for the bot's folder goes with it.
@@ -208,7 +208,7 @@ mod tests {
         let config = dir.join("home/config.toml");
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        std::fs::write(&config, format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", key(&project))).unwrap();
+        std::fs::write(&config, format!("[projects.'{}']\ntrust_level = \"trusted\"\n", key(&project))).unwrap();
         let bots: Vec<PathBuf> = (0..16).map(|n| dir.join(format!("bot-{n}"))).collect();
         std::thread::scope(|scope| {
             for own in &bots {

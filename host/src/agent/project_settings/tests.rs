@@ -213,7 +213,7 @@ fn trust_codync_gave_goes_when_the_linked_project_isnt_trusted() {
     crate::market::vault::write(&w.hub.store, "agent-env:codex", &saved_home).unwrap();
     let config = home.join("config.toml");
     let entry = |folder: &str| {
-        format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", trust::real(&w.dir.join(folder)).display())
+        format!("[projects.'{}']\ntrust_level = \"trusted\"\n", trust::real(&w.dir.join(folder)).display())
     };
     std::fs::write(&config, entry("project")).unwrap();
     let mut cfg = bot(&w, "t9-a", Some("project"));

@@ -37,25 +37,46 @@ interface LeadingMention {
   handle: string
   member: Bot | null
   exact: boolean
+  matchedLength: number
+}
+
+function matchHandlePrefix(afterAt: string, handle: string): number | null {
+  const maxLen = Math.min(afterAt.length, handle.length + 4)
+  for (let L = 1; L <= maxLen; L++) {
+    const candidate = afterAt.slice(0, L)
+    const lower = candidate.toLowerCase()
+    if (lower === handle) {
+      const rest = afterAt.slice(L)
+      if (rest !== '' && /^[a-z0-9_]/i.test(rest)) return null
+      return L
+    }
+    if (lower.length > handle.length) {
+      break
+    }
+  }
+  return null
 }
 
 /** The leading explicit `@handle` (or `@all`/`@everyone`) in a draft, matching the host's boundary rules. */
 function leadingMention(draft: string, members: Bot[]): LeadingMention | null {
-  const lowered = draft.toLowerCase()
+  if (!draft.startsWith('@')) return null
+  const afterAt = draft.slice(1)
   let leading: LeadingMention | null = null
   for (const member of members) {
     const full = member.name.trim().toLowerCase()
     for (const handle of memberHandles(member)) {
-      const rest = lowered.slice(handle.length + 1)
-      if (!lowered.startsWith(`@${handle}`) || (rest !== '' && /^[a-z0-9_]/.test(rest))) continue
+      const matchedChars = matchHandlePrefix(afterAt, handle)
+      if (matchedChars === null) continue
       const exact = handle === full
       if (!leading || handle.length > leading.handle.length || (handle.length === leading.handle.length && exact && !leading.exact)) {
-        leading = { handle, member, exact }
+        leading = { handle, member, exact, matchedLength: 1 + matchedChars }
       }
     }
   }
-  const all = /^@(all|everyone)(?![a-z0-9_])/.exec(lowered)
-  if (all && (!leading || all[1]!.length > leading.handle.length)) return { handle: all[1]!, member: null, exact: false }
+  const all = /^@(all|everyone)(?![a-z0-9_])/i.exec(draft)
+  if (all && (!leading || all[1]!.length > leading.handle.length)) {
+    return { handle: all[1]!.toLowerCase(), member: null, exact: false, matchedLength: all[0].length }
+  }
   return leading
 }
 
@@ -69,7 +90,7 @@ export function withMentionChip(draft: string, members: Bot[], member: Bot): str
   const leading = leadingMention(draft, members)
   if (leading && leading.member?.id === member.id && leading.handle === member.name.trim().toLowerCase()) return draft
   if (leading === null) return `@${member.name} ${draft}`
-  const rest = draft.slice(leading.handle.length + 1)
+  const rest = draft.slice(leading.matchedLength)
   if (!rest) return `@${member.name} `
   if (/^[ \t]/.test(rest)) return `@${member.name} ${rest.replace(/^[ \t]+/, '')}`
   return `@${member.name}${rest}`

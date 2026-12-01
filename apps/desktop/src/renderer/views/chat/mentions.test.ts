@@ -120,3 +120,13 @@ test('a chip leaves an unmatched trailing @tag intact and prepends the mention',
   assert.equal(withMentionChip('deploy as @release-owner', members, ada), '@Ada deploy as @release-owner')
   assert.equal(withMentionChip('@Bo deploy as @todo', members, ada), '@Ada deploy as @todo')
 })
+
+test('a chip replaces leading mentions containing Unicode case folding without eating newlines', () => {
+  const ipek = member('İpek Bot')
+  const bo = member('Bo')
+  const members = [ipek, bo]
+  assert.equal(withMentionChip('@İpek\nreview this', members, bo), '@Bo\nreview this')
+  assert.equal(withMentionChip('@İpek Bot\nreview this', members, bo), '@Bo\nreview this')
+  assert.equal(selectedMention('@İpek\nreview this', members)?.id, 'İpek Bot')
+  assert.equal(selectedMention('@İpek Bot\nreview this', members)?.id, 'İpek Bot')
+})

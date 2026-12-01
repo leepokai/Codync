@@ -48,9 +48,8 @@ pub(super) async fn holds_restart(acp: &Acp) -> bool {
 }
 
 #[cfg(windows)]
-#[expect(clippy::unused_async, reason = "the Unix one awaits")]
-pub(super) async fn holds_restart(_acp: &Acp) -> bool {
-    false
+pub(super) fn holds_restart(_acp: &Acp) -> std::future::Ready<bool> {
+    std::future::ready(false)
 }
 
 /// Whether something the agent started runs detached, in a session of its own, like a dev server

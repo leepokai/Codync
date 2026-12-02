@@ -280,7 +280,7 @@ impl App {
     }
 }
 
-/// The way to run chosen in a connector's form: Add connector's, or a connection request's once its options are in.
+/// The way to run chosen in a connector's form, or a connection request's once its options are in.
 fn chosen_option(f: &Fields) -> Option<&Value> {
     match &f.submit {
         Submit::Connector(item) => Some(&item["options"][f.choice]),

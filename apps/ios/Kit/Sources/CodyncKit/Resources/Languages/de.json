@@ -637,7 +637,6 @@
   "Command": "Befehl",
   "Config": "Konfiguration",
   "Runs": "Ausführungen",
-  "Add connector": "Konnektor hinzufügen",
   "Hosted by {name}": "Gehostet von {name}",
   "On {name} ({kind})": "Auf {name} ({kind})",
   "Setup": "Einrichtung",

@@ -20,6 +20,8 @@ struct ConnectorDetailSheet: View {
     @State private var busy: Busy?
     @State private var disconnecting = false
     @State private var error: String?
+    /// A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
+    @State private var failed = false
 
     init(item: MarketConnector, from: AnalyticsEvent.ConnectorFrom, requestId: String? = nil, done: @escaping () -> Void) {
         self.item = item
@@ -34,21 +36,13 @@ struct ConnectorDetailSheet: View {
 
     private var option: MarketConnector.InstallOption? { item.options.first { $0.id == optionId } ?? item.options.first }
     private var installed: InstalledConnector? { item.installed(in: model.installedConnectors) }
-    private var status: ConnectorStatus { ConnectorStatus(installed: installed, option: option) }
-
-    private var incomplete: Bool {
-        option?.inputs.contains { $0.required && (values[$0.name] ?? $0.default ?? "").isEmpty } ?? true
-    }
-
-    /// After a try that failed, Connect with nothing typed tries the connector it saved again.
-    private var retrying: Bool { installed != nil && !values.values.contains { !$0.isEmpty } }
+    private var status: ConnectorStatus { ConnectorStatus(installed: installed, option: option, failed: failed) }
 
     /// Connected outside a chat's request: the one thing left to do is take it away.
     private var disconnects: Bool { status == .connected && requestId == nil }
 
     private var blocked: Bool {
-        if case .needsRuntime = status { return true }
-        return settingUp && incomplete && !retrying
+        connectBlocked(status: status, option: option, values: values, settingUp: settingUp, installed: installed)
     }
 
     var body: some View {
@@ -59,7 +53,11 @@ struct ConnectorDetailSheet: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { action }
         .background(Palette.background)
         .textFieldStyle(.plain)
-        .onAppear { Analytics.shared.capture(.connectorDetailOpened(from, state: status.event)) }
+        .task {
+            // Opened from a chat before Extensions loaded the installed list: load it, so the card and the event read what is there.
+            await model.refreshPlugins()
+            Analytics.shared.capture(.connectorDetailOpened(from, state: ConnectorStatus(installed: installed, option: option).event))
+        }
         .signInCodeDialog(signInFlow.codePrompt)
         .codyncDialog(L10n.fill(L10n.tr("Disconnect {name}?"), ["name": item.title]), isPresented: $disconnecting,
                       message: "Bots lose this connector, and the keys saved for it are deleted.") {
@@ -85,7 +83,7 @@ struct ConnectorDetailSheet: View {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
-            if settingUp && installed == nil {
+            if settingUp && (installed == nil || failed) {
                 setup.transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
@@ -197,23 +195,19 @@ struct ConnectorDetailSheet: View {
     // MARK: Actions
 
     private func connect() {
-        if let installed {
-            Analytics.shared.capture(.connectorConnectTapped(from, step: installed.needsSignIn ? .signIn : .install))
-            run { try await settle(installed) }
-            return
-        }
-        guard let option else { return }
-        if !settingUp && item.needsSetup(option) {
-            Analytics.shared.capture(.connectorConnectTapped(from, step: .setup))
+        guard let action = item.connectAction(installed: installed, option: option, settingUp: settingUp, failed: failed) else { return }
+        Analytics.shared.capture(.connectorConnectTapped(from, step: action.step))
+        switch action {
+        case .setUp:
             withAnimation(Motion.layout) { settingUp = true }
-            return
-        }
-        Analytics.shared.capture(.connectorConnectTapped(from, step: .install))
-        run {
-            // The host keeps the connector a try saved unless new values or another way to run it come in.
-            let c = try await step(.install) { try await model.installConnector(item, option: option.id, inputs: values) }
-            values.removeAll()
-            return try await settle(c)
+        case let .settle(c):
+            run { try await settle(c) }
+        case let .install(option):
+            run {
+                let c = try await step(.install) { try await model.installConnector(item, option: option.id, inputs: values) }
+                values.removeAll()
+                return try await settle(c)
+            }
         }
     }
 
@@ -244,6 +238,7 @@ struct ConnectorDetailSheet: View {
             do {
                 if try await work() {
                     Analytics.shared.capture(.connectorConnectFinished(from, outcome: .connected))
+                    failed = false
                     withAnimation(Motion.layout) { settingUp = false }
                     done()
                     // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
@@ -254,6 +249,7 @@ struct ConnectorDetailSheet: View {
             } catch {
                 let failure = (error as? StepFailed)?.step ?? .other
                 Analytics.shared.capture(.connectorConnectFinished(from, outcome: .failed(failure)))
+                withAnimation(Motion.layout) { failed = true }
                 self.error = ((error as? StepFailed)?.cause ?? error).localizedDescription
             }
             busy = nil

@@ -637,7 +637,6 @@
   "Command": "命令",
   "Config": "配置",
   "Runs": "运行方式",
-  "Add connector": "添加连接器",
   "Hosted by {name}": "由 {name} 托管",
   "On {name} ({kind})": "在 {name} 上（{kind}）",
   "Setup": "设置",

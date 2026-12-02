@@ -1,8 +1,8 @@
 import Foundation
 
-// What a connector's detail sheet shows (CodyncUI ConnectorDetail.swift, desktop connector-detail.ts, Android
-// ConnectorDetail.kt): read from what is installed and the catalog entry only, so opening it never installs,
-// signs in or checks anything.
+// What a connector's detail sheet shows and what its Connect does (CodyncUI ConnectorDetail.swift, desktop
+// connector-detail.ts, Android ConnectorDetailState.kt): read from what is installed and the catalog entry only, so
+// opening it never installs, signs in or checks anything.
 
 /// The connection's state, as the sheet's card says it.
 public enum ConnectorStatus: Equatable, Sendable {
@@ -11,9 +11,12 @@ public enum ConnectorStatus: Equatable, Sendable {
     case needsRuntime(String)
     case notConnected
 
-    public init(installed: InstalledConnector?, option: MarketConnector.InstallOption?) {
-        if let installed {
-            self = installed.needsSignIn ? .needsSignIn : .connected
+    /// `failed`: a Connect on the sheet failed, so a connector it saved isn't connected yet.
+    public init(installed: InstalledConnector?, option: MarketConnector.InstallOption?, failed: Bool = false) {
+        if installed?.needsSignIn == true {
+            self = .needsSignIn
+        } else if installed != nil && !failed {
+            self = .connected
         } else if let runtime = option?.missing {
             self = .needsRuntime(runtime)
         } else {
@@ -28,6 +31,23 @@ public enum ConnectorStatus: Equatable, Sendable {
         case .needsSignIn: .needsSignIn
         case .needsRuntime: .needsRuntime
         case .notConnected: .notConnected
+        }
+    }
+}
+
+/// What a Connect tap does: show where it runs and its keys, install (again, after a failed try: the host keeps the
+/// connector it saved unless new values or another way to run it come in), or sign in / finish the saved connector.
+public enum ConnectAction: Equatable, Sendable {
+    case setUp
+    case install(MarketConnector.InstallOption)
+    case settle(InstalledConnector)
+
+    /// `connector_connect_tapped`'s `step`.
+    public var step: AnalyticsEvent.ConnectStep {
+        switch self {
+        case .setUp: .setup
+        case .install: .install
+        case let .settle(c): c.needsSignIn ? .signIn : .install
         }
     }
 }
@@ -47,4 +67,28 @@ public extension MarketConnector {
     func needsSetup(_ option: InstallOption?) -> Bool {
         options.count > 1 || !(option?.inputs.isEmpty ?? true)
     }
+
+    /// What Connect does next; nil when there is no way to run it.
+    func connectAction(installed: InstalledConnector?, option: InstallOption?, settingUp: Bool, failed: Bool) -> ConnectAction? {
+        if let installed, !failed { return .settle(installed) }
+        guard let option else { return nil }
+        if !settingUp && needsSetup(option) { return .setUp }
+        return .install(option)
+    }
+}
+
+public extension MarketConnector.InstallOption {
+    /// Whether its required keys all have a value, typed or default.
+    func complete(_ values: [String: String]) -> Bool {
+        !inputs.contains { $0.required && (values[$0.name] ?? $0.default ?? "").isEmpty }
+    }
+}
+
+/// Whether Connect is off: the way to run needs a runtime the computer lacks, or keys are missing. After a failed try,
+/// Connect with nothing typed tries the connector it saved again.
+public func connectBlocked(status: ConnectorStatus, option: MarketConnector.InstallOption?, values: [String: String],
+                           settingUp: Bool, installed: InstalledConnector?) -> Bool {
+    if case .needsRuntime = status { return true }
+    let retrying = installed != nil && values.values.allSatisfy(\.isEmpty)
+    return settingUp && option?.complete(values) != true && !retrying
 }

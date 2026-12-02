@@ -217,12 +217,7 @@ impl App {
                 self.refresh_sheets();
             }
             Reply::ConnectorInstalled => {
-                let outcome = ConnectOutcome::Connected;
-                self.track(Reported::ConnectorConnectFinished {
-                    from: ConnectorFrom::Extensions,
-                    outcome,
-                    error: None,
-                });
+                self.connect_finished(ConnectOutcome::Connected, None);
                 self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
             }
             Reply::ThreadRenamed { bot, task, title } => {
@@ -301,6 +296,11 @@ impl App {
         self.models.insert(key, Some(list));
     }
 
+    /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).
+    fn connect_finished(&mut self, outcome: ConnectOutcome, error: Option<ConnectFailure>) {
+        self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
+    }
+
     fn sheet_error(&mut self, r: &Reply, e: String) {
         match r {
             // The page keeps what it has; the next try comes when the page opens again.
@@ -314,14 +314,11 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::FieldsSaved
-            | Reply::ConnectorInstalled
-            | Reply::SectionRenamed { .. }
-            | Reply::ThreadRenamed { .. } => {
-                if matches!(r, Reply::ConnectorInstalled) {
-                    let (outcome, error) = (ConnectOutcome::Failed, Some(ConnectFailure::Install));
-                    self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
-                }
+            Reply::ConnectorInstalled => {
+                self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
                 match self.overlays.last_mut() {
                     Some(Overlay::Fields(f)) => {
                         f.saving = false;

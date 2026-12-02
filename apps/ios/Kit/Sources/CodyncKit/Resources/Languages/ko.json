@@ -637,7 +637,6 @@
   "Command": "명령",
   "Config": "구성",
   "Runs": "실행",
-  "Add connector": "커넥터 추가",
   "Hosted by {name}": "호스트: {name}",
   "On {name} ({kind})": "{name}에서 실행({kind})",
   "Setup": "설정",

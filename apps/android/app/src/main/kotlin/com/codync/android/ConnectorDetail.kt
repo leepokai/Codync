@@ -35,6 +35,7 @@ import com.codync.android.design.*
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -76,23 +77,22 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     var busy by remember { mutableStateOf<Busy?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
+    var failed by remember(item.name) { mutableStateOf(false) }
     val option = item.options.firstOrNull { it.id == optionId } ?: item.options.firstOrNull()
     val installed = installedFor(item, state.plugins?.connectors.orEmpty())
-    val status = ConnectorStatus.of(installed, option)
-    val incomplete = option?.complete(values) != true
-    // After a try that failed, Connect with nothing typed tries the connector it saved again.
-    val retrying = installed != null && values.values.all { it.isEmpty() }
+    val status = ConnectorStatus.of(installed, option, failed)
     val host = state.hostName
 
-    // Once, as it opens: what it showed then.
+    // Once, as it opens.
     LaunchedEffect(Unit) {
-        Analytics.capture(AnalyticsEvent.ConnectorDetailOpened(from, status.event))
-        // Opened from a chat before Extensions ever loaded: the installed list, so the card reads Connected when it is.
+        // Opened from a chat before Extensions ever loaded: load the installed list, so the card and the event read what is there.
         if (state.plugins == null) store.refreshPlugins()
+        val loaded = store.state.first { "plugins" !in it.busy }
+        Analytics.capture(AnalyticsEvent.ConnectorDetailOpened(from, ConnectorStatus.of(installedFor(item, loaded.plugins?.connectors.orEmpty()), option).event))
     }
 
-    fun finish(outcome: ConnectOutcome, failure: ConnectFailure? = null) =
-        Analytics.capture(AnalyticsEvent.ConnectorConnectFinished(from, outcome, failure))
+    fun finish(outcome: ConnectOutcome) = Analytics.capture(AnalyticsEvent.ConnectorConnectFinished(from, outcome))
 
     /** Signs [c] in when it waits for that, then hands it to the chat's request or checks it starts; false: the sign-in was cancelled. */
     suspend fun settle(c: InstalledConnector): Boolean {
@@ -118,6 +118,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
             try {
                 if (work()) {
                     finish(ConnectOutcome.Connected)
+                    failed = false
                     settingUp = false
                     done()
                     // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
@@ -125,30 +126,24 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
                 } else finish(ConnectOutcome.Cancelled)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                finish(ConnectOutcome.Failed, (failure as? StepFailed)?.step ?: ConnectFailure.Other)
+                finish(ConnectOutcome.Failed((failure as? StepFailed)?.step ?: ConnectFailure.Other))
+                failed = true
                 error = failure.message ?: "Couldn't add this connector."
             } finally { busy = null }
         }
     }
 
     fun connect() {
-        if (installed != null) {
-            Analytics.capture(AnalyticsEvent.ConnectorConnectTapped(from, if (installed.needsSignIn) ConnectStep.SignIn else ConnectStep.Install))
-            attempt { settle(installed) }
-            return
-        }
-        val choice = option ?: return
-        if (!settingUp && needsSetup(item, choice)) {
-            Analytics.capture(AnalyticsEvent.ConnectorConnectTapped(from, ConnectStep.Setup))
-            settingUp = true
-            return
-        }
-        Analytics.capture(AnalyticsEvent.ConnectorConnectTapped(from, ConnectStep.Install))
-        attempt {
-            // The host keeps the connector a try saved unless new values or another way to run it come in.
-            val c = step(ConnectFailure.Install) { store.installConnector(item, choice, values) }
-            values = emptyMap()
-            settle(c)
+        val action = connectAction(item, installed, option, settingUp, failed) ?: return
+        Analytics.capture(AnalyticsEvent.ConnectorConnectTapped(from, action.step))
+        when (action) {
+            ConnectAction.SetUp -> settingUp = true
+            is ConnectAction.Settle -> attempt { settle(action.connector) }
+            is ConnectAction.Install -> attempt {
+                val c = step(ConnectFailure.Install) { store.installConnector(item, action.option, values) }
+                values = emptyMap()
+                settle(c)
+            }
         }
     }
 
@@ -166,35 +161,18 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     // Connected outside a chat's request: the one thing left to do is take it away.
     val disconnects = status == ConnectorStatus.Connected && requestId == null
     val (head, detail) = statusLines(status, busy, option, item.title, host)
-    val blocked = status is ConnectorStatus.NeedsRuntime || (settingUp && incomplete && !retrying)
+    val blocked = connectBlocked(status, option, values, settingUp, installed)
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader(title = {})
         CardForm(Modifier.weight(1f)) {
             Hero(item)
-            CardSection("Connection") {
-                row {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(head, style = Type.body.medium, color = Palette.text)
-                            Text(detail, style = Type.callout, color = Palette.secondary)
-                        }
-                        if (busy != null) Spinner()
-                    }
-                }
-                error?.let { row { ErrorRow(it) } }
-            }
-            AnimatedVisibility(settingUp && installed == null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+            ConnectionSection(head, detail, busy != null, error)
+            AnimatedVisibility(settingUp && (installed == null || failed), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
                 Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     if (item.options.size > 1) RunsSection(item, optionId, host) { optionId = it; values = emptyMap() }
                     if (option != null && option.inputs.isNotEmpty() && option.missing == null) {
-                        CardSection("Setup", fill(tr("Keys are saved on {name} only."), "name" to host)) {
-                            for (input in option.inputs) row {
-                                NotedInput(values[input.name].orEmpty(), { values = values + (input.name to it) },
-                                    if (input.secret) input.name else input.defaultValue ?: input.placeholder ?: input.name,
-                                    input.description?.let { it + if (input.required) "" else tr(" (optional)") }, secret = input.secret)
-                            }
-                        }
+                        SetupSection(option, values, host) { name, value -> values = values + (name to value) }
                     }
                 }
             }
@@ -221,6 +199,33 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
                 maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         item.website?.takeIf { it.isNotBlank() }?.let { WebLink(it, it, Type.footnote) }
+    }
+}
+
+/** The connection's state in two lines, a spinner while Connect or Disconnect runs, and what went wrong. */
+@Composable private fun ConnectionSection(head: String, detail: String, busy: Boolean, error: String?) {
+    CardSection("Connection") {
+        row {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(head, style = Type.body.medium, color = Palette.text)
+                    Text(detail, style = Type.callout, color = Palette.secondary)
+                }
+                if (busy) Spinner()
+            }
+        }
+        error?.let { row { ErrorRow(it) } }
+    }
+}
+
+/** The keys [option] takes, kept on the computer. */
+@Composable private fun SetupSection(option: InstallOption, values: Map<String, String>, host: String, edit: (String, String) -> Unit) {
+    CardSection("Setup", fill(tr("Keys are saved on {name} only."), "name" to host)) {
+        for (input in option.inputs) row {
+            NotedInput(values[input.name].orEmpty(), { edit(input.name, it) },
+                if (input.secret) input.name else input.defaultValue ?: input.placeholder ?: input.name,
+                input.description?.let { it + if (input.required) "" else tr(" (optional)") }, secret = input.secret)
+        }
     }
 }
 

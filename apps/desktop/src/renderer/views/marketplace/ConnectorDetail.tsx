@@ -8,7 +8,7 @@ import { analytics } from '../../store/analytics'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import type { ConnectFailure, ConnectorFrom } from '@shared/analytics'
-import { connectorStatus, firstRunnable, installedFor, needsSetup, statusEvent, type ConnectorStatus } from './connector-detail'
+import { connectAction, connectBlocked, connectorStatus, firstRunnable, installedFor, statusEvent, tapStep, type ConnectorStatus } from './connector-detail'
 import { errorText, market, needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector, type MarketInput } from './market-models'
 import { ErrorText, Field, ServiceLogo, WebLink } from './pieces'
 import { usePlugins } from './plugins'
@@ -36,7 +36,7 @@ async function step<T>(name: ConnectFailure, run: () => Promise<T>) {
  * Opening it does nothing: Connect installs it (after showing where it runs and its keys, when there is a choice
  * or something to fill in), then signs in where the service wants that; Disconnect removes it.
  */
-export function ConnectorDetailSheet({ item, from, requestId, done }: { item: MarketConnector; from: ConnectorFrom; requestId?: string; done: () => void }) {
+export function ConnectorDetailSheet({ item, from, requestId, done }: { item: MarketConnector; from: ConnectorFrom; requestId?: string; done?: () => void }) {
   const store = useStore()
   const tr = useTr()
   const plugins = usePlugins(store)
@@ -47,17 +47,19 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   const [busy, setBusy] = useState<Busy>(null)
   const [disconnecting, setDisconnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
+  const [failed, setFailed] = useState(false)
   const option = item.options.find((o) => o.id === optionId) ?? item.options[0]
   const installed = installedFor(item, plugins.installedConnectors)
-  const status = connectorStatus(installed, option)
-  const incomplete = !option || option.inputs.some((i) => i.required && !(values[i.name] ?? i.default ?? ''))
-  // After a try that failed, Connect with nothing typed tries the connector it saved again.
-  const retrying = installed !== null && !Object.values(values).some((v) => v !== '')
+  const status = connectorStatus(installed, option, failed)
   const onHost = (template: string) => fill(tr(template), { name: store.hostName })
 
   useEffect(() => {
-    analytics.track({ event: 'connector_detail_opened', from, state: statusEvent(status) })
-    // Once, as it opens: what it showed then.
+    // Opened from a chat before Extensions loaded the installed list: load it, so the card and the event read what is there.
+    void store.ready()
+      .then(() => plugins.refresh(), () => undefined)
+      .then(() => analytics.track({ event: 'connector_detail_opened', from, state: statusEvent(connectorStatus(installedFor(item, plugins.installedConnectors), option)) }))
+    // Once, as it opens.
   }, [])
 
   const finish = (outcome: 'connected' | 'cancelled' | 'failed', failure?: ConnectFailure) =>
@@ -84,8 +86,9 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
     try {
       if (await work()) {
         finish('connected')
+        setFailed(false)
         setSettingUp(false)
-        done()
+        done?.()
         // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
         if (requestId) dismiss()
       } else {
@@ -93,27 +96,20 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
       }
     } catch (e) {
       finish('failed', e instanceof StepFailed ? e.step : 'other')
+      setFailed(true)
       setError(errorText(e))
     }
     setBusy(null)
   }
 
   const connect = () => {
-    if (installed) {
-      analytics.track({ event: 'connector_connect_tapped', from, step: needsSignIn(installed) ? 'sign_in' : 'install' })
-      void run(() => settle(installed))
-      return
-    }
-    if (!option) return
-    if (!settingUp && needsSetup(item, option)) {
-      analytics.track({ event: 'connector_connect_tapped', from, step: 'setup' })
-      setSettingUp(true)
-      return
-    }
-    analytics.track({ event: 'connector_connect_tapped', from, step: 'install' })
-    void run(async () => {
-      // The host keeps the connector a try saved unless new values or another way to run it come in.
-      const c = await step('install', () => plugins.installConnector(item, option.id, values))
+    const action = connectAction(item, installed, option, settingUp, failed)
+    if (!action) return
+    analytics.track({ event: 'connector_connect_tapped', from, step: tapStep(action) })
+    if (action.kind === 'setUp') setSettingUp(true)
+    else if (action.kind === 'settle') void run(() => settle(action.connector))
+    else void run(async () => {
+      const c = await step('install', () => plugins.installConnector(item, action.option.id, values))
       setValues({})
       return settle(c)
     })
@@ -125,7 +121,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
     setError(null)
     try {
       await plugins.removeConnector(installed.id)
-      done()
+      done?.()
     } catch (e) {
       setError(errorText(e))
     }
@@ -135,7 +131,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   // Connected outside a chat's request: the one thing left to do is take it away.
   const disconnects = status.kind === 'connected' && !requestId
   const [head, detail] = statusLines({ status, busy, option, title: item.title, host: store.hostName, tr })
-  const blocked = status.kind === 'needsRuntime' || (settingUp && incomplete && !retrying)
+  const blocked = connectBlocked(status, option, values, settingUp, installed)
   return (
     <SheetPage className="connector-detail">
       <ModalHeader title="" />
@@ -156,7 +152,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
           </HStack>
           {error ? <ErrorText text={error} /> : null}
         </CardSection>
-        <Reveal show={settingUp && !installed}>
+        <Reveal show={settingUp && (!installed || failed)}>
           <VStack gap={28}>
             {item.options.length > 1 ? (
               <CardSection title="Runs">

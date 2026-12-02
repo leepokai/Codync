@@ -31,6 +31,11 @@ class ConnectorDetailStateTest {
         assertEquals(ConnectorState.NeedsRuntime, ConnectorStatus.NeedsRuntime("docker").event)
     }
 
+    @Test fun `after a failed Connect, a connector it saved is not called Connected`() {
+        assertEquals(ConnectorStatus.NotConnected, ConnectorStatus.of(installed(), option("npm"), failed = true))
+        assertEquals(ConnectorStatus.NeedsSignIn, ConnectorStatus.of(installed("signedOut"), option("npm"), failed = true))
+    }
+
     @Test fun `Connect shows the setup first only when there is a choice or keys to fill in`() {
         val key = listOf(MarketInput("KEY", secret = true, required = true))
         assertFalse(needsSetup(item(option("npm")), option("npm")))
@@ -41,5 +46,30 @@ class ConnectorDetailStateTest {
     @Test fun `only the catalog entry it was installed from counts as installed`() {
         assertEquals("c1", installedFor(item(), listOf(installed()))?.id)
         assertNull(installedFor(item(), listOf(installed().copy(registryName = "io.other/server"))))
+    }
+
+    @Test fun `a Connect tap sets up, installs, or finishes the saved connector`() {
+        val keyed = option("npm", inputs = listOf(MarketInput("KEY", secret = true, required = true)))
+        assertEquals(ConnectAction.SetUp, connectAction(item(keyed), null, keyed, settingUp = false, failed = false))
+        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), null, keyed, settingUp = true, failed = false))
+        assertEquals(ConnectAction.Install(option("npm")), connectAction(item(option("npm")), null, option("npm"), settingUp = false, failed = false))
+        assertEquals(ConnectAction.Settle(installed()), connectAction(item(keyed), installed(), keyed, settingUp = false, failed = false))
+        // A failed try installs again, so typed keys replace the saved ones.
+        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), installed(), keyed, settingUp = true, failed = true))
+        assertNull(connectAction(item(), null, null, settingUp = false, failed = false))
+        assertEquals(ConnectStep.Setup, ConnectAction.SetUp.step)
+        assertEquals(ConnectStep.SignIn, ConnectAction.Settle(installed("signedOut")).step)
+        assertEquals(ConnectStep.Install, ConnectAction.Settle(installed()).step)
+    }
+
+    @Test fun `Connect waits for required keys, except to retry a saved connector`() {
+        val keyed = option("npm", inputs = listOf(MarketInput("KEY", secret = true, required = true),
+            MarketInput("URL", required = true, defaultValue = "x")))
+        val none = ConnectorStatus.NotConnected
+        assertTrue(connectBlocked(none, keyed, emptyMap(), settingUp = true, installed = null))
+        assertFalse(connectBlocked(none, keyed, emptyMap(), settingUp = false, installed = null))
+        assertFalse(connectBlocked(none, keyed, emptyMap(), settingUp = true, installed = installed()))
+        assertTrue(connectBlocked(none, keyed, mapOf("KEY" to "", "URL" to "y"), settingUp = true, installed = installed()))
+        assertTrue(connectBlocked(ConnectorStatus.NeedsRuntime("docker"), keyed, mapOf("KEY" to "k"), settingUp = true, installed = null))
     }
 }

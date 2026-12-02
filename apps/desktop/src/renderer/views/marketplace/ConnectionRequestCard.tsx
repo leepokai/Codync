@@ -108,7 +108,7 @@ export function ConnectionRequestCard({ entry }: { entry: Entry }) {
       ) : null}
       {error ? <Text size="footnote" tone="danger">{tr(error)}</Text> : null}
       <FormSheet open={item !== null} onClose={() => setItem(null)}>
-        {item ? <ConnectorDetailSheet item={item} from="chat" requestId={entry.id} done={() => undefined} /> : null}
+        {item ? <ConnectorDetailSheet item={item} from="chat" requestId={entry.id} /> : null}
       </FormSheet>
       <FormSheet open={app !== null} onClose={() => setApp(null)}>
         {app ? <ComposioConnectSheet app={app} requestId={entry.id} done={() => setApp(null)} /> : null}

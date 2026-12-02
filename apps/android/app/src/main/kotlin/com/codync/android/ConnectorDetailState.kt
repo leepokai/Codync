@@ -4,8 +4,9 @@ import com.codync.android.core.InstallOption
 import com.codync.android.core.InstalledConnector
 import com.codync.android.core.MarketConnector
 
-// What a connector's detail sheet shows (desktop connector-detail.ts, iOS ConnectorDetail.swift): read from what is
-// installed and the catalog entry only, so opening it never installs, signs in or checks anything.
+// What a connector's detail sheet shows and what its Connect does (desktop connector-detail.ts, iOS
+// ConnectorDetail.swift): read from what is installed and the catalog entry only, so opening it never installs, signs in
+// or checks anything.
 
 /** The connection's state, as the sheet's card says it. */
 internal sealed interface ConnectorStatus {
@@ -23,10 +24,29 @@ internal sealed interface ConnectorStatus {
     }
 
     companion object {
-        fun of(installed: InstalledConnector?, option: InstallOption?): ConnectorStatus = when {
-            installed != null -> if (installed.needsSignIn) NeedsSignIn else Connected
+        /** [failed]: a Connect on the sheet failed, so a connector it saved isn't connected yet. */
+        fun of(installed: InstalledConnector?, option: InstallOption?, failed: Boolean = false): ConnectorStatus = when {
+            installed?.needsSignIn == true -> NeedsSignIn
+            installed != null && !failed -> Connected
             else -> option?.missing?.let { NeedsRuntime(it) } ?: NotConnected
         }
+    }
+}
+
+/**
+ * What a Connect tap does: show where it runs and its keys, install (again, after a failed try: the host keeps the
+ * connector it saved unless new values or another way to run it come in), or sign in / finish the saved connector.
+ */
+internal sealed interface ConnectAction {
+    data object SetUp : ConnectAction
+    data class Install(val option: InstallOption) : ConnectAction
+    data class Settle(val connector: InstalledConnector) : ConnectAction
+
+    /** `connector_connect_tapped`'s `step`. */
+    val step: ConnectStep get() = when (this) {
+        SetUp -> ConnectStep.Setup
+        is Install -> ConnectStep.Install
+        is Settle -> if (connector.needsSignIn) ConnectStep.SignIn else ConnectStep.Install
     }
 }
 
@@ -41,3 +61,22 @@ internal fun firstRunnable(item: MarketConnector): String =
 /** Whether Connect first shows a choice of where it runs or keys to fill in, rather than connecting at once. */
 internal fun needsSetup(item: MarketConnector, option: InstallOption?): Boolean =
     item.options.size > 1 || option?.inputs?.isNotEmpty() == true
+
+/** What Connect does next; null when there is no way to run it. */
+internal fun connectAction(item: MarketConnector, installed: InstalledConnector?, option: InstallOption?, settingUp: Boolean,
+    failed: Boolean): ConnectAction? = when {
+    installed != null && !failed -> ConnectAction.Settle(installed)
+    option == null -> null
+    !settingUp && needsSetup(item, option) -> ConnectAction.SetUp
+    else -> ConnectAction.Install(option)
+}
+
+/**
+ * Whether Connect is off: the way to run needs a runtime the computer lacks, or keys are missing. After a failed try,
+ * Connect with nothing typed tries the connector it saved again.
+ */
+internal fun connectBlocked(status: ConnectorStatus, option: InstallOption?, values: Map<String, String>, settingUp: Boolean,
+    installed: InstalledConnector?): Boolean {
+    val retrying = installed != null && values.values.all { it.isEmpty() }
+    return status is ConnectorStatus.NeedsRuntime || (settingUp && option?.complete(values) != true && !retrying)
+}

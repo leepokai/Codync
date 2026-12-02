@@ -637,7 +637,6 @@
   "Command": "Команда",
   "Config": "Конфигурация",
   "Runs": "Запуски",
-  "Add connector": "Добавить коннектор",
   "Hosted by {name}": "Размещает {name}",
   "On {name} ({kind})": "На {name} ({kind})",
   "Setup": "Настройка",

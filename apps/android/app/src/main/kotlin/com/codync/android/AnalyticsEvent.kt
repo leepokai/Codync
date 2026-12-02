@@ -169,10 +169,9 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json, "step" to step.json)
     }
     /** How a Connect ended; `error` (which step failed) only when it failed. */
-    data class ConnectorConnectFinished(val from: ConnectorFrom, val outcome: ConnectOutcome, val error: ConnectFailure? = null) :
-        AnalyticsEvent("connector_connect_finished") {
+    data class ConnectorConnectFinished(val from: ConnectorFrom, val outcome: ConnectOutcome) : AnalyticsEvent("connector_connect_finished") {
         override val properties get() = mapOf("from" to from.json, "outcome" to outcome.json) +
-            listOfNotNull(error?.takeIf { outcome == ConnectOutcome.Failed }?.let { "error" to it.json })
+            listOfNotNull((outcome as? ConnectOutcome.Failed)?.let { "error" to it.step.json })
     }
     /** A dev server opened, or its address copied; the host reports what it does itself. */
     data class DevServerAction(val use: DevServerUse) : AnalyticsEvent("dev_server_action") {
@@ -442,8 +441,12 @@ internal enum class ConnectorState(override val wire: String) : CatalogValue {
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
 internal enum class ConnectStep(override val wire: String) : CatalogValue { Setup("setup"), Install("install"), SignIn("sign_in") }
 
-/** How a Connect ended: connected, its sign-in cancelled (the sheet stays as it was), or failed. */
-internal enum class ConnectOutcome(override val wire: String) : CatalogValue { Connected("connected"), Cancelled("cancelled"), Failed("failed") }
+/** How a Connect ended: connected, its sign-in cancelled (the sheet stays as it was), or failed at [Failed.step]. */
+internal sealed class ConnectOutcome(override val wire: String) : CatalogValue {
+    data object Connected : ConnectOutcome("connected")
+    data object Cancelled : ConnectOutcome("cancelled")
+    data class Failed(val step: ConnectFailure) : ConnectOutcome("failed")
+}
 
 /** Which step of a Connect failed. */
 internal enum class ConnectFailure(override val wire: String) : CatalogValue { Install("install"), SignIn("sign_in"), Verify("verify"), Other("other") }

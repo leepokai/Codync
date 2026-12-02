@@ -40,3 +40,35 @@ private func installed(auth: String? = nil, registryName: String = "io.example/s
     #expect(item([]).installed(in: [installed()])?.id == "c1")
     #expect(item([]).installed(in: [installed(registryName: "io.other/server")]) == nil)
 }
+
+@Test func afterAFailedConnectAConnectorItSavedIsNotCalledConnected() {
+    #expect(ConnectorStatus(installed: installed(), option: option("npm"), failed: true) == .notConnected)
+    #expect(ConnectorStatus(installed: installed(auth: "signedOut"), option: option("npm"), failed: true) == .needsSignIn)
+}
+
+@Test func aConnectTapSetsUpInstallsOrFinishesTheSavedConnector() {
+    let keyed = option("npm", inputs: [MarketConnector.Input(name: "KEY", secret: true, required: true)])
+    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: false, failed: false) == .setUp)
+    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: true, failed: false) == .install(keyed))
+    #expect(item([option("npm")]).connectAction(installed: nil, option: option("npm"), settingUp: false, failed: false) == .install(option("npm")))
+    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: false, failed: false) == .settle(installed()))
+    // A failed try installs again, so typed keys replace the saved ones.
+    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: true, failed: true) == .install(keyed))
+    #expect(item([]).connectAction(installed: nil, option: nil, settingUp: false, failed: false) == nil)
+    #expect(ConnectAction.setUp.step == .setup)
+    #expect(ConnectAction.settle(installed(auth: "signedOut")).step == .signIn)
+    #expect(ConnectAction.settle(installed()).step == .install)
+}
+
+@Test func connectWaitsForRequiredKeysExceptToRetryASavedConnector() {
+    let keyed = option("npm", inputs: [MarketConnector.Input(name: "KEY", secret: true, required: true),
+                                       MarketConnector.Input(name: "URL", secret: false, required: true, default: "x")])
+    #expect(!keyed.complete([:]))
+    #expect(keyed.complete(["KEY": "k"]))
+    #expect(connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: true, installed: nil))
+    #expect(!connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: false, installed: nil))
+    #expect(!connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: true, installed: installed()))
+    #expect(connectBlocked(status: .notConnected, option: keyed, values: ["KEY": "", "URL": "y"], settingUp: true, installed: installed()))
+    #expect(connectBlocked(status: .needsRuntime("docker"), option: keyed, values: ["KEY": "k"], settingUp: true, installed: nil))
+    #expect(connectBlocked(status: .notConnected, option: nil, values: [:], settingUp: true, installed: nil))
+}

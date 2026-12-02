@@ -42,3 +42,9 @@ import androidx.annotation.DrawableRes
     "workbuddy" -> R.drawable.agent_workbuddy
     else -> null
 }
+
+/** Logos that carry their own colors. The rest are one-color and tinted. */
+internal fun agentIconIsColor(registry: String?): Boolean = when (registry) {
+    "doubao" -> true
+    else -> false
+}

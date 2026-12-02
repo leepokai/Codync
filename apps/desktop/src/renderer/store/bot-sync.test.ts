@@ -490,9 +490,9 @@ test('a restored host discards the abandoned stream and rebuilds the bot and cha
   assert.deepEqual(requests, [0, 128, 0, 25], 'a normal reconnect keeps its cursor')
 })
 
-function artifactVersion(title: string, updatedAt: number): ArtifactChunk {
+function artifactVersion(title: string, updatedAt: number, rev?: number): ArtifactChunk {
   const bytes = Buffer.from(`<p>${title}</p>`)
-  const artifact = { botId: 'a', id: 'report', title, updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+  const artifact = { botId: 'a', id: 'report', title, rev, updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
   return { artifact, size: bytes.length, data: bytes.toString('base64') }
 }
 
@@ -527,6 +527,29 @@ test('a rewind shows an older artifact title and reads its HTML again', { timeou
   assert.deepEqual({ title: store.artifacts.byId.get('report')?.title, opened }, {
     title: 'Before the edit', opened: ['<p>After the edit</p>', '<p>Before the edit</p>'],
   })
+})
+
+test('a restore older than a directly read artifact drops its cached title and HTML', { timeout: 5000 }, async (t) => {
+  const backup = artifactVersion('Before the edit', 21, 24)
+  let current = artifactVersion('After the edit', 129, 130)
+  const opened = recordArtifactOpens(t)
+  const { store, send, connect, update, requests } = storeWithStream(t, async (method) => method === 'readArtifact' ? current : hostHello)
+  t.after(() => storage.clear())
+  await connect(23, 1)
+  update('a', 23, 'idle')
+  await store.artifacts.openInBrowser(store.client, current.artifact)
+  assert.deepEqual(opened, ['<p>After the edit</p>'])
+
+  current = backup
+  await connect(24, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 23, 0])
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 2 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  await store.artifacts.openInBrowser(store.client, backup.artifact)
+  assert.equal(store.artifacts.byId.get('report')?.title, 'Before the edit')
+  assert.deepEqual(opened, ['<p>After the edit</p>', '<p>Before the edit</p>'])
 })
 
 test('a rewind ignores old artifact reads, list results and rename replies', { timeout: 5000 }, async (t) => {

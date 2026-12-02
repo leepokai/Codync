@@ -1243,10 +1243,11 @@ export class BotStore extends BotSync {
     }
   }
 
+  get historyStream() { return this.refetched ? null : this.currentEventStream }
+
   async loadOlder(botId: string, signal?: AbortSignal) {
-    // Held while everything is fetched again, like `canLoadOlder`.
-    const stream = this.currentEventStream
-    if (!stream || this.refetched || this.historyComplete.has(botId) || signal?.aborted) return
+    const stream = this.historyStream
+    if (!stream || this.historyComplete.has(botId) || signal?.aborted) return
     const entries = this.entries
     const chat = this.allEntries(botId)
     const first = oldestLoadedSeq(chat) ?? Number.MAX_SAFE_INTEGER
@@ -1260,7 +1261,7 @@ export class BotStore extends BotSync {
 
     try {
       const older = await stream.client.history(botId, first, HISTORY_PAGE_SIZE)
-      if (this.currentEventStream !== stream || this.refetched || entries !== this.entries || signal?.aborted) return
+      if (this.historyStream !== stream || entries !== this.entries || signal?.aborted) return
       // Legacy hosts can serve pages even when the replay has no provable end.
       if (stream.hasCatchUpCount && !stream.caughtUp) return 'replaying'
       for (const e of older) this.upsert(e)
@@ -1295,11 +1296,11 @@ export class BotStore extends BotSync {
     if (signal?.aborted) return
     const findCard = () => pendingCards(this.allEntries(botId)).get(taskId)
     const card = findCard()
-    const stream = this.currentEventStream
+    const stream = this.historyStream
     if (card || !stream || !this.canLoadOlder(botId)) return card
 
     const entries = this.entries
-    const current = () => this.currentEventStream === stream && this.entries === entries && !this.refetched
+    const current = () => this.historyStream === stream && this.entries === entries
     const controller = new AbortController()
     const search = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
     const stopped = new Promise<undefined>((resolve) => search.addEventListener('abort', () => resolve(undefined), { once: true }))

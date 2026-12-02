@@ -393,7 +393,7 @@ export class BotSync extends BotMirror {
   }
 
   protected needsRewind(hostRev: number) {
-    return hostRev < this.requestedSince
+    return hostRev < this.requestedSince || [...this.artifacts.byId.values()].some(({ rev }) => (rev ?? 0) > hostRev)
   }
 
   private apply(event: HostEvent) {

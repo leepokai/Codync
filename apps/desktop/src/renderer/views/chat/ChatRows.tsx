@@ -22,6 +22,7 @@ import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { canReplyToPart, useSelectedPart } from './selected-part'
 import { DecisionCard } from './DecisionCard'
+import { SkillText } from './SkillText'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
@@ -202,7 +203,7 @@ export function UserBubble({ entry, reply }: { entry: Entry; reply?: () => void 
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
-            <span data-find-text>{entry.data.text}</span>
+            {entry.data.text?.includes('/') ? <SkillText botId={entry.botId} text={entry.data.text} written={entry.data.from === 'host' || !!entry.data.mcp} /> : <span data-find-text>{entry.data.text}</span>}
           </Bubble>
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}

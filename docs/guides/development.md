@@ -50,7 +50,7 @@ not finish the task.
    before the host was ready. Do not report installation complete before both
    checks pass.
 
-When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build. The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice error 4016) or unreachable is reported as skipped, never retried or waited for, and never fails the run.
+When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build (run on the Mac mini itself, a Mac mini with no `Host mac-mini` ssh entry, it skips that script: this Mac is the Mac mini). The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice error 4016) or unreachable is reported as skipped, never retried or waited for, and never fails the run.
 
 For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).
@@ -143,6 +143,8 @@ Enable the repository's pre-commit hook once per checkout:
 git config core.hooksPath .githooks
 ```
 
+The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
+
 It runs CI's checks for each part a commit touches, so a failure shows up before the push:
 host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
@@ -151,7 +153,11 @@ the app and its instrumentation tests, with JDK 21), SwiftLint on the iPhone app
 screen helper's Swift sources (on macOS), the PR validation script against the PR template
 (`tools/pr-validation-test.py`, which no CI job runs), the release workflow and its deploy script (`tools/release-deploy-test.py`
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
-`tools/pr-gate*` or `cloud/src/index.ts` change), and the website's user manual (`npm run check:docs` in `web/`: pages
+`tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
+(`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
+`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the worktree seeding hook
+(`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
+[build cache](build-cache.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, in a copy under `.git/precommit-snapshot` of the main checkout, shared with its worktrees (only changed files are rewritten, so cargo rebuilds only what changed),
 so other agents' uncommitted edits in the same checkout neither break nor rescue a commit; the
 host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. Its unit tests always run; its end-to-end tests run for the

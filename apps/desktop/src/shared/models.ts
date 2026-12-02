@@ -581,6 +581,8 @@ export interface EntryData {
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string
+  /** user: the outside app that wrote it over MCP (host `work::external`). */
+  mcp?: { label: string; client: string }
   /** The thread this chat entry comes from (its approval card): its id, and the title of the task it works on. */
   thread?: { id: string; title: string }
   /** The task of the bot's box that thread works on: its id. */

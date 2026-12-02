@@ -138,8 +138,11 @@ extension BotStore {
             let hostRewound = hostRev < rev
             if hostRewound {
                 refetchAll()
-            } else if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) {
-                resetArtifacts()
+            } else {
+                if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) { resetArtifacts() }
+                if threadHistoryRevision > hostRev || threadEntries.values.contains(where: { $0.contains { $0.rev > hostRev } }) {
+                    resetThreadHistory()
+                }
             }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev
@@ -234,6 +237,7 @@ extension BotStore {
         bots = [:]
         entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
         threadEntries = [:]
+        resetThreadHistory()
         selection = nil
         onRosterChanged?()
         rev = 0
@@ -254,6 +258,13 @@ extension BotStore {
         refetched = []
         historyComplete = []
         resetArtifacts()
+        resetThreadHistory()
+    }
+
+    private func resetThreadHistory() {
+        threadHistoryRevision = 0
+        threadHistoryEpoch += 1
+        threadEntries = threadEntries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
     }
 
     /// The catch-up from rev 0 brought only each chat's newest entries and never says one is gone, so the held

@@ -1,6 +1,7 @@
 import { isChat, unseen, type AccessRequest, type Bot, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
+import { FINISHED_MS } from '@shared/island'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
 import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, workflowRuns } from '../views/workflows/api'
 import { undoOnFailure } from '../lib/undo-on-failure'
@@ -57,6 +58,12 @@ interface ReplayedSend {
   findLocal: (entry: Entry) => Entry | undefined
 }
 
+interface PendingCompletion {
+  id: string
+  expiresAt: number
+  entry?: Entry
+}
+
 /**
  * The link half of `BotStore`: the events stream (catch-up since `rev`, then live), connection
  * graces, waiting for the link before an action, and read acknowledgements.
@@ -89,8 +96,8 @@ export class BotSync extends BotMirror {
   private readonly completionsBeforeLive = new Set<string>()
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
-  /** The latest live reply per bot, kept through a queued start until sent to the island. */
-  private readonly pendingCompletionReplies = new Map<string, string>()
+  /** A live completion stays available through a queued start for one notice window. */
+  private readonly pendingCompletionReplies = new Map<string, PendingCompletion>()
   private readingViews = new Map<string, string>()
 
   get replayedThrough() { return this.replayRev }
@@ -111,11 +118,22 @@ export class BotSync extends BotMirror {
       const live = this.catchUpLeft === null ? bot.rev > this.replayRev : this.liveLegacyBots.has(bot.id)
       return live ? undefined : null
     }
-    return this.pendingCompletionReplies.get(bot.id) ?? null
+    const pending = this.pendingCompletionReplies.get(bot.id)
+    if (!pending) return null
+    if (Date.now() < pending.expiresAt) return pending.id
+    this.pendingCompletionReplies.delete(bot.id)
+    return null
+  }
+
+  completionEntry(botId: string, replyId: string): Entry | undefined {
+    const entry = this.allEntries(botId).find(({ id }) => id === replyId)
+    const fetched = this.pendingCompletionReplies.get(botId)?.entry
+    if (fetched?.id === replyId && (!entry || fetched.rev > entry.rev)) return fetched
+    return entry
   }
 
   consumeCompletion(botId: string, replyId: string) {
-    if (this.pendingCompletionReplies.get(botId) === replyId) this.pendingCompletionReplies.delete(botId)
+    if (this.pendingCompletionReplies.get(botId)?.id === replyId) this.pendingCompletionReplies.delete(botId)
   }
 
   protected discardCompletion(botId: string) {
@@ -138,7 +156,26 @@ export class BotSync extends BotMirror {
     if (bot.hidden) this.discardCompletion(bot.id)
     if (live && replyId && !bot.hidden && !wasHidden &&
       replyId !== previous?.replyId && !this.completionsBeforeLive.has(replyId)) {
-      this.pendingCompletionReplies.set(bot.id, replyId)
+      const pending = { id: replyId, expiresAt: Date.now() + FINISHED_MS }
+      this.pendingCompletionReplies.set(bot.id, pending)
+      const stream = this.eventStream
+      const entry = this.completionEntry(bot.id, replyId)
+      if (stream && !entry) void this.readCompletion(stream.client, bot.id, pending)
+    }
+  }
+
+  private async readCompletion(client: HostClient, botId: string, pending: PendingCompletion) {
+    try {
+      const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, FINISHED_MS)
+      if (this.pendingCompletionReplies.get(botId) !== pending || Date.now() >= pending.expiresAt) return
+      const entry = entries.find((row) => row.id === pending.id && row.botId === botId)
+      if (!entry) return
+      pending.entry = { ...entry, data: entry.data ?? {} }
+      this.changed()
+    } catch (error) {
+      if (this.pendingCompletionReplies.get(botId) === pending && Date.now() < pending.expiresAt) {
+        console.warn('Could not read the completion reply', error)
+      }
     }
   }
 
@@ -221,6 +258,7 @@ export class BotSync extends BotMirror {
   }
 
   private clearEventStream() {
+    this.pendingCompletionReplies.clear()
     if (this.eventStream) {
       this.eventStream = null
       this.changed()
@@ -393,7 +431,9 @@ export class BotSync extends BotMirror {
   }
 
   protected needsRewind(hostRev: number) {
-    return hostRev < this.requestedSince || [...this.artifacts.byId.values()].some(({ rev }) => (rev ?? 0) > hostRev)
+    return hostRev < this.requestedSince ||
+      this.threadTranscripts.hasHostEntriesAfter(hostRev) ||
+      [...this.artifacts.byId.values()].some(({ rev }) => (rev ?? 0) > hostRev)
   }
 
   private apply(event: HostEvent) {

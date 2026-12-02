@@ -656,6 +656,32 @@ test('restoring a thread drops old history and late replies but keeps the unsent
   assert.deepEqual(store.threadEntriesOf(threadId).map(({ id }) => id), [retained.id, 'restored-send'])
 })
 
+test('a restore drops thread messages read ahead of the chat stream', { timeout: 5000 }, async (t) => {
+  const threadId = 'thread'
+  const retained = { ...restoredEntry('retained', 21, 'In the backup'), botId: threadId }
+  const discarded = { ...restoredEntry('discarded', 125, 'After the backup'), botId: threadId, seq: 2 }
+  let entries = [retained, discarded]
+  const { store, connect, send, update, requests } = storeWithStream(t, async (method) =>
+    method === 'threadEntries' ? { entries } : hostHello)
+  t.after(() => storage.clear())
+  await connect(23, 1)
+  update('a', 23, 'idle')
+  t.after(store.watchThread(threadId))
+  await store.loadThread('a', threadId)
+  assert.deepEqual(store.threadEntriesOf(threadId), entries)
+
+  entries = [retained]
+  await connect(24, 0)
+  await nextTurn()
+  if (requests.length === 3) {
+    send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+    update('a', 23, 'idle')
+  }
+  await store.loadThread('a', threadId)
+  assert.deepEqual(store.threadEntriesOf(threadId), [retained])
+  assert.deepEqual(requests, [0, 23, 0])
+})
+
 test('a thread send receipt arriving before a restore hello preserves the draft', { timeout: 5000 }, async (t) => {
   const reads: DeferredCall<{ entries: Entry[] }>[] = []
   const sends: DeferredCall<{ entry: Entry }>[] = []
@@ -2521,6 +2547,55 @@ test('a live reply appears once when the next turn starts between island summari
   sample()
   assert.equal(island.mode, 'finished', 'a distinct saved reply with identical text still appears')
   assert.equal(island.notice?.text, 'The report')
+})
+
+test('a live completion reads its missing reply without adding it to chat history', { timeout: 5000 }, async (t) => {
+  const { islandReply } = await import('@shared/island')
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  const calls: unknown[] = []
+  const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+    if (method !== 'history') return hostHello
+    calls.push(params)
+    return { entries: [reply] }
+  })
+  t.after(() => storage.clear())
+  await connect(203, 2)
+  send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
+  update('a', 203, 'working', null)
+  assert.deepEqual(calls, [])
+  update('a', 204, 'idle', reply.id)
+  await nextTurn()
+
+  const id = store.completionFor(store.bots.get('a')!)
+  assert.equal(id, reply.id)
+  const entry = store.completionEntry('a', id!)
+  assert.equal(islandReply(entry ? [entry] : [])?.text, 'The report')
+  assert.deepEqual(calls, [{ botId: 'a', entryId: reply.id, limit: 1 }])
+  assert.deepEqual(store.allEntries('a').map(({ id }) => id), ['later-step'])
+  store.consumeCompletion('a', reply.id)
+  assert.equal(update('a', 205, 'idle', reply.id), null)
+  assert.equal(calls.length, 1)
+})
+
+test('paging back to a missed reply cannot show a late completion notice', { timeout: 5000 }, async (t) => {
+  const { FINISHED_MS, islandReply } = await import('@shared/island')
+  t.mock.timers.enable({ apis: ['Date'] })
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+    if (method !== 'history') return hostHello
+    return { entries: (params as { beforeSeq?: number }).beforeSeq ? [reply] : [] }
+  })
+  t.after(() => storage.clear())
+  await connect(203, 2)
+  send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
+  update('a', 203, 'working', null)
+  update('a', 204, 'idle', reply.id)
+  assert.equal(islandReply(store.allEntries('a'), undefined, reply.id), null)
+
+  t.mock.timers.tick(FINISHED_MS)
+  await store.loadOlder('a')
+  assert.equal(islandReply(store.allEntries('a'), undefined, reply.id)?.text, 'The report')
+  assert.equal(store.completionFor(store.bots.get('a')!), null)
 })
 
 test("a model list the computer read again replaces that login's, and only that login's", () => {

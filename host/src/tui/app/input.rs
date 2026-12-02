@@ -110,7 +110,7 @@ impl App {
             self.typing = false;
             return;
         };
-        if self.slash_key(k) {
+        if self.slash_key(k) || self.chip_key(k) {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
@@ -188,6 +188,8 @@ impl App {
                 draft.key(k);
             }
         }
+        self.keep_off_chip();
+        self.slash_reopen();
         self.slash_typed();
     }
 

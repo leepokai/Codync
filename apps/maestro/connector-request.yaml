@@ -1,0 +1,60 @@
+# A chat's connection request on the phones: the card's Connect opens the connector's page, which installs nothing and
+# says Not connected; the page's Connect installs it, answers the request and closes, and the card says Connected. The
+# desktop's half is the last test of apps/desktop/e2e/connector-detail.spec.ts. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
+# `welcome`; it needs the host online to reach the connectors catalog, and makes its own bot:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+onFlowComplete:
+  - runScript:
+      file: connector-request.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: connector-detail.js
+- runScript: connector-request.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Connect"
+    timeout: 30000
+# The card's Connect opens the page, which only reads what is installed.
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Not connected"
+    timeout: 15000
+- runScript:
+    file: connector-detail.js
+    env:
+      INSTALLED: "0"
+- tapOn: "Connect"
+- extendedWaitUntil:
+    notVisible: "Not connected"
+    timeout: 90000
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 15000
+- runScript:
+    file: connector-detail.js
+    env:
+      INSTALLED: "1"

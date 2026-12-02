@@ -1513,7 +1513,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     // the report's turn.
     host.call("stop", json!({"botId": bot})).await;
     let heard = relayed_for(&host, &bot, "Notes").await;
-    assert!(heard.contains("<memory_update>") && heard.contains("- Works at night"), "{heard}");
+    assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit

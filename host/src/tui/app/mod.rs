@@ -168,6 +168,8 @@ pub struct App {
     pub drafts: HashMap<String, Editor>,
     /// The `/` list's highlighted row and the draft it was picked for.
     pub slash_pick: (String, usize),
+    /// The chat and draft Esc closed the `/` list on: it stays closed until that draft changes.
+    pub slash_closed: Option<(String, String)>,
     /// Files dropped on the composer (pasted paths), per draft like the text.
     pub files: HashMap<String, Vec<std::path::PathBuf>>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
@@ -308,6 +310,7 @@ impl App {
             chat_page: false,
             drafts: HashMap::new(),
             slash_pick: (String::new(), 0),
+            slash_closed: None,
             files: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),

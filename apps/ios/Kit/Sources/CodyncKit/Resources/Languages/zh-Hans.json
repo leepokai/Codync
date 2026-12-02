@@ -639,7 +639,6 @@
   "Command": "命令",
   "Config": "配置",
   "Runs": "运行方式",
-  "Add connector": "添加连接器",
   "Hosted by {name}": "由 {name} 托管",
   "On {name} ({kind})": "在 {name} 上（{kind}）",
   "Setup": "设置",
@@ -2449,7 +2448,7 @@
   "Terminal": "终端",
   "New terminal": "新终端",
   "No agent here takes login profiles yet.": "这里还没有支持登录配置的代理。",
-  "Opens the agent\u2019s setup.": "打开代理的设置。",
+  "Opens the agent’s setup.": "打开代理的设置。",
   "{count} besides the default one": "默认之外还有 {count} 个",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "每个代理使用 {name} 上已有的登录，或它自己的登录配置：另一个账号或 API 密钥。",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "这个代理可用的其他账号或 API 密钥。机器人在设置的“代理”中选择。",
@@ -2681,5 +2680,7 @@
   "Enter lists the files": "Enter 列出文件",
   "Enter or → opens a group, ← closes it, type to filter": "Enter 或 → 展开分组，← 收起，输入即可筛选",
   "Needs {runtime}": "需要 {runtime}",
-  "Runs with {runtime}, which isn't installed on {name}.": "需要用 {runtime} 运行，但 {name} 上没有安装。"
+  "Runs with {runtime}, which isn't installed on {name}.": "需要用 {runtime} 运行，但 {name} 上没有安装。",
+  "Disconnect {name}?": "断开与 {name} 的连接？",
+  "A bot can use it once you turn it on in the bot's settings.": "在机器人的设置里开启后，机器人就能使用。"
 }

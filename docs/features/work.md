@@ -881,7 +881,9 @@ not for a worktree a task already had):
 - **`.worktreeinclude`** at the top of the main checkout lists ignored files or folders to **copy** in (`.env`,
   `.env.local`, editor settings): one literal path a line, relative to the repository's top, `#` for a comment. A
   path that is absolute, leaves the repository, is missing, tracked or not ignored (`git check-ignore`, which also
-  passes over tracked paths) is passed over, logged.
+  passes over tracked paths) is passed over, logged. In the Codync repository a post-checkout hook reads the same file
+  first, as gitignore patterns, to clone build folders ([build cache](../guides/build-cache.md)); its lines start with
+  `/`, so this filler, which reads each line literally, passes over them.
 - **Shared folders**: per bot and project, the ignored folders to **link** into each new worktree (`node_modules`,
   `.cache`), so a thread doesn't fill them again: the bot's `sharedFolders`, `{<project path>: [<folder inside it>]}`,
   set with `updateBot` and kept to the bot's projects (a project taken off takes its list; a name must be a plain

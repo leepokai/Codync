@@ -58,6 +58,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
   const lastErr = islandLastError(entries)
   const completionId = store.completionFor(bot)
+  const completionEntry = typeof completionId === 'string' ? store.completionEntry(bot.id, completionId) : undefined
   return {
     ref,
     name,
@@ -67,7 +68,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     status: outsideStatus(bot),
     chat: bot.status,
     away,
-    completion: typeof completionId === 'string' ? islandReply(entries, messagePreview, completionId) : completionId,
+    completion: typeof completionId === 'string' ? islandReply(completionEntry ? [completionEntry] : [], messagePreview) : completionId,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),

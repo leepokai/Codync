@@ -639,7 +639,6 @@
   "Command": "Команда",
   "Config": "Конфигурация",
   "Runs": "Запуски",
-  "Add connector": "Добавить коннектор",
   "Hosted by {name}": "Размещает {name}",
   "On {name} ({kind})": "На {name} ({kind})",
   "Setup": "Настройка",
@@ -2449,7 +2448,7 @@
   "Terminal": "Терминал",
   "New terminal": "Новый терминал",
   "No agent here takes login profiles yet.": "Здесь пока нет агентов, которые принимают профили входа.",
-  "Opens the agent\u2019s setup.": "Открывает настройку агента.",
+  "Opens the agent’s setup.": "Открывает настройку агента.",
   "{count} besides the default one": "{count} помимо основного",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "Каждый агент работает с входом, который уже есть на {name}, или со своим профилем входа: другой учётной записью или API-ключом.",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "Другие учётные записи или API-ключи, с которыми может работать этот агент. Бот выбирает один в разделе «Агент» своих настроек.",
@@ -2681,5 +2680,7 @@
   "Enter lists the files": "Enter — список файлов",
   "Enter or → opens a group, ← closes it, type to filter": "Enter или → открывает группу, ← закрывает, ввод фильтрует",
   "Needs {runtime}": "Нужен {runtime}",
-  "Runs with {runtime}, which isn't installed on {name}.": "Запускается через {runtime}, но он не установлен на {name}."
+  "Runs with {runtime}, which isn't installed on {name}.": "Запускается через {runtime}, но он не установлен на {name}.",
+  "Disconnect {name}?": "Отключить {name}?",
+  "A bot can use it once you turn it on in the bot's settings.": "Бот сможет им пользоваться, когда вы включите его в настройках бота."
 }

@@ -278,9 +278,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "history" => {
             let bot = str_arg(&b, "botId")?;
-            let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
-            let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = if let Some(id) = b["entryId"].as_str() {
+                hub.store.entry(id).filter(|e| e.bot_id == bot && e.data["removed"] != true).into_iter().collect()
+            } else {
+                let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
+                let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
+                hub.store.history(bot, before, limit)?
+            };
+            json!({"entries": entries})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
         "botConversation" => {

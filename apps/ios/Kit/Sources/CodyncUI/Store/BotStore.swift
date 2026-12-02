@@ -82,6 +82,8 @@ public final class BotStore {
     public internal(set) var entries: [String: [Entry]] = [:]
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
     public internal(set) var threadEntries: [String: [Entry]] = [:]
+    var threadHistoryEpoch = 0
+    @ObservationIgnored var threadHistoryRevision: Int64 = 0
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.

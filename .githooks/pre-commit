@@ -167,6 +167,14 @@ if touches '^(tools/pr-validation|\.github/pull_request_template\.md)'; then
     python3 "$snapshot/tools/pr-validation-test.py"
 fi
 
+# No CI job runs the release workflow's checks; they run the deploy script against fakes, never production.
+if touches '^(tools/(release-deploy|release-pr-test|pr-gate)|\.claude/workflows/release-pr\.js)'; then
+    staged_copy
+    echo "Checking the release workflow and its deploy script..."
+    python3 "$snapshot/tools/release-deploy-test.py"
+    node "$snapshot/tools/release-pr-test.mjs"
+fi
+
 if touches '^apps/screen-linux/'; then
     staged_copy
     echo "Checking Linux screen helper formatting..."

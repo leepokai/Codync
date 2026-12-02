@@ -14,7 +14,7 @@ test('a bot waiting on an approval card keeps its amber dot until the card is an
   try {
     const name = `Waiting e2e ${Date.now()}`
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, permission: 'ask',
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, mode: 'ask',
     })
     ids.push(bot.id)
     const other = `Elsewhere e2e ${Date.now()}`

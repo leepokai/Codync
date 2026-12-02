@@ -64,7 +64,6 @@
     "event:bot.bot.outside": "object",
     "event:bot.bot.outside.startedAt": "null",
     "event:bot.bot.outside.status": "string",
-    "event:bot.bot.permission": "string",
     "event:bot.bot.pinned": "bool",
     "event:bot.bot.position": "number",
     "event:bot.bot.projectGitRepos": "array",

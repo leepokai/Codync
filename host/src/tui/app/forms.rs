@@ -58,7 +58,6 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
-            auto: b.auto,
             mode: b.mode.clone(),
             notify: b.notify,
             computer: b.computer,
@@ -206,7 +205,7 @@ impl App {
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
-                        | Field::Approvals
+                        | Field::Permissions
                         | Field::Compaction
                         | Field::Notify
                         | Field::Computer
@@ -260,7 +259,7 @@ impl App {
                         let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
                         f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
-                    Field::Approvals => self.cycle_approval(&mut f, d),
+                    Field::Permissions => self.cycle_mode(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,
@@ -368,7 +367,6 @@ impl Form {
             "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
             "slowNearLimit": self.slow_near_limit,
-            "permission": if self.auto { "auto" } else { "ask" },
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),

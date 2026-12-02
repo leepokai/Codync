@@ -43,7 +43,7 @@ test('Group by status puts the bots under counted headings, drags them only with
   const restore = await withPrefs(page, { botsByComputer: true, botsByStatus: true, mergedBotOrder: [] })
   try {
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name: asks, backend: 'custom', command: fixtureCommand(asking), connectors: [], skills: [], notify: false, permission: 'ask',
+      name: asks, backend: 'custom', command: fixtureCommand(asking), connectors: [], skills: [], notify: false, mode: 'ask',
     })
     ids.push(bot.id)
     for (const name of [first, second]) ids.push((await echoBot(page, name)).id)

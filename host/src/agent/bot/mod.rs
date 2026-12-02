@@ -281,10 +281,6 @@ enum Seg {
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "these flags describe independent actor concerns, not interchangeable states"
-)]
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.

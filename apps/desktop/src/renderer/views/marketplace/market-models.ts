@@ -86,6 +86,8 @@ export interface InstallOption {
   kind: string
   label: string
   inputs: MarketInput[]
+  /** The runtime it needs that this computer hasn't got (`docker`, `npx`…): it can't be added this way. */
+  missing?: string | null
 }
 
 export interface MarketConnector {

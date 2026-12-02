@@ -267,18 +267,26 @@ private struct RunMark: View {
     let status: String
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(RunTone.ink(status))
-            .accessibilityLabel(L10n.tr(WorkflowCopy.status(status) ?? status))
+        Group {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(RunTone.ink(status))
+            } else {
+                // A run that is going: the working orb, as on every working row.
+                ThinkingOrb(size: 17, color: RunTone.ink(status))
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(L10n.tr(WorkflowCopy.status(status) ?? status))
     }
 
-    private var symbol: String {
+    private var symbol: String? {
         switch status {
         case "done": "checkmark.circle.fill"
         case "failed": "xmark.circle.fill"
         case "approval": "exclamationmark.circle.fill"
-        case "running", "stopping": "circle.fill"
+        case "running", "stopping": nil
         default: "circle"
         }
     }

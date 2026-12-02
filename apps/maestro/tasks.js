@@ -60,7 +60,7 @@ if (typeof CLEANUP !== 'undefined') {
   const bot = api('createBot', {
     name, backend: 'custom', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [], notify: false,
   }).bot
-  api('updateBot', { id: bot.id, permission: 'ask' })
+  api('updateBot', { id: bot.id, mode: 'ask' })
   output.bot = { name, id: bot.id }
   add(bot.id, 'Audit the repo|HOLD:audit')
 }

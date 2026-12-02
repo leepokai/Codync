@@ -52,6 +52,7 @@ import androidx.annotation.DrawableRes
     "checkmark.circle.fill" -> R.drawable.sf_checkmark_circle_fill
     "checkmark.message" -> R.drawable.sf_checkmark_message
     "checkmark.seal" -> R.drawable.sf_checkmark_seal
+    "checkmark.shield" -> R.drawable.sf_checkmark_shield
     "chevron.down" -> R.drawable.sf_chevron_down
     "chevron.left" -> R.drawable.sf_chevron_left
     "chevron.right" -> R.drawable.sf_chevron_right
@@ -87,6 +88,7 @@ import androidx.annotation.DrawableRes
     "exclamationmark.bubble.fill" -> R.drawable.sf_exclamationmark_bubble_fill
     "exclamationmark.circle" -> R.drawable.sf_exclamationmark_circle
     "exclamationmark.circle.fill" -> R.drawable.sf_exclamationmark_circle_fill
+    "exclamationmark.shield" -> R.drawable.sf_exclamationmark_shield
     "exclamationmark.triangle" -> R.drawable.sf_exclamationmark_triangle
     "exclamationmark.triangle.fill" -> R.drawable.sf_exclamationmark_triangle_fill
     "eye" -> R.drawable.sf_eye
@@ -114,6 +116,7 @@ import androidx.annotation.DrawableRes
     "line.3.horizontal.decrease" -> R.drawable.sf_line_3_horizontal_decrease
     "line.3.horizontal.decrease.circle.fill" -> R.drawable.sf_line_3_horizontal_decrease_circle_fill
     "list.bullet" -> R.drawable.sf_list_bullet
+    "list.bullet.clipboard" -> R.drawable.sf_list_bullet_clipboard
     "list.bullet.rectangle" -> R.drawable.sf_list_bullet_rectangle
     "lock.display" -> R.drawable.sf_lock_display
     "lock.fill" -> R.drawable.sf_lock_fill
@@ -170,6 +173,7 @@ import androidx.annotation.DrawableRes
     "return" -> R.drawable.sf_return
     "rotate.right" -> R.drawable.sf_rotate_right
     "safari" -> R.drawable.sf_safari
+    "shield" -> R.drawable.sf_shield
     "shift" -> R.drawable.sf_shift
     "shippingbox" -> R.drawable.sf_shippingbox
     "sidebar.right" -> R.drawable.sf_sidebar_right

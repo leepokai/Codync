@@ -540,7 +540,7 @@ test("a thread's ring reads the plan the host picked, and one it can't read is l
 })
 
 test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {
-  const last = { backend: 'codex', loginProfile: '', model: { id: 'gpt-5', options: {} }, approval: { permission: 'allow', mode: null } }
+  const last = { backend: 'codex', loginProfile: '', model: { id: 'gpt-5', options: {} }, approval: { mode: 'approveAll' } }
   assert.deepEqual(withLastChoice({}, last), last)
   assert.deepEqual(withLastChoice({ cwd: '/p' }, last), { ...last, cwd: '/p' }, 'a folder is its own')
   const login = { backend: 'claude', loginProfile: 'work' }

@@ -83,6 +83,21 @@ test('a task and a bot\'s thread settings go under both names; an older host is 
   assert.deepEqual(sent, sentWith(['taskEntries', { botId: 'b', taskId: 'task-1' }]))
 })
 
+// Hosts before 2.57.0: goes when MIN_HOST reaches 2.57.0.
+test("a thread's setup carries the permission a host before 2.57.0 requires, whatever the host's version", async () => {
+  for (const version of ['2.56.0', '2.57.0']) {
+    const { client, sent } = await clientOf(version)
+    await client.call('startThread', { text: 'x', setup: { backend: 'codex', approval: { mode: 'auto' } } })
+    await client.call('startThread', { text: 'x', setup: { backend: 'codex', approval: { mode: 'approveAll' } } })
+    await client.call('startThread', { botId: 'b', text: 'x' })
+    assert.deepEqual(sent, [
+      ['startThread', { text: 'x', setup: { backend: 'codex', approval: { mode: 'auto', permission: 'ask' } } }],
+      ['startThread', { text: 'x', setup: { backend: 'codex', approval: { mode: 'approveAll', permission: 'auto' } } }],
+      ['startThread', { botId: 'b', text: 'x' }],
+    ])
+  }
+})
+
 test('a host from 2.51.0 is asked for threadEntries', async () => {
   const { client, sent } = await clientOf('2.51.0')
   await callAll(client)

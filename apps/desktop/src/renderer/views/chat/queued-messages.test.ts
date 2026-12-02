@@ -20,6 +20,48 @@ test('an inline edit commits against the revision it opened on', () => {
   assert.equal(inlineEditEntry(started, 'original', 'original'), null, 'an unchanged draft is not a save')
 })
 
+test('an inline edit reports the block it pasted', () => {
+  const started = user('row', 'queued', { text: 'original' })
+  const change = inlineEditEntry(started, 'original COPIED', 'original', ['COPIED'])
+  assert.equal(change?.text, 'original COPIED')
+  assert.deepEqual(change?.pasted, ['COPIED'])
+})
+
+test('an edit that pasted nothing reports no new marks', () => {
+  const started = user('row', 'queued', { text: 'original COPIED', pasted: ['COPIED'] })
+  const change = inlineEditEntry(started, 'original COPIED more', 'original COPIED')
+  assert.deepEqual(change?.pasted, [], 'the row\'s old marks are the host\'s to keep')
+})
+
+test('only a paste the committed text still holds is a mark', () => {
+  const started = user('row', 'queued', { text: 'original' })
+  const change = inlineEditEntry(started, 'original ALPHA BETA', 'original', ['ALPHA', 'BETA', 'GAMMA', '', '   ', ' '])
+  assert.deepEqual(change?.pasted, ['ALPHA', 'BETA'])
+  assert.deepEqual(inlineEditEntry(started, 'edited', 'original', ['COPIED'])?.pasted, [])
+})
+
+test('a whitespace paste is not a mark because the text has spaces', () => {
+  const started = user('row', 'queued', { text: 'two  spaces' })
+  const change = inlineEditEntry(started, 'two  spaces EDITED', 'two  spaces', ['', ' ', '  ', '\n'])
+  assert.equal(change?.text, 'two  spaces EDITED')
+  assert.deepEqual(change?.pasted, [])
+})
+
+test('a paste is marked against the text that is saved', () => {
+  const started = user('row', 'queued', { text: 'original' })
+  const change = inlineEditEntry(started, '  COPIED  ', 'original', ['  COPIED  '])
+  assert.equal(change?.text, 'COPIED')
+  assert.deepEqual(change?.pasted, ['COPIED'])
+  assert.equal(change !== null && change.text.includes(change.pasted[0] ?? ''), true)
+})
+
+test('an unchanged or emptied box is not a save when a paste happened', () => {
+  const started = user('row', 'queued', { text: 'COPIED' })
+  assert.equal(inlineEditEntry(started, 'COPIED', 'COPIED', ['COPIED']), null)
+  assert.equal(inlineEditEntry(started, '   ', 'COPIED', ['COPIED']), null)
+  assert.equal(inlineEditEntry(started, '', 'COPIED', ['COPIED']), null)
+})
+
 test('while the bot works, queued messages leave the chat for the queue, oldest first', () => {
   const entries = [user('sent', 'sent'), user('q1', 'queued'), user('q2', 'queued'), user('local', 'sending'), user('failed', 'failed')]
   assert.deepEqual(waitingMessages(entries, true).map((e) => e.id), ['q1', 'q2'])

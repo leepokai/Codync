@@ -99,12 +99,15 @@ function QueuedRow({
   const [draft, setDraft] = useState(text)
   const doneRef = useRef(false)
   const composing = useRef(false)
+  // Pastes made while this box is open. The host unions them onto the row's existing marks.
+  const pastedRef = useRef<string[]>([])
   // The revision the box opened on. A newer row that arrives while it is open is not the one this draft may overwrite.
   const startedRef = useRef<Entry | null>(null)
   const wholeRef = useRef('')
   const startEdit = () => {
     startedRef.current = entry
     wholeRef.current = whole
+    pastedRef.current = []
     setDraft(whole)
     setEditing(true)
     doneRef.current = false
@@ -117,17 +120,20 @@ function QueuedRow({
     setEditing(false)
     const started = startedRef.current
     const wholeAtStart = wholeRef.current
+    const pasted = pastedRef.current
     startedRef.current = null
     wholeRef.current = ''
+    pastedRef.current = []
     if (!started) return
-    const change = inlineEditEntry(started, draft, wholeAtStart)
-    if (change) void store.updateScheduled(change.entry, { text: change.text })
+    const change = inlineEditEntry(started, draft, wholeAtStart, pasted)
+    if (change) void store.updateScheduled(change.entry, { text: change.text, pasted: change.pasted })
   }
   const cancelEdit = () => {
     doneRef.current = true
     setEditing(false)
     startedRef.current = null
     wholeRef.current = ''
+    pastedRef.current = []
   }
   return (
     <div className="queued-row" role="listitem">
@@ -142,6 +148,12 @@ function QueuedRow({
             onCompositionStart={() => { composing.current = true }}
             onCompositionEnd={() => { composing.current = false }}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={(e) => {
+              // Pasted text is saved marked as pasted, the same way the schedule sheet marks it.
+              if (e.clipboardData.types.includes('text/plain') && !e.clipboardData.files.length) {
+                pastedRef.current.push(e.clipboardData.getData('text/plain'))
+              }
+            }}
             onBlur={commit}
             onKeyDown={(e) => {
               // Enter picks an input-method candidate; it neither saves the partial text nor closes the editor.

@@ -33,10 +33,18 @@ const NONE: ReadonlySet<string> = new Set()
 
 /** The row an inline edit saves against: the one open when editing started.
  *  A newer revision that arrives while the box is open is not the one this draft may overwrite. */
-export function inlineEditEntry(started: Entry, draft: string, whole: string): { entry: Entry; text: string } | null {
+export function inlineEditEntry(
+  started: Entry,
+  draft: string,
+  whole: string,
+  pasted: string[] = [],
+): { entry: Entry; text: string; pasted: string[] } | null {
   const trimmed = draft.trim()
   if (!trimmed || trimmed === whole) return null
-  return { entry: started, text: trimmed }
+  // Only blocks pasted into this edit count, and only while the saved text still holds them.
+  // The host unions these onto marks the row already has, so this list is the new ones alone.
+  const marks = pasted.map((block) => block.trim()).filter((block) => block !== '' && trimmed.includes(block))
+  return { entry: started, text: trimmed, pasted: marks }
 }
 
 /**

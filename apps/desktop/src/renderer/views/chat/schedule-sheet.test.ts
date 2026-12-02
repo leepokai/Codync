@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce } from './schedule-sheet.ts'
+import { scheduleClick, scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce } from './schedule-sheet.ts'
 
 test('a schedule sheet closes only once the host accepted the action', () => {
   assert.equal(sheetAfter({ pending: true, accepted: null }), 'busy', 'with the host: the buttons rest')
@@ -67,4 +67,40 @@ test('text and time rest while the host has the schedule', () => {
   assert.equal(sheetInputsLocked({ pending: false, accepted: null }), false, 'nothing sent yet: the draft is editable')
   assert.equal(sheetInputsLocked({ pending: false, accepted: false }), false, 'a refused save keeps the draft editable')
   assert.equal(sheetInputsLocked({ pending: false, accepted: true }), false, 'an accepted save is closing, not still editing')
+})
+
+test('a clock click during dictation finishes before the sheet opens', () => {
+  const order: string[] = []
+  let pending: (() => void) | null = null
+  scheduleClick(
+    true,
+    true,
+    (done) => {
+      order.push('finish')
+      pending = done
+    },
+    () => order.push('after'),
+    () => order.push('open'),
+  )
+  assert.deepEqual(order, ['finish'], 'the sheet must not open while the last words are still on their way')
+  assert.equal(typeof pending, 'function')
+  pending!()
+  // `after` is the opener the caller deferred by one render. The immediate open must not run.
+  assert.deepEqual(order, ['finish', 'after'])
+})
+
+test('a clock click with dictation idle opens without finishing', () => {
+  const order: string[] = []
+  scheduleClick(false, true, () => order.push('finish'), () => order.push('after'), () => order.push('open'))
+  assert.deepEqual(order, ['open'])
+})
+
+test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {
+  const order: string[] = []
+  const finish = () => order.push('finish')
+  const after = () => order.push('after')
+  const open = () => order.push('open')
+  scheduleClick(true, false, finish, after, open)
+  scheduleClick(false, false, finish, after, open)
+  assert.deepEqual(order, [])
 })

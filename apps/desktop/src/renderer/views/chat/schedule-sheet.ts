@@ -48,3 +48,23 @@ export function scheduleRowConflict(
   if (matches) return { notice: null, baseRev: undefined }
   return { notice: 'Already scheduled with different words', baseRev: entry.rev }
 }
+
+/**
+ * The clock during dictation. The sheet copies the draft when it opens, so a click while words are still
+ * on their way finishes dictation first and opens on the render that holds them (`openAfterRender`). An
+ * idle click opens now. An empty draft or a file is not a schedule, and it does not stop the dictation.
+ */
+export function scheduleClick(
+  busy: boolean,
+  canOpen: boolean,
+  finish: (done: () => void) => void,
+  openAfterRender: () => void,
+  openNow: () => void,
+): void {
+  if (!canOpen) return
+  if (busy) {
+    finish(openAfterRender)
+    return
+  }
+  openNow()
+}

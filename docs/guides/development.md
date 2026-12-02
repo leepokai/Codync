@@ -143,6 +143,8 @@ Enable the repository's pre-commit hook once per checkout:
 git config core.hooksPath .githooks
 ```
 
+The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
+
 It runs CI's checks for each part a commit touches, so a failure shows up before the push:
 host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
@@ -153,7 +155,9 @@ screen helper's Swift sources (on macOS), the PR validation script against the P
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
 `tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
 (`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
-`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
+`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the worktree seeding hook
+(`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
+[build cache](build-cache.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, in a copy under `.git/precommit-snapshot` of the main checkout, shared with its worktrees (only changed files are rewritten, so cargo rebuilds only what changed),
 so other agents' uncommitted edits in the same checkout neither break nor rescue a commit; the
 host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. Its unit tests always run; its end-to-end tests run for the

@@ -262,8 +262,17 @@ mode, over a deeper scrim); inside them grouped rows and fields are quiet tints 
 the text color, and a sheet's `ModalHeader` leads with an icon tile (a symbol, or
 the item's logo for an agent) beside the title and its line. Forms fit their content
 instead of a fixed height. A confirmation dialog is left-aligned with its answers in
-a row on the right, Cancel first. These are desktop treatments: iOS keeps the system
-sheet and `.codyncDialog`, and the terminal keeps its character dialogs.
+one row on the right, Cancel first, each a filled pill of the same height (Cancel on
+the neutral `--field` step, the action on `--accent-fill`, or `--danger-fill` when
+destructive); the card widens from 340 up to 440 points so a long answer stays beside
+Cancel, and only past that does the row wrap. These are desktop treatments: iOS keeps
+the system sheet and `.codyncDialog`, and the terminal keeps its character dialogs.
+The phones' `.codyncDialog` (iOS `Dialog.swift`, Android `design/Dialog.kt`) follows
+the same rule in their centered card: one row of filled capsules, Cancel first (equal
+when every label fits its share, else each at its own width plus an equal part of the
+rest), stacked full width (the actions on top, Cancel last) only when the labels don't
+fit side by side. The terminal's confirm already puts `↵ <action>` and `esc Cancel` on one line,
+each on its own background.
 
 The desktop sidebar computer filter shares the toolbar's subtle outline and 32px
 height, with a capsule enclosing both the computer glyph and its chevron. iOS retains native toolbar treatment;

@@ -186,13 +186,19 @@ pub fn check_options<'a>(
 }
 
 /// Checks that `model` is one `catalog` ([`models`]) lists, as a client's model picker offers it: a bot put on a
-/// model its agent doesn't have starts only to find it missing. A Cursor variant passes as its bare model, an
-/// agent that lists no models accepts any id, and the error names what it does list.
+/// model its agent doesn't have starts only to find it missing. A Cursor variant passes only when its embedded
+/// settings are offered, unless the complete id is itself listed; an agent that lists no models accepts any id,
+/// and the error names what it does list.
 pub fn check_model(catalog: &Value, model: &str) -> Result<()> {
-    let bare = cursor_variant(model).map_or(model, |(name, _)| name);
     let models = catalog["models"].as_array().map_or(&[][..], Vec::as_slice);
-    if models.is_empty() || models.iter().any(|m| m["id"] == model || m["id"] == bare) {
+    if models.is_empty() || models.iter().any(|m| m["id"] == model) {
         return Ok(());
+    }
+    // select_model sends a variant's settings when only the bare id is listed, so those settings have to be offered.
+    if let Some((bare, params)) = cursor_variant(model)
+        && models.iter().any(|m| m["id"] == bare)
+    {
+        return check_options(catalog, Some(model), params);
     }
     // The whole list, untruncated: a manager picking an id for another bot reads it straight from here.
     let listed: Vec<&str> = models.iter().filter_map(|m| m["id"].as_str()).collect();
@@ -273,12 +279,40 @@ mod tests {
             {"id": "large"}, {"id": "wide"}, {"id": "deep"}, {"id": "thoughtful"}]});
         let check = |model: &str| check_model(&catalog, model).map_err(|e| e.to_string());
         assert!(check("haiku").is_ok(), "a listed model");
-        assert!(check("opus[effort=low]").is_ok(), "a Cursor variant passes as its bare model");
+        assert_eq!(
+            check("opus[effort=low]").unwrap_err(),
+            "model opus[effort=low] has no setting effort; it has: none",
+            "a Cursor variant's settings must be offered, not just its bare model"
+        );
         assert_eq!(
             check("gpt").unwrap_err(),
             "model gpt isn't in the agent's model list; it lists: opus, haiku, sonnet, small, fast, large, wide, deep, thoughtful"
         );
         assert!(check_model(&json!({}), "anything").is_ok(), "an agent that lists no models accepts any id");
+    }
+
+    #[test]
+    fn bracketed_settings_are_checked_unless_the_whole_id_is_listed() {
+        let catalog = json!({"currentModelId": "opus", "models": [
+            {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]}]});
+        let check = |model: &str| check_model(&catalog, model).map_err(|e| e.to_string());
+        assert!(check("opus").is_ok(), "a listed bare id");
+        assert!(check("opus[effort=low]").is_ok(), "an offered embedded setting");
+        assert_eq!(check("opus[effort=invalid]").unwrap_err(), "effort must be one of: low, high");
+        assert_eq!(
+            check("opus[effort=low,fast=true]").unwrap_err(),
+            "model opus[effort=low,fast=true] has no setting fast; it has: effort"
+        );
+        assert_eq!(
+            check("haiku[effort=low]").unwrap_err(),
+            "model haiku[effort=low] isn't in the agent's model list; it lists: opus"
+        );
+        // The complete id is listed beside a bare model whose options would reject this effort.
+        let listed_whole = json!({"currentModelId": "opus", "models": [
+            {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},
+            {"id": "opus[effort=invalid]"}]});
+        assert!(check_model(&listed_whole, "opus[effort=invalid]").is_ok(), "the complete id itself is listed");
+        assert!(check_model(&json!({}), "opus[effort=invalid]").is_ok(), "an empty list accepts any id");
     }
 
     #[test]

@@ -208,7 +208,7 @@ fn a_failed_connector_install_has_its_own_event_and_category() {
     };
     assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
     assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
-    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    // Connect again that rebuilt an install left with its `{name}` parts unfilled says so.
     let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
     assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
     assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));
@@ -418,8 +418,8 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (hub, dir) = temp_hub();
     let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap();
     hub.store.save_bot(&cfg).unwrap();
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "permission": "auto"})).unwrap();
-    assert_eq!(p["fields"], json!(["permission"]));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "plan"})).unwrap();
+    assert_eq!(p["fields"], json!(["mode"]));
     assert!(p.get("compaction").is_none());
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "compaction": 120_000})).unwrap();
     assert_eq!((&p["fields"], &p["compaction"]), (&json!(["compaction"]), &json!("tokens")), "the kind, not the size");

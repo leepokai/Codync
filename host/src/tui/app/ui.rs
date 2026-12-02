@@ -234,7 +234,8 @@ pub enum Field {
     ThreadWorktrees,
     /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
     SlowNearLimit,
-    Approvals,
+    /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
+    Permissions,
     Compaction,
     Notify,
     Computer,
@@ -255,6 +256,7 @@ pub const FIELDS: [Field; 31] = [
     Field::Model,
     Field::ModelOptions,
     Field::Fast,
+    Field::Permissions,
     Field::Fallbacks,
     Field::SelfFallbacks,
     Field::Advisor,
@@ -269,7 +271,6 @@ pub const FIELDS: [Field; 31] = [
     Field::MaxThreads,
     Field::SlowNearLimit,
     Field::ThreadWorktrees,
-    Field::Approvals,
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -323,8 +324,7 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
-    /// Approvals: Codync approves what still asks, and the agent mode (`codync_agent::modes`).
-    pub auto: bool,
+    /// Permissions: the agent's mode (`codync_agent::modes`).
     pub mode: Option<String>,
     pub notify: bool,
     pub computer: bool,

@@ -62,7 +62,7 @@ test('thinking orbs are halftone discs that animate, and hold still with Reduce 
     ids.push(bot.id)
     const waiting = `Orb waiting ${Date.now()}`
     const { bot: asker } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name: waiting, backend: 'custom', command: fixtureCommand(askAgent), connectors: [], skills: [], notify: false, permission: 'ask',
+      name: waiting, backend: 'custom', command: fixtureCommand(askAgent), connectors: [], skills: [], notify: false, mode: 'ask',
     })
     ids.push(asker.id)
     await api(page, 'send', { botId: bot.id, text: 'go' })

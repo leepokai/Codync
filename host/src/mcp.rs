@@ -310,12 +310,12 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
     let (method, timeout) = match server {
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
         Server::Routines => ("routineCall", Duration::from_secs(30)),
-        Server::Workflows => ("workflowCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Workflows => ("workflowCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         // A computer call may first wait for the computer lock.
         Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
-            ("chatCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(25))
+            ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
         }
         // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
@@ -331,7 +331,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         }
         Server::Chat => ("chatCall", Duration::from_secs(if params["name"] == "send_file" { 70 } else { 30 })),
         Server::Team => ("teamCall", Duration::from_secs(30)),
-        Server::Manage => ("manageCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
         // A session may wait for its mail, or on a thread.

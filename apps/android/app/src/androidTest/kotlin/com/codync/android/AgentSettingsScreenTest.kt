@@ -75,17 +75,17 @@ class AgentSettingsScreenTest {
     }
 
     @Test fun anotherLoginProfileListsItsOwnPermissionsModes() {
-        var draft by mutableStateOf(BotDraft(backend = "agent", mode = "plan"))
+        var profile by mutableStateOf<String?>(null)
         val asked = mutableListOf<String?>()
         compose.setContent { Hosted { Column {
-            TextButton(onClick = { draft = draft.copy(loginProfile = "pro-7") }) { Text("Switch login") }
-            ApprovalRow(online, { _, login, _ -> asked += login
-                AgentModels(emptyList(), modes = listOf(AgentMode("plan", "${login ?: "main"} plan"))) }, draft, { draft = it })
+            TextButton(onClick = { profile = "pro-7" }) { Text("Switch login") }
+            AgentModelPicker(online, { _, login, _ -> asked += login
+                AgentModels(emptyList(), modes = listOf(AgentMode("plan", "${login ?: "main"} plan"))) },
+                "agent", null, emptyMap(), false, null, { _, _ -> }, {}, loginProfile = profile, mode = "plan", setMode = {})
         } } }
-        compose.waitUntil { showing("main plan") }
+        compose.waitUntil { showing("agent · Default · main plan") }
         compose.onNodeWithText("Switch login").performClick()
-        compose.waitUntil { showing("pro-7 plan") }
-        compose.onNodeWithText("main plan").assertDoesNotExist()
+        compose.waitUntil { showing("agent · Default · pro-7 plan") }
         assertEquals(listOf(null, "pro-7"), asked.distinct())
     }
 
@@ -95,18 +95,15 @@ class AgentSettingsScreenTest {
             if (failing.get()) throw java.io.IOException("Agent not ready")
             AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("plan", "Plan")))
         }
-        compose.setContent { Hosted { Column {
-            var reload by remember { mutableIntStateOf(0) }
-            AgentModelPicker(online, load, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, onReload = { reload++ })
-            ApprovalRow(online, load, BotDraft(backend = "agent", mode = "plan"), {}, reload)
-        } } }
-        compose.onNodeWithText("agent · Default").performClick()
+        compose.setContent { Hosted {
+            AgentModelPicker(online, load, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = "plan", setMode = {})
+        } }
+        // Until the list loads, the permissions show the bot's mode by its id.
+        compose.onNodeWithText("agent · Default · plan").performClick()
         compose.waitUntil { compose.onAllNodesWithContentDescription("Retry model list").fetchSemanticsNodes().isNotEmpty() }
-        // Until the list loads, Permissions shows the bot's mode by its id.
-        compose.onNodeWithText("Plan").assertDoesNotExist()
         failing.set(false)
         compose.onNodeWithContentDescription("Retry model list").performClick()
-        compose.waitUntil { showing("Plan") }
+        compose.waitUntil { showing("agent · Default · Plan") }
     }
 
     @Test fun anOfflineModelOverrideRemainsEditableWithoutInventingAProviderList() {

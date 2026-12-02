@@ -317,7 +317,7 @@ pub(super) fn move_old_past(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::{EntryKind, Lane, Permission};
+    use crate::store::{EntryKind, Lane};
 
     const THREAD: &str = "thread-old";
 
@@ -394,11 +394,11 @@ mod tests {
             super::super::bot_changed(&hub, &bypass);
             bring_back(&hub, "b1", "t1").expect("back");
             let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
-            (row.permission, row.mode)
+            row.mode
         };
-        assert_eq!(approvals(json!({})), (Permission::Ask, Some("bypassPermissions".into())), "a change while parked");
-        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
-        assert_eq!(approvals(own), (Permission::Auto, Some("plan".into())), "the user's own approvals stay");
+        assert_eq!(approvals(json!({})).as_deref(), Some("bypassPermissions"), "a change while parked");
+        let own = json!({"approval": {"mode": "plan"}});
+        assert_eq!(approvals(own).as_deref(), Some("plan"), "the user's own approvals stay");
     }
 
     #[tokio::test]

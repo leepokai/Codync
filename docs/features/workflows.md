@@ -20,7 +20,7 @@ A script replay runs in `codync-host workflow-script`. The parent kills it after
 
 ## Who can change a script
 
-A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's permission is Auto. Every `agent()` in a bot-saved script names that same bot. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `message_bot`, which asks that bot to use its own `run_workflow`.
+A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). Every `agent()` in a bot-saved script names that same bot. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `message_bot`, which asks that bot to use its own `run_workflow`.
 
 ## Saving
 

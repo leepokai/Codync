@@ -152,7 +152,7 @@ async fn turn_with_approval_reaches_a_final_reply() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -239,7 +239,7 @@ async fn a_deleted_bots_card_leaves_the_groups_badge() {
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
     let asking = json!({
         "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-        "cwd": host.home.to_string_lossy(), "permission": "ask",
+        "cwd": host.home.to_string_lossy(),
     });
     let bot = host.call("createBot", asking).await["bot"]["id"].as_str().unwrap().to_owned();
     let group = host.call("createBot", json!({"name": "Group", "kind": "group", "members": [bot]})).await;
@@ -268,7 +268,7 @@ async fn sent_messages_are_the_reply() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -497,7 +497,7 @@ async fn phone_pairs_and_chats_over_the_direct_channel() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "auto",
+                "cwd": host.home.to_string_lossy(), "mode": "approveAll",
             }),
         )
         .await["bot"]["id"]

@@ -4,6 +4,7 @@
 //! What is collected and why: docs/features/analytics.md.
 
 use crate::LockExt as _;
+use crate::chat::own_action::{Approved, OwnAction};
 use crate::hub::Hub;
 use crate::store::Store;
 use anyhow::Result;
@@ -33,7 +34,7 @@ pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
     Carried, Retired, Returned, Steer, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back,
     agent_retired, agent_returned, agent_switched_by_user, chat_model_picked, context_compacted, fallback_flapped,
-    handoff_carried, message_steered, model_fell_back, resend, turn_finished,
+    handoff_carried, message_steered, model_fell_back, resend, skill_command_sent, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -80,7 +81,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
-/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+/// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {
     /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
@@ -91,7 +92,7 @@ pub enum ApprovalsStage {
     Switch,
 }
 
-/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+/// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     let stage = match stage {
         ApprovalsStage::Stale => "stale",
@@ -99,6 +100,23 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Switch => "switch",
     };
     capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card
+/// with `free` and no ceiling would be the bug where Bypass permissions still asked for a dev server.
+pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
+    let free = how != Approved::Card;
+    let action = match action {
+        OwnAction::DevServer => "dev_server",
+        OwnAction::Team => "team",
+    };
+    let how = match how {
+        Approved::Mode => "mode",
+        Approved::Card => "card",
+        Approved::Ceiling => "ceiling",
+    };
+    let props = [("action".into(), action.into()), ("how".into(), how.into()), ("free".into(), free.into())];
+    capture(hub, Event::OwnActionApproval, Map::from_iter(props));
 }
 
 /// What a coding agent's session did with its Network mailbox.

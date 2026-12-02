@@ -713,7 +713,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     const shown = page.locator('.thread-chat')
     await expect(header).toContainText('Long job')
     await expect(header).toContainText('Working')
-    await expect(shown.getByRole('textbox')).toHaveAttribute('placeholder', 'Message this thread')
+    await expect(shown.getByRole('textbox')).toHaveAttribute('aria-placeholder', 'Message this thread')
 
     // The empty box stops what works there. What ends stays in its group, and its thread stays open.
     await shown.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -729,7 +729,9 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
     await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
+    // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
+    await expect(approval).toContainText('Ask me')
     await approval.click()
     await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
     await expect(approval).toContainText('Approve automatically')

@@ -37,6 +37,12 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
+    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    ConnectorDetailOpened,
+    /// Connect tapped on a connector's detail sheet.
+    ConnectorConnectTapped,
+    /// What a Connect on a connector's detail sheet came to.
+    ConnectorConnectFinished,
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
@@ -51,6 +57,10 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
+    SkillCommandSent,
+    /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
+    SkillChipRemoved,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
@@ -319,8 +329,11 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
-    /// A bot's Approvals didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
+    /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
+    /// card (`OwnAction`, `Approved`).
+    OwnActionApproval,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
@@ -360,6 +373,9 @@ impl Event {
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
             Self::ImagePreviewAction => "image_preview_action",
+            Self::ConnectorDetailOpened => "connector_detail_opened",
+            Self::ConnectorConnectTapped => "connector_connect_tapped",
+            Self::ConnectorConnectFinished => "connector_connect_finished",
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
@@ -372,6 +388,8 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::SkillCommandSent => "skill_command_sent",
+            Self::SkillChipRemoved => "skill_chip_removed",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::CodexSessionFiled => "codex_session_filed",
@@ -520,6 +538,7 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::OwnActionApproval => "own_action_approval",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
             Self::AssistantTool => "assistant_tool",

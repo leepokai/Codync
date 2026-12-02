@@ -6,7 +6,7 @@ const registryName = 'io.github.github/github-mcp-server'
 
 // A way to run a connector whose runtime this computer hasn't got (GitHub's container without Docker) can't be added:
 // the sheet opens on one that runs, the other reads Needs docker, and choosing it shows why instead of its inputs.
-test('a way to run that needs a missing runtime says so and turns Add off', async () => {
+test('a way to run that needs a missing runtime says so and turns Connect off', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   try {
@@ -20,8 +20,9 @@ test('a way to run that needs a missing runtime says so and turns Add off', asyn
     await search.press('Enter')
     const row = page.locator('.market-row', { hasText: 'Connect AI assistants to GitHub - manage repos' }).first()
     await row.getByText('GitHub', { exact: true }).click()
-    const sheet = page.locator('.modal-content', { hasText: 'Add connector' })
-    const add = sheet.getByRole('button', { name: 'Add', exact: true })
+    const sheet = page.locator('.modal-content', { has: page.locator('.connector-detail') })
+    const add = sheet.getByRole('button', { name: 'Connect', exact: true })
+    await add.click()
     await expect(sheet.getByText('Needs docker')).toBeVisible()
     await expect(sheet.getByText(/isn't installed on/)).toHaveCount(0)
     await sheet.getByText('(oci)').click()

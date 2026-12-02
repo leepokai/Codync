@@ -203,7 +203,7 @@ async fn a_note_the_bot_only_read_is_not_its_edit() {
 #[tokio::test]
 async fn notes_sit_in_topic_folders_and_a_link_is_never_followed() {
     let host = Host::start().await;
-    let bot = host.bot("Folders", "auto").await;
+    let bot = host.bot("Folders", "approveAll").await;
     let folder = host.memory_folder(Some(&bot));
     let note = "---\ndescription: Something\n---\n- A line\n";
     for name in ["health/allergies.md", ".hidden/x.md", "a/b/c/d/e.md"] {
@@ -233,7 +233,7 @@ async fn notes_sit_in_topic_folders_and_a_link_is_never_followed() {
 #[tokio::test]
 async fn the_apps_read_notes_and_the_bot_writes_them() {
     let host = Host::start().await;
-    let bot = host.bot("Files", "auto").await;
+    let bot = host.bot("Files", "approveAll").await;
     let first = "---\ndescription: Trips the user plans\n---\n- Tainan, Saturday\n";
     assert_eq!(host.tool(&bot, "edit_memory", json!({"file": "trips.md", "content": first})).await["status"], "saved");
     let detail = host.call("memoryFile", json!({"botId": bot, "file": "trips.md"})).await;

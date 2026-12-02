@@ -1,11 +1,6 @@
 //! Dev servers through a real host: it runs them, so they outlive the agent; clients see their ports and can stop them;
 //! what a bot leaves running through its shell only shows.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 #[path = "dev_server_e2e/cards.rs"]
 mod cards;
 #[path = "dev_server_e2e/detected.rs"]
@@ -19,14 +14,18 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    TcpListener::bind("127.0.0.1:0")
+        .expect("bind a free local port")
+        .local_addr()
+        .expect("a bound listener has an address")
+        .port()
 }
 
 /// A free port below where the system hands out its own, the range a server someone opens sits in. Looked for from
 /// somewhere random: tests run side by side and a port only stays free until its server takes it.
 fn free_low_port() -> u16 {
-    let from = 20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap();
-    (from..32_000).find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok()).unwrap()
+    let from = 20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).expect("below 10 000 fits a u16");
+    (from..32_000).find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok()).expect("a free port in the range")
 }
 
 fn serves(port: u16) -> bool {
@@ -48,11 +47,11 @@ async fn start(host: &Host, bot: &str, command: &str, name: &str) -> Value {
 }
 
 async fn servers(host: &Host, bot: &str) -> Vec<Value> {
-    common::bot(&host.snapshot().await, bot)["devServers"].as_array().unwrap().clone()
+    common::bot(&host.snapshot().await, bot)["devServers"].as_array().expect("devServers is a list").clone()
 }
 
 async fn workspace(host: &Host, bot: &str) -> PathBuf {
-    PathBuf::from(common::bot(&host.snapshot().await, bot)["cwd"].as_str().unwrap())
+    PathBuf::from(common::bot(&host.snapshot().await, bot)["cwd"].as_str().expect("cwd is a string"))
 }
 
 async fn wait_for<F: Fn(&[Value]) -> bool>(host: &Host, bot: &str, what: &str, done: F) -> Vec<Value> {
@@ -92,7 +91,7 @@ async fn agent_bot(host: &Host, port: u16) -> String {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell_server_agent.py");
     let command = format!("{} {port}", common::python_agent(&script));
     let bot = json!({"name": "Builder", "backend": "custom", "command": command, "connectors": [], "permission": "auto", "notify": false});
-    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
 }
 
 #[tokio::test]
@@ -301,8 +300,9 @@ async fn a_crashed_host_doesnt_leave_its_server_holding_the_port() {
 
 /// What a computer restart looks like to the host: these servers last ran on an earlier boot.
 fn from_an_earlier_boot(home: &Path) {
-    let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
-    db.execute("UPDATE kv SET v = json_set(v, '$.bootMs', 1000) WHERE k LIKE 'dev-server:%'", []).unwrap();
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's store");
+    db.execute("UPDATE kv SET v = json_set(v, '$.bootMs', 1000) WHERE k LIKE 'dev-server:%'", [])
+        .expect("write the host's store");
 }
 
 #[tokio::test]
@@ -336,14 +336,14 @@ async fn after_a_computer_restart_a_server_stays_stopped_until_someone_starts_it
 async fn start_and_hang_up(host: &Host, body: &Value) {
     use tokio::io::AsyncWriteExt as _;
     let address = host.base.trim_start_matches("http://");
-    let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mut socket = tokio::net::TcpStream::connect(address).await.expect("connect to the server");
     let body = body.to_string();
     let request = format!(
         "POST /api/chatCall HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         host.token,
         body.len(),
     );
-    socket.write_all(request.as_bytes()).await.unwrap();
+    socket.write_all(request.as_bytes()).await.expect("write to the socket");
     tokio::time::sleep(Duration::from_millis(3)).await;
 }
 

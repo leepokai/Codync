@@ -303,7 +303,6 @@ fn activity_status(status: BotStatus) -> &'static str {
 }
 
 fn activity_payload(rt: &Runtime) -> Value {
-    #[expect(clippy::cast_precision_loss, reason = "a millisecond timestamp is far below 2^52")]
     let started_at = rt.started_at.map(|ms| ms as f64 / 1000.0 - SWIFT_REFERENCE_EPOCH);
     let terminal = matches!(rt.status, BotStatus::Idle | BotStatus::Failed);
     let timestamp = crate::store::now_ms() / 1000;

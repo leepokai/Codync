@@ -2,11 +2,6 @@
 //! that a newer group message replaced, a reaction as the whole reply, Fast mode across session resumes, and the
 //! agent mode a bot works in.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -29,9 +24,9 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-turns-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
-        let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
+        let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
         Self { child, base, token, home }
     }
 
@@ -49,9 +44,9 @@ impl Host {
             .json(&body)
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = res.status();
-        let v: Value = res.json().await.unwrap();
+        let v: Value = res.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method} failed: {v}");
         v
     }
@@ -63,11 +58,11 @@ impl Host {
             "name": name, "backend": "custom", "command": common::python_agent(&agent),
             "permission": "ask", "notify": false,
         });
-        self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
     async fn entries(&self, chat: &str) -> Vec<Value> {
-        self.call("history", json!({"botId": chat})).await["entries"].as_array().unwrap().clone()
+        self.call("history", json!({"botId": chat})).await["entries"].as_array().expect("entries is a list").clone()
     }
 
     /// Polls `chat`'s history until `pred` matches an entry.
@@ -87,7 +82,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_mins(1);
         while common::snapshot(&self.base, &self.token).await["bots"]
             .as_array()
-            .unwrap()
+            .expect("bots is a list")
             .iter()
             .any(|b| b["status"] != "idle")
         {
@@ -202,13 +197,13 @@ async fn room_of_two(host: &Host) -> (String, PathBuf) {
     let alpha = host.bot("Alpha", "tests/fixtures/team_agent.py").await;
     let beta = host.bot("Beta", "tests/fixtures/team_agent.py").await;
     let group = host.call("createBot", json!({"name": "Room", "kind": "group", "members": [alpha, beta]})).await;
-    (group["bot"]["id"].as_str().unwrap().to_owned(), common::folder(&host.home, "Alpha"))
+    (group["bot"]["id"].as_str().expect("id is a string").to_owned(), common::folder(&host.home, "Alpha"))
 }
 
 /// The ACP calls named `method` Alpha's agent got (the fixture names every session alike).
 fn session_calls(folder: &std::path::Path, method: &str) -> usize {
     let log = std::fs::read_to_string(folder.join("sessions.jsonl")).unwrap_or_default();
-    log.lines().filter(|l| serde_json::from_str::<Value>(l).unwrap()["method"] == method).count()
+    log.lines().filter(|l| serde_json::from_str::<Value>(l).expect("valid JSON")["method"] == method).count()
 }
 
 #[tokio::test]

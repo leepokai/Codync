@@ -25,6 +25,9 @@ pub(super) enum Held {
     /// The turn ended while work it started in the background still ran: a message from the host asks the thread to
     /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634).
     Background,
+    /// Every agent of its chain rests: its messages go out again at `at` (ms), when the first one recovers
+    /// (`fallback::resend`), unless the user cancels it.
+    Resend { at: i64 },
 }
 
 impl Held {
@@ -33,6 +36,7 @@ impl Held {
     pub(super) fn needs(&self) -> Option<String> {
         match self {
             Self::SignIn { name, .. } => Some(format!("Needs {name} sign-in")),
+            Self::Resend { .. } => Some("Waiting for a usage limit to reset".into()),
             Self::Again | Self::Background => None,
         }
     }

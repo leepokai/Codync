@@ -47,8 +47,8 @@ class ApprovalsTest {
         assertEquals(listOf("Ask me", "Approve automatically"), labels(BotDraft(name = "Bot"), plain))
         assertEquals("Ask me", ApprovalChoice.choices(BotDraft(name = "Bot"), plain).second.label)
         assertEquals(listOf("Auto", "Ask me", "Approve automatically"), labels(BotDraft(name = "Bot"), null))
-        // Another agent's ids mean nothing: a picked mode becomes its Auto mode.
-        assertEquals("auto", BotDraft(name = "Bot", mode = "plan").withAgent(Login("codex")).mode)
+        // Another agent keeps the picked mode: one that lacks it runs its stand-in, never Auto for it.
+        assertEquals("plan", BotDraft(name = "Bot", mode = "plan").withAgent(Login("codex")).mode)
         assertEquals(null, BotDraft(name = "Bot", mode = null).withAgent(Login("codex")).mode)
     }
 }

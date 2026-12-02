@@ -56,7 +56,7 @@ pub async fn run_workflow(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
     let id = text(args, "workflowId")?.to_owned();
     let input = args["input"].as_str().unwrap_or_default().to_owned();
     let (run, replayed) = calls::once_blocking(hub, me, "workflow_run", args, move |hub| {
-        hub.workflows.start_run(hub, &id, &uuid::Uuid::new_v4().to_string(), None, &input)
+        crate::workflows::start_run(hub, &id, &uuid::Uuid::new_v4().to_string(), None, &input)
     })
     .await?;
     Ok(json!({"run": run, "replayed": replayed}))

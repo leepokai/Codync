@@ -15,6 +15,10 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var retry: Bool?
     /// notice: the bot moved to another agent of its chain, or back to its own.
     public var agentSwitch: AgentSwitch?
+    /// notice: every agent of the chain was out of usage, so the message goes out again on its own when a limit resets.
+    public var resend: Resend?
+    /// notice: a model reached its own limit, and another model of the same login carries on.
+    public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
     /// notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once.

@@ -45,8 +45,9 @@ def mcp_call(server_name, tool, arguments):
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
             assert {"list_bots", "message_bot"} <= {t["name"] for t in tools["result"]["tools"]}
-            roster = rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})
-            assert any(b["id"] == arguments["botId"] for b in json.loads(roster["result"]["content"][0]["text"])["bots"])
+            roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
+            # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
+            assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
         response = rpc(4, "tools/call", {"name": tool, "arguments": arguments})
         mcp.stdin.close()
         return response["result"]

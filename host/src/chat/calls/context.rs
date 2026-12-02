@@ -210,8 +210,8 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     let status = match rt.status {
         BotStatus::Idle => "idle",
         BotStatus::Working => "working",
-        BotStatus::NeedsInput => "waiting for the user",
-        BotStatus::Error => "stopped on an error",
+        BotStatus::NeedsYou => "waiting for the user",
+        BotStatus::Failed => "stopped on an error",
     };
     let mut lines = vec![format!("Status: {status}")];
     if !rt.activity.trim().is_empty() {
@@ -354,6 +354,7 @@ pub(crate) mod tests {
             section: None,
             notify: None,
             projects: vec![],
+            project_settings: None,
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec!["github".into()],
             skills: vec![],

@@ -199,6 +199,7 @@ impl App {
                         | Field::SlowNearLimit
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
+                        | Field::ProjectSettings
                         | Field::Approvals
                         | Field::Compaction
                         | Field::Notify
@@ -248,6 +249,7 @@ impl App {
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
                     Field::SlowNearLimit => f.slow_near_limit = f.slow_near_limit.map(|on| !on),
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
+                    Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
                     Field::MaxThreads if !space => {
                         // Unlimited is the step past six, on a host that has it.
                         let top = MAX_THREADS + u8::from(self.unlimited_threads);

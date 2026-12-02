@@ -29,7 +29,7 @@ test('closed, the island hides, peeks under the pointer and stays thin while bot
   assert.equal(islandMode(summary([bot('a', 'idle')]), state()), 'hidden')
   assert.equal(islandMode(summary([bot('a', 'idle')]), state({ peek: true })), 'peek')
   assert.equal(islandMode(summary([bot('a', 'working')]), state()), 'compact')
-  assert.equal(islandMode(summary([bot('a', 'needsInput')]), state()), 'compact')
+  assert.equal(islandMode(summary([bot('a', 'needsYou')]), state()), 'compact')
 })
 
 test('open, it shows what needs you first, then the bots', () => {
@@ -42,7 +42,7 @@ test('open, it shows what needs you first, then the bots', () => {
 })
 
 test('an approval opens the island until it is put off, and opening shows it again', () => {
-  const s = summary([bot('a', 'needsInput')], [card('e1')])
+  const s = summary([bot('a', 'needsYou')], [card('e1')])
   assert.equal(islandMode(s, state()), 'approval')
   assert.equal(islandMode(s, state({ deferred: new Set(['e1']) })), 'compact')
   assert.equal(islandMode(s, state({ open: true, deferred: new Set(['e1']) })), 'approval')
@@ -55,13 +55,13 @@ test('a bot that stops working is done only with a fresh own-chat reply, or fail
   const before = new Map<string, BotTurnState>([
     ['a', turn('working', { baselineReplyId: 'e1' })],
     ['b', turn('idle')],
-    ['c', turn('needsInput', { baselineErrorId: 'err0' })],
+    ['c', turn('needsYou', { baselineErrorId: 'err0' })],
     ['d', turn('working')],
   ])
   const after = [
     bot('a', 'idle', false, { reply: { id: 'e2', text: 'New reply' } }),
     bot('b', 'idle'),
-    bot('c', 'error', false, { error: 'Agent crashed', errorId: 'err1' }),
+    bot('c', 'failed', false, { error: 'Agent crashed', errorId: 'err1' }),
     bot('d', 'working'),
     bot('e', 'idle'),
   ]
@@ -84,7 +84,7 @@ test('a stopped turn stays quiet even after sending a reply, and the next succes
 
 test('a queued turn failing in the same summary supersedes the earlier completion', () => {
   const completion = { id: 'e1', text: 'Earlier reply' }
-  const failed = [bot('a', 'error', false, { completion, error: 'Queued turn failed', errorId: 'err-new' })]
+  const failed = [bot('a', 'failed', false, { completion, error: 'Queued turn failed', errorId: 'err-new' })]
   for (const previous of ['working', 'idle'] as const) {
     const states = nextTurnStates(null, [bot('a', previous, false, { completion: null, errorId: 'err-old' })])
     assert.deepEqual(transitions(states, failed), [{ kind: 'failed', ref: 'a', text: 'Queued turn failed' }])
@@ -150,7 +150,7 @@ test('bot-to-bot, group-room, and no-reply turns never pop a stale chat preview 
   const oldErr = { error: null, errorId: 'err-old', reply: { id: 'e-new', text: 'Fresh Y' } }
   states = nextTurnStates(null, [bot('a', 'idle', false, oldErr)])
   states = nextTurnStates(states, [bot('a', 'working', false, oldErr)])
-  const failedStale = [bot('a', 'error', false, { ...oldErr, error: 'Yesterday error', detail: 'Fresh Y' })]
+  const failedStale = [bot('a', 'failed', false, { ...oldErr, error: 'Yesterday error', detail: 'Fresh Y' })]
   assert.deepEqual(transitions(states, failedStale), [{ kind: 'failed', ref: 'a', text: null }])
 })
 
@@ -209,7 +209,7 @@ test('a bot whose chat is idle while an item works counts as working, and its it
 })
 
 test('the big slot goes to the bot that needs you, the rest to the side', () => {
-  const bots = [bot('a', 'idle'), bot('b', 'working'), bot('c', 'needsInput'), bot('d', 'idle'), bot('e', 'working')]
+  const bots = [bot('a', 'idle'), bot('b', 'working'), bot('c', 'needsYou'), bot('d', 'idle'), bot('e', 'working')]
   assert.equal(focusOf(bots)?.ref, 'c')
   assert.deepEqual(othersOf(bots, focusOf(bots), 3).map((b) => b.ref), ['b', 'e', 'a'])
   assert.equal(focusOf([]), null)

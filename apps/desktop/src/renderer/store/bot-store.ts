@@ -1,6 +1,6 @@
 import {
   isWorking,
-  needsInput,
+  needsYou,
   normalizeBot,
   unseen,
   type Bot,
@@ -28,6 +28,7 @@ import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
+import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
@@ -98,6 +99,7 @@ export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.performWithMirrorUndo(op, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  readonly botExport = new BotExport(this)
 
   override retire() {
     this.pendingSends.clear()
@@ -596,6 +598,18 @@ export class BotStore extends BotSync {
     }
   }
 
+  /** Shown at once, put back if the computer refuses. */
+  async setBotThreadStatus(enabled: boolean) {
+    const before = this.botThreadStatus
+    this.showBotThreadStatus(enabled)
+    try {
+      await (await this.ready()).call('setBotThreadStatus', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showBotThreadStatus(before)
+      throw e
+    }
+  }
+
   /** Days after a thread last ended that this computer deletes it (0: never); undefined before hello or on older hosts. */
   get threadKeepDays() {
     return this.hello?.threadKeepDays
@@ -906,6 +920,28 @@ export class BotStore extends BotSync {
     this.performWithMirrorUndo((c) => c.call('setLead', { botId: bot.id }), () => show(before))
   }
 
+  /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
+   * refusal turns it back), or from the chat's `offer` notice, whose buttons wait on the host. */
+  setProjectSettings(bot: Bot, on: boolean, offer?: Entry) {
+    const op = async (c: HostClient) => {
+      const res = await c.call<{ bot: Bot }>('setProjectSettings', { botId: bot.id, on, ...(offer ? { via: 'offer' } : {}) })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }
+    if (offer) {
+      this.answer(offer, on ? 'on' : 'off', op)
+      return
+    }
+    const show = (settings: Bot['projectSettings']) => {
+      const current = this.bots.get(bot.id)
+      if (current) this.bots.set(bot.id, { ...current, projectSettings: settings })
+      this.changed()
+    }
+    const before = bot.projectSettings
+    if (before) show({ ...before, state: on ? 'on' : 'off' })
+    this.perform(op, true, () => show(before))
+  }
+
   setHidden(bot: Bot, hidden: boolean) {
     if (hidden) this.discardCompletion(bot.id)
     this.patchBot(bot, { hidden })
@@ -917,6 +953,9 @@ export class BotStore extends BotSync {
 
   /** The roster as the user dragged it, top first: shown at once, then saved on the host. */
   reorder(ids: string[]) {
+    // An order the host already has: nothing to tell it.
+    const roster = this.roster
+    if (ids.length === roster.length && ids.every((id, index) => id === roster[index].id)) return
     ids.forEach((id, position) => {
       const bot = this.bots.get(id)
       if (bot) this.bots.set(id, { ...bot, position })
@@ -1277,7 +1316,7 @@ function cacheAttachment(id: string, data: Uint8Array) {
   attachmentCache.set(id, data)
 }
 
-export { isWorking, needsInput }
+export { isWorking, needsYou }
 
 /** One skill or connector an agent keeps for itself (`agentGear`). */
 export interface AgentGearItem {

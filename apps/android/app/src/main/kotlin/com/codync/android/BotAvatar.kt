@@ -34,7 +34,7 @@ internal class AgentMark(val registry: String, val name: String)
             .semantics { contentDescription = agent.name }, contentAlignment = Alignment.Center) {
             AgentIcon(agent.registry, size * .28f)
         }
-        if (bot.outsideStatus == "needsInput") Box(Modifier.size(size * .36f).align(if (bot.lead) Alignment.TopEnd else Alignment.BottomEnd).ring()
+        if (bot.outsideStatus == "needsYou") Box(Modifier.size(size * .36f).align(if (bot.lead) Alignment.TopEnd else Alignment.BottomEnd).ring()
             .background(Palette.warning, CircleShape), contentAlignment = Alignment.Center) {
             Symbol("exclamationmark", size = size * .24f, tint = Palette.onWarning)
         }

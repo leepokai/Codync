@@ -194,6 +194,19 @@ pub fn program(name: &str) -> PathBuf {
     crate::backends::which(name).unwrap_or_else(|| name.into())
 }
 
+/// Like [`program`], searching `path` instead of the host's search path when set (e.g. a server's own `PATH`).
+/// A name containing a path separator stays as given.
+pub fn program_in(name: &str, path: Option<&str>) -> PathBuf {
+    let has_sep = name.contains('/') || (cfg!(windows) && name.contains('\\'));
+    if has_sep {
+        return PathBuf::from(name);
+    }
+    match path {
+        Some(path) => crate::backends::which_in(name, std::ffi::OsStr::new(path)).unwrap_or_else(|| name.into()),
+        None => program(name),
+    }
+}
+
 /// Drop CSI colour sequences (`ESC [ … m`). Other characters stay, including
 /// the cursor-position query a Windows console sends.
 pub fn strip_ansi(text: &str) -> String {

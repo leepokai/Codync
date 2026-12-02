@@ -75,7 +75,7 @@ public struct BotRow: View {
         case .work:
             let work = WorkSections(bot.work)
             if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
-        case .lastMessage where bot.status == "error":
+        case .lastMessage where bot.status == "failed":
             line(MessagePreview.text(bot.lastMessage ?? "Something went wrong"), color: Palette.danger)
         case .lastMessage:
             line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.folderName)")),

@@ -5,11 +5,11 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation and lead fields never change here.
+/// clears it. The id, creation, lead and project settings fields never change here.
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead") {
+        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
             merged[k] = v.clone();
         }
     }
@@ -68,6 +68,26 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn a_patch_never_changes_the_project_settings_answer() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))
+        .expect("a bot config");
+        let answer = |patch| patched(&stored, &patch).expect("a valid patch").project_settings;
+        let kept = stored.project_settings.clone();
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "on": false}})),
+            kept,
+            "an older app's echo"
+        );
+        assert_eq!(answer(json!({"projectSettings": null})), kept);
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "state": "on", "files": []}})),
+            kept,
+            "the wire shape"
+        );
     }
 
     #[test]

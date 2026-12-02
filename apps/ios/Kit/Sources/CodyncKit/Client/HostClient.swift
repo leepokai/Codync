@@ -27,6 +27,8 @@ public enum HostEvent: Sendable {
     case name(String)
     /// The computer's automatic bot order was switched (from any device): its `hello` says it from now on.
     case autoOrder(Bool)
+    /// *Show bot threads' status* was switched (from any device): its `hello` says it from now on.
+    case botThreadStatus(Bool)
     /// How long the computer keeps ended threads changed (from any device): its `hello` says it from now on.
     case threadKeepDays(Int)
     case resync
@@ -183,6 +185,9 @@ public struct HostClient: Sendable {
         case "autoOrder":
             struct AutoOrderWrap: Decodable { var enabled: Bool }
             return (try? d.decode(AutoOrderWrap.self, from: data)).map { .autoOrder($0.enabled) }
+        case "botThreadStatus":
+            struct StatusWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(StatusWrap.self, from: data)).map { .botThreadStatus($0.enabled) }
         case "threadKeepDays":
             struct KeepWrap: Decodable { var days: Int }
             return (try? d.decode(KeepWrap.self, from: data)).map { .threadKeepDays($0.days) }
@@ -454,6 +459,11 @@ public extension HostClient {
         let _: Empty = try await self.call("setAutoOrder", ["enabled": enabled])
     }
 
+    /// Whether the Threads lists show bot-started threads' status marks, for every device of the account.
+    func setBotThreadStatus(_ enabled: Bool) async throws {
+        let _: Empty = try await self.call("setBotThreadStatus", ["enabled": enabled])
+    }
+
     /// How many days after a thread last finished the computer deletes it (0 never, else 7 to 3650); answers the
     /// days it keeps now.
     func setThreadKeepDays(_ days: Int) async throws -> Int {
@@ -471,6 +481,14 @@ public extension HostClient {
     /// The user makes this bot the lead, in place of the one before.
     func setLead(_ botId: String) async throws {
         let _: Empty = try await self.call("setLead", ["botId": botId])
+    }
+
+    /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
+    func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var on: Bool; var via: String? }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setProjectSettings", Body(botId: botId, on: on, via: via))
+        return res.bot
     }
 
     /// A call's audio is live: a lead opens it, and its opening is the call's.

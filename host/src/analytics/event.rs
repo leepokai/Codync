@@ -131,6 +131,17 @@ pub enum Event {
     BotProjectRemoved,
     /// At host start, once: bots that worked in a project moved to their own folder, the project kept (`count`).
     BotProjectsMigrated,
+    /// The user turned a bot's project agent settings on or off (`on`, `via`: `offer` | `settings`, `files`: how many
+    /// the project has, `agent`; `agent::project_settings`).
+    ProjectSettingsSet,
+    /// A bot got a default project with agent config of its own, and its chat offers to use it (`files`).
+    ProjectSettingsOffered,
+    /// At host start, once: bots with a project that has agent config started using it (`count`).
+    ProjectSettingsMigrated,
+    /// A project file couldn't be linked into a bot's folder (`reason`: `permission` | `other`).
+    ProjectSettingsLinkFailed,
+    /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
+    ProjectMcpFailed,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
@@ -206,6 +217,7 @@ pub enum Event {
     ConnectorInstallFailed,
     ConnectorsImported,
     BotsImported,
+    BotsExported,
     ConnectorRemoved,
     ConnectorUpdated,
     ConnectorSigninStarted,
@@ -267,8 +279,11 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
-    /// Group by computer or Sort by status was switched on the desktop's Bots or Threads list.
+    /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
+    /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
+    ThreadsHeadingMark,
+    BotDragRefused,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -386,6 +401,11 @@ impl Event {
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
+            Self::ProjectSettingsSet => "project_settings_set",
+            Self::ProjectSettingsOffered => "project_settings_offered",
+            Self::ProjectSettingsMigrated => "project_settings_migrated",
+            Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
+            Self::ProjectMcpFailed => "project_mcp_failed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
@@ -426,6 +446,7 @@ impl Event {
             Self::ConnectorInstallFailed => "connector_install_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
+            Self::BotsExported => "bots_exported",
             Self::ConnectorRemoved => "connector_removed",
             Self::ConnectorUpdated => "connector_updated",
             Self::ConnectorSigninStarted => "connector_signin_started",
@@ -463,6 +484,8 @@ impl Event {
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
+            Self::ThreadsHeadingMark => "threads_heading_mark",
+            Self::BotDragRefused => "bot_drag_refused",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

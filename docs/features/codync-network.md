@@ -437,7 +437,7 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 - `host/src/network/`: the host's nodes (one per network, `mod.rs`), the saved networks (`saved.rs`), published bots
   and address names (`handles.rs`), the `network*` API methods, `networkView` and the `network` event (`api.rs`).
 - Clients: desktop `apps/desktop/src/renderer/views/settings/NetworkSection.tsx` (+ `NetworkCard.tsx`,
-  `NetworkSheets.tsx`, `RuleSheet.tsx`, `store/network.ts`) and the bot editor's `views/bots/NetworkSwitches.tsx`;
+  `NetworkSheets.tsx`, `RuleSheet.tsx`, `store/network.ts`) and the bot editor's Activity section in `views/bots/BotEditorView.tsx`;
   terminal `host/src/tui/manage/network.rs` (+ `network_setup.rs`, `network_rules.rs`) and `view/network.rs`
   (+ `view/network_rules.rs`); iPhone `apps/ios/Kit/Sources/CodyncUI/NetworkSheet.swift`; Android
   `apps/android/app/.../NetworkSheet.kt`.

@@ -284,7 +284,7 @@ public extension Bot {
     /// The state word the widgets show and its color: only what needs you (or failed) stands out.
     var widgetState: (label: String, tint: Color) {
         if needsYouOutside { return ("Needs you", Palette.attention) }
-        if outsideStatus == "error" { return ("Failed", Palette.danger) }
+        if outsideStatus == "failed" { return ("Failed", Palette.danger) }
         if isBusyOutside { return ("Working", Palette.text) }
         return ("Ready", Palette.secondary)
     }
@@ -356,7 +356,7 @@ public struct BotsTeamCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
         .overlay(alignment: .topTrailing) {
-            if bot.isBusyOutside || bot.outsideStatus == "error" {
+            if bot.isBusyOutside || bot.outsideStatus == "failed" {
                 Circle().fill(bot.widgetState.tint).frame(width: 7, height: 7).padding(7)
             }
         }
@@ -368,7 +368,7 @@ public struct BotsTeamCard: View {
 public extension Bot {
     static var widgetPreview: [Bot] {
         let json = """
-        [{"id":"preview-review","name":"Reviewer","avatarShape":"blob","avatarColor":"green","backend":"claude","cwd":"/","status":"needsInput","activity":"Review changes","lastAt":3},
+        [{"id":"preview-review","name":"Reviewer","avatarShape":"blob","avatarColor":"green","backend":"claude","cwd":"/","status":"needsYou","activity":"Review changes","lastAt":3},
          {"id":"preview-build","name":"Builder","avatarShape":"squircle","avatarColor":"orange","backend":"codex","cwd":"/","status":"working","activity":"Running tests","lastAt":2},
          {"id":"preview-docs","name":"Docs","avatarShape":"hex","avatarColor":"gray","backend":"claude","cwd":"/","status":"idle","lastAt":1}]
         """

@@ -47,6 +47,7 @@ const LOCAL_ONLY: &[&str] = &[
     // An export file is a path on this computer.
     "previewImport",
     "importBots",
+    "exportBots",
     "pairing",
     "computerCall",
     "computerTools",
@@ -58,6 +59,8 @@ const LOCAL_ONLY: &[&str] = &[
     "memoryCall",
     "routineCall",
     "workflowCall",
+    // A project MCP server Codync runs for a bot (`codync-host mcp project`) telling it didn't start.
+    "projectMcpFailed",
     "composioCall",
     "connectorTarget",
     "connectorRuntime",

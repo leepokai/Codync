@@ -2,6 +2,7 @@ import { trackBody } from '@shared/analytics'
 import type { HostSnapshot, LocalHost } from '@shared/ipc'
 import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/models'
 import { HostError, LoopbackTransport } from '../client/host-client'
+import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { account } from './account'
@@ -12,19 +13,6 @@ import { CloudComputerModel } from './cloud-computer'
 import { DeviceComputerOrder } from './computer-order'
 import { ComputerAccess } from './computer-access'
 import { DraftFiles } from './outgoing-files'
-
-/** A bot on a computer: bot ids are only unique per computer. */
-export interface BotRef {
-  computerId: string
-  botId: string
-}
-
-export const refKey = (r: BotRef) => `${r.computerId}/${r.botId}`
-export const parseRef = (key: string): BotRef | null => {
-  const at = key.indexOf('/')
-  return at < 0 ? null : { computerId: key.slice(0, at), botId: key.slice(at + 1) }
-}
-export const sameRef = (a: BotRef | null, b: BotRef | null) => !!a && !!b && a.computerId === b.computerId && a.botId === b.botId
 
 export interface RosterItem {
   ref: BotRef
@@ -281,11 +269,11 @@ export class AppModel extends Observable {
   }
 
   get needsAttention() {
-    return this.roster.some((i) => i.bot.status === 'needsInput') || this.approvals.length > 0
+    return this.roster.some((i) => i.bot.status === 'needsYou') || this.approvals.length > 0
   }
 
   get working() {
-    return this.roster.filter((i) => i.bot.status === 'working' || i.bot.status === 'needsInput').length
+    return this.roster.filter((i) => i.bot.status === 'working' || i.bot.status === 'needsYou').length
   }
 
   get errorMessage(): string | null {

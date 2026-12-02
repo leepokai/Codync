@@ -260,6 +260,8 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let status = task.status;
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
+            // once it works again, back in its bot's `work`.
             if let Some(on) = on {
                 on.put(&mut row);
             }
@@ -343,9 +345,12 @@ mod tests {
             (Some("Fix login"), Some(1))
         );
         super::super::context_use::record(&hub, THREAD, 176_000, 200_000);
+        let weekly = crate::usage::Window::new("seven_day", "Weekly", 42.0, None);
+        hub.update_usage(|u| u.land_for_test("claude", vec![weekly]));
         let page = older(&hub, None, None).expect("a page");
         let row = &page["threads"][0];
-        assert_eq!(row["context"], json!({"used": 176_000, "size": 200_000}), "its ring, as when it ended");
+        assert_eq!(row["context"], json!({"used": 176_000, "size": 200_000}), "its context, as when it ended");
+        assert!(row.get("plan").is_none(), "no ring: a paged row would keep a reading that moves on");
         assert_eq!(
             (
                 row["botId"].as_str(),

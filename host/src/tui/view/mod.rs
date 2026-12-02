@@ -29,6 +29,7 @@ mod new_bot;
 mod overlay;
 mod pair;
 mod permission;
+mod project_settings;
 mod queue;
 mod roster;
 mod skill;

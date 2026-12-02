@@ -20,8 +20,36 @@ use super::time::elapsed;
 use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
-use crate::chat::work::context_use;
 use crate::chat::work::pull::{Checks, Pull, State};
+use crate::usage::{Level, Ring};
+
+/// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
+/// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
+/// "(out of date)", when its agent's checks fail, as the apps grey a stale ring.
+fn plan_spans(plan: &Ring) -> Vec<Span<'static>> {
+    let t = theme();
+    let secondary = t.secondary.patch(t.panel);
+    let style = match plan.level {
+        _ if plan.out_of_date => secondary,
+        Level::Low => secondary,
+        Level::Near => t.amber.patch(t.panel),
+        Level::Exhausted => t.dot_failed.patch(t.panel),
+    };
+    let used = fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())]);
+    let mut spans = vec![Span::styled(format!("{} {used}", tr(window_title(&plan.label))), style)];
+    if plan.out_of_date {
+        spans.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
+    }
+    spans
+}
+
+/// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label (the apps' `windowTitle`).
+fn window_title(label: &str) -> &str {
+    if label == "5-hour" {
+        return "Session";
+    }
+    label.split_once(" · ").map_or(label, |(_, model)| model)
+}
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
@@ -201,11 +229,15 @@ pub(super) fn thread_details(
                 Span::styled(format!(" {state}"), secondary),
             ]);
         }
-        // How full its conversation is (the phones' header ring), amber near the window's end.
+        // How much of its plan its account has used (the phones' header ring).
+        if let Some(plan) = &task.plan {
+            line.push(Span::styled(" · ", secondary));
+            line.extend(plan_spans(plan));
+        }
+        // How full its conversation is: what the phones' Usage sheet adds under the plan, here after it.
         if let Some(percent) = task.context_percent() {
             let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
-            let style = if percent >= context_use::NEAR_FULL { t.amber.patch(t.panel) } else { secondary };
-            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), style)]);
+            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), secondary)]);
         }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
@@ -530,15 +562,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_heading_says_how_full_the_threads_context_is_amber_near_its_end() {
+    async fn the_heading_says_how_much_of_its_plan_is_used_amber_near_the_limit_then_its_context() {
         let mut app = test_app();
-        let task = |id: &str, used: u64| {
+        let task = |id: &str, percent: u8, level: &str| {
             json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
-                "context": {"used": used, "size": 200_000}})
+                "plan": {"id": "seven_day", "label": "Weekly", "percent": percent, "level": level},
+                "context": {"used": 176_000, "size": 200_000}})
         };
+        let stale = json!({"id": "stale", "title": "Fix login", "status": "working", "thread": "stale",
+            "plan": {"id": "five_hour", "label": "5-hour", "percent": 100, "level": "exhausted", "outOfDate": true}});
+        let full = json!({"id": "full", "title": "Fix login", "status": "working", "thread": "full",
+            "plan": {"id": "seven_day_opus", "label": "Weekly · Opus", "percent": 100, "level": "exhausted"}});
         bot(
             &mut app,
-            &json!([task("low", 30_000), task("high", 176_000), {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
+            &json!([task("low", 15, "low"), task("high", 88, "near"), stale, full,
+                {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
         );
         let heading = |id: &str| {
             let area = Rect::new(0, 0, 100, 20);
@@ -549,17 +587,23 @@ mod tests {
                 .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
                 .expect("how it stands");
             let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
-            let at = row.find("Context").map(|at| row[..at].chars().count());
+            let at = ["Weekly", "Session", "Opus"].iter().find_map(|w| row.find(w)).map(|at| row[..at].chars().count());
             (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
         };
         let t = theme();
         let (low, fg) = heading("low");
-        assert_eq!(low, "◷ Working · Context 15% full");
+        assert_eq!(low, "◷ Working · Weekly 15% used · Context 88% full");
         assert_eq!(fg, t.secondary.patch(t.panel).fg);
         let (high, fg) = heading("high");
-        assert_eq!(high, "◷ Working · Context 88% full");
-        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near its end");
-        assert_eq!(heading("none").0, "◷ Working", "an agent that says nothing shows nothing");
+        assert_eq!(high, "◷ Working · Weekly 88% used · Context 88% full");
+        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near the limit");
+        let (stale, fg) = heading("stale");
+        assert_eq!(stale, "◷ Working · Session 100% used (out of date)", "named as the apps name it");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg, "grey while out of date, as the apps' ring");
+        let (full, fg) = heading("full");
+        assert_eq!(full, "◷ Working · Opus 100% used");
+        assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
+        assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
     }
 
     #[tokio::test]

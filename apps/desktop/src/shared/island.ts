@@ -139,7 +139,7 @@ const OPEN_HEIGHT = 196
 const BAR = 26
 
 /** Working or waiting on the user. */
-export const inTurn = (status: string) => status === 'working' || status === 'needsInput'
+export const inTurn = (status: string) => status === 'working' || status === 'needsYou'
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'
@@ -232,7 +232,7 @@ export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: Isl
     const prev = before.get(b.ref)
     const completion = b.completion?.id !== prev?.completionId ? b.completion : null
     const ownTurn = prev && inTurn(prev.chat) && !prev.away
-    if (b.chat === 'error') {
+    if (b.chat === 'failed') {
       const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
       if (ownTurn || (completion && freshError)) return [{ kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
     }
@@ -245,7 +245,7 @@ export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: Isl
 
 /** The bot in the big slot: one that needs you, else one working, else the first. */
 export function focusOf(bots: IslandBot[]) {
-  return bots.find((b) => b.status === 'needsInput') ?? bots.find(isActive) ?? bots[0] ?? null
+  return bots.find((b) => b.status === 'needsYou') ?? bots.find(isActive) ?? bots[0] ?? null
 }
 
 /** The other bots, working and waiting first, at most `limit`. */

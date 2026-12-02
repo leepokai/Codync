@@ -134,6 +134,7 @@ const bridge: CodyncBridge = {
     remoteKeyboard: none,
     pickFiles: async () => [],
     pickExport: async () => null,
+    saveExport: async () => null,
     readClipboardFiles: async () => [],
     setTraySummary() {},
     showWindow() {},

@@ -15,8 +15,7 @@ use super::{
 const UNCONFIRMED_SEND: &str = "Couldn't confirm the send. Draft kept. Enter retries.";
 
 fn chat_turn_started_at(bot: &Bot) -> Option<i64> {
-    bot.started_at
-        .filter(|&at| at > 0 && matches!(bot.status, Status::Working | Status::NeedsInput) && bot.works_here())
+    bot.started_at.filter(|&at| at > 0 && matches!(bot.status, Status::Working | Status::NeedsYou) && bot.works_here())
 }
 
 fn keep_legacy_reply(bot: &Bot, reply: &LegacyReply) -> bool {
@@ -612,9 +611,9 @@ impl App {
         if away {
             return;
         }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
+        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
             self.toast(format!("{} needs you", new.name), true);
-        } else if old.status != Status::Error && new.status == Status::Error {
+        } else if old.status != Status::Failed && new.status == Status::Failed {
             self.toast(format!("{} hit an error", new.name), true);
         }
     }
@@ -687,6 +686,10 @@ impl App {
             self.usage_order_answered(to, r);
             return;
         }
+        if let After::ProjectSettings { bot, before } = after {
+            self.project_settings_answered(&bot, before, r);
+            return;
+        }
         if matches!(after, After::Pairing | After::Cloud | After::PairingRequests | After::PairingDecided) {
             self.pair_reply(&after, r);
             return;
@@ -751,6 +754,7 @@ impl App {
             | After::Network(_)
             | After::Mcp(_)
             | After::UsageOrder(_)
+            | After::ProjectSettings { .. }
             | After::Sent { .. }
             | After::CheckSendReceipt { .. }
             | After::History(_, _)

@@ -618,9 +618,9 @@ impl Actor {
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
             r.status = if needs.is_some() {
-                BotStatus::NeedsInput
+                BotStatus::NeedsYou
             } else if failed {
-                BotStatus::Error
+                BotStatus::Failed
             } else {
                 BotStatus::Idle
             };

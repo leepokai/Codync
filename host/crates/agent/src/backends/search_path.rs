@@ -108,6 +108,13 @@ pub fn which(bin: &str) -> Option<PathBuf> {
     dirs.into_iter().flat_map(|d| executable_names(bin).map(move |name| d.join(name))).find(|p| is_executable(p))
 }
 
+/// `bin` on an explicit `PATH`-style search list.
+pub fn which_in(bin: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .flat_map(|d| executable_names(bin).map(move |name| d.join(name)))
+        .find(|p| is_executable(p))
+}
+
 /// What `bin` can be called on disk: Windows adds the extensions it runs.
 fn executable_names(bin: &str) -> impl Iterator<Item = String> + '_ {
     let extensions: &[&str] =

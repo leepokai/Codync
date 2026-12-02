@@ -11,7 +11,7 @@ import { avatarColor, palette, withAlpha } from '../../lib/theme'
 // Pieces the island's views share: the big character with its glow and
 // badge, the agent row, the column of other bots and the key hint on a button.
 
-export type Badge = 'working' | 'needsInput' | 'finished' | 'failed' | null
+export type Badge = 'working' | 'needsYou' | 'finished' | 'failed' | null
 
 /** State colors: amber needs you, green done, red failed (Codync's palette has no others). */
 export const AMBER = palette(true).warning
@@ -19,14 +19,14 @@ export const GREEN = '#34D399'
 export const RED = '#F4505E'
 
 export const moodOf = (bot: Pick<IslandBot, 'status'>): Mood =>
-  bot.status === 'needsInput' ? 'needsInput' : bot.status === 'working' ? 'working' : 'idle'
+  bot.status === 'needsYou' ? 'needsYou' : bot.status === 'working' ? 'working' : 'idle'
 
 export const badgeOf = (bot: Pick<IslandBot, 'status'>): Badge =>
-  bot.status === 'needsInput' ? 'needsInput' : bot.status === 'working' ? 'working' : bot.status === 'error' ? 'failed' : null
+  bot.status === 'needsYou' ? 'needsYou' : bot.status === 'working' ? 'working' : bot.status === 'failed' ? 'failed' : null
 
 function glowOf(badge: Badge, color: string) {
   switch (badge) {
-    case 'needsInput':
+    case 'needsYou':
       return AMBER
     case 'finished':
       return GREEN
@@ -87,8 +87,8 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
       </span>
     )
   }
-  const color = badge === 'needsInput' ? AMBER : badge === 'finished' ? GREEN : RED
-  const label = badge === 'needsInput' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
+  const color = badge === 'needsYou' ? AMBER : badge === 'finished' ? GREEN : RED
+  const label = badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
   return (
     <span className={`island-badge ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
       <Icon name={badge === 'finished' ? 'checkmark' : 'exclamationmark'} size={small ? 5 : 8} weight="black" scaled={false} />
@@ -127,7 +127,7 @@ export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: 
 
 /** A small dot on a mini character: amber needs you, white working, red failed. */
 export function StatusDot({ bot }: { bot: Pick<IslandBot, 'status'> }) {
-  const color = bot.status === 'needsInput' ? AMBER : bot.status === 'working' ? '#F5F6F8' : bot.status === 'error' ? RED : null
+  const color = bot.status === 'needsYou' ? AMBER : bot.status === 'working' ? '#F5F6F8' : bot.status === 'failed' ? RED : null
   return color ? <span className="island-status-dot" style={{ background: color }} /> : null
 }
 

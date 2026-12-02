@@ -21,7 +21,9 @@ import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
-import { refKey, sameRef, parseRef, type AppModel, type BotRef } from '../store/app-model'
+import { errorText } from '../lib/error-text'
+import { refKey, sameRef, parseRef, type BotRef } from '../lib/bot-ref'
+import type { AppModel } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
@@ -232,7 +234,6 @@ function ChatSplitView() {
   const [botsByComputer, setBotsByComputer] = usePref(prefs.botsByComputer)
   const [botsByStatus, setBotsByStatus] = usePref(prefs.botsByStatus)
   const [threadsGroup, setThreadsGroup] = usePref(prefs.threadsGroup)
-  const [threadsByStatus, setThreadsByStatus] = usePref(prefs.threadsByStatus)
   const [threadsByActivity, setThreadsByActivity] = usePref(prefs.threadsByActivity)
   const [sidebarWidth, setSidebarWidth] = usePref(prefs.sidebarWidth)
   const [hidden, setHidden] = usePref(prefs.hiddenComputers)
@@ -447,7 +448,8 @@ function ChatSplitView() {
   // One plain list. The lead stays in sight: no hide.
   const botActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: bot.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: () => store.setPinned(bot, !bot.pinned) },
-    ...moveToSectionItems(bot, store, setNaming),
+    // Merged, a section shows once for every computer, so any bot can join it.
+    ...moveToSectionItems(bot, store, setNaming, roster.merged ? roster.sections.flatMap((s) => [...s.store.bots.values()]) : undefined),
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
     { title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) },
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
@@ -546,14 +548,13 @@ function ChatSplitView() {
   // How the list shown is laid out, each list its own choice: the Threads list one grouping at a time.
   const layOut = (option: 'folder' | 'bot' | 'computer' | 'status', on: boolean) => {
     analytics.track({ event: 'list_layout_changed', list: page === 'threads' ? 'threads' : 'bots', option, on })
-    if (page === 'threads') setThreadsGroup(on && option !== 'status' ? option : 'none')
+    if (page === 'threads') setThreadsGroup(on ? option : 'none')
     else if (option === 'status') setBotsByStatus(on)
     else setBotsByComputer(on)
   }
-  const sortThreads = (option: 'status' | 'activity', on: boolean) => {
-    analytics.track({ event: 'list_layout_changed', list: 'threads', option, on })
-    if (option === 'status') setThreadsByStatus(on)
-    else setThreadsByActivity(on)
+  const sortThreads = (on: boolean) => {
+    analytics.track({ event: 'list_layout_changed', list: 'threads', option: 'activity', on })
+    setThreadsByActivity(on)
   }
   // The computers shown that can move a bot with a new message to the top (hosts before 2.45.1 can't): theirs to
   // keep, so the choice reaches every device, unlike the two above.
@@ -561,17 +562,26 @@ function ChatSplitView() {
     ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.autoOrder != null && s.shownConnection.kind === 'online')
     : []
   const byActivity = ordering.length > 0 && ordering.every((s) => s.autoOrder)
+  // The computers shown that keep *Show bot threads' status* (hosts before it don't): theirs to keep, for the account.
+  const statusKeepers = page === 'threads'
+    ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.botThreadStatus != null && s.shownConnection.kind === 'online')
+    : []
+  const botStatus = statusKeepers.length > 0 && statusKeepers.every((s) => s.botThreadStatus)
   const listOptions: MenuItem[] = [
     ...(page === 'threads'
       ? [
-          ...(['folder', 'bot', 'computer'] as const).map((by) => ({ title: ({ folder: 'Group by folder', bot: 'Group by bot', computer: 'Group by computer' } as const)[by], selected: threadsGroup === by, keepsOpen: true, action: () => layOut(by, threadsGroup !== by) })),
+          ...(['folder', 'bot', 'computer', 'status'] as const).map((by) => ({ title: ({ folder: 'Group by folder', bot: 'Group by bot', computer: 'Group by computer', status: 'Group by status' } as const)[by], selected: threadsGroup === by, keepsOpen: true, action: () => layOut(by, threadsGroup !== by) })),
           // Beside the grouping: how the rows of each group are ordered.
-          { title: 'Sort by status', divider: true, selected: threadsByStatus, keepsOpen: true, action: () => sortThreads('status', !threadsByStatus) },
-          { title: 'Sort by last active', selected: threadsByActivity, keepsOpen: true, action: () => sortThreads('activity', !threadsByActivity) },
+          { title: 'Sort by last active', divider: true, selected: threadsByActivity, keepsOpen: true, action: () => sortThreads(!threadsByActivity) },
+          ...(statusKeepers.length ? [{
+            title: "Show bot threads' status", detail: "Working, needs-you and failed marks on threads your bots started",
+            divider: true, selected: botStatus, keepsOpen: true,
+            action: () => { for (const store of statusKeepers) void store.setBotThreadStatus(!botStatus).catch((e: unknown) => store.setError(errorText(e))) },
+          }] : []),
         ]
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
-          { title: 'Sort by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
+          { title: 'Group by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
         ]),
     ...(ordering.length ? [{
       title: 'Sort by last active', selected: byActivity, keepsOpen: true,
@@ -582,7 +592,7 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>

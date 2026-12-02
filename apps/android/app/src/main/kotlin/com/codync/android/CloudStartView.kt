@@ -45,7 +45,7 @@ import com.codync.android.design.*
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Cloud(Modifier.size(174.dp, 120.dp), Palette.tertiary)
                 Box(Modifier.offset(y = 10.dp)) {
-                    CharacterAvatar("blob", "blue", 52.dp, if (start == CloudMachine.Start.Failed) "needsInput" else "working")
+                    CharacterAvatar("blob", "blue", 52.dp, if (start == CloudMachine.Start.Failed) "needsYou" else "working")
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

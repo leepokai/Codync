@@ -38,7 +38,7 @@ import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
-import { ContextRing } from './ContextRing'
+import { UsageRing } from './UsageRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
 import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
@@ -76,7 +76,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsInput' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
     [bot, task.status, task.activity, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
@@ -149,7 +149,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
       {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
       {pr ? <PullChip pr={pr} /> : null}
-      {task.context ? <ContextRing context={task.context} /> : null}
+      {task.plan ? <UsageRing plan={task.plan} context={task.context} /> : null}
     </HStack>
   )
   return (

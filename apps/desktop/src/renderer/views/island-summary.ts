@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { islandLastError, islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
 import { folderName, isGroup, isWorking, type Bot } from '@shared/models'
 import { outsideStatus } from '@shared/work'
+import { parseRef, refKey } from '../lib/bot-ref'
 import { messagePreview } from '../lib/message-preview'
 import { useModels } from '../lib/observable'
-import { parseRef, refKey, type AppModel, type RosterItem } from '../store/app-model'
+import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { botDetail } from './tray-summary'
 import { optionLabel, permissionHeadline, sortedOptions } from './chat/PermissionCard'
@@ -73,7 +74,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     folder: folderName(bot, trNow),
     detail: botDetail(bot),
     steps: islandTurnSteps(bot, entries, workingEntries, STEPS, trNow('Use a tool')),
-    error: bot.status === 'error' ? (lastErr?.text || null) : null,
+    error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
   }
 }

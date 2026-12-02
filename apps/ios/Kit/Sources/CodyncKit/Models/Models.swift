@@ -260,6 +260,14 @@ public struct UsageWindow: Codable, Hashable, Sendable, Identifiable {
         return date
     }
 
+    /// How the Usage tab names a window labeled `label`: "Session" for the 5-hour one, "Opus" for "Weekly · Opus",
+    /// else the label.
+    public static func title(ofLabel label: String) -> String {
+        if label == "5-hour" { return "Session" }
+        if let model = label.split(separator: " · ").dropFirst().first { return String(model) }
+        return label
+    }
+
     /// "resets in 3h 20m" / "resets Sep 26 at 12pm", or nil.
     public var resetDescription: String? {
         if let d = resetDate { return "resets in \(RelativeTime.until(d))" }
@@ -380,6 +388,9 @@ public struct Hello: Codable, Sendable {
     public var canJoinAccount: Bool?
     /// A bot with a new message moves to the top of the roster (missing from older hosts).
     public var autoOrder: Bool?
+    /// The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Missing from
+    /// older hosts, which hide nothing.
+    public var botThreadStatus: Bool?
     /// This host serves workflows. Missing on older hosts, which is the same as false.
     public var workflows: Bool?
     /// This host starts a thread the user asks for (`startThread`). Missing on older hosts: it doesn't.

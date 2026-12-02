@@ -6,7 +6,7 @@ The host persists the resolved absolute directory in `cwd` and exposes `managedW
 
 ## Task execution
 
-The bot's own folder is the chat's agent process and ACP session's starting directory. The bot's instructions list its projects: code work in one goes to a task with that folder (a thread working there loads the project's `CLAUDE.md` / `AGENTS.md`, `.mcp.json` and skills; the chat no longer does), and it reads a project's files with explicit paths. This does not modify bot configuration or reset the conversation. Access remains subject to the harness's permissions; a bot's own folder is not a sandbox and does not grant additional access.
+The bot's own folder is the chat's agent process and ACP session's starting directory. The bot's instructions list its projects: code work in one goes to a task with that folder (a thread working there loads the project's `CLAUDE.md` / `AGENTS.md`, `.mcp.json` and skills; the chat does too once the user says yes, through live links into its own folder: [project agent settings](project-agent-settings.md)), and it reads a project's files with explicit paths. This does not modify bot configuration or reset the conversation. Access remains subject to the harness's permissions; a bot's own folder is not a sandbox and does not grant additional access.
 
 Routines and group contributions start in the bot's own folder; a routine may name a folder, where its runs work in a thread. Task-specific paths should be explicit in routine instructions. The host does not infer a task directory from the last chat message. Harness-specific restrictions can still require user approval for other paths.
 

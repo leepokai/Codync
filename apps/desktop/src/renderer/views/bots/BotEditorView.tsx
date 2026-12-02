@@ -22,10 +22,10 @@ import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, useP
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
 import { AnchoredPanel, AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
-import { NetworkSwitches } from './NetworkSwitches'
 import { FolderPicker } from './FolderPicker'
 import { GitStateLine } from './GitStateLine'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
+import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
@@ -230,6 +230,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {store.hasProjects ? [
             saved ? <HomeFolderRow key="home" bot={saved} /> : null,
             <ProjectsRow key="projects" draft={draft} bot={saved} sharesFolders={store.fillsWorktrees} onChange={onChange} onAdd={() => setPickingFolder(true)} />,
+            // The saved default project's agent settings, from a host that has them.
+            saved?.projectSettings ? <ProjectSettingsRows key="project-settings" bot={saved} settings={saved.projectSettings} /> : null,
             // Under the list, only where it matters: a project in a git repository.
             saved?.projectGitRepos.some(Boolean) ? <WorktreeModeRow key="worktrees" draft={draft} bot={saved} onChange={onChange} /> : null,
           ] : (
@@ -321,7 +323,23 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               onChange={(on) => set('manageTeam', on)}
             />
           ) : null}
-          <NetworkSwitches draft={draft} set={set} />
+          {/* Each only where it applies: the computer is in a network, cloud assistants are on. */}
+          {draft.offeredToNetwork !== undefined && store.network?.joined ? (
+            <SwitchRow
+              title="Offered to the network"
+              detail="Bots on your other computers can see and message this bot."
+              on={draft.offeredToNetwork}
+              onChange={(on) => set('offeredToNetwork', on)}
+            />
+          ) : null}
+          {draft.reachableByAssistants !== undefined && store.network?.assistants ? (
+            <SwitchRow
+              title="Reachable by cloud assistants"
+              detail="ChatGPT or Claude in your Codync account can see and message this bot."
+              on={draft.reachableByAssistants}
+              onChange={(on) => set('reachableByAssistants', on)}
+            />
+          ) : null}
         </CardSection>
 
         <PluginToggles

@@ -1,0 +1,48 @@
+# Project agent settings on the phones (docs/features/project-agent-settings.md): a new bot whose default project has
+# agent config gets an offer in its chat; Use project settings answers it (the buttons give way to "Using the project's
+# agent settings") and the host turns it on; the bot's settings then show Project agent settings, with the project's
+# CLAUDE.md Linked. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
+# makes its own bot there, with PROJECT_DIR, a folder with a CLAUDE.md, as its project:
+#   project=$(mktemp -d) && echo "# Project rules" > "$project/CLAUDE.md"
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags project-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - project-settings
+onFlowComplete:
+  - runScript:
+      file: project-settings.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: project-settings.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Use project settings"
+    timeout: 20000
+- assertVisible: "Not now"
+- takeScreenshot: project-settings-offer
+- tapOn: "Use project settings"
+- extendedWaitUntil:
+    visible: "Using the project's agent settings"
+    timeout: 10000
+- assertNotVisible: "Not now"
+- runScript:
+    file: project-settings.js
+    env:
+      STATE: "on"
+- takeScreenshot: project-settings-answered
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Project agent settings"
+    centerElement: true
+- scrollUntilVisible:
+    element: ".*Linked.*"
+    centerElement: true
+- assertVisible: "CLAUDE.md"
+- takeScreenshot: project-settings-settings

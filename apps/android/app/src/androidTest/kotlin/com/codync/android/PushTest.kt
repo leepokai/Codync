@@ -76,7 +76,8 @@ class PushTest {
             val now = System.currentTimeMillis() / 1000
             val data = mapOf("taskId" to watch.taskId, "status" to "needsInput", "timestamp" to now.toString(), "staleDate" to (now + 900).toString(), "event" to "update")
             assertNull(feed.remote(data + ("taskId" to "old-delegation"), "bot"))
-            assertEquals("needsInput", feed.remote(data, "bot")?.status)
+            // The Live Activity wire keeps the old words; the watch keeps today's.
+            assertEquals("needsYou", feed.remote(data, "bot")?.status)
             assertNull(feed.remote(data + ("timestamp" to (now - 1).toString()), "bot"))
             assertNull(feed.remote(data + ("staleDate" to (now - 1).toString()), "bot"))
             assertNull(feed.remote(data + mapOf("event" to "end", "status" to "working"), "bot"))
@@ -93,9 +94,9 @@ class PushTest {
         val local = LocalStore(context, "task-running-test-${UUID.randomUUID()}")
         try {
             val feed = TaskFeed(local.directory, "computer")
-            val started = feed.start(Bot("bot", "Reviewer", status = "needsInput", rev = 5))
+            val started = feed.start(Bot("bot", "Reviewer", status = "needsYou", rev = 5))
             assertTrue(started.seenRunning)
-            assertEquals("needsInput", started.status)
+            assertEquals("needsYou", started.status)
             assertEquals(true, feed.local(Bot("bot", "Reviewer", status = "idle", rev = 6))?.finished)
         } finally { local.erase() }
     }

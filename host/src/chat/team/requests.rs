@@ -259,9 +259,9 @@ impl Requests {
             lift.asked = false;
         }
     }
-    /// `limit` is the handoffs one chain may use, from 8 through 32. Anything else leaves the current limit.
-    /// Nothing outside tests calls this yet, so a running host stays at [`MAX_REQUEST_HOPS`].
-    #[cfg_attr(not(test), expect(dead_code, reason = "tests call it, no setting yet"))]
+    /// Tests set a hop limit from 8 through 32. Anything else leaves the current limit.
+    /// A running host stays at [`MAX_REQUEST_HOPS`].
+    #[cfg(test)]
     pub fn set_hop_limit(&self, limit: u8) -> Result<()> {
         if !(MIN_HOP_LIMIT..=MAX_HOP_LIMIT).contains(&limit) {
             bail!("hop limit must be from {MIN_HOP_LIMIT} through {MAX_HOP_LIMIT}");

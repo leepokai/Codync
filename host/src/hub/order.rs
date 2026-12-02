@@ -3,6 +3,7 @@
 
 use super::Hub;
 use crate::LockExt;
+use crate::agent::bot::Cmd;
 use crate::store::{BotRow, Entry};
 use anyhow::Result;
 
@@ -50,6 +51,19 @@ impl Hub {
     pub fn set_hop_review(&self, on: bool) -> Result<()> {
         if on { self.store.kv_set(HOP_REVIEW, "1") } else { self.store.kv_delete(HOP_REVIEW) }?;
         let _ = self.events.send(serde_json::json!({"type": "hopReview", "enabled": on}));
+        // A process that already listed tools keeps that list until it restarts. Turning review on
+        // is when a running non-lead, or a lead who already has a lift, gains the five tools.
+        if on {
+            let ids: Vec<String> = self.bots.locked().keys().cloned().collect();
+            for id in ids {
+                if !crate::chat::team::expose_lift_tools(self, &id) {
+                    continue;
+                }
+                if let Err(error) = self.send_cmd(&id, Cmd::RefreshTools) {
+                    tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't refresh hop-limit tools");
+                }
+            }
+        }
         Ok(())
     }
 
@@ -176,6 +190,49 @@ mod tests {
 
         hub.set_auto_order(false).unwrap();
         assert!(!hub.auto_order());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn turning_hop_review_on_refreshes_actors_that_gain_the_tools() {
+        use crate::LockExt;
+        use crate::agent::bot::{BotHandle, Cmd};
+
+        let dir = std::env::temp_dir().join(format!("codync-hop-review-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        for id in ["a", "b", "d"] {
+            let cfg: BotConfig = serde_json::from_value(serde_json::json!({
+                "id": id, "name": id, "backend": "claude", "cwd": dir,
+            }))
+            .unwrap();
+            hub.store.save_bot(&cfg).unwrap();
+        }
+        hub.make_lead("b").unwrap();
+
+        let (a_tx, mut a_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (b_tx, mut b_rx) = tokio::sync::mpsc::unbounded_channel();
+        {
+            let mut bots = hub.bots.locked();
+            bots.insert("a".into(), BotHandle { tx: a_tx, task: tokio::spawn(async {}) });
+            bots.insert("b".into(), BotHandle { tx: b_tx, task: tokio::spawn(async {}) });
+        }
+
+        let mut events = hub.events.subscribe();
+        hub.set_hop_review(true).unwrap();
+        assert!(matches!(a_rx.try_recv(), Ok(Cmd::RefreshTools)), "a running non-lead lists the tools again");
+        assert!(b_rx.try_recv().is_err(), "the lead has no lift yet, so its list is unchanged");
+        let event = events.try_recv().unwrap();
+        assert_eq!(event, serde_json::json!({"type": "hopReview", "enabled": true}));
+
+        hub.set_hop_review(false).unwrap();
+        assert!(a_rx.try_recv().is_err(), "turning review off does not refresh");
+
+        assert!(hub.team.open_lift("a", "b", hub.team.generation("b")).is_some());
+        hub.set_hop_review(true).unwrap();
+        assert!(matches!(a_rx.try_recv(), Ok(Cmd::RefreshTools)));
+        assert!(matches!(b_rx.try_recv(), Ok(Cmd::RefreshTools)), "a lead with a lift open gains the tools too");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -937,6 +937,44 @@ mod tests {
         assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
     }
 
+    /// A reaction after the flip bumps the revision before the aside is marked sent. The mark still lands,
+    /// the reaction and any newer words stay, and a later start does not answer the question again.
+    #[tokio::test]
+    async fn a_reaction_after_the_flip_still_marks_the_aside_sent() {
+        let f = Fixture::new();
+        let e = f.schedule("/side what did you find so far?", 60_000);
+        let current = f.hub.store.entry(&e.id).unwrap();
+        let mut data = current.data.clone();
+        data["status"] = "queued".into();
+        data["scheduledFired"] = true.into();
+        data["side"] = true.into();
+        if let Some(o) = data.as_object_mut() {
+            o.remove("notBefore");
+            o.remove("scheduledAt");
+        }
+        let turned = f.hub.store.flip_scheduled(&e.id, Some(2), &data, current.rev).unwrap().expect("the fire lands");
+        f.hub
+            .edit_entry(&turned.id, |cur| {
+                cur.data["text"] = "words that landed during the flip".into();
+                Ok(true)
+            })
+            .unwrap();
+        let reacted = f.hub.react(&turned.id, "👍").unwrap();
+        assert_ne!(reacted.rev, turned.rev, "the reaction moved the revision the mark used to require");
+        let cfg = f.hub.store.bot("b").unwrap().unwrap().config;
+        // The snapshot from the flip, not the reacted row: that is the revision `mark_sent` used to require.
+        crate::chat::messages::hand_on(&f.hub, &cfg, &turned).unwrap();
+        let row = f.hub.store.entry(&e.id).unwrap();
+        assert_eq!(row.data["status"], "sent");
+        assert_eq!(row.data["text"], "words that landed during the flip");
+        assert_eq!(row.data["reactions"], json!(["👍"]));
+        assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty(), "the aside is no longer waiting");
+        dispatch_pending(&f.hub).unwrap();
+        assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty(), "a later start does not answer it again");
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// An edit decides the routing too: a held `/side` question edited into an ordinary message delivers to the
     /// bot, and an ordinary message edited into a `/side` question goes off to the side.
     #[tokio::test]

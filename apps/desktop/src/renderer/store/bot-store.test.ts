@@ -454,3 +454,30 @@ test('the first schedule save replaces the optimistic row', async () => {
   assert.deepEqual(rows.map((entry) => entry.id), ['saved'])
   store.retire()
 })
+
+test('a retry response below the loaded window goes to the held list', async () => {
+  const notBefore = 9_999_999_999_999
+  const saved: Entry = {
+    id: 'saved', seq: 2, botId: 'b', rev: 4, kind: 'user', turn: 0,
+    data: { text: 'later', status: 'scheduled', notBefore, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
+  }
+  const newer: Entry = {
+    id: 'newer', seq: 100, botId: 'b', rev: 5, kind: 'user', turn: 1,
+    data: { text: 'newest in the loaded window', status: 'sent' },
+    createdAt: 0, updatedAt: 0,
+  }
+  const transport: HostTransport = {
+    call: () => Promise.resolve({ entry: saved }),
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [newer])
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.55.0', scheduleSend: true, held: [] }
+  await store.scheduleSend('later', 'b', notBefore, { nonce: 'n1' })
+  assert.deepEqual(store.entries.get('b')?.map((entry) => entry.id), ['newer'], 'the old row does not open a gap in history paging')
+  assert.equal(store.hello?.held?.[0]?.id, 'saved')
+  assert.equal(store.hello?.held?.[0]?.data.text, 'later')
+  assert.equal((store.entries.get('b') ?? []).some((entry) => entry.id === 'local-n1'), false)
+  store.retire()
+})

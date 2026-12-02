@@ -560,8 +560,15 @@ export class BotStore extends BotSync {
         const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks, expectedRev), true)
         // The real row may already be in the list (its event arrived first). upsert then takes the
         // existing-id branch and would leave this attempt's local-${nonce} beside it.
-        this.entries.set(botId, (this.entries.get(botId) ?? []).filter((row) => row.id !== `local-${nonce}`))
-        this.upsert(e)
+        const rows = (this.entries.get(botId) ?? []).filter((row) => row.id !== `local-${nonce}`)
+        this.entries.set(botId, rows)
+        // A retry of a schedule below the loaded history is only in `hello.held`: putting that row
+        // into the transcript would leave `loadOlder` asking for rows before its seq and skipping
+        // every message between it and the window. A row already in the window is updated in place.
+        const known = rows.some((row) => row.id === e.id)
+        const floor = this.allEntries(botId).find((row) => row.seq > 0 && row.seq !== Number.MAX_SAFE_INTEGER)?.seq
+        if (!known && floor !== undefined && e.seq > 0 && e.seq < floor) this.trackHeld(e)
+        else this.upsert(e)
         this.changed()
         // The answer counts as taken only when it is the draft as asked: a schedule carrying these words,
         // time and pasted blocks. Anything else is the host answering read-only, so the sheet stays open.

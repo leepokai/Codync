@@ -84,16 +84,15 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
     }
 }
 
-/// The fired aside `e` stops waiting: `sent`, as a `/side` typed now is. Only while the row is still the queued one
-/// this delivery read (an edit or a reaction that landed since keeps what it wrote).
+/// The fired aside `e` stops waiting: the current queued row is marked `sent`, as a `/side` typed now is. Fields
+/// written since the flip, including a reaction, stay. A row that is no longer queued is left as it is.
 fn mark_sent(hub: &Hub, e: &Entry) {
-    let mut data = e.data.clone();
-    data["status"] = "sent".into();
     if let Err(error) = hub.edit_entry(&e.id, |cur| {
-        Ok(cur.rev == e.rev && cur.data["status"] == "queued" && {
-            cur.data = data.clone();
-            true
-        })
+        if cur.data["status"] != "queued" {
+            return Ok(false);
+        }
+        cur.data["status"] = "sent".into();
+        Ok(true)
     }) {
         tracing::warn!(error = format!("{error:#}"), entry = %e.id, "couldn't mark a delivered aside as sent");
     }

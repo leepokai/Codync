@@ -33,7 +33,8 @@ async function inGroup(members: [string, string][], body: (page: Page, groupId: 
 }
 
 // Short enough that a whole name still counts as a mention being typed (24 characters).
-const stamp = () => Date.now().toString(36)
+/** Digits only: the menu matches any part of a name, and letters of a stamp could match a typed `@alp` or `@all`. */
+const stamp = () => String(Date.now())
 
 test('typing @ in a group lists its members one per row, and the keyboard or the mouse picks one', async () => {
   const alpha = `Mention Alpha ${stamp()}`

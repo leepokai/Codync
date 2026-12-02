@@ -25,15 +25,27 @@ async function deleteBots(keep: (bot: { id: string; name: string }) => boolean) 
   }
 }
 
+/** Cleaning up is housekeeping: when it can't run, the run goes on and says so, and nothing is deleted on a guess. */
+async function tidy(what: string, step: () => Promise<void>) {
+  await step().catch((error: unknown) => console.warn(`e2e: couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`))
+}
+
 export default async function globalSetup() {
-  const before = existsSync(note()) ? new Set(JSON.parse(readFileSync(note(), 'utf8')) as string[]) : null
-  const { left, deleted } = await deleteBots((bot) => (before ? before.has(bot.id) : true) && !STAMPED.test(bot.name))
-  if (deleted) console.log(`e2e: deleted ${deleted} bot(s) earlier runs left in the sandbox`)
-  writeFileSync(note(), JSON.stringify(left))
+  let noted = false
+  await tidy('delete the bots earlier runs left', async () => {
+    const before = existsSync(note()) ? new Set(JSON.parse(readFileSync(note(), 'utf8')) as string[]) : null
+    const { left, deleted } = await deleteBots((bot) => (before ? before.has(bot.id) : true) && !STAMPED.test(bot.name))
+    if (deleted) console.log(`e2e: deleted ${deleted} bot(s) earlier runs left in the sandbox`)
+    writeFileSync(note(), JSON.stringify(left))
+    noted = true
+  })
   return async () => {
-    const kept = new Set(JSON.parse(readFileSync(note(), 'utf8')) as string[])
-    const { deleted: after } = await deleteBots((bot) => kept.has(bot.id))
-    if (after) console.log(`e2e: deleted ${after} bot(s) this run's specs left`)
-    rmSync(note(), { force: true })
+    if (!noted) return
+    await tidy("delete the bots this run's specs left", async () => {
+      const kept = new Set(JSON.parse(readFileSync(note(), 'utf8')) as string[])
+      const { deleted } = await deleteBots((bot) => kept.has(bot.id))
+      if (deleted) console.log(`e2e: deleted ${deleted} bot(s) this run's specs left`)
+      rmSync(note(), { force: true })
+    })
   }
 }

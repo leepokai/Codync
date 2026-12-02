@@ -373,12 +373,12 @@ async function exposeApp(page: Page) {
 export async function localBots(page: Page) {
   await exposeApp(page)
   const { rev } = await api<{ rev: number }>(page, 'hello', {})
+  // A sandbox just started may not show its own computer yet: until it does, nothing has been read (-1).
   const read = () => page.evaluate(() => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
-    if (!app?.local) throw new Error('No app model with a local computer.')
-    return { rev: app.local.rev, bots: [...app.local.bots.values()].map(({ id, name, lead }) => ({ id, name, lead: Boolean(lead) })) }
+    return app?.local ? { rev: app.local.rev, bots: [...app.local.bots.values()].map(({ id, name, lead }) => ({ id, name, lead: Boolean(lead) })) } : { rev: -1, bots: [] }
   })
-  await expect.poll(async () => (await read()).rev, { timeout: 30_000 }).toBeGreaterThanOrEqual(rev)
+  await expect.poll(async () => (await read()).rev, { timeout: 60_000 }).toBeGreaterThanOrEqual(rev)
   return (await read()).bots
 }
 

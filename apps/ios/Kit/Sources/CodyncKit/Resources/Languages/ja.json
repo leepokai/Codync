@@ -1737,6 +1737,7 @@
   "Schedule for": "送信時刻",
   "Schedule send…": "送信を予約…",
   "Schedule send": "送信を予約",
+  "Already scheduled with different words": "別の文面ですでに予約済み",
   "Scheduled": "送信予約",
   "Schedule needs attention": "スケジュールに確認が必要です",
   "Search time zones": "タイムゾーンを検索",

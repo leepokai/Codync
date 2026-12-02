@@ -497,20 +497,18 @@ export class BotStore extends BotSync {
   }
 
   /** Schedules a message for later (`scheduleSend`): the tray shows it until the host's sweep delivers it.
-   *  Resolves to whether the host took it, so the sheet keeps the draft until it did. */
-  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null, pasted = [] }: { nonce?: string; replyTo?: ReplyQuote | null; pasted?: string[] } = {}): Promise<boolean> {
+   *  Resolves to whether the host took the draft as asked, and to the row it returned, so the sheet can keep
+   *  that row's revision for a later submit. `baseRev` is that captured revision. Without one the call stays
+   *  read-only: this never reads a revision out of the live mirror. */
+  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null, pasted = [], baseRev }: { nonce?: string; replyTo?: ReplyQuote | null; pasted?: string[]; baseRev?: number } = {}): Promise<{ accepted: boolean; entry: Entry | null }> {
     const trimmed = text.trim()
-    if (!trimmed || this.retired) return Promise.resolve(false)
+    if (!trimmed || this.retired) return Promise.resolve({ accepted: false, entry: null })
     // Blocks the host will keep: trimmed, and still inside the message. A retry sends this whole list.
     const blocks = pasted.map((block) => block.trim()).filter((block) => block.length > 0 && trimmed.includes(block))
     this.lastSentNonce = nonce
-    // The correction is based on the row the desktop holds for this nonce. Only a real row counts - the
-    // optimistic entry is not it, and a failed row that never reached the host is not a correction either.
-    // Without one the retry is an echo and stays read-only.
-    const prior = this.allEntries(botId).find(
-      (e) => e.data.clientNonce === nonce && !e.id.startsWith('local-') && e.data.status === 'scheduled',
-    )
-    const expectedRev = prior?.rev
+    // The revision is the one the sheet captured for this attempt. A retry that has none stays read-only,
+    // including the replay after a dropped link: the closure keeps this value and does not look again.
+    const expectedRev = typeof baseRev === 'number' ? baseRev : undefined
     const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
     if (blocks.length) data.pasted = blocks
     if (replyTo) data.replyTo = replyTo
@@ -534,13 +532,13 @@ export class BotStore extends BotSync {
           e.data.text === trimmed &&
           e.data.notBefore === notBefore &&
           blocks.every((block) => (e.data.pasted ?? []).includes(block))
-        if (!accepted) return false
+        if (!accepted) return { accepted: false, entry: e }
         noteActiveDay()
-        return true
+        return { accepted: true, entry: e }
       } catch (error) {
         this.markLocal(nonce, botId, 'failed')
         this.lastError = error instanceof Error ? error.message : String(error)
-        return false
+        return { accepted: false, entry: null }
       }
     })()
   }

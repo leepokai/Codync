@@ -4,7 +4,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce, type SheetAnswer } from './schedule-sheet'
+import { scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce, type SheetAnswer } from './schedule-sheet'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -41,6 +41,9 @@ export function ScheduleSheet({
   const pastedRef = useRef<string[]>(pasted)
   // One new Schedule send, including a press after the link dropped. An edit names the row instead.
   const attemptNonce = useRef<string | null>(null)
+  // The revision the host returned for this attempt. Undefined until that row was shown. Never read from the store.
+  const baseRev = useRef<number | undefined>(undefined)
+  const [conflict, setConflict] = useState(false)
   const held = entry !== null && entry.data.status === 'scheduled'
   const [text, setText] = useState(entry?.data.text ?? draft)
   const [time, setTime] = useState(() => defaultTime(entry?.data.notBefore))
@@ -101,6 +104,7 @@ export function ScheduleSheet({
           }}
         />
         {invalid ? <Text size="caption" tone="danger">{invalid}</Text> : null}
+        {conflict ? <Text size="caption" tone="danger">{tr('Already scheduled with different words')}</Text> : null}
         <div className="schedule-actions">
           {held ? (
             // Back to an ordinary queued message: it goes out as one typed now would.
@@ -133,7 +137,17 @@ export function ScheduleSheet({
               }
               const nonce = sheetNonce(attemptNonce.current, () => crypto.randomUUID())
               attemptNonce.current = nonce
-              settle(store.scheduleSend(text, botId, at, { nonce, replyTo, pasted: pastedRef.current }))
+              const attemptBase = typeof baseRev.current === 'number' ? baseRev.current : undefined
+              settle(store.scheduleSend(text, botId, at, {
+                nonce, replyTo, pasted: pastedRef.current, baseRev: attemptBase,
+              }).then((result) => {
+                const row = scheduleRowConflict({ text, notBefore: at, pasted: pastedRef.current }, result.entry)
+                if (row.notice) {
+                  baseRev.current = row.baseRev
+                  setConflict(true)
+                } else if (result.accepted) setConflict(false)
+                return result.accepted
+              }))
             }}
           >
             {held ? tr('Save') : tr('Schedule send')}

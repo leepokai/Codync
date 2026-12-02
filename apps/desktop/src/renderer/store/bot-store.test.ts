@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import type { HostTransport } from '../client/host-client.ts'
+import type { HostEvent, HostTransport } from '../client/host-client.ts'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) return nextResolve(new URL(`../../shared/${specifier.slice(8)}.ts`, import.meta.url).href, context)
@@ -117,7 +117,45 @@ test('scheduleSend sends pasted blocks with the held message', async () => {
   store.retire()
 })
 
-test('a corrected retry carries the revision of the row it was based on', async () => {
+test('a retry after another window\'s newer words sends no expectedRev', async () => {
+  const calls: { method: string; body: unknown }[] = []
+  const notBefore = 9_999_999_999_999
+  const row = (rev: number, text: string): Entry => ({
+    id: 'saved', seq: 2, botId: 'b', rev, kind: 'user', turn: 1,
+    data: { text, status: 'scheduled', notBefore, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
+  })
+  let held = row(1, 'original words')
+  const transport: HostTransport = {
+    call: (method, body) => {
+      calls.push({ method, body })
+      const sent = body as { text?: string; expectedRev?: number }
+      // The host writes a differing draft only when expectedRev is the row's current rev.
+      if (method === 'scheduleSend' && sent.text !== held.data.text && sent.expectedRev === held.rev) {
+        held = row(held.rev + 1, sent.text ?? '')
+      }
+      return Promise.resolve({ entry: held })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent): void }).apply(event)
+  assert.equal((await store.scheduleSend('original words', 'b', notBefore, { nonce: 'n1' })).accepted, true)
+  const first = calls[0]?.body as { expectedRev?: number }
+  assert.equal(first.expectedRev, undefined, 'the first schedule has no row to correct')
+  held = row(2, 'newer words')
+  receive({ type: 'entry', entry: held })
+  const retry = await store.scheduleSend('original words', 'b', notBefore, { nonce: 'n1' })
+  const second = calls[1]?.body as { expectedRev?: number }
+  assert.equal(second.expectedRev, undefined, 'a retry does not borrow the newer revision from the store')
+  assert.equal(retry.accepted, false, 'the sheet stays open: the host did not take the older draft')
+  assert.equal(retry.entry?.data.text, 'newer words')
+  assert.equal(store.entries.get('b')?.find((e) => e.id === 'saved')?.data.text, 'newer words')
+  assert.equal(calls.every((call) => call.method === 'scheduleSend'), true)
+  store.retire()
+})
+
+test('a corrected retry carries the revision the sheet captured, not the live row', async () => {
   const calls: { method: string; body: unknown }[] = []
   const saved: Entry = {
     id: 'saved', seq: 2, botId: 'b', rev: 1, kind: 'user', turn: 1,
@@ -131,16 +169,28 @@ test('a corrected retry carries the revision of the row it was based on', async 
   const transport: HostTransport = {
     call: (method, body) => {
       calls.push({ method, body })
-      return Promise.resolve({ entry: corrected })
+      const sent = body as { expectedRev?: number }
+      // A correction lands only when it carries the revision it was based on. Otherwise the row stays.
+      return Promise.resolve({ entry: sent.expectedRev === saved.rev ? corrected : saved })
     },
     stream: () => () => {},
   }
   const store = storeWith(transport)
   store.entries.set('b', [saved])
-  assert.equal(await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' }), true)
-  const body = calls[0]?.body as { expectedRev?: number; clientNonce?: string }
-  assert.deepEqual(calls.map((call) => call.method), ['scheduleSend'])
-  assert.equal(body.expectedRev, 1, 'the retry is based on the row held for this nonce')
+  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent): void }).apply(event)
+  const unread = await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' })
+  const first = calls[0]?.body as { expectedRev?: number; clientNonce?: string }
+  assert.equal(first.expectedRev, undefined, 'without a captured revision the retry stays read-only')
+  assert.equal(first.clientNonce, 'n1')
+  receive({
+    type: 'entry',
+    entry: { ...saved, rev: 2, data: { ...saved.data, text: 'newer words' } },
+  })
+  await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1', baseRev: 1 })
+  const second = calls[1]?.body as { expectedRev?: number }
+  assert.deepEqual(calls.map((call) => call.method), ['scheduleSend', 'scheduleSend'])
+  assert.equal(second.expectedRev, 1, 'the next submit sends the revision the sheet captured, not the live row')
+  assert.equal(unread.accepted, false)
   store.retire()
 })
 
@@ -161,7 +211,7 @@ test('a corrected retry shows the row the host saved, and never corrects it itse
     stream: () => () => {},
   }
   const store = storeWith(transport)
-  assert.equal(await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' }), true)
+  assert.equal((await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' })).accepted, true)
   assert.deepEqual(calls.map((call) => call.method), ['scheduleSend'], 'the desktop makes no second call: host logic lives in the host')
   assert.equal(store.entries.get('b')?.[0]?.data.text, 'corrected', 'the returned row is shown as the host says it')
   store.retire()
@@ -183,7 +233,7 @@ test('a retry whose saved row already matches does not write it again', async ()
   }
   const store = storeWith(transport)
   assert.equal(
-    await store.scheduleSend('see COPIED', 'b', 9_999_999_999_999, { nonce: 'n1', pasted: [' COPIED '] }),
+    (await store.scheduleSend('see COPIED', 'b', 9_999_999_999_999, { nonce: 'n1', pasted: [' COPIED '] })).accepted,
     true,
   )
   assert.deepEqual(calls, ['scheduleSend'])
@@ -205,7 +255,7 @@ test('a corrected retry of a message that already fired stays open', async () =>
     stream: () => () => {},
   }
   const store = storeWith(transport)
-  assert.equal(await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' }), false)
+  assert.equal((await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' })).accepted, false)
   assert.deepEqual(calls, ['scheduleSend'], 'a fired row is not rewritten')
   store.retire()
 })
@@ -225,7 +275,7 @@ test('an identical retry of a cancelled schedule stays open', async () => {
     stream: () => () => {},
   }
   const store = storeWith(transport)
-  assert.equal(await store.scheduleSend('same', 'b', 9_999_999_999_999, { nonce: 'n1' }), false)
+  assert.equal((await store.scheduleSend('same', 'b', 9_999_999_999_999, { nonce: 'n1' })).accepted, false)
   assert.deepEqual(calls, ['scheduleSend'], 'echoing a cancelled row is not a schedule')
   store.retire()
 })

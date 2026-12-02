@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce } from './schedule-sheet.ts'
+import { scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce } from './schedule-sheet.ts'
 
 test('a schedule sheet closes only once the host accepted the action', () => {
   assert.equal(sheetAfter({ pending: true, accepted: null }), 'busy', 'with the host: the buttons rest')
@@ -26,6 +26,39 @@ test('one Schedule send keeps one nonce across retries', () => {
   assert.equal(press(), 'nonce-1', 'the first press mints the attempt')
   assert.equal(press(), 'nonce-1', 'a second press, before the sheet renders busy or after a dropped link, is the same attempt')
   assert.equal(mints, 1, 'a retry does not schedule a second message')
+})
+
+test('a differing scheduled row names itself for the next submit', () => {
+  assert.deepEqual(
+    scheduleRowConflict(
+      { text: 'original words', notBefore: 9_999_999_999_999, pasted: [] },
+      { rev: 2, data: { status: 'scheduled', text: 'newer words', notBefore: 9_999_999_999_999 } },
+    ),
+    { notice: 'Already scheduled with different words', baseRev: 2 },
+  )
+})
+
+test('the same words, time and pasted blocks are not a conflict', () => {
+  assert.deepEqual(
+    scheduleRowConflict(
+      { text: '  later  ', notBefore: 9_999_999_999_999, pasted: ['quoted line', '   '] },
+      { rev: 3, data: { status: 'scheduled', text: 'later', notBefore: 9_999_999_999_999, pasted: ['quoted line'] } },
+    ),
+    { notice: null, baseRev: undefined },
+  )
+})
+
+test('a sent or cancelled row does not bind a base revision', () => {
+  for (const status of ['sent', 'cancelled']) {
+    assert.deepEqual(
+      scheduleRowConflict(
+        { text: 'original words', notBefore: 9_999_999_999_999, pasted: [] },
+        { rev: 4, data: { status, text: 'newer words', notBefore: 9_999_999_999_999 } },
+      ),
+      { notice: null, baseRev: undefined },
+    )
+  }
+  assert.equal(sheetAfter({ pending: false, accepted: false }), 'stay', 'the sheet stays open on the returned row')
 })
 
 test('text and time rest while the host has the schedule', () => {

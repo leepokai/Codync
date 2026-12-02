@@ -28,3 +28,23 @@ export function sheetNonce(current: string | null, mint: () => string): string {
 export function sheetInputsLocked(answer: SheetAnswer): boolean {
   return sheetAfter(answer) === 'busy'
 }
+
+/**
+ * A host row that is still scheduled, but is not this draft. The sheet stays open and may bind that row's
+ * revision for the next submit. A row that already fired or was cancelled is not this case.
+ */
+export function scheduleRowConflict(
+  draft: { text: string; notBefore: number; pasted: string[] },
+  entry: { rev: number; data: { status?: string; text?: string; notBefore?: number; pasted?: string[] } } | null,
+): { notice: 'Already scheduled with different words' | null; baseRev: number | undefined } {
+  if (!entry || entry.data.status !== 'scheduled') return { notice: null, baseRev: undefined }
+  const text = draft.text.trim()
+  const blocks = draft.pasted.map((block) => block.trim()).filter((block) => block.length > 0 && text.includes(block))
+  const pasted = entry.data.pasted ?? []
+  const matches =
+    entry.data.text === text &&
+    entry.data.notBefore === draft.notBefore &&
+    blocks.every((block) => pasted.includes(block))
+  if (matches) return { notice: null, baseRev: undefined }
+  return { notice: 'Already scheduled with different words', baseRev: entry.rev }
+}

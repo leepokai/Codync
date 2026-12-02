@@ -63,6 +63,29 @@ class StoredMessageTest {
         assertEquals(text.length - 1, ranges.last().last)
     }
 
+    @Test fun `a cut inside an emoji keeps the pair whole`() {
+        val text = "c".repeat(39) + "\uD83D\uDE00" + "d".repeat(10)
+        val ranges = text.storedChunkRanges(40)
+        assertEquals(2, ranges.size)
+        assertEquals(0 until 39, ranges.first())
+        assertEquals(text, ranges.joinToString("") { text.substring(it) })
+        assertTrue(ranges.none { text[it.first].isLowSurrogate() })
+        assertTrue(ranges.none { text[it.last].isHighSurrogate() })
+    }
+
+    @Test(timeout = 5_000) fun `a size one piece holding a lone high surrogate takes its pair along`() {
+        val text = "\uD83D\uDE00"
+        assertEquals(listOf(0 until 2), text.storedChunkRanges(1))
+    }
+
+    @Test fun `the default size does not split an emoji on the cut`() {
+        val text = "c".repeat(STORED_CHUNK_CHARS - 1) + "\uD83D\uDE00" + "d".repeat(10)
+        val ranges = text.storedChunkRanges()
+        assertEquals(0 until STORED_CHUNK_CHARS - 1, ranges.first())
+        assertEquals(text, ranges.joinToString("") { text.substring(it) })
+        assertTrue(ranges.none { text[it.last].isHighSurrogate() })
+    }
+
     @Test fun `a payload the read cut off opens with the part that arrived and says it was cut`() {
         val text = "M".repeat(PER_MESSAGE_CHARS * 2)
         val stored = Entry("e-cut", 1, "a", rev = 1, kind = "agent", data = buildJsonObject {

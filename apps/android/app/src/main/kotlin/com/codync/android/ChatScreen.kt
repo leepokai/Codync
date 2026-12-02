@@ -281,6 +281,11 @@ internal fun String.storedChunkRanges(size: Int = STORED_CHUNK_CHARS): List<IntR
             i--
         }
         if (lineBreak >= lowestBreak) end = lineBreak + 1
+        // Splitting a surrogate pair would break the emoji, so give the whole pair to the next piece.
+        if (end < length && this[end - 1].isHighSurrogate() && this[end].isLowSurrogate()) {
+            // A piece of one code unit cannot back off without emptying, so it keeps the pair instead.
+            end = if (end - 1 > start) end - 1 else end + 1
+        }
         ranges += start until end
         start = end
     }

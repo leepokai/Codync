@@ -9,7 +9,11 @@
 //! Profile edits in between are announced once as an `<agent_profile_update>`
 //! block on the next message and folded into the snapshot after the next
 //! compaction. Memory changes in between are told on the next message the same way
-//! (see `memory::change_notice`).
+//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]).
+
+mod missing;
+
+pub use missing::Missing;
 
 use crate::chat::work::Source;
 use crate::store::{BotConfig, Store};
@@ -71,10 +75,10 @@ pub struct Snapshot {
     /// True from the session's creation until a prompt that carried its instructions has reached the agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
-    /// The paragraphs `system` predates that the session has since been told once (`agent::bot::turn`'s
-    /// `Missing`), by name: a re-render starts the list over, as its instructions hold them all.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub told: Vec<String>,
+    /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
+    /// over, as its instructions hold them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
+    pub told: Vec<Missing>,
     /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
     /// same prompt, which tells it nothing it hasn't heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -262,11 +266,6 @@ own settings and instructions (project instruction files, your engine's user and
 memory rules and the like) say nothing. Where they conflict, the user's win, and the steps those require (a check or \
 workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
 doesn't widen where you may work, your permissions or your Codync settings.";
-
-/// What a session whose frozen instructions `system` predate [`PRECEDENCE`] hears of it each turn.
-pub(crate) fn precedence_reminder(system: &str) -> Option<String> {
-    (!system.contains(PRECEDENCE)).then(|| format!("[Codync: {PRECEDENCE}]"))
-}
 
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
@@ -471,8 +470,9 @@ fn workspace_origin(cfg: &BotConfig) -> &'static str {
 }
 
 /// The `<agent_profile_update>` block to append to the next message when the bot's identity changed since the agent
-/// last heard it: only the parts that changed.
-pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Option<(String, Identity)> {
+/// last heard it: only the parts that changed, none when no change is worth telling (the identity is still to
+/// acknowledge).
+pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Option<(Option<String>, Identity)> {
     let identity = Identity::of(store, cfg);
     let heard = &snapshot.announced;
     if identity == *heard {
@@ -501,15 +501,13 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
             lines.push(NOT_LEAD.to_owned());
         }
     }
-    let text = if lines.is_empty() {
-        String::new()
-    } else {
+    let text = (!lines.is_empty()).then(|| {
         format!(
             "<agent_profile_update>\nYour agent profile changed. These replace the same parts of your instructions and \
              of earlier updates:\n{}\n</agent_profile_update>",
             lines.join("\n")
         )
-    };
+    });
     Some((text, identity))
 }
 
@@ -537,14 +535,14 @@ pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> 
     })
 }
 
-/// After the prompt that told the session `names` (paragraphs its instructions predate) reached the agent: they
+/// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
 /// aren't told again until its instructions are rendered anew.
-pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, names: &[&str]) -> Result<()> {
+pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
     update_if_current(store, bot_id, sent, |current| {
         let before = current.told.len();
-        for name in names {
-            if !current.told.iter().any(|told| told == name) {
-                current.told.push((*name).to_owned());
+        for m in missing {
+            if !current.told.contains(m) {
+                current.told.push(*m);
             }
         }
         current.told.len() != before
@@ -651,9 +649,11 @@ mod tests {
 
         let first = adopt(&store, &cfg("Fixer", ""), "s1", "SYSTEM".into(), String::new()).expect("adopt");
         let (text, _) = profile_update(&store, &first, &bot).expect("its projects changed");
+        let text = text.expect("something to say");
         assert!(text.contains("/code/app (your default)"), "{text}");
         let renamed = thread_of(&cfg("Fixer 2", ""));
         let (text, _) = profile_update(&store, &first, &renamed).expect("its name changed");
+        let text = text.expect("something to say");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
     }
 
@@ -680,10 +680,11 @@ mod tests {
         assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         for text in sessions {
             assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
-            assert_eq!(precedence_reminder(&text), None);
+            assert!(!Missing::of(&text, false).contains(&Missing::Precedence));
         }
         let before = render_bot(&store, &bot).replace(PRECEDENCE, "");
-        assert_eq!(precedence_reminder(&before), Some(format!("[Codync: {PRECEDENCE}]")));
+        assert_eq!(Missing::of(&before, false), [Missing::Precedence]);
+        assert_eq!(Missing::Precedence.text(), format!("[Codync: {PRECEDENCE}]"));
     }
 
     #[test]
@@ -705,6 +706,7 @@ mod tests {
 
         let b = cfg("Fixer", "Fix bugs and write tests");
         let (text, identity) = profile_update(&store, &first, &b).expect("changed");
+        let text = text.expect("something to say");
         assert!(text.contains("Current description: Fix bugs and write tests"));
         assert!(!text.contains("Current name") && !text.contains("Skills") && !text.contains("projects"), "{text}");
         mark_announced(&store, &a.id, &first, identity).expect("mark");
@@ -736,6 +738,7 @@ mod tests {
         assert!(profile_update(&store, &first, &a).is_none());
         skill("When shipping a release or a hotfix");
         let (text, _) = profile_update(&store, &first, &a).expect("the description changed");
+        let text = text.expect("something to say");
         assert!(text.contains("- Release: When shipping a release or a hotfix"), "{text}");
     }
 
@@ -770,11 +773,13 @@ mod tests {
         let mut other = lead.clone();
         other.lead = false;
         let (text, identity) = profile_update(&store, &snap, &other).expect("the role moved");
+        let text = text.expect("something to say");
         assert!(text.contains(NOT_LEAD) && !text.contains(crate::chat::lead::BRIEF), "{text}");
         mark_announced(&store, &lead.id, &snap, identity).expect("mark");
         let snap = resolve(&store, &other, "s1").expect("resolve");
         assert!(profile_update(&store, &snap, &other).is_none(), "told once");
         let (text, _) = profile_update(&store, &snap, &lead).expect("it leads again");
+        let text = text.expect("something to say");
         assert!(text.contains(crate::chat::lead::BRIEF), "{text}");
     }
 
@@ -799,6 +804,18 @@ mod tests {
         assert!(!fresh.applied);
         mark_applied(&store, &a.id, &fresh).expect("applied");
         assert!(profile_update(&store, &resolve(&store, &c, "s1").unwrap(), &c).is_none());
+    }
+
+    #[test]
+    fn a_paragraph_told_by_another_build_doesnt_lose_the_snapshot() {
+        let store = store();
+        let a = cfg("Fixer", "");
+        let s = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        let mut raw = serde_json::to_value(&s).expect("json");
+        raw["told"] = serde_json::json!(["follow_up", "not_a_paragraph"]);
+        store.kv_set(&key(&a.id, "s1"), &raw.to_string()).expect("save");
+        let back = resolve(&store, &a, "s1").expect("resolve");
+        assert_eq!((back.system.as_str(), back.told.as_slice()), ("SYSTEM v1", &[Missing::FollowUp][..]));
     }
 
     #[test]

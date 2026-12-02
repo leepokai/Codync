@@ -4,7 +4,7 @@ use super::fast_mode::Listing;
 use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
-use crate::analytics::Retired;
+use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
 use crate::store::run_session_key;
 use anyhow::{Context, Result, anyhow, bail};
@@ -344,7 +344,9 @@ impl Actor {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
                         // what it heard since: neither goes back to what that prompt says.
                         context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
-                        memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
+                        if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
+                            analytics::memory_notice(&self.hub, memory::Notice::Held);
+                        }
                         self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);

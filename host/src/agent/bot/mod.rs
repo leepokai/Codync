@@ -332,8 +332,8 @@ struct Actor {
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     turn_memory_revision: String,
-    /// The paragraphs its instructions predate that this turn's prompt told, recorded once the agent got it.
-    told: Option<(Snapshot, Vec<turn::Missing>)>,
+    /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
+    told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
     /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
     turn_reminders: usize,
     turn_context_bytes: usize,

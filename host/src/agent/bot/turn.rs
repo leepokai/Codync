@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::sign_in::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
-use crate::chat::context::{self, Snapshot};
+use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::team::no_reply;
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -64,7 +64,7 @@ impl Actor {
                 prompt = format!("{text}\n\n{prompt}");
             }
             if let Some(notice) = due.notice {
-                analytics::memory_notice(&self.hub, notice.name());
+                analytics::memory_notice(&self.hub, notice);
             }
             self.turn_memory_revision = due.revision;
         }
@@ -85,7 +85,7 @@ impl Actor {
             self.told = Some((snapshot.clone(), missing));
         }
         if as_bot && let Some((update, identity)) = context::profile_update(&self.hub.store, &snapshot, &self.cfg) {
-            if !update.is_empty() {
+            if let Some(update) = update {
                 prompt = format!("{prompt}\n\n{update}");
             }
             self.announce = Some((snapshot, identity));
@@ -319,12 +319,6 @@ impl Actor {
                 memory::mark_announced(&self.hub.store, self.cfg.owner(), &sid, &self.turn_memory_revision)
         {
             tracing::warn!(%error, "could not acknowledge memory update notice");
-        }
-        if let Some((snapshot, missing)) = self.told.take() {
-            let names: Vec<&str> = missing.iter().map(|m| m.name()).collect();
-            if let Err(error) = context::mark_told(&self.hub.store, self.cfg.owner(), &snapshot, &names) {
-                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the paragraphs told");
-            }
         }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
@@ -603,6 +597,11 @@ impl Actor {
         {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the profile update");
         }
+        if let (Ok(_), Some((snapshot, missing))) = (&done, self.told.take())
+            && let Err(error) = context::mark_told(&self.hub.store, self.cfg.owner(), &snapshot, &missing)
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the paragraphs told");
+        }
         if let (Ok(_), Some(sent)) = (&done, self.first_prompt.take())
             && let Err(error) = context::mark_prompted(&self.hub.store, self.cfg.owner(), &sent)
         {
@@ -778,66 +777,11 @@ impl Actor {
     }
 }
 
-/// A paragraph a session's frozen instructions may predate (a host update added or changed it since they were
-/// rendered): told once with its next message, then not again until its instructions are rendered anew
-/// (`Snapshot::told`), where each turn of such a session used to carry them all again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Missing {
-    /// That the user's own settings come first (`context::PRECEDENCE`): in every chat a bot works in.
-    Precedence,
-    SendFile,
-    Artifacts,
-    /// Coming back later (`routines::BRIEF`).
-    FollowUp,
-    /// The bot's box (`work::BRIEF`).
-    Work,
-}
-
-impl Missing {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Precedence => "precedence",
-            Self::SendFile => "send_file",
-            Self::Artifacts => "artifacts",
-            Self::FollowUp => "follow_up",
-            Self::Work => "work",
-        }
-    }
-
-    fn text(self) -> String {
-        match self {
-            Self::Precedence => context::precedence_reminder("").expect("an empty prompt lacks it"),
-            Self::SendFile => "[Codync: send_file(path, name?) shares any regular file up to 100 MiB as a downloadable card. Use it instead of sending a local path.]".to_owned(),
-            Self::Artifacts => "[Codync: for a report, plan, tracker or dashboard the user will come back to, write one self-contained HTML file and publish_artifact(path, title) instead of a long message. To change it, edit a copy of its HTML (list_artifacts) and publish_artifact(path, artifact: its id); notify: false skips a new card in the chat.]".to_owned(),
-            Self::FollowUp => format!("[Codync: {}]", crate::routines::BRIEF),
-            Self::Work => format!("[Codync: {}]", work::BRIEF),
-        }
-    }
-
-    /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own
-    /// settings come first; in the bot's own chat (`own_chat`), the rest.
-    fn of(system: &str, own_chat: bool) -> Vec<Self> {
-        let mut missing: Vec<Self> =
-            context::precedence_reminder(system).map(|_| Self::Precedence).into_iter().collect();
-        if own_chat {
-            let lacks = [
-                (Self::SendFile, "send_file"),
-                (Self::Artifacts, "publish_artifact"),
-                (Self::FollowUp, crate::routines::BRIEF),
-                (Self::Work, "add_task"),
-            ];
-            missing.extend(lacks.into_iter().filter(|(_, text)| !system.contains(text)).map(|(m, _)| m));
-        }
-        missing
-    }
-}
-
 /// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
 /// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
-fn reminders(system: &str, told: &[String], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
-    let owed: Vec<Missing> =
-        Missing::of(system, own_chat).into_iter().filter(|m| !told.iter().any(|t| t == m.name())).collect();
+fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
+    let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
         texts.push(format!("[Codync: {}]", work::EACH_TURN));
@@ -873,21 +817,23 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         let current = context::render(&hub.store, &bot);
-        let precedence = context::precedence_reminder("").expect("the reminder");
+        let precedence = Missing::Precedence.text();
         let each_turn = format!("[Codync: {}]", work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
         assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
         let (owed, own) = reminders("", &[], true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
+        assert_eq!((own.first(), own.len()), (Some(&precedence), 4), "{own:?}");
         assert!(!own.contains(&each_turn), "the whole box brief goes instead");
         // Told once: the next turns carry the box's line alone, as a current session's do.
-        let told: Vec<String> = owed.iter().map(|m| m.name().to_owned()).collect();
-        assert_eq!(reminders("", &told, true, true), (Vec::new(), vec![each_turn.clone()]));
-        assert_eq!(reminders("", &told, false, true).1, [] as [String; 0]);
+        assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));
+        assert_eq!(reminders("", &owed, false, true).1, [] as [String; 0]);
         // A session that holds them hears none.
         assert_eq!(reminders(&current, &[], false, true).1, [] as [String; 0]);
         assert_eq!(reminders(&current, &[], true, true).1, [each_turn]);
         assert_eq!(reminders(&current, &[], true, false).1, [] as [String; 0], "a custom command");
+        // Rules for messages written before the current ones: the bot's chat server no longer repeats them.
+        let stale = current.replace(&crate::chat::outbox::instructions(false), "Older message rules.");
+        assert_eq!(reminders(&stale, &[], true, false).0, [Missing::Messages]);
 
         // What was told stays told across turns, until the instructions are rendered anew.
         let mut old = context::resolve(&hub.store, &bot, "s1").expect("a snapshot");
@@ -895,7 +841,7 @@ mod tests {
         hub.store.kv_set("context.b1.s1", &serde_json::to_string(&old).unwrap()).unwrap();
         let (owed, _) = reminders(&old.system, &old.told, true, true);
         assert_eq!(owed, [Missing::FollowUp]);
-        context::mark_told(&hub.store, "b1", &old, &["follow_up"]).unwrap();
+        context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
         let next = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
         context::refresh(&hub.store, "b1", "s1").unwrap();

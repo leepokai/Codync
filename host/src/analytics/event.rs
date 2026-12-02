@@ -93,7 +93,8 @@ pub enum Event {
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
-    /// line naming the files) or `unchanged` (nothing it sees changed, nothing said).
+    /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
+    /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
     MemoryNotice,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,

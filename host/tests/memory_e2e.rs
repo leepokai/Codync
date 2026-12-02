@@ -350,6 +350,32 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
 }
 
+/// An agent stopped while idle takes its session up again with the instructions it had then: what the session heard
+/// since (a memory change, a new name) isn't told again each time.
+#[tokio::test]
+async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Reopens", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    host.write_memory(Some(&bot), "MEMORY.md", "- Plays the piano\n");
+    host.call("updateBot", json!({"id": bot, "name": "Reopens Again"})).await;
+    host.reply(&bot, "again").await;
+    let loads = host.requests(&bot, "session/load").len();
+    for _ in 0..2 {
+        host.restart(|_| {}).await;
+        host.reply(&bot, "after").await;
+    }
+    assert!(host.requests(&bot, "session/load").len() >= loads + 2, "each restart took the session up again");
+    let prompts = host.prompts(&bot);
+    let told = |what: &str| prompts.iter().filter(|p| p.contains(what)).count();
+    assert!(
+        prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
+        "{prompts:?}"
+    );
+    assert_eq!(told("<memory_update>"), 1, "{prompts:?}");
+    assert_eq!(told("<agent_profile_update>"), 1, "{prompts:?}");
+}
+
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still
 /// carries the instructions.
 async fn retry_after_failed_first_prompt(restart: bool) {

@@ -51,10 +51,10 @@ its own context and compacts it itself.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
   heard since stands; only the first application of a re-rendered prompt (`snapshot.applied`) resets `announced`.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
-  paragraph (that the user's settings come first; in the bot's own chat also `send_file`, artifacts, follow-ups,
-  the box) is told each missing paragraph once, appended to its next message, and `snapshot.told` records it once
-  the prompt reached the agent; a re-render (a compaction) starts the list over, as its instructions then hold
-  them. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
+  paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
+  Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and
+  `snapshot.told` records it once that turn went through; a re-render (a compaction) starts the list over, as its
+  instructions then hold them. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
   harness. `turn_finished` reports `context_bytes` and `reminders` for each turn.
 - **Said once.** The `chat` server of a bot's own sessions only points to the Messages paragraph of its
   instructions (`outbox::BOT_SERVER`); a thread's and a group reply thread's, whose instructions have no such
@@ -87,12 +87,16 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   bots that see it on its next message as one line in a `<memory_update>`, naming the files that changed and never
   their content (`Memory updated: shared MEMORY.md, your travel.md. Read the file if it matters now.`, at most five
   named); the opening tells the bot to read them when they matter. When the revision moved but no file the session
-  sees changed (another bot's own memory), nothing is said (`memory_notice` `outcome: unchanged`). The session whose
+  sees changed (another bot's own memory), nothing is said (`memory_notice` `outcome: unchanged`). A session that
+  opened before the bot's first memory change is told what changed after it (`memory.base.<bot>`). When the user turns
+  the shared memory on or off for a bot, each of its sessions is told so in one line on its next message
+  (`memory::shared_switched`), as its instructions still say otherwise. The session whose
   own change it was isn't told. A ledger in `kv` keeps, per session, the revision its opening holds and the one it
   has heard; after a compaction the second falls back to the first, so whatever is newer is told again, and the
   re-rendered instructions carry the whole memory. Taking a session up again never moves what it heard back: its
   conversation still holds the notices (until 2.57.1 it did, so a Claude session frozen before memory had a
-  revision got the whole memory again each time its idle agent was started again).
+  revision got the whole memory again each time its idle agent was started again; `memory_notice` `outcome: held`
+  counts each time the fix keeps it from happening).
 - **One way to write, for every harness.** The bot changes memory by editing the files:
   - The built-in `memory` MCP server is the same for every harness: `read_memory` (a file, or the list),
     `edit_memory` (`append` a line, `old`/`new`, the whole `content`, or `delete`), `search_memory` (lines of the

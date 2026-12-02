@@ -64,14 +64,41 @@ pub fn changed(hub: &Hub, bot: Option<&str>) {
             })
             .unwrap_or_default(),
     };
-    let revision = hub.store.memory_rev().to_string();
+    let revision = hub.store.memory_rev();
     for (id, sees) in &bots {
-        if *sees && let Err(error) = hub.store.kv_set(&revision_key(id), &revision) {
+        if *sees && let Err(error) = flag(&hub.store, id, revision) {
             tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't flag the memory change");
         }
         hub.emit_bot(id);
     }
 }
+
+/// Moves `bot`'s revision to `revision`, made by the write just recorded. The first time, what came before it is
+/// what a session opened earlier (with no revision) knows: its notice names what changed after that.
+fn flag(store: &Store, bot: &str, revision: i64) -> anyhow::Result<()> {
+    // ponytail: another write landing between that write and this misses one name in that one notice; pass the
+    // write's own revision in if it ever matters.
+    if current_revision(store, bot).is_empty() {
+        store.kv_set(&base_key(bot), &(revision - 1).to_string())?;
+    }
+    store.kv_set(&revision_key(bot), &revision.to_string())
+}
+
+/// The user turned the shared memory on or off for `cfg`: each of its sessions hears so on its next message, as its
+/// instructions say otherwise until they are rendered again.
+pub fn shared_switched(hub: &Hub, cfg: &BotConfig) {
+    let note = if shared(cfg) { SHARED_ON } else { SHARED_OFF };
+    let sessions = opening_key(&cfg.id, "");
+    for key in hub.store.kv_prefix(&sessions) {
+        add_note(&hub.store, &cfg.id, &key[sessions.len()..], note.to_owned());
+    }
+    changed(hub, Some(&cfg.id));
+}
+
+const SHARED_ON: &str = "Shared memory is now on for you: the shared MEMORY.md and notes, what all bots who share it \
+know about the user, are yours to read and keep. Read shared MEMORY.md if it matters now.";
+const SHARED_OFF: &str = "Shared memory is now off for you: the shared MEMORY.md and notes in your instructions are no \
+longer yours to use or change.";
 
 /// What a bot's memory screen shows changed outside the store (Claude Code's notes came or went): moves
 /// `memoryRev` so the apps fetch it again, without telling the bot's sessions.
@@ -97,25 +124,35 @@ fn opening_key(bot: &str, session: &str) -> String {
     format!("memory.opening.{bot}.{session}")
 }
 
-/// The changes a session made that were put back, and why: its next message hears them.
-fn put_back_key(bot: &str, session: &str) -> String {
-    format!("memory.putback.{bot}.{session}")
+/// The revision before a bot's first flagged change (`flag`).
+fn base_key(bot: &str) -> String {
+    format!("memory.base.{bot}")
+}
+
+/// What a session's next message hears besides changed files: its changes that were put back and why, a switch of
+/// the shared memory.
+fn note_key(bot: &str, session: &str) -> String {
+    format!("memory.notes.{bot}.{session}")
 }
 
 /// A bot's change to a memory file, made in `session`, was put back (it broke a rule, and no tool call was there to
 /// refuse it): that session hears why on its next message, so it can do it right. A routine run's session, never
 /// resumed once the run ends, hears nothing; another session didn't make the change, so it isn't told.
 pub fn put_back(store: &Store, bot: &str, session: &str, file: &str, why: &str) {
-    let key = put_back_key(bot, session);
-    let mut notes = put_backs(store, &key);
-    notes.push(format!("Your change to {file} was put back: {why}"));
+    add_note(store, bot, session, format!("Your change to {file} was put back: {why}"));
+}
+
+fn add_note(store: &Store, bot: &str, session: &str, note: String) {
+    let key = note_key(bot, session);
+    let mut notes = notes(store, &key);
+    notes.push(note);
     let value = serde_json::to_string(&notes).expect("notes are plain strings");
     if let Err(error) = store.kv_set(&key, &value) {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't keep a put-back note for the bot");
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't keep a memory note for the bot");
     }
 }
 
-fn put_backs(store: &Store, key: &str) -> Vec<String> {
+fn notes(store: &Store, key: &str) -> Vec<String> {
     store.kv_get(key).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
@@ -123,22 +160,17 @@ fn put_backs(store: &Store, key: &str) -> Vec<String> {
 const NAMED_MAX: usize = 5;
 
 /// What a memory notice came to (`memory_notice`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum Notice {
     /// Files changed since the session last heard: it was told which.
     Sent,
-    /// The revision moved but no file the session sees changed (another bot's own layer, a switch of the shared
-    /// layer): nothing was said.
+    /// The revision moved but no file the session sees changed (another bot's own layer, a write that recorded no
+    /// version): no file was named (a note, such as a switch of the shared memory, may still have gone).
     Unchanged,
-}
-
-impl Notice {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Sent => "sent",
-            Self::Unchanged => "unchanged",
-        }
-    }
+    /// A session taken up again kept the newer revision it had heard over its older instructions' (`reopened`),
+    /// where it used to hear those changes again each time.
+    Held,
 }
 
 /// What a session's next message carries of memory (`change_notice`).
@@ -159,8 +191,8 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     let revision = current_revision(store, &cfg.id);
     let heard = store.kv_get(&announced_key(&cfg.id, session)).unwrap_or_default();
     let moved = !revision.is_empty() && heard != revision;
-    let key = put_back_key(&cfg.id, session);
-    let mut parts = put_backs(store, &key);
+    let key = note_key(&cfg.id, session);
+    let mut parts = notes(store, &key);
     if !moved && parts.is_empty() {
         return None;
     }
@@ -176,15 +208,21 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     Some(Due { text, revision, notice })
 }
 
-/// The files of the layers `cfg` sees that changed after revision `heard` (all of them when it heard none), as the
-/// notice names them: `shared MEMORY.md`, `your travel.md`.
+/// The files of the layers `cfg` sees that changed after revision `heard`, as the notice names them:
+/// `shared MEMORY.md`, `your travel.md`. A session that heard no revision opened before the bot's first change.
 fn changed_since(store: &Store, cfg: &BotConfig, heard: &str) -> Vec<String> {
-    let after: i64 = heard.parse().unwrap_or(0);
+    let after = if heard.is_empty() {
+        rev_number(&store.kv_get(&base_key(&cfg.id)).unwrap_or_default())
+    } else {
+        rev_number(heard)
+    };
+    // With nothing to go by, a file gone before it was ever told of is no news.
+    let news = |f: &codync_mem::files::File| f.rev > after && !(after == 0 && f.deleted);
     let mut names = Vec::new();
     for layer in files::layers(cfg) {
         let whose = if layer.is_some() { "your" } else { "shared" };
         match store.memory_read(|c| codync_mem::files::layer(c, layer.as_deref())) {
-            Ok(files) => names.extend(files.iter().filter(|f| f.rev > after).map(|f| {
+            Ok(files) => names.extend(files.iter().filter(|f| news(f)).map(|f| {
                 let gone = if f.deleted { " (deleted)" } else { "" };
                 format!("{whose} {}{gone}", f.name)
             })),
@@ -196,7 +234,7 @@ fn changed_since(store: &Store, cfg: &BotConfig, heard: &str) -> Vec<String> {
 
 /// The one line a memory change is told as.
 fn hint(changed: &[String]) -> String {
-    let named = changed.iter().take(NAMED_MAX).cloned().collect::<Vec<_>>().join(", ");
+    let named = changed[..changed.len().min(NAMED_MAX)].join(", ");
     let more = match changed.len().saturating_sub(NAMED_MAX) {
         0 => String::new(),
         n => format!(" and {n} more"),
@@ -217,12 +255,20 @@ pub fn opened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow
 
 /// A session the agent took up again (after it was stopped while idle) holds memory at `revision` in its
 /// instructions, and still holds every notice it heard since in its conversation: what it heard never goes back.
-/// Only a compaction can drop those notices (`compacted`).
-pub fn reopened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
+/// Only a compaction can drop those notices (`compacted`). Returns whether it kept a newer revision than `revision`.
+pub fn reopened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<bool> {
     store.kv_set(&opening_key(bot, session), revision)?;
     let heard = store.kv_get(&announced_key(bot, session)).unwrap_or_default();
-    let rev = |r: &str| r.parse::<i64>().unwrap_or(0);
-    if heard.is_empty() || rev(revision) > rev(&heard) { mark_announced(store, bot, session, revision) } else { Ok(()) }
+    if heard.is_empty() || rev_number(revision) >= rev_number(&heard) {
+        mark_announced(store, bot, session, revision)?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// A revision as a number: none (or an unreadable one) is 0, before any change.
+fn rev_number(revision: &str) -> i64 {
+    revision.parse().unwrap_or(0)
 }
 
 /// The agent summarized its context, so the notices it got since its opening may be gone: it is left knowing what
@@ -264,6 +310,12 @@ mod tests {
 
     /// A file of `layer` recorded as a scan records it, and the revision moved as `changed` moves it.
     fn write(store: &Store, cfg: &BotConfig, layer: Option<&str>, name: &str, content: &str) {
+        record_only(store, layer, name, content);
+        moved(store, cfg);
+    }
+
+    /// A file of `layer` recorded, with no bot told.
+    fn record_only(store: &Store, layer: Option<&str>, name: &str, content: &str) {
         use codync_mem::files::{Author, Cause, Change, record};
         let change = Change {
             bot: layer,
@@ -277,12 +329,11 @@ mod tests {
             size: content.len() as u64,
         };
         store.memory_write(|c, now, rev| record(c, &change, now, rev)).unwrap();
-        moved(store, cfg);
     }
 
     /// The revision moves with nothing the bot sees changed (another bot's own memory, say).
     fn moved(store: &Store, cfg: &BotConfig) {
-        store.kv_set(&revision_key(&cfg.id), &store.memory_rev().to_string()).unwrap();
+        flag(store, &cfg.id, store.memory_rev()).unwrap();
     }
 
     fn deliver(store: &Store, cfg: &BotConfig, session: &str) -> Option<Due> {
@@ -346,7 +397,7 @@ mod tests {
         write(&store, &cfg, Some(&cfg.id), "MEMORY.md", "- Likes tea\n");
         assert!(deliver(&store, &cfg, "s1").is_some_and(|d| d.text.is_some()));
         for _ in 0..3 {
-            reopened(&store, &cfg.id, "s1", "").unwrap();
+            assert!(reopened(&store, &cfg.id, "s1", "").unwrap(), "it keeps what it heard");
             assert!(change_notice(&store, &cfg, "s1").is_none(), "its conversation still holds the notice");
         }
         // A compaction may have dropped it: then it is told again.
@@ -355,6 +406,42 @@ mod tests {
         // A prompt rendered anew holds memory as it is now.
         reopened(&store, &cfg.id, "s1", &current_revision(&store, &cfg.id)).unwrap();
         assert!(change_notice(&store, &cfg, "s1").is_none());
+    }
+
+    #[test]
+    fn a_session_opened_before_the_bots_first_change_hears_only_that_change() {
+        let store = store();
+        let mut cfg = bot("5f0c7a52-0000-4000-8000-000000000006");
+        cfg.shared_memory = Some(true);
+        for n in 0..6 {
+            record_only(&store, None, &format!("n{n}.md"), "- Older\n");
+        }
+        opened(&store, &cfg.id, "s1", &current_revision(&store, &cfg.id)).unwrap();
+        // Its own write in that session: nothing to tell it.
+        let before = current_revision(&store, &cfg.id);
+        write(&store, &cfg, None, "travel.md", "Tokyo in May\n");
+        heard_own_write(&store, &cfg.id, "s1", &before).unwrap();
+        assert!(change_notice(&store, &cfg, "s1").is_none());
+        // Another session, open since before that first change, is told that file alone.
+        opened(&store, &cfg.id, "s2", &before).unwrap();
+        let text = deliver(&store, &cfg, "s2").and_then(|d| d.text).expect("news");
+        assert!(text.contains("Memory updated: shared travel.md."), "{text}");
+    }
+
+    #[test]
+    fn a_switch_of_the_shared_memory_is_told_to_each_session_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut cfg = bot("5f0c7a52-0000-4000-8000-000000000007");
+        for session in ["s1", "s2"] {
+            opened(&hub.store, &cfg.id, session, "").unwrap();
+        }
+        cfg.shared_memory = Some(true);
+        shared_switched(&hub, &cfg);
+        for session in ["s1", "s2"] {
+            let text = deliver(&hub.store, &cfg, session).and_then(|d| d.text).expect("news");
+            assert!(text.contains(SHARED_ON), "{text}");
+            assert!(change_notice(&hub.store, &cfg, session).is_none(), "told once");
+        }
     }
 
     #[test]

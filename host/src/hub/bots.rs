@@ -113,7 +113,7 @@ impl Hub {
         }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
-                crate::chat::memory::changed(self, Some(&id));
+                crate::chat::memory::shared_switched(self, &cfg);
             }
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent

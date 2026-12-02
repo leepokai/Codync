@@ -48,8 +48,8 @@ pub struct TurnEnd<'a> {
     pub ms: i64,
     /// What the host added to the prompt around the message, in bytes (its profile, notices, reminders).
     pub context_bytes: usize,
-    /// How many paragraphs its instructions predate the prompt told (`agent::bot::turn`'s `Missing`): more than
-    /// one turn in a row for a session is the bug fixed in 2.57.1, where they came with every message.
+    /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
+    /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
     pub reminders: usize,
 }
 
@@ -173,7 +173,7 @@ pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
 }
 
 /// `memory_notice`: what a session's next message said of a memory change (`chat::memory::Notice`).
-pub fn memory_notice(hub: &Hub, outcome: &'static str) {
+pub fn memory_notice(hub: &Hub, outcome: crate::chat::memory::Notice) {
     capture(hub, Event::MemoryNotice, serde_json::Map::from_iter([("outcome".into(), json!(outcome))]));
 }
 

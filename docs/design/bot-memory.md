@@ -31,8 +31,8 @@ Built differently from the plan below, for now:
   words in a group room feed each member's dreaming add-only (teammates' replies don't).
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
-- A memory notice carries the whole memory (1,600 tokens within the caps, up to twice that after the user's own
-  turns until dreaming tidies it) rather than a delta: a whole copy also replaces whatever an earlier notice said.
+- A memory notice is one line naming the files that changed, never their content: the bot reads them when they
+  matter, and a compaction renders the whole memory into its instructions again.
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
 - The host compacts only Claude and Codex ahead of time; other harnesses keep their own timing. Codex's

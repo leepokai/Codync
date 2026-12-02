@@ -159,7 +159,6 @@ private data object ThreadsPage
     shown: List<AppState>, startsThreads: Boolean, openThread: (ThreadsRoute) -> Unit) {
     val context = LocalContext.current
     var grouping by remember { mutableStateOf(ThreadsLayout.grouping(context)) }
-    var byStatus by remember { mutableStateOf(ThreadsLayout.byStatus(context)) }
     var byActivity by remember { mutableStateOf(ThreadsLayout.byActivity(context)) }
     var folded by remember { mutableStateOf(ThreadsLayout.folded(context)) }
     var more by remember { mutableStateOf(false) }
@@ -177,11 +176,12 @@ private data object ThreadsPage
     }
     val options = listOf(
         group(ThreadGrouping.Folder, LayoutOption.Folder), group(ThreadGrouping.Bot, LayoutOption.Bot), group(ThreadGrouping.Computer, LayoutOption.Computer),
-        layoutOption("Sort by status", byStatus, divider = true) { track(LayoutOption.Status, it); byStatus = it; ThreadsLayout.setByStatus(context, it) },
-        layoutOption("Sort by last active", byActivity) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
+        group(ThreadGrouping.Status, LayoutOption.Status),
+        // Beside the grouping: how the rows of each group are ordered.
+        layoutOption("Sort by last active", byActivity, divider = true) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     ) + botStatusOption(shown, accounts)
     val botStatus = { of: WorkingBot -> showsBotThreadStatus(of.state.hello) }
-    val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byStatus, byActivity, botStatus)
+    val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
@@ -209,7 +209,14 @@ private data object ThreadsPage
         }
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = top + 64.dp, bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you") { for (row in sections.needsYou) line(row, row.task.title, 0.dp) }
+            // Grouped by status, each heading also counts its threads.
+            val counted = grouping == ThreadGrouping.Status
+            if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
+                for (row in sections.needsYou) line(row, row.task.title, 0.dp)
+            }
+            for ((group, rows) in sections.byStatus) ThreadSection(group.title(bots = false), rows.size) {
+                for (row in rows) line(row, row.task.title, 0.dp)
+            }
             for (kind in ThreadGroupKind.entries) {
                 val mine = sections.groups.filter { it.kind == kind }
                 if (mine.isNotEmpty()) ThreadSection(kindTitle(kind)) {
@@ -264,6 +271,7 @@ private data object ThreadsPage
 private fun groupTitle(by: ThreadGrouping) = when (by) {
     ThreadGrouping.Bot -> "Group by bot"
     ThreadGrouping.Computer -> "Group by computer"
+    ThreadGrouping.Status -> "Group by status"
     else -> "Group by folder"
 }
 
@@ -274,9 +282,13 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
     ThreadGroupKind.Computer -> "Computers"
 }
 
-@Composable private fun ThreadSection(title: String, rows: @Composable () -> Unit) {
+/** A section of the list under [title], and with [count] how many threads it has (Group by status's headings). */
+@Composable private fun ThreadSection(title: String, count: Int? = null, rows: @Composable () -> Unit) {
     Column {
-        Text(tr(title), Modifier.padding(bottom = 4.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(title), Modifier.weight(1f), style = Type.caption, color = Palette.tertiary)
+            if (count != null) Text("$count", style = Type.caption, color = Palette.tertiary)
+        }
         rows()
     }
 }

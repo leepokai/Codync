@@ -94,8 +94,8 @@ class WorkWordsTest {
     @Test fun `a roster row says the most pressing thing first`() {
         val box = listOf(working, working, waiting, waiting, waiting)
         // Needs you: the chat's own card says what it asks; a task's only that it needs the user, as on every client.
-        assertEquals(BotLine(BotLineKind.NeedsYou, "Wants to run a command"), botLine(bot("needsInput", "Wants to run a command", box + needsYou), english))
-        assertEquals(BotLine(BotLineKind.NeedsYou, "Needs approval"), botLine(bot("needsInput"), english))
+        assertEquals(BotLine(BotLineKind.NeedsYou, "Wants to run a command"), botLine(bot("needsYou", "Wants to run a command", box + needsYou), english))
+        assertEquals(BotLine(BotLineKind.NeedsYou, "Needs approval"), botLine(bot("needsYou"), english))
         assertEquals(BotLine(BotLineKind.NeedsYou, "Needs you"), botLine(bot("working", "Thinking…", box + needsYou), english))
         // Then the chat's own activity.
         assertEquals(BotLine(BotLineKind.Working, "Thinking…"), botLine(bot("working", "Thinking…", box), english))
@@ -104,7 +104,7 @@ class WorkWordsTest {
         assertEquals(BotLine(BotLineKind.Working, "2 working · 3 waiting"), botLine(bot(work = box), english))
         assertEquals(BotLine(BotLineKind.Working, "2 working"), botLine(bot(work = box.take(2)), english))
         assertEquals(BotLine(BotLineKind.Waiting, "3 waiting"), botLine(bot(work = box.drop(2)), english))
-        assertEquals(BotLine(BotLineKind.Waiting, "3 等待中"), botLine(bot("error", work = box.drop(2)), traditional))
+        assertEquals(BotLine(BotLineKind.Waiting, "3 等待中"), botLine(bot("failed", work = box.drop(2)), traditional))
         // Nothing going on: the row reads as usual, its last message.
         assertNull(botLine(bot(), english))
         assertNull(botLine(bot(work = listOf(task(WorkStatus.Done), task(WorkStatus.Stopped))), english))
@@ -252,7 +252,7 @@ class WorkWordsTest {
         assertEquals("Needs you", outsideLine(bot("working", "Thinking…", box + needsYou), english))
         assertEquals("需要你", outsideLine(bot(work = listOf(needsYou)), traditional))
         assertEquals("Thinking…", outsideLine(bot("working", "Thinking…", box), english))
-        assertEquals("Wants to run a command", outsideLine(bot("needsInput", "Wants to run a command", box), english))
+        assertEquals("Wants to run a command", outsideLine(bot("needsYou", "Wants to run a command", box), english))
         assertEquals("1 working · 2 waiting", outsideLine(bot(work = box), english))
         // The chat works with nothing to say: its work is what there is to say.
         assertEquals("1 working · 2 waiting", outsideLine(bot("working", work = box), english))
@@ -268,14 +268,14 @@ class WorkWordsTest {
         assertEquals(listOf("working", false, "2 working", true, 2L, 250L, 901_000L),
             listOf(going.status, going.finished, going.activity, going.seenRunning, going.lastRev, going.startedAt, going.deadline))
         // A task waits on the user.
-        assertEquals("needsInput" to false, going.after(at(3, "idle", "needsInput"), "Needs you")!!.let { it.status to it.finished })
+        assertEquals("needsYou" to false, going.after(at(3, "idle", "needsYou"), "Needs you")!!.let { it.status to it.finished })
         // One task ended, others go on: no end.
         assertEquals(false, going.after(at(3, "idle", "working"), "1 working")!!.finished)
         // The box is empty and the chat idle: it ends, once, keeping when it started.
         val ended = going.after(at(4, "idle", "idle"), "")!!
         assertEquals(listOf("idle", true, 250L), listOf(ended.status, ended.finished, ended.startedAt))
         assertNull(ended.after(at(5, "working", "working"), ""))
-        assertEquals("error" to true, going.after(at(4, "error", "error"), "")!!.let { it.status to it.finished })
+        assertEquals("failed" to true, going.after(at(4, "failed", "failed"), "")!!.let { it.status to it.finished })
         // Nothing new, a state it doesn't show, or idle before it ever ran: nothing to post.
         assertNull(going.after(at(2, "idle", "idle"), ""))
         assertNull(going.after(at(3, "idle", "paused"), ""))
@@ -283,18 +283,6 @@ class WorkWordsTest {
         // An older host names no outside: the chat's own status.
         assertEquals("working" to false, watch.after(at(2, "working"), "Thinking…")!!.let { it.status to it.finished })
         assertEquals(true, going.after(at(3, "idle"), "")!!.finished)
-    }
-
-    @Test fun `a status sort puts needs you, working and waiting work first and keeps the order within each`() {
-        val idle = bot().copy(id = "idle")
-        val busy = bot(status = "working").copy(id = "busy")
-        val asks = bot(status = "needsInput").copy(id = "asks")
-        val queued = bot(work = listOf(waiting)).copy(id = "queued")
-        val idle2 = bot().copy(id = "idle2")
-        assertEquals(listOf("asks", "busy", "queued", "idle", "idle2"), sortedByStatus(listOf(idle, busy, idle2, queued, asks)).map { it.id })
-        // A working chat comes before a quiet chat whose background task works (desktop `rosterRank`, iOS `rosterLine`).
-        val background = bot(work = listOf(working)).copy(id = "background")
-        assertEquals(listOf("busy", "background"), sortedByStatus(listOf(background, busy)).map { it.id })
     }
 
     @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {

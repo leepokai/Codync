@@ -2,7 +2,8 @@ import CodyncKit
 import SwiftUI
 
 /// The Threads tab's list, the desktop's: what needs the user, then the groups the list's options make (folders and
-/// routines, bots or computers; a group's heading folds it, on this device), then the rest, newest first, the last of
+/// routines, bots or computers, a heading that folds it on this device; or status groups, a heading with a count over
+/// each), then the rest, newest first, the last of
 /// it on demand. A row is a thread's title (a routine's run: when it started) and one mark at its end for how it
 /// stands. A row with a thread pushes its thread chat (`ThreadChatView`) over this list; one without, its bot's chat at
 /// its card when it needs the user, else the bot's details. The row's mark is `ThreadMark`: for a thread the user
@@ -70,9 +71,15 @@ public struct ThreadList: View {
     /// What needs the user, the groups, then the rest.
     @ViewBuilder private var sectionRows: some View {
         let recent = showsAll ? sections.recent : Array(sections.recent.prefix(Self.shownRecent))
+        let byStatus = sections.grouping == .status
         if !sections.needsYou.isEmpty {
-            label("Needs you")
+            label("Needs you", count: byStatus ? sections.needsYou.count : nil)
             rows(sections.needsYou, in: "needs")
+        }
+        // Grouped by status: each group below Needs you, flat, under its heading and count.
+        ForEach(sections.byStatus, id: \.group) { part in
+            label(part.group.title(bots: false), count: part.rows.count)
+            rows(part.rows, in: "group/status:\(part.group.rawValue)")
         }
         ForEach(ThreadSections<RosterItem>.Group.Kind.allCases, id: \.self) { kind in
             let groups = sections.groups.filter { $0.kind == kind }
@@ -111,13 +118,18 @@ public struct ThreadList: View {
         }
     }
 
-    private func label(_ title: String) -> some View {
-        Text(L10n.tr(title))
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Palette.tertiary)
-            .padding(.top, 18)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
+    /// A part's heading; `count`, how many rows it has (grouped by status).
+    private func label(_ title: String, count: Int? = nil) -> some View {
+        HStack(spacing: 6) {
+            Text(L10n.tr(title))
+                .font(.footnote.weight(.semibold))
+            if let count { Text("\(count)").font(.footnote) }
+        }
+        .foregroundStyle(Palette.tertiary)
+        .padding(.top, 18)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private func group(_ group: ThreadSections<RosterItem>.Group) -> some View {

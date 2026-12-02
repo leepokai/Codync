@@ -190,11 +190,11 @@ impl App {
         if !new.notify || watching || old.away().is_some() || new.away().is_some() {
             return;
         }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
+        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
             self.toast(format!("{} needs you", new.name), true);
         } else if old.status == Status::Working && new.status == Status::Idle {
             self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Error && new.status == Status::Error {
+        } else if old.status != Status::Failed && new.status == Status::Failed {
             self.toast(format!("{} hit an error", new.name), true);
         }
     }

@@ -51,9 +51,20 @@ import Testing
     #expect(order.saved(on: "mac") == ["", "Home"])
 }
 
-@Test func sortByStatusPutsNeedsYouThenWorkingFirstAndKeepsTheOrderWithinEach() throws {
-    let bots = try [#"{"id":"idle1"}"#, #"{"id":"busy1","status":"working"}"#, #"{"id":"ask","status":"needsInput"}"#,
-                    #"{"id":"idle2"}"#, #"{"id":"busy2","status":"working"}"#]
+@Test func groupByStatusStandsTheBotsInNoSectionByStatusGroupEachInItsOrderWhilePinsAndSectionsStay() throws {
+    let bots = try [#"{"id":"idle1"}"#, #"{"id":"pin","status":"needsYou","pinned":true}"#, #"{"id":"work","status":"working"}"#,
+                    #"{"id":"sec","status":"needsYou","section":"Work"}"#, #"{"id":"asks","status":"needsYou"}"#,
+                    #"{"id":"new","dot":"unread"}"#, #"{"id":"idle2"}"#]
         .map { try JSONDecoder().decode(Bot.self, from: Data($0.utf8)) }
-    #expect(RosterSection.byStatus(bots) { $0 }.map(\.id) == ["ask", "busy1", "busy2", "idle1", "idle2"])
+    let lines = RosterSection.lines(bots, folded: [], byStatus: true) { $0 }.map { line in
+        switch line {
+        case let .header(section): "[\(section.name)]"
+        case .label: "[Bots]"
+        case let .status(group, count): "\(group.rawValue) \(count)"
+        case let .bot(bot): bot.id
+        }
+    }
+    #expect(lines == ["pin", "[Work]", "sec", "[Bots]", "needsYou 1", "asks", "unread 1", "new", "working 1", "work", "rest 2", "idle1", "idle2"])
+    // Off: the roster's order, no headings.
+    #expect(RosterSection.lines(bots, folded: [], byStatus: false) { $0 }.filter { if case .status = $0 { true } else { false } }.isEmpty)
 }

@@ -54,6 +54,8 @@ public struct MarketplaceView: View {
         .background(Palette.background)
         .tracked(.screenViewed(.marketplace))
         .task {
+            // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+            _ = try? await model.ready()
             await model.refreshPlugins()
         }
         // Picks up CLIs installed or signed in outside Codync.

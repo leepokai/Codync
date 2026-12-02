@@ -23,7 +23,7 @@ class LeadBotTile : TileService() {
         val (label, state, symbol) = when {
             feed.computerId == null -> Triple("Bots", "Connect a computer", "desktopcomputer")
             urgent == null -> Triple("Bots", "All quiet", "moon.zzz.fill")
-            urgent.status == "needsInput" -> Triple(urgent.name, "Needs you", "hand.raised.fill")
+            urgent.status == "needsYou" -> Triple(urgent.name, "Needs you", "hand.raised.fill")
             else -> Triple(urgent.name, "Working", "ellipsis.bubble.fill")
         }
         tile.label = label

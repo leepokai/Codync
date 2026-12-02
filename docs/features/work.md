@@ -88,7 +88,7 @@ or the host is stopping, a task whose worktree is still being looked over) takes
 and the tasks behind it may start first.
 
 **The ceiling holds**: nothing the dispatcher starts takes the bot's own work past `maxThreads`. A thread waiting on
-the user (`needsInput`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
+the user (`needsYou`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
 the ceiling. Until 2.55.0 such a thread lent its seat to the next task and went on past the ceiling once answered,
 which showed as "6 working; at most 5 run at once". The count can still be over it two ways: a message the user writes
 to a thread that had ended ([talking to a thread](#talking-to-a-thread)) works there again at once, and a lowered
@@ -982,7 +982,7 @@ only recalled, never listed.
 - Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
 - Bot: `threadAgent` and `threadFallbacks` ([Advisor mode](#advisor-mode)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
-  `needsInput`, `error`), where `status` is the chat's alone. Absent on an older host: `status` then.
+  `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
 - Bot: `projects` (strings, the first the default; `createBot` / `updateBot`, the whole list), and `projectGitRepos`
   (bools in the same order: which projects are in a git repository, where the worktree mode matters and a client
   shows it). `cwd` is always the bot's own folder (`managedWorkspace` true). `hello.projects: true` on a host that

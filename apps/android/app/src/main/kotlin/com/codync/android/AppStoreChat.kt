@@ -160,7 +160,7 @@ internal fun readChats(events: List<MirrorEvent>, alerts: Map<String, String>): 
         bot.unread == 0 && when (alerts[bot.id]) {
             "done" -> true
             // A thread's question waits outside the chat.
-            "needsInput" -> "needsInput" !in setOf(bot.status, bot.outsideStatus)
+            "needsInput" -> "needsYou" !in setOf(bot.status, bot.outsideStatus)
             else -> false
         }
     }.map { it.id }

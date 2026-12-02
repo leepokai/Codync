@@ -187,7 +187,7 @@ async fn turn_with_approval_reaches_a_final_reply() {
         )
     );
     let bots = common::snapshot(&host.base, &host.token).await;
-    assert_eq!(common::bot(&bots, &bot)["status"], "needsInput");
+    assert_eq!(common::bot(&bots, &bot)["status"], "needsYou");
 
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let reply = host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;

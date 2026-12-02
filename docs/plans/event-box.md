@@ -304,7 +304,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   counts line. iPhone: the Live Activity (the updates the app makes while it runs) and the widgets follow it, and
   the activity and a widget's bot row show the roster's line (`Needs you`, the chat's activity,
   `2 working · 3 waiting`). Android: the ongoing notification and the widgets follow it and show the same line.
-  A widget says `Failed` only when that status is `error`: a chat that failed while tasks still work reads as
+  A widget says `Failed` only when that status is `failed`: a chat that failed while tasks still work reads as
   working on both phones. An update that
   arrives by push carries the status only, on both phones.
 

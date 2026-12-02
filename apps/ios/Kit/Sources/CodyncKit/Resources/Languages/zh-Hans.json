@@ -2417,7 +2417,7 @@
   "Close {name}": "关闭 {name}",
   "Open a view": "打开视图",
   "Group by computer": "按电脑分组",
-  "Sort by status": "按状态排序",
+  "Group by status": "按状态分组",
   "Maximize panel": "最大化面板",
   "Split panel": "拆分面板",
   "Browser": "浏览器",

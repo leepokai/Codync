@@ -24,3 +24,19 @@ test('A stored preference of another kind reads as the fallback', async () => {
   assert.equal(prefs.sidebarWidth.get(), 300)
   assert.equal(prefs.computerAccessSetup.get(), 'ready')
 })
+
+test("Threads' old Sort by status on starts the list grouped by status, once; off or never set leaves the grouping", async () => {
+  const { moveThreadsByStatus } = await import('./prefs.ts')
+  const storage = (entries: [string, string][]) => {
+    const map = new Map(entries)
+    return { map, getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value), removeItem: (key: string) => void map.delete(key) }
+  }
+  const on = storage([['threadsByStatus', 'true'], ['threadsGroup', '"bot"']])
+  moveThreadsByStatus(on)
+  assert.deepEqual([...on.map], [['threadsGroup', '"status"']])
+  for (const entries of [[['threadsByStatus', 'false'], ['threadsGroup', '"bot"']], [['threadsGroup', '"bot"']]] as [string, string][][]) {
+    const off = storage(entries)
+    moveThreadsByStatus(off)
+    assert.deepEqual([...off.map], [['threadsGroup', '"bot"']])
+  }
+})

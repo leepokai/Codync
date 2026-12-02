@@ -587,7 +587,7 @@ mod tests {
         );
 
         // A card its thread raises in the chat names the task; a task that waits on the user isn't at work.
-        hub.set_runtime("thread-1", |r| r.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-1", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(doing(&hub, &cfg), []);
         let thread = json!({"id": "thread-1", "title": "Work"});
         let card = json!({"title": "Run the tests", "status": "pending", "options": [{"name": "Allow"}],

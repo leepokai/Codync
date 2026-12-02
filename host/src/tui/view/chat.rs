@@ -242,7 +242,7 @@ fn chip(app: &App, b: &Bot, typing: bool, empty: bool) -> String {
         match b.status {
             Status::Working if here && b.group => "goes in after this reply",
             Status::Working if here => "sends after this turn",
-            Status::NeedsInput if here => "sends after the approval",
+            Status::NeedsYou if here => "sends after the approval",
             _ => "",
         }
     } else if app.pick.is_some() {

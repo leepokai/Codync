@@ -40,9 +40,9 @@ class ReadingTest {
         assertEquals(listOf("reply"), readChats(listOf(changed("reply", 0), message()), alerts))
         assertEquals(emptyList<String>(), readChats(listOf(changed("reply", 0), changed("reply", 1)), alerts))
         // A question stays while the bot waits on it, and goes once answered.
-        assertEquals(emptyList<String>(), readChats(listOf(changed("question", 0, "needsInput")), alerts))
+        assertEquals(emptyList<String>(), readChats(listOf(changed("question", 0, "needsYou")), alerts))
         assertEquals(listOf("question"), readChats(listOf(changed("question", 0, "working")), alerts))
-        val threadAsking = Bot("question", unread = 0, status = "idle", outside = Outside(status = "needsInput"))
+        val threadAsking = Bot("question", unread = 0, status = "idle", outside = Outside(status = "needsYou"))
         assertEquals(emptyList<String>(), readChats(listOf(MirrorEvent.BotChanged(threadAsking)), alerts))
         // A failure never counted unread; a chat with no alert has nothing to clear.
         assertEquals(emptyList<String>(), readChats(listOf(changed("failure", 0), changed("none", 0)), alerts))

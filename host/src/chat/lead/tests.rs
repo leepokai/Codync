@@ -168,7 +168,7 @@ async fn the_lead_speaks_first_on_a_call() {
     assert_eq!(opening.data["call"], "c1", "the opening is the call's, kept in its conversation");
 
     // A lead whose last turn failed still opens the next call.
-    f.hub.set_runtime(&lead, |r| r.status = BotStatus::Error);
+    f.hub.set_runtime(&lead, |r| r.status = BotStatus::Failed);
     call_started(&f.hub, &lead, None).unwrap();
     until(|| f.agent_texts(&lead).len() == 2, "the lead opens again").await;
     f.shutdown().await;

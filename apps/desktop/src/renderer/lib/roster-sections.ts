@@ -3,6 +3,7 @@ import type { Dot } from '../../shared/dot.ts'
 import { chatsDot } from './notification-dot.ts'
 import { orderedSections } from './roster-section-order.ts'
 import { rosterBand } from './computer-roster.ts'
+import { BOT_STATUS_GROUPS, botStatusGroup, type BotStatusGroup } from '../../shared/work.ts'
 
 /** The first host with roster sections. */
 const ROSTER_SECTIONS_HOST = '2.32.0'
@@ -65,9 +66,45 @@ export function shownSection(bot: Pick<Placed, 'pinned' | 'section'>): string | 
   return bot.pinned ? undefined : bot.section || undefined
 }
 
-/** Whether a drag (or Alt+↑/↓) may move one bot past another: the same band (pinned, the rest) and the same section shown. */
-export function sameRosterGroup(a: Pick<Placed, 'pinned' | 'section'>, b: Pick<Placed, 'pinned' | 'section'>): boolean {
-  return rosterBand(a) === rosterBand(b) && shownSection(a) === shownSection(b)
+/** Whether a drag (or Alt+↑/↓) may move one bot past another: the same band (pinned, the rest), the same section
+ * shown and, with Group by status on (`statusOf`), the same status group. */
+export function sameRosterGroup<B extends Pick<Placed, 'pinned' | 'section'>>(a: B, b: B, statusOf?: (bot: B) => BotStatusGroup | null): boolean {
+  return rosterBand(a) === rosterBand(b) && shownSection(a) === shownSection(b) && statusOf?.(a) === statusOf?.(b)
+}
+
+/** The status group (`botStatusGroup`) a bot shows under with Group by status on; null for a pinned bot or one in a
+ * section, which stay where the user put them. */
+export function rosterStatus(bot: Parameters<typeof botStatusGroup>[0] & Pick<Placed, 'pinned' | 'section'>): BotStatusGroup | null {
+  return shownSection(bot) || bot.pinned ? null : botStatusGroup(bot)
+}
+
+/** `items` with the bots in no section stood by status group (`BOT_STATUS_GROUPS`), each group in its own order;
+ * the rest as they are. */
+export function byStatusGroup<T extends { bot: Parameters<typeof rosterStatus>[0] }>(items: T[]): T[] {
+  const rank = (item: T) => {
+    const group = rosterStatus(item.bot)
+    return group ? BOT_STATUS_GROUPS.indexOf(group) : -1
+  }
+  return [...items].sort((a, b) => rank(a) - rank(b))
+}
+
+/** The bots in no section under their status headings (`BOT_STATUS_GROUPS`'s order, each in `items`' order), the
+ * groups with none left out. */
+export function statusRuns<T extends { bot: B }, B>(items: T[], statusOf: (bot: B) => BotStatusGroup | null): { group: BotStatusGroup; items: T[] }[] {
+  return BOT_STATUS_GROUPS.map((group) => ({ group, items: items.filter((item) => statusOf(item.bot) === group) }))
+    .filter((run) => run.items.length)
+}
+
+/**
+ * The user's order (`manual`, keys) after a drag in a list shown stood by `groupOf` (`shown`, keys): each group's
+ * bots take the places that group held, in `shown`'s order, so the groups the list stands by never leak into the
+ * order kept. A key in only one of them (a bot added or gone meanwhile) keeps its place.
+ */
+export function keepPlaces<G>(manual: readonly string[], shown: readonly string[], groupOf: (key: string) => G): string[] {
+  const both = new Set(shown.filter((key) => manual.includes(key)))
+  const queues = new Map<G, string[]>()
+  for (const key of both) queues.set(groupOf(key), [...queues.get(groupOf(key)) ?? [], key])
+  return manual.map((key) => (both.has(key) ? queues.get(groupOf(key))?.shift() ?? key : key))
 }
 
 /** Every section among `bots` once, by name as the user's language sorts it ("İş" too; "work" before "Work", as on the phones). */

@@ -2417,7 +2417,7 @@
   "Close {name}": "Chiudi {name}",
   "Open a view": "Apri una vista",
   "Group by computer": "Raggruppa per computer",
-  "Sort by status": "Ordina per stato",
+  "Group by status": "Raggruppa per stato",
   "Maximize panel": "Ingrandisci pannello",
   "Split panel": "Dividi pannello",
   "Browser": "Browser",

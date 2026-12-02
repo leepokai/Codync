@@ -506,7 +506,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** The bot's current activity and elapsed time; with thinking `details` on (Settings), a tap unfolds the turn's steps. */
 @Composable internal fun WorkingIndicator(bot: Bot, steps: List<Entry>, details: Boolean) {
-    val needs = bot.status == "needsInput"
+    val needs = bot.status == "needsYou"
     // Each turn starts folded.
     var expanded by remember(bot.startedAt) { mutableStateOf(false) }
     val open = details && expanded

@@ -270,7 +270,7 @@ impl Actor {
             self.perms.insert(e.id, answer);
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.status = BotStatus::NeedsInput;
+            r.status = BotStatus::NeedsYou;
             r.activity = format!("Needs approval: {title}");
         });
         push::notify(

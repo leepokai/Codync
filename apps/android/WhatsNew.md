@@ -23,17 +23,17 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
 - 權限只剩 agent 的模式，在模型面板右下角選。
 ### en-US
-- Fallbacks: marked, Switch back, resend at reset.
-- Group by status replaces Sort by status.
+- Fallbacks: marked, Switch back, resend.
+- Group by status replaces Sort.
 - Project agent settings: live, grouped, filterable.
-- Bot threads hide status (Threads filter).
+- Bot threads hide status (filterable).
 - Threads: usage ring, Try again, … menu.
 - Near a limit: tasks say why; Slow down setting.
 - Effort slider haptics; Android ≤12 artifact fix.
 - Smaller dots, new loader, cross-computer bot drag.
 - Removed extensions lose Added.
 - Connectors: missing runtime marked, chat goes on.
-- Permissions: one mode menu, in the model panel.
+- Permissions: one mode menu in the model panel.
 
 ## 2.56.0
 ### zh-Hant

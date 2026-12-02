@@ -149,8 +149,9 @@ fn status(v: &Value) -> Option<Status> {
     match v.as_str()? {
         "idle" => Some(Status::Idle),
         "working" => Some(Status::Working),
-        "needsInput" => Some(Status::NeedsInput),
-        "error" => Some(Status::Error),
+        // `needsInput` and `error`: a host before 2.57.0.
+        "needsYou" | "needsInput" => Some(Status::NeedsYou),
+        "failed" | "error" => Some(Status::Failed),
         _ => None,
     }
 }
@@ -376,7 +377,7 @@ impl Bot {
 
     /// A turn is running: working, or waiting on the user.
     pub fn busy(&self) -> bool {
-        matches!(self.status, Status::Working | Status::NeedsInput)
+        matches!(self.status, Status::Working | Status::NeedsYou)
     }
 
     /// Whether the running turn talks in this chat.
@@ -407,8 +408,8 @@ impl Bot {
 
     fn mark_of(&self, status: Status) -> Mark {
         match status {
-            Status::NeedsInput => Mark::Need,
-            Status::Error => Mark::Error,
+            Status::NeedsYou => Mark::Need,
+            Status::Failed => Mark::Error,
             Status::Working => Mark::Work,
             Status::Idle if self.unread > 0 => Mark::Unread,
             Status::Idle => Mark::Idle,
@@ -423,4 +424,18 @@ fn chat_dot(v: &Value) -> Option<Dot> {
     }
     let count = |key: &str| v[key].as_i64().unwrap_or(0);
     Dot::of_chat(Badge { unread: count("unread"), waiting: count("waiting") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_status_reads_in_todays_words_and_a_host_before_2_57_0s() {
+        let read = |word: &str| status(&json!(word));
+        assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
+        assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
+        assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
 }

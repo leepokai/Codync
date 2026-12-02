@@ -7,8 +7,9 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.57.0
 ### zh-Hant
+- 「依狀態排序」改成「依狀態分組」：Bots 與 Threads 依「需要你、未讀、正在工作」等標題分組並顯示數量。
 - 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
 - Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
@@ -18,17 +19,20 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Android 12 以下打開 artifact 不再閃退。
 - Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
-- 很長的訊息現在顯示成簡短的佔位提示，不再整則載入，因此大型對話不會用盡 App 的記憶體；點一下就能開啟這則訊息的前段內容，完整內容仍保留在裝置上。
+- 移除的連接器或技能不再顯示已加入。
+- 很長的訊息改顯示短佔位、不整則載入，以免用盡記憶體；點一下看前段，全文仍在裝置上。
 ### en-US
-- Chats link .mcp.json and CLAUDE.md live again.
-- Bot threads hide status; show them in the Threads filter.
+- Group by status replaces Sort by status.
+- Chats link .mcp.json and CLAUDE.md live.
+- Bot threads hide status; toggle in Threads.
 - Threads: usage ring, Try again, Rename.
-- Limit waits say why, with Start anyway. Unreadable/reset limits do not block.
-- Slow down near a limit stays off.
-- Effort slider: visible track, haptic ticks.
-- Android ≤12 artifact fix; Mac/Linux updates keep bots running.
-- Smaller tab dots, dot orb loader, cross-computer bot drag.
-- Tap a very long message’s placeholder to read its start.
+- Limit waits say why, with Start anyway.
+- New setting: Slow down near limit.
+- Effort slider: visible track and haptics.
+- Android ≤12 artifacts open; updates keep bots up.
+- Smaller tab dots, orb loader, cross-computer drag.
+- Removed connectors and skills lose Added.
+- Tap a long message placeholder to read its start.
 
 ## 2.56.0
 ### zh-Hant

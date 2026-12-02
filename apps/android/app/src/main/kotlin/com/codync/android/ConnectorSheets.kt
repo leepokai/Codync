@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.InstalledConnector
 import com.codync.android.core.MarketConnector
+import com.codync.android.core.MarketSkill
 import com.codync.android.core.fill
 import com.codync.android.design.*
 import java.io.IOException
@@ -215,8 +216,11 @@ private enum class CustomMode { Command, Url, Config }
     }
 }
 
-/** The skill a details sheet shows: an installed one, or one from the catalog (`source`). */
-internal data class SkillRef(val id: String, val name: String, val description: String, val source: String? = null, val installed: Boolean = true)
+/** The skill a details sheet shows: an installed one, or one from the [catalog]. */
+internal data class SkillRef(val id: String, val name: String, val description: String, val catalog: MarketSkill? = null) {
+    /** A catalog skill's folder in anthropics/skills. */
+    val source: String? get() = catalog?.source
+}
 
 /** A skill's details (iOS `SkillSheet`): what it tells the bot, its `SKILL.md`, with Add while it isn't installed. */
 @Composable internal fun SkillSheet(skill: SkillRef, state: AppState, store: AppStore) {
@@ -224,7 +228,7 @@ internal data class SkillRef(val id: String, val name: String, val description: 
     var markdown by remember(skill.id) { mutableStateOf<String?>(null) }
     var error by remember(skill.id) { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
-    val added = skill.source == null || skill.installed || state.plugins?.skills?.any { it.id == skill.source.lowercase() } == true
+    val added = skill.catalog == null || state.plugins?.hasSkill(skill.catalog) == true
     LaunchedEffect(skill.id) {
         try { markdown = store.skillDetails(skill.id, skill.source) }
         catch (cancelled: CancellationException) { throw cancelled }

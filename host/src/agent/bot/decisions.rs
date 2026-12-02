@@ -79,7 +79,7 @@ impl Actor {
         };
         let question = card.data["question"].as_str().unwrap_or_default();
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.status = BotStatus::NeedsInput;
+            r.status = BotStatus::NeedsYou;
             r.activity = format!("Asks: {question}");
         });
         // Tapping it opens where the card is: the thread the user started, else its bot's chat.
@@ -136,7 +136,7 @@ impl Actor {
     fn continue_after_decision(&self) {
         if self.asked.is_empty() && self.perms.is_empty() && self.turn.is_some() && !self.stop_requested {
             self.hub.set_runtime(&self.cfg.id, |r| {
-                if r.status == BotStatus::NeedsInput {
+                if r.status == BotStatus::NeedsYou {
                     r.status = BotStatus::Working;
                     r.activity = "Continuing…".into();
                 }

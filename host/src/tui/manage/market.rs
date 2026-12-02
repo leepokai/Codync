@@ -86,14 +86,14 @@ impl App {
                 rows
             }
             Tab::Skills => {
-                let installed: Vec<String> = self.plugins.1.iter().map(|v| s(v, "id").to_lowercase()).collect();
+                let installed: Vec<String> = self.plugins.1.iter().map(|v| s(v, "id")).collect();
                 let mut rows: Vec<Row> =
                     self.plugins.1.iter().filter(|v| hit(v, &["name", "description"])).map(Row::OwnSkill).collect();
                 rows.extend(
                     m.skills
                         .iter()
                         .flatten()
-                        .filter(|v| !installed.contains(&s(v, "source").to_lowercase()))
+                        .filter(|v| !installed.contains(&s(v, "installedId")))
                         .filter(|v| hit(v, &["name", "description"]))
                         .map(Row::Skill),
                 );

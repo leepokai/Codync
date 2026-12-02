@@ -380,10 +380,10 @@ struct WorkingIndicator: View {
 
     private var status: some View {
         HStack(spacing: 8) {
-            ThinkingOrb(state: bot.needsInput ? .listening : .working, size: 16, color: bot.needsInput ? Palette.warning : Palette.secondary)
+            ThinkingOrb(state: bot.needsYou ? .listening : .working, size: 16, color: bot.needsYou ? Palette.warning : Palette.secondary)
             Text(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
                 .font(.subheadline)
-                .foregroundStyle(bot.needsInput ? Palette.warning : Palette.secondary)
+                .foregroundStyle(bot.needsYou ? Palette.warning : Palette.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
             if let started = bot.startedAt {

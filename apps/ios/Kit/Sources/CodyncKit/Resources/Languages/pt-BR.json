@@ -2426,7 +2426,7 @@
   "Close {name}": "Fechar {name}",
   "Open a view": "Abrir uma visualização",
   "Group by computer": "Agrupar por computador",
-  "Sort by status": "Ordenar por status",
+  "Group by status": "Agrupar por status",
   "Maximize panel": "Maximizar painel",
   "Split panel": "Dividir painel",
   "Browser": "Navegador",

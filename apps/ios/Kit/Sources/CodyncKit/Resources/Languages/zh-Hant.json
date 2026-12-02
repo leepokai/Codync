@@ -2426,7 +2426,7 @@
   "Close {name}": "關閉 {name}",
   "Open a view": "開啟檢視",
   "Group by computer": "依電腦分組",
-  "Sort by status": "依狀態排序",
+  "Group by status": "依狀態分組",
   "Maximize panel": "最大化面板",
   "Split panel": "分割面板",
   "Browser": "瀏覽器",

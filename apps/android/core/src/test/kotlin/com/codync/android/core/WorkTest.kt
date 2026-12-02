@@ -211,10 +211,10 @@ class WorkTest {
             folders.groups.map { group -> group.key to group.rows.map { it.task.id } })
         assertEquals("docs", folders.groups[1].title)
         assertEquals(listOf("new", "own", "old"), folders.recent.map { it.task.id })
-        // By status: working, then waiting, then the rest; no grouping lists everything under Recent.
-        val flat = threadSections(listOf(home), { it }, { it.id }, { "Mac" }, ThreadGrouping.None, byStatus = true)
+        // No grouping lists everything under Recent, newest first.
+        val flat = threadSections(listOf(home), { it }, { it.id }, { "Mac" }, ThreadGrouping.None)
         assertTrue(flat.groups.isEmpty())
-        assertEquals(listOf("own", "new", "run2", "run1", "docs", "old"), flat.recent.map { it.task.id })
+        assertEquals(listOf("new", "run2", "run1", "docs", "own", "old"), flat.recent.map { it.task.id })
         // By last active: one added earlier but ended later comes first (iOS's same case).
         val moved = bot(""","cwd":"/c"""").copy(work = listOf(WorkTask("late", "late", WorkStatus.Done, createdAt = 5),
             WorkTask("early", "early", WorkStatus.Done, createdAt = 1, endedAt = 9)))
@@ -351,11 +351,62 @@ class WorkTest {
         assertFalse("threadWorktrees" in BotDraft.from(bot()).body())
     }
 
+    @Test fun `a host before 2_57 says needsInput and error, read as needsYou and failed, stored rows too`() {
+        val old = bot(""","status":"needsInput","outside":{"status":"error","startedAt":null}""")
+        assertEquals("needsYou" to "failed", old.status to old.outsideStatus)
+        assertEquals("failed", bot(""","status":"error"""").status)
+        assertEquals("needsYou", WireJson.decodeFromString(WidgetBot.serializer(), """{"id":"a","name":"A","status":"needsInput"}""").status)
+        // A row stored as the computer sent it reads back in today's words.
+        val stored = WireJson.decodeFromString(Bot.serializer(), """{"id":"b","name":"Bot","status":"needsInput","outside":{"status":"needsInput"}}""")
+        assertEquals("needsYou" to "needsYou", stored.status to stored.outsideStatus)
+        assertTrue(stored.isWorking)
+        // Today's words and the others stay as they are.
+        assertEquals(listOf("idle", "working", "needsYou", "failed", "paused"), listOf("idle", "working", "needsYou", "failed", "paused").map(::botStatus))
+    }
+
+    @Test fun `group by status puts a bot under what it needs first, then unseen, then working, else idle`() {
+        assertEquals(StatusGroup.NeedsYou, bot(""","status":"idle","outside":{"status":"needsYou"}""").statusGroup)
+        // Falls back to its chat's status with no outside; a card's amber dot, or a thread that asks, needs you too.
+        assertEquals(StatusGroup.NeedsYou, bot(""","status":"needsYou"""").statusGroup)
+        assertEquals(StatusGroup.NeedsYou, bot(""","dot":"needsYou"""").statusGroup)
+        assertEquals(StatusGroup.NeedsYou, bot("").copy(work = listOf(WorkTask("t", status = WorkStatus.NeedsYou))).statusGroup)
+        // Unseen (a failed turn too) before working.
+        assertEquals(StatusGroup.Unread, bot(""","status":"working","dot":"unread"""").statusGroup)
+        assertEquals(StatusGroup.Unread, bot(""","dot":"failed"""").statusGroup)
+        assertEquals(StatusGroup.Working, bot(""","status":"idle","outside":{"status":"working"}""").statusGroup)
+        assertEquals(StatusGroup.Working, bot("").copy(work = listOf(WorkTask("t", status = WorkStatus.Working))).statusGroup)
+        // Waiting work alone, or nothing: idle.
+        assertEquals(StatusGroup.Rest, bot("").copy(work = listOf(WorkTask("t", status = WorkStatus.Waiting))).statusGroup)
+        assertEquals(StatusGroup.Rest, bot(""","status":"failed"""").statusGroup)
+        assertEquals(listOf("Idle", "Done"), listOf(StatusGroup.Rest.title(bots = true), StatusGroup.Rest.title(bots = false)))
+    }
+
+    @Test fun `grouped by status, threads stand under needs you, unread, working, waiting, done with no recent`() {
+        val home = bot(""","cwd":"/home/me"""").copy(work = listOf(
+            WorkTask("old", "Old", WorkStatus.Done, createdAt = 1),
+            WorkTask("asks", "Asks", WorkStatus.NeedsYou, createdAt = 2),
+            WorkTask("runs", "Runs", WorkStatus.Working, createdAt = 3),
+            WorkTask("seen", "Seen", WorkStatus.Failed, createdAt = 4, dot = NotificationDot.Failed),
+            WorkTask("queued", "Queued", WorkStatus.Waiting, createdAt = 5),
+            WorkTask("new", "New", WorkStatus.Done, createdAt = 6, dot = NotificationDot.Unread),
+            WorkTask("runs2", "Runs too", WorkStatus.Working, createdAt = 7),
+            // A bot-started thread whose status doesn't show counts as done.
+            WorkTask("quiet", "Quiet", WorkStatus.Working, createdAt = 8, origin = ThreadOrigin.Bot),
+        ))
+        val sections = threadSections(listOf(home), { it }, { it.id }, { "Mac" }, ThreadGrouping.Status)
+        assertEquals(listOf("asks"), sections.needsYou.map { it.task.id })
+        assertEquals(listOf("Unread" to listOf("new", "seen"), "Working" to listOf("runs2", "runs"), "Waiting" to listOf("queued"), "Done" to listOf("quiet", "old")),
+            sections.byStatus.map { (group, rows) -> group.title(bots = false) to rows.map { it.task.id } })
+        assertTrue(sections.groups.isEmpty() && sections.recent.isEmpty())
+        // An empty group doesn't show.
+        assertEquals(listOf("Done"), threadSections(listOf(home.copy(work = home.work.take(1))), { it }, { it.id }, { "Mac" }, ThreadGrouping.Status).byStatus.map { it.first.title(bots = false) })
+    }
+
     @Test fun `a bot stands outside its chat as the host says, else as its chat`() {
         val busy = bot(""","status":"idle","startedAt":4,"outside":{"status":"working","startedAt":9}""")
         assertEquals(Outside("working", 9), busy.outside)
         assertEquals("working" to 9L, busy.outsideStatus to busy.outsideStartedAt)
-        assertEquals(Outside("needsInput"), bot(""","outside":{"status":"needsInput","startedAt":null}""").outside)
+        assertEquals(Outside("needsYou"), bot(""","outside":{"status":"needsYou","startedAt":null}""").outside)
         // An older host, or an `outside` this app can't read: the chat's own.
         for (absent in listOf("", ""","outside":null""", ""","outside":"working"""", ""","outside":{}""", ""","outside":{"status":7}""", ""","outside":[1]""")) {
             val old = bot(""","status":"working","startedAt":4$absent""")

@@ -338,6 +338,7 @@ export class BotSync extends BotMirror {
             this.refetchAll()
           }
           this.requestedSince = this.rev
+          const knownRevAtSubscribe = this.latestHostRevision()
           this.floors = new Map()
           let ended = false
           this.closeEvents = client.events(
@@ -347,7 +348,7 @@ export class BotSync extends BotMirror {
               if (!alive() || ended) return
               this.setConnection({ kind: 'online' })
               backoff = 1000
-              const finishedCatchUp = this.apply(event)
+              const finishedCatchUp = this.apply(event, knownRevAtSubscribe)
               // An event that restarted the stream leaves the refetch to the new one.
               if (!alive() || ended) return
               if (event.type === 'hello') {
@@ -429,14 +430,14 @@ export class BotSync extends BotMirror {
     this.hostVersion = next
   }
 
-  protected needsRewind(hostRev: number) {
-    return hostRev < this.requestedSince ||
-      [...this.bots.values()].some((bot) => bot.rev > hostRev) ||
-      this.threadTranscripts.hasHostEntriesAfter(hostRev) ||
-      [...this.artifacts.byId.values()].some(({ rev }) => (rev ?? 0) > hostRev)
+  protected latestHostRevision(): number {
+    let latest = Math.max(this.rev, this.threadTranscripts.latestHostRevision())
+    for (const bot of this.bots.values()) latest = Math.max(latest, bot.rev)
+    for (const { rev } of this.artifacts.byId.values()) latest = Math.max(latest, rev ?? 0)
+    return latest
   }
 
-  private apply(event: HostEvent) {
+  private apply(event: HostEvent, knownRevAtSubscribe: number) {
     const catchUpLeft = this.catchUpLeft
     const replaying = catchUpLeft !== null && catchUpLeft > 0
     const recoveringReplay = this.restoring && (replaying || catchUpLeft === null)
@@ -456,7 +457,7 @@ export class BotSync extends BotMirror {
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror()
-        else if (this.hostId === event.hostId && this.needsRewind(event.rev)) {
+        else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
           this.restoring = true
           this.clearSyncedChats(event.rev)
           this.refetchAll()

@@ -43,7 +43,7 @@ function storeWithAlerts() {
   const passed: HostAlert[] = []
   store.onAlert = (alert) => passed.push(alert)
   // `apply` is the events stream's handler.
-  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent): void }).apply(event)
+  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent, knownRevAtSubscribe: number): void }).apply(event, 0)
   return { store, passed, receive }
 }
 
@@ -443,6 +443,42 @@ test('a settings response cannot consume a later live completion event', async (
   assert.equal(update('a', 15, 'idle', 'another-reply'), 'another-reply')
 })
 
+test('a bot save answered after subscribing keeps chat and pending sends on a normal reconnect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let answerSave!: (answer: unknown) => void
+  const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method) => {
+    if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    if (method === 'send') return new Promise(() => {})
+    return hostHello
+  })
+  await connect(100, 2)
+  update('a', 99, 'idle')
+  send({ type: 'entry', entry: restoredEntry('history', 100, 'Earlier message') })
+  store.send('Pending message', 'a', { nonce: 'pending' })
+  const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Renamed' })
+  await nextTurn()
+
+  drop()
+  await nextTurn()
+  const opened = nextStream()
+  t.mock.timers.tick(1000)
+  await opened
+  answerSave({ bot: { id: 'a', name: 'Renamed', rev: 101 } })
+  assert.equal((await saving).rev, 101)
+  send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
+  await nextTurn()
+
+  assert.deepEqual({
+    subscriptions: requests,
+    name: store.bots.get('a')?.name,
+    entries: store.allEntries('a').map(({ id, data }) => [id, data.status]),
+  }, {
+    subscriptions: [0, 100],
+    name: 'Renamed',
+    entries: [['history', undefined], ['local-pending', 'sending']],
+  })
+})
+
 test('a restore drops a bot saved ahead of the desktop event cursor', async (t) => {
   const { store, connect, update, send, requests } = storeWithStream(t, async (method) =>
     method === 'createBot' ? { bot: { id: 'later', name: 'Created later', rev: 130 } } : hostHello)
@@ -556,6 +592,21 @@ test('a rewind shows an older artifact title and reads its HTML again', { timeou
   assert.deepEqual({ title: store.artifacts.byId.get('report')?.title, opened }, {
     title: 'Before the edit', opened: ['<p>After the edit</p>', '<p>Before the edit</p>'],
   })
+})
+
+test('a library reply after subscribing survives an older hello on the same host', async (t) => {
+  const { artifact } = artifactVersion('New report', 101, 101)
+  const { store, connect, update, nextStream, send, requests } = storeWithStream(t, async (method) =>
+    method === 'library' ? { items: [{ kind: 'artifact', at: 101, artifact }] } : hostHello)
+  await connect(100, 1)
+  update('a', 100, 'idle')
+  const opened = nextStream()
+  store.restartStream()
+  await opened
+  await store.artifacts.library(store.client, 'a')
+  send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
+  await nextTurn()
+  assert.deepEqual({ requests, title: store.artifacts.byId.get('report')?.title }, { requests: [0, 100], title: 'New report' })
 })
 
 test('a restore older than a directly read artifact drops its cached title and HTML', { timeout: 5000 }, async (t) => {

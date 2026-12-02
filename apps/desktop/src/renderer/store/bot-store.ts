@@ -167,8 +167,10 @@ export class BotStore extends BotSync {
     }
   }
 
-  protected override needsRewind(hostRev: number) {
-    return super.needsRewind(hostRev) || [...this.unstreamedSends.values()].some(({ rev }) => rev > hostRev)
+  protected override latestHostRevision(): number {
+    let latest = super.latestHostRevision()
+    for (const { rev } of this.unstreamedSends.values()) latest = Math.max(latest, rev)
+    return latest
   }
 
   protected override bump(rev: number) {

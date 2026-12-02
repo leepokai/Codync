@@ -78,17 +78,18 @@ What made specs fail on CI and pass here, and what now stands in its way (counts
 - **Reading another spec's leftovers once.** A value read from rows another spec left (their dots, their order) can change while the spec runs: read it again inside the poll that compares against it (`notification-dots.spec.ts`).
 - **Clicking a row mid-slide.** Reordered roster rows slide into place for 420 ms; a click mid-slide can land on the row sliding past. Wait for the rows' animations to finish and check the row reads selected before pressing keys (`merged-roster.spec.ts`).
 
-A retry is never the fix. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then `gh run view <id> --log-failed` and count the `✘` lines per spec; the uploaded `desktop-e2e-report` holds each failure's trace.
+A retry is never the fix. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then `gh run view <id> --log-failed` and count the `✘` lines per spec; the failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
+
 ### In CI
 
 `.github/workflows/desktop-e2e.yml` runs the whole suite (`npm run e2e`) on macOS runners (the System Events specs included, never skipped there), the way a worktree does: a `host` job builds the host the commit has once (`tools/native-host.mjs dev`, on the dependency cache `rust-cache.yml` saves on `dev`) and hands it to two `e2e` shards (`--shard=1/2`, `2/2`: the spec files split between them), and each shard starts its own headless `npm run dev -- --sandbox --cdp` on that host (`CODYNC_HOST_BIN`; the checkout is a main checkout, so `--sandbox`; no Clerk key and no `--cloud`, so the sandbox is in no account and the specs that need the dev cloud or a real agent skip themselves).
 
-A shard that fails prints the sandbox log and the host log's last 200 lines and uploads its Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report-<shard>`). Each spec has to pass on a fresh sandbox, whichever specs ran before it in its shard. It runs:
+A shard that fails prints the sandbox log and the host log's last 200 lines and uploads its Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report-<shard>`). The built host is kept 7 days (artifact `desktop-e2e-host`), so "Re-run failed jobs" reruns a shard on it within a week; later, "Re-run all jobs" builds it again. Each spec has to pass on a fresh sandbox, whichever specs ran before it in its shard. It runs:
 
 - on pull requests that change `apps/desktop/`, the stand-in agents (`host/tests/fixtures/`) or the workflow: the specs live there, and a UI change that breaks one shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
 - nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): host changes reach every client, so the nightly run catches what a host-only PR broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
 
-The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it run in a 1024 × 674 window.
+The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
 ### Stand-in agents
 

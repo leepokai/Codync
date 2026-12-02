@@ -52,7 +52,8 @@ jobs:
           name: desktop-e2e-host
           path: apps/desktop/build/native/codync-host
           if-no-files-found: error
-          retention-days: 1
+          # A shard re-run ("Re-run failed jobs") downloads it again without rebuilding.
+          retention-days: 7
 
   # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does.
   e2e:

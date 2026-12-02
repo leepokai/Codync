@@ -8,9 +8,10 @@ name: Rust cache
 # - On dev, which PRs into dev read: the host tests (host.yml) and the desktop e2e host
 #   (desktop-e2e.yml), about 4 to 9 minutes each on a cold cache. The host tests' cache is saved on main
 #   too, for release PRs into main (the nightly desktop e2e run already saves its host there).
-# rust-cache saves only dependencies, so a cache needs saving again only when Cargo.lock, the toolchain
-# or what a job builds (Cargo.toml, the consuming workflows) changes; by hand:
-# `gh workflow run rust-cache.yml --ref dev` (or `--ref main`).
+# rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
+# that key already exists, so it saves again only when one of them changes or after GitHub evicted the
+# cache (7 days unread); by hand after an eviction: `gh workflow run rust-cache.yml --ref dev` (or
+# `--ref main`).
 on:
   push:
     branches: [main, dev]
@@ -18,10 +19,7 @@ on:
       - host/Cargo.lock
       - host/**/Cargo.toml
       - host/rust-toolchain.toml
-      - apps/desktop/tools/native-host.mjs
       - .github/workflows/rust-cache.yml
-      - .github/workflows/host.yml
-      - .github/workflows/desktop-e2e.yml
   workflow_dispatch:
 
 jobs:

@@ -182,9 +182,10 @@ APK only after a change lands on `dev` or `main`, and the desktop installers are
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
 Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
-saves them on `dev` when `host/Cargo.lock`, the toolchain or the build changes, so every PR into `dev`
+saves them on `dev` when `host/Cargo.lock`, a `Cargo.toml` or the toolchain changes, so every PR into `dev`
 starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
-(`gh workflow run rust-cache.yml --ref dev` saves them again by hand). A release PR into `main` can't read
+(rust-cache saves nothing while its key exists; after GitHub evicts a cache unread for 7 days,
+`gh workflow run rust-cache.yml --ref dev` saves it again). A release PR into `main` can't read
 `dev`'s: it reads the host tests' cache `rust-cache.yml` saves on `main` too, and the desktop e2e host the
 nightly run saves there. The desktop e2e builds its host once
 and runs the specs in two shards ([in CI](test-stack.md#in-ci)). Superseded runs of the same PR are cancelled.

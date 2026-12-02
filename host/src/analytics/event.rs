@@ -37,6 +37,12 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
+    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    ConnectorDetailOpened,
+    /// Connect tapped on a connector's detail sheet.
+    ConnectorConnectTapped,
+    /// What a Connect on a connector's detail sheet came to.
+    ConnectorConnectFinished,
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
@@ -51,6 +57,10 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
+    SkillCommandSent,
+    /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
+    SkillChipRemoved,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
@@ -364,6 +374,9 @@ impl Event {
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
             Self::ImagePreviewAction => "image_preview_action",
+            Self::ConnectorDetailOpened => "connector_detail_opened",
+            Self::ConnectorConnectTapped => "connector_connect_tapped",
+            Self::ConnectorConnectFinished => "connector_connect_finished",
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
@@ -376,6 +389,8 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::SkillCommandSent => "skill_command_sent",
+            Self::SkillChipRemoved => "skill_chip_removed",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::CodexSessionFiled => "codex_session_filed",

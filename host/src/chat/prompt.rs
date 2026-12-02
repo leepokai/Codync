@@ -8,9 +8,11 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// `skills`: the asked bot's skills on. `root`: the chat's uploads (`uploads::root`; a group's
-/// own in a group). `attachments`: the message's `{id, name}` upload metadata, as saved in the chat.
-pub fn of_message(store: &Store, skills: &[String], root: &Path, text: &str, attachments: &[Value]) -> String {
-    let asked = crate::market::expand_command(store, skills, text);
+/// own in a group). `data`: the message as saved in the chat (its text, who wrote it, its `{id, name}` attachments).
+pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -> String {
+    let text = data["text"].as_str().unwrap_or_default();
+    let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
+    let asked = crate::market::expand_command(store, skills, text, crate::market::Words::of(data));
     let asked = asked.as_deref().unwrap_or(text);
     let paths: Vec<PathBuf> = attachments.iter().filter_map(|meta| uploads::path_of(root, meta)).collect();
     if paths.is_empty() { asked.to_owned() } else { format!("{asked}{}", uploads::prompt_suffix(&paths)) }
@@ -22,10 +24,8 @@ pub fn of_message(store: &Store, skills: &[String], root: &Path, text: &str, att
 /// (`BotConfig::plain`) has no `send_message`: it hears the words alone.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
-    let text = data["text"].as_str().unwrap_or_default();
-    let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
     let skills = crate::chat::context::enabled_skills(&hub.store, bot);
-    let asked = of_message(&hub.store, &skills, &uploads::root(bot), text, attachments);
+    let asked = of_message(&hub.store, &skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
     let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {

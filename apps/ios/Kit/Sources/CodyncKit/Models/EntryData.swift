@@ -100,6 +100,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var thread: ThreadRef?
     /// The task that thread works on.
     public var task: TaskRef?
+    /// user: the outside app that wrote it over MCP (host `work::external`).
+    public var mcp: MCPSender?
+
+    /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
+    /// words does a skill later in the text count (host `market::Words`).
+    public var userWrote: Bool { from != "host" && mcp == nil }
 
     public init(text: String? = nil, status: String? = nil, clientNonce: String? = nil) {
         self.text = text
@@ -158,6 +164,11 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
 
 /// A memory line from an older host, known only to keep it out of the chat.
 public struct MemoryLine: Codable, Hashable, Sendable {}
+
+/// The outside app that wrote a message over MCP.
+public struct MCPSender: Codable, Hashable, Sendable {
+    public var label: String
+}
 
 /// One bot's emoji on a message.
 public struct BotReaction: Codable, Hashable, Sendable {

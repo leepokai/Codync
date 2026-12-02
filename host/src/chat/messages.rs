@@ -49,6 +49,7 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         crate::chat::side::handle(hub, cfg, e);
         return Ok(());
     }
+    report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).
@@ -59,4 +60,46 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
     }
     Ok(())
+}
+
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on.
+fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
+    if let Some((place, skills)) = skill_usage(hub, cfg, &e.data) {
+        crate::analytics::skill_command_sent(hub, place, skills);
+    }
+}
+
+fn skill_usage(hub: &Hub, cfg: &BotConfig, data: &Value) -> Option<(crate::market::SkillPlace, usize)> {
+    if data["from"] == "host" {
+        return None;
+    }
+    let enabled = if cfg.is_group() {
+        crate::chat::group::members_skills(hub, cfg).into()
+    } else {
+        crate::chat::context::enabled_skills(&hub.store, cfg)
+    };
+    crate::market::asked_skills(&enabled, data["text"].as_str()?, crate::market::Words::of(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+    use serde_json::json;
+
+    #[test]
+    fn thread_skill_usage_counts_only_its_owners_skills_in_user_messages() {
+        let hub = hub();
+        let mut owner = bot("owner", "Owner", "/tmp");
+        owner.skills = vec!["deploy".into()];
+        hub.store.save_bot(&owner).unwrap();
+        let mut thread = bot("thread", "Thread", "/tmp");
+        thread.thread_of = Some(owner.id.clone());
+        assert!(matches!(
+            skill_usage(&hub, &thread, &json!({"text":"use /deploy now"})),
+            Some((crate::market::SkillPlace::Text, 1))
+        ));
+        assert!(skill_usage(&hub, &thread, &json!({"text":"/other"})).is_none());
+        assert!(skill_usage(&hub, &thread, &json!({"text":"/deploy", "from":"host"})).is_none());
+    }
 }

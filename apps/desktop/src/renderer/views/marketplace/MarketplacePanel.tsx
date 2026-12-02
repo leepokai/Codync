@@ -52,13 +52,13 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   )
 }
 
-export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onInstall, onView }: {
+export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpen }: {
   catalog: ConnectorCatalog<MarketConnector>
   query: string
   isAdded: (connector: MarketConnector) => boolean
   onAddConnector: () => void
-  onInstall: (connector: MarketConnector) => void
-  onView: (connector: MarketConnector) => void
+  /** Its page, where Connect is: neither the row nor its Add connects anything. */
+  onOpen: (connector: MarketConnector) => void
 }) {
   const tr = useTr()
   const rows = catalog.items.items
@@ -89,8 +89,8 @@ export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onIns
                     subtitle={c.description ?? c.name}
                     added={added}
                     icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
-                    onAdd={() => onInstall(c)}
-                    onOpen={added ? undefined : () => onView(c)}
+                    onAdd={() => onOpen(c)}
+                    onOpen={() => onOpen(c)}
                   />
                 )
               })}

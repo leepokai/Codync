@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::super::app::{App, Editor, Entry, Overlay};
 use super::market::{connector_inputs, missing_runtime};
 use super::{Fields, Input, Reply, Submit, ctrl, newline};
+use crate::analytics::reported::{ConnectStep, ConnectorFrom, Reported};
 
 impl App {
     pub(in crate::tui) fn fields_key(&mut self, mut f: Box<Fields>, k: KeyEvent) -> Option<Overlay> {
@@ -83,10 +84,14 @@ impl App {
             }
             Submit::Connector(item) => {
                 let option = item["options"][f.choice]["id"].clone();
+                self.track(Reported::ConnectorConnectTapped {
+                    from: ConnectorFrom::Extensions,
+                    step: ConnectStep::Install,
+                });
                 self.sheet(
                     "installConnector",
                     json!({"registryName": item["name"], "option": option, "inputs": values}),
-                    Reply::FieldsSaved,
+                    Reply::ConnectorInstalled,
                 );
             }
             Submit::Import => self.sheet("importConnectors", json!({"config": values["config"]}), Reply::FieldsSaved),

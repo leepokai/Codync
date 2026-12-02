@@ -6,7 +6,7 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.0
+## 2.57.1
 ### zh-Hant
 - bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
@@ -25,6 +25,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 連接器的某種執行方式需要電腦上沒有的程式（例如 Docker）時，會標示「需要 docker」且不能用這種方式加入，GitHub 則預設用託管的方式。已加入的連接器在電腦上起不來時，聊天會說明原因並照常進行，不再整輪卡住。
 - 權限只剩一個設定：agent 自己的模式（例如 Claude Code 的「Bypass permissions」、Codex 的「Full access」），在模型面板右下角選，輸入框和 bot 設定的 agent 區段都是同一個地方；原本 bot 設定裡另一個「權限」列拿掉了。Bypass 類模式下，啟動開發伺服器、改 bot 設定這些 Codync 自己的動作不再跳核准卡片；其他模式（Auto、Plan、手動等）照樣跳卡片。沒有模式的 agent 一樣能選「問我」或「自動核准」。
 - 連接器改成一頁說明：大圖示、名稱、它讓 bot 做什麼，以及「連線」狀態（未連線、已連線、未登入或需要某個程式）。打開它不會再自動安裝或連線，按下底部的「連線」才會開始；需要選執行方式或填金鑰時，按「連線」後才出現。已連線的可在同一頁「中斷連線」。
+- 從 / 清單選的技能會變成訊息框開頭的一個標籤（圖示加名稱），不再是會被標出拼字錯誤的純文字；在標籤後面按刪除鍵會整個移除。送出的訊息也以同樣的標籤開頭。
+- 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
 
 ### en-US
 - When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
@@ -44,6 +46,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A way to run a connector that needs something your computer lacks (like Docker) now shows Needs docker and can't be added; GitHub opens on Hosted. A connector that can't start no longer stops the chat: it says why and goes on without it.
 - Permissions are one setting now: the agent's own mode (Claude Code's Bypass permissions, Codex's Full access…), picked at the bottom right of the model panel, the same place in the message box and in a bot's settings; the separate Permissions row in bot settings is gone. In a bypass-type mode, Codync's own actions such as starting a dev server or changing a bot no longer ask on an approval card; every other mode (Auto, Plan, Manual…) still does. Agents without modes still offer Ask me or Approve automatically.
 - Connectors open on a page of their own: a large icon, the name, what it lets a bot do, and a Connection card (Not connected, Connected, Not signed in, or Needs a program). Opening one no longer installs or connects it; only Connect at the bottom does, and where it runs or its keys show only after you press it. A connected one has Disconnect on the same page.
+- A skill picked from the / list now sits at the start of the message box as one tag (its icon and name) instead of plain text with spelling marks; Delete right after it removes the whole tag. Sent messages lead with the same tag.
+- Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
 
 ## 2.56.0
 ### zh-Hant

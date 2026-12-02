@@ -55,6 +55,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
     /// is the merged-list bug (Group by computer off): 0 since its fix.
     case botDragRefused(grouped: Bool)
+    /// The message box took a picked skill out whole: its chip, or Backspace at a skill word's end. Where it stood; never
+    /// which skill.
+    case skillChipRemoved(ChipPlace)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -112,6 +115,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
+    /// Where a skill chip stood in the message box: leading it, or later in the text.
+    public enum ChipPlace: String, Sendable { case start, text }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -313,6 +318,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
+        case .skillChipRemoved: "skill_chip_removed"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -391,6 +397,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
+        case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

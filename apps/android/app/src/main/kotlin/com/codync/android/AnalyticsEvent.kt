@@ -220,6 +220,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
+    /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
+     *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
+    data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
+        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))

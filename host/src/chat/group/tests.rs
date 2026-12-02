@@ -253,6 +253,8 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
     let mut a = room.hub.store.bot("a").unwrap().unwrap().config;
     a.skills = vec!["pdf".into()];
     room.hub.store.save_bot(&a).unwrap();
+    let group = room.hub.store.bot(&room.group).unwrap().unwrap().config;
+    assert_eq!(members_skills(&room.hub, &group), ["pdf"], "the skills the room's messages can ask for");
 
     room.send("/pdf merge these", None).await;
     room.settle().await;

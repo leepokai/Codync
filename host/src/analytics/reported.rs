@@ -242,6 +242,11 @@ pub enum Reported {
     DesktopNotificationsSet {
         on: bool,
     },
+    /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
+    /// Where it stood (`start` | `text`); never which skill.
+    SkillChipRemoved {
+        place: ChipPlace,
+    },
     DesktopNotificationOpened {
         kind: AlertKind,
     },
@@ -256,6 +261,16 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a removed skill chip stood in the message box (`market::SkillPlace`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChipPlace {
+    Start,
+    Text,
     #[serde(other)]
     Other,
 }
@@ -893,6 +908,7 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

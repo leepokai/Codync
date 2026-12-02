@@ -127,6 +127,8 @@ export type AnalyticsEvent =
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   | { event: 'desktop_notifications_set'; on: boolean }
+  /** The message box took a picked skill's chip out: where it stood, never which skill. */
+  | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
 
 /** `track`'s body: the event with its properties, from the desktop app. */

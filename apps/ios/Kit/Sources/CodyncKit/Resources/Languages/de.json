@@ -2679,5 +2679,7 @@
   "{count} not trusted": "{count} nicht vertraut",
   "{count} couldn't link": "{count} nicht verknüpfbar",
   "Enter lists the files": "Enter listet die Dateien",
-  "Enter or → opens a group, ← closes it, type to filter": "Enter oder → öffnet eine Gruppe, ← schließt sie, tippen filtert"
+  "Enter or → opens a group, ← closes it, type to filter": "Enter oder → öffnet eine Gruppe, ← schließt sie, tippen filtert",
+  "Needs {runtime}": "Benötigt {runtime}",
+  "Runs with {runtime}, which isn't installed on {name}.": "Läuft mit {runtime}, das auf {name} nicht installiert ist."
 }

@@ -22,9 +22,12 @@ struct InstallConnectorSheet: View {
         item.options.first { $0.id == optionId } ?? item.options.first
     }
 
-    private var missing: Bool {
+    private var incomplete: Bool {
         option?.inputs.contains { $0.required && (values[$0.name] ?? $0.default ?? "").isEmpty } ?? true
     }
+
+    /// A way to run it that needs a runtime this computer hasn't got can't be added, retried or not.
+    private var runtime: String? { option?.missing }
 
     /// After a try that failed, Add with nothing typed tries the connector it saved again.
     private var retrying: Bool { installed != nil && !values.values.contains { !$0.isEmpty } }
@@ -36,7 +39,7 @@ struct InstallConnectorSheet: View {
                     Spinner()
                 } else {
                     IconButton("Add", systemImage: "plus") { install() }
-                        .disabled(missing && !retrying)
+                        .disabled(runtime != nil || (incomplete && !retrying))
                 }
             }
             form
@@ -45,7 +48,7 @@ struct InstallConnectorSheet: View {
         .task {
             guard !started else { return }
             started = true
-            if addsAtOnce && item.options.count == 1 && item.options[0].inputs.isEmpty { install() }
+            if addsAtOnce && item.options.count == 1 && item.options[0].inputs.isEmpty && item.options[0].missing == nil { install() }
         }
         .signInCodeDialog(signInFlow.codePrompt)
         .onDisappear { values.removeAll() }
@@ -69,30 +72,35 @@ struct InstallConnectorSheet: View {
                         (id: o.id, label: o.kind == "remote"
                             ? L10n.tr("Hosted by {name}").replacingOccurrences(of: "{name}", with: item.title)
                             : L10n.fill(L10n.tr("On {name} ({kind})"), ["name": model.hostName, "kind": o.kind]),
-                         detail: nil)
+                         detail: o.missing.map { L10n.fill(L10n.tr("Needs {runtime}"), ["runtime": $0]) })
                     })
                 }
             }
             if let option {
                 CardSection("Setup", footer: L10n.tr("Keys are saved on {name} only.").replacingOccurrences(of: "{name}", with: model.hostName)) {
-                    if option.inputs.isEmpty {
-                        Text(option.kind == "remote"
-                            ? L10n.tr("No keys needed here. If {name} wants you to sign in, its sign-in page opens next.").replacingOccurrences(of: "{name}", with: item.title)
-                            : L10n.tr("No setup needed."))
+                    if let runtime {
+                        Text(L10n.fill(L10n.tr("Runs with {runtime}, which isn't installed on {name}."), ["runtime": runtime, "name": model.hostName]))
                             .foregroundStyle(Palette.secondary)
-                    }
-                    ForEach(option.inputs) { input in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Group {
-                                if input.secret {
-                                    SecureField(input.name, text: binding(input))
-                                } else {
-                                    TextField(input.name, text: binding(input), prompt: Text(input.default ?? input.placeholder ?? input.name))
+                    } else {
+                        if option.inputs.isEmpty {
+                            Text(option.kind == "remote"
+                                ? L10n.tr("No keys needed here. If {name} wants you to sign in, its sign-in page opens next.").replacingOccurrences(of: "{name}", with: item.title)
+                                : L10n.tr("No setup needed."))
+                                .foregroundStyle(Palette.secondary)
+                        }
+                        ForEach(option.inputs) { input in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Group {
+                                    if input.secret {
+                                        SecureField(input.name, text: binding(input))
+                                    } else {
+                                        TextField(input.name, text: binding(input), prompt: Text(input.default ?? input.placeholder ?? input.name))
+                                    }
                                 }
-                            }
-                            .plainTextInput()
-                            if let d = input.description {
-                                Text(d + (input.required ? "" : L10n.tr(" (optional)"))).font(.caption).foregroundStyle(Palette.secondary)
+                                .plainTextInput()
+                                if let d = input.description {
+                                    Text(d + (input.required ? "" : L10n.tr(" (optional)"))).font(.caption).foregroundStyle(Palette.secondary)
+                                }
                             }
                         }
                     }

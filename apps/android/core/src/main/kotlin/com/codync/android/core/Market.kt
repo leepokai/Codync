@@ -20,7 +20,9 @@ data class PluginListing(val connectors: List<InstalledConnector>, val skills: L
 }
 @Serializable data class MarketConnector(val name: String, val title: String, val description: String? = null,
     val version: String? = null, val website: String? = null, val options: List<InstallOption>)
-@Serializable data class InstallOption(val id: String, val kind: String, val label: String, val inputs: List<MarketInput> = emptyList()) {
+/** [missing]: the runtime it needs that this computer hasn't got (`docker`, `npx`…): it can't be added this way. */
+@Serializable data class InstallOption(val id: String, val kind: String, val label: String, val inputs: List<MarketInput> = emptyList(),
+    val missing: String? = null) {
     fun complete(values: Map<String, String>): Boolean = inputs.none { it.required && (values[it.name] ?: it.defaultValue.orEmpty()).isBlank() }
 }
 @Serializable data class MarketInput(val name: String, val description: String? = null, val secret: Boolean = false,

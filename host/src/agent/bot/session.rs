@@ -130,7 +130,8 @@ impl Actor {
             (if self.cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter_map(|c| c.acp(&exe, port))
+                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
                 .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a

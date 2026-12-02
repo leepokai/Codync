@@ -42,6 +42,7 @@ pub use gear::{Gear, GearRow};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
+pub(in crate::tui) use market::{choice_label, missing_runtime};
 pub use mcp_access::{
     DraftField as McpDraftField, GROUPS as MCP_GROUPS, McpReply, McpSheet, McpStep, RuleDraft,
     days_left as mcp_days_left,

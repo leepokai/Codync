@@ -129,7 +129,12 @@ private struct DialogCard: View {
                         .background(Palette.background, in: Capsule())
                         .task { typing = true }
                 }
-                VStack(spacing: 8) {
+                DialogButtons(cancelFirst: cancel != nil) {
+                    if let cancel {
+                        Button(action: close) { Text(L10n.tr(cancel)).frame(maxWidth: .infinity) }
+                            .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
+                            .keyboardShortcut(.cancelAction)
+                    }
                     ForEach(actions) { action in
                         Button {
                             run(action)
@@ -139,17 +144,13 @@ private struct DialogCard: View {
                         .buttonStyle(DialogButtonStyle(destructive: action.destructive, prominent: true))
                         .disabled(!action.enabled)
                     }
-                    if let cancel {
-                        Button(action: close) { Text(L10n.tr(cancel)).frame(maxWidth: .infinity) }
-                            .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
-                            .keyboardShortcut(.cancelAction)
-                    }
                 }
             }
             .padding(18)
             .frame(maxWidth: 320)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+            // The shadow is the card's alone: on the stack it would fall under each button too.
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.bubbleAgent)
+                .shadow(color: .black.opacity(0.25), radius: 24, y: 10))
             .padding(24)
         }
         // One modal container: on the bare stack the trait lands on every element and only the last (Cancel) stays reachable.
@@ -180,10 +181,54 @@ private struct DialogButtonStyle: ButtonStyle {
             .font(.body.weight(.medium))
             .foregroundStyle(destructive ? Color.white : (prominent ? Palette.onAccent : Palette.text))
             .padding(.vertical, 12)
+            .padding(.horizontal, 14)
             .background(destructive ? Palette.danger : (prominent ? Palette.accentFill : Palette.bubbleUser), in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
             .animation(Motion.press, value: configuration.isPressed)
             .contentShape(Capsule())
+    }
+}
+
+/// A dialog's answers in one row of equal buttons, Cancel first; when a label doesn't fit its share of the
+/// row, they stack full width instead, the actions on top and Cancel last.
+private struct DialogButtons: Layout {
+    /// The first subview is Cancel: the stack moves it to the bottom.
+    let cancelFirst: Bool
+    let spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +)
+            + spacing * CGFloat(max(subviews.count - 1, 0))
+        if let share = rowShare(width, subviews) {
+            return CGSize(width: width, height: subviews.map { $0.sizeThatFits(.init(width: share, height: nil)).height }.max() ?? 0)
+        }
+        let heights = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if let share = rowShare(bounds.width, subviews) {
+            for (index, subview) in subviews.enumerated() {
+                let x = bounds.minX + CGFloat(index) * (share + spacing)
+                subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: share, height: bounds.height))
+            }
+            return
+        }
+        var stacked = Array(subviews)
+        if cancelFirst, !stacked.isEmpty { stacked.append(stacked.removeFirst()) }
+        var y = bounds.minY
+        for subview in stacked {
+            let size = subview.sizeThatFits(.init(width: bounds.width, height: nil))
+            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: size.height))
+            y += size.height + spacing
+        }
+    }
+
+    /// Each button's width in one row, or nil when a label needs more than that.
+    private func rowShare(_ width: CGFloat, _ subviews: Subviews) -> CGFloat? {
+        guard !subviews.isEmpty else { return nil }
+        let share = (width - spacing * CGFloat(subviews.count - 1)) / CGFloat(subviews.count)
+        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= share } ? share : nil
     }
 }

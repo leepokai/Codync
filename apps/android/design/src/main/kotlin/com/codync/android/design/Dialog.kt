@@ -26,11 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -72,23 +74,48 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
                     if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
                 }
                 field?.invoke()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DialogButtons(cancelFirst = cancel != null) {
+                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { dismiss() }
                     for (action in actions()) DialogButton(if (action.verbatim) action.title else tr(action.title), action.destructive, prominent = true, enabled = action.enabled) {
                         // Still on screen while it fades out: a tap then (after Cancel or Back) runs nothing.
                         if (isPresented) { dismiss(); action.action() }
                     }
-                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { dismiss() }
                 }
             }
         }
     }
 }
 
+/**
+ * A dialog's answers in one row of equal buttons, Cancel first; when a label doesn't fit its share of the row,
+ * they stack full width instead, the actions on top and Cancel ([cancelFirst], the first child) last.
+ */
+@Composable private fun DialogButtons(cancelFirst: Boolean, content: @Composable () -> Unit) =
+    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val count = measurables.size.coerceAtLeast(1)
+        val share = (width - gap * (count - 1)) / count
+        if (measurables.all { it.maxIntrinsicWidth(Constraints.Infinity) <= share }) {
+            val placeables = measurables.map { it.measure(Constraints.fixedWidth(share)) }
+            layout(width, placeables.maxOfOrNull { it.height } ?: 0) {
+                placeables.forEachIndexed { index, placeable -> placeable.place(index * (share + gap), 0) }
+            }
+        } else {
+            val stacked = if (cancelFirst && measurables.isNotEmpty()) measurables.drop(1) + measurables.first() else measurables
+            val placeables = stacked.map { it.measure(Constraints.fixedWidth(width)) }
+            layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1).coerceAtLeast(0)) {
+                var y = 0
+                for (placeable in placeables) { placeable.place(0, y); y += placeable.height + gap }
+            }
+        }
+    }
+
 @Composable private fun DialogButton(title: String, destructive: Boolean, prominent: Boolean, enabled: Boolean = true, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     Box(Modifier.fillMaxWidth().pressScale(pressed).graphicsLayer { alpha = if (enabled) (if (pressed) 0.85f else 1f) else 0.4f }.clip(Capsule())
         .background(if (destructive) Palette.danger else if (prominent) Palette.accentFill else Palette.bubbleUser)
-        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Text(title, style = Type.body.medium, color = if (destructive) Color.White else if (prominent) Palette.onAccent else Palette.text)
     }
 }

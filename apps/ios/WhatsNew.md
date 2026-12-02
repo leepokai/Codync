@@ -27,6 +27,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 連接器改成一頁說明：大圖示、名稱、它讓 bot 做什麼，以及「連線」狀態（未連線、已連線、未登入或需要某個程式）。打開它不會再自動安裝或連線，按下底部的「連線」才會開始；需要選執行方式或填金鑰時，按「連線」後才出現。已連線的可在同一頁「中斷連線」。
 - 從 / 清單選的技能會變成訊息框開頭的一個標籤（圖示加名稱），不再是會被標出拼字錯誤的純文字；在標籤後面按刪除鍵會整個移除。送出的訊息也以同樣的標籤開頭。
 - 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
+- 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
 
 ### en-US
 - When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
@@ -48,6 +49,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Connectors open on a page of their own: a large icon, the name, what it lets a bot do, and a Connection card (Not connected, Connected, Not signed in, or Needs a program). Opening one no longer installs or connects it; only Connect at the bottom does, and where it runs or its keys show only after you press it. A connected one has Disconnect on the same page.
 - A skill picked from the / list now sits at the start of the message box as one tag (its icon and name) instead of plain text with spelling marks; Delete right after it removes the whole tag. Sent messages lead with the same tag.
 - Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
+- Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
 
 ## 2.56.0
 ### zh-Hant

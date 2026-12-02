@@ -499,6 +499,8 @@ export interface EntryData {
   removed?: boolean
   /** user: scheduled for later (`scheduleSend`), as epoch-ms UTC; dropped when the message fires. */
   notBefore?: number
+  /** user: this scheduled row has been handed to the ordinary queue. A restart uses it to deliver once. */
+  scheduledFired?: boolean
   /** user: text the user pasted rather than typed. Memory never takes it as their own words. */
   pasted?: string[]
   clientNonce?: string

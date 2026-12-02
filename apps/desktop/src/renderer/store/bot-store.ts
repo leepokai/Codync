@@ -518,7 +518,8 @@ export class BotStore extends BotSync {
         // The host answers a nonce with the row it first saved. A draft corrected after that answer was
         // lost is written onto the same row; closing on the first draft would schedule the wrong words.
         const covers = (row: Entry) =>
-          row.data.text === trimmed
+          row.data.status === 'scheduled'
+          && row.data.text === trimmed
           && row.data.notBefore === notBefore
           && blocks.every((block) => (row.data.pasted ?? []).includes(block))
         let saved = e
@@ -558,9 +559,13 @@ export class BotStore extends BotSync {
     const held = patch.notBefore !== undefined && entry.data.status === 'queued'
     const { pasted: incoming, ...rest } = patch
     const blocks = (incoming ?? []).map((block) => block.trim()).filter((block) => block.length > 0)
-    const prior = entry.data.pasted ?? []
-    const pasted = blocks.length ? [...prior, ...blocks.filter((block) => !prior.includes(block))] : undefined
-    show({ ...entry, data: { ...entry.data, ...rest, ...(pasted ? { pasted } : {}), ...(held ? { status: 'scheduled' } : {}) } })
+    const shownText = typeof rest.text === 'string' ? rest.text : entry.data.text ?? ''
+    const prior = (entry.data.pasted ?? []).filter((block) => shownText.includes(block))
+    const pasted = [...prior, ...blocks.filter((block) => !prior.includes(block))]
+    const shown: Entry['data'] = { ...entry.data, ...rest, ...(held ? { status: 'scheduled' } : {}) }
+    if (pasted.length) shown.pasted = pasted
+    else delete shown.pasted
+    show({ ...entry, data: shown })
     return this.perform(
       async (c) => {
         const e = await c.updateScheduled(entry.botId, entry.id, {

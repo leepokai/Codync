@@ -152,6 +152,11 @@ pub fn reconcile_nonce_schedule(hub: &Hub, existing: Entry, data: &Value, not_be
         && existing.data["notBefore"].as_i64() == Some(not_before_ms)
         && pasted_marks(&existing.data) == pasted_marks(&requested);
     if same {
+        // The same words on a row that already fired or was cancelled are not a schedule. Closing the
+        // sheet here would drop the draft while nothing is waiting to be sent.
+        if existing.data["status"].as_str() != Some("scheduled") {
+            return Err(anyhow!("that message isn't scheduled any more"));
+        }
         return Ok(existing);
     }
     if existing.data["status"].as_str() != Some("scheduled") {

@@ -384,7 +384,13 @@ export class BotMirror extends Observable {
       if (recorded !== undefined && entry.rev >= recorded) this.heldGone.delete(entry.id)
       return
     }
-    this.noteHeldGone(entry.id, entry.rev)
+    // Ordinary sent rows are not remembered. A row that left the tray, or a cancel or fire this window
+    // may not have been showing, is: a late older schedule must not put it back.
+    const watched = known
+      || entry.data.removed === true
+      || entry.data.scheduledFired === true
+      || entry.data.status === 'cancelled'
+    if (watched) this.noteHeldGone(entry.id, entry.rev)
     if (!known) return
     this.hello = { ...this.hello, held: held.filter((e) => e.id !== entry.id) }
   }

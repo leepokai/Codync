@@ -191,6 +191,26 @@ test('a corrected retry of a message that already fired stays open', async () =>
   store.retire()
 })
 
+test('an identical retry of a cancelled schedule stays open', async () => {
+  const calls: string[] = []
+  const cancelled: Entry = {
+    id: 'saved', seq: 2, botId: 'b', rev: 4, kind: 'user', turn: 1,
+    data: { text: 'same', status: 'cancelled', removed: true, notBefore: 9_999_999_999_999, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
+  }
+  const transport: HostTransport = {
+    call: (method) => {
+      calls.push(method)
+      return Promise.resolve({ entry: cancelled })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  assert.equal(await store.scheduleSend('same', 'b', 9_999_999_999_999, { nonce: 'n1' }), false)
+  assert.deepEqual(calls, ['scheduleSend'], 'echoing a cancelled row is not a schedule')
+  store.retire()
+})
+
 test('editing and clearing a schedule send the pasted blocks from the sheet', async () => {
   const calls: { method: string; body: unknown }[] = []
   const held = heldEntry()

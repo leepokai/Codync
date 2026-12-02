@@ -1209,6 +1209,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 
+    /// The same words on a row that was cancelled are not a successful schedule. The sheet must stay open.
+    #[tokio::test]
+    async fn an_identical_retry_of_a_cancelled_row_is_refused() {
+        let f = Fixture::new();
+        let nonce = "retry-cancelled";
+        let at = crate::store::now_ms() + 120_000;
+        let made = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+        )
+        .await
+        .unwrap();
+        let id = made["entry"]["id"].as_str().unwrap();
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "cancelScheduled",
+            json!({"botId": "b", "entryId": id}),
+        )
+        .await
+        .unwrap();
+        let again = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+        )
+        .await;
+        assert!(again.is_err(), "a cancelled row is not scheduled again by echoing it: {again:?}");
+        let stored = f.hub.store.entry(id).unwrap();
+        assert_eq!(stored.data["status"], "cancelled");
+        assert_eq!(stored.data["text"], "still these words");
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// An edit keeps pasted marks that are still in the text and adds the blocks pasted in the sheet.
     #[tokio::test]
     async fn an_edit_keeps_pasted_marks_and_adds_the_sheets() {

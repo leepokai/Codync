@@ -1,6 +1,8 @@
 //! A real host and built-in MCP process, with deterministic ACP agents instead
 //! of paid providers. Exercises discovery, messages, approval and the reply's way back.
 
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
+
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;

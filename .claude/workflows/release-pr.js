@@ -95,6 +95,7 @@ const CLOUD_DEPLOYED = {
   properties: {
     status: { type: 'string', enum: ['deployed', 'failed', 'rolled_back'] },
     version: { type: 'string', description: 'the Worker version id now live' },
+    previous_version: { type: 'string', description: 'the version noted live before deploy:main, the rollback target' },
     migrations: { type: 'string', description: 'which migrations were applied, or none' },
     check: { type: 'string', description: 'what each new or changed route on api.codync.dev answered' },
     detail: { type: 'string' },
@@ -245,16 +246,17 @@ status ready only when 1 and 2 hold and everything in main_needs can be created 
     { label: 'cloud', phase: 'Release', schema: CLOUD_READY })
   if (cloud?.status !== 'ready') return end({ outcome: 'ask', pr, gate, fixes, cloud, why: cloud?.detail ?? 'checking cloud/ did not finish', next: `Nothing merged. Ask the user to settle the cloud prerequisites; once they are, ${rerun}.` })
   const deployed = await agent(`Deploy main's cloud from release PR #${pr}'s gated head ${gate.head}, before it merges. ${PATHS}
-In the worktree ${worktree}: \`git fetch origin\`, \`git checkout --detach ${gate.head}\`; go on only when \`git status --porcelain -- cloud\` is empty and the merge leaves cloud/ as the head has it (\`git diff --quiet HEAD $(git merge-tree --write-tree origin/main HEAD) -- cloud\` exits 0). Then in cloud/: \`npm ci\`; create what main lacks (${JSON.stringify(cloud.main_needs)}; R2 buckets private); apply new migrations (restore point first: \`npx wrangler d1 time-travel info codync\`, then \`npx wrangler d1 migrations apply codync --remote\`); note the live version (\`npx wrangler deployments list\`, the newest); \`npm run deploy:main\`; check \`npx wrangler deployments list\` shows the new version and each route the release adds or changes answers on https://api.codync.dev (401 without credentials, not 404) while an existing one answers as before.
+In the worktree ${worktree}: \`git fetch origin\`, \`git checkout --detach ${gate.head}\`; go on only when \`git status --porcelain -- cloud\` is empty and the merge leaves cloud/ as the head has it (\`git diff --quiet HEAD $(git merge-tree --write-tree origin/main HEAD) -- cloud\` exits 0). Then in cloud/: \`npm ci\`; create what main lacks (${JSON.stringify(cloud.main_needs)}; R2 buckets private); apply new migrations (restore point first: \`npx wrangler d1 time-travel info codync\`, then \`npx wrangler d1 migrations apply codync --remote\`); note the live version as previous_version (\`npx wrangler deployments list\`, the newest); \`npm run deploy:main\`; check \`npx wrangler deployments list\` shows the new version and each route the release adds or changes answers on https://api.codync.dev (401 without credentials, not 404) while an existing one answers as before.
 status deployed only when all of that holds. If wrangler can't sign in, a step fails, or a check fails: status failed, saying which; when the new version broke a route, \`npx wrangler rollback <the noted version>\`, check the route answers again, and status rolled_back.`,
     { label: 'cloud deploy', phase: 'Release', schema: CLOUD_DEPLOYED })
   if (deployed?.status !== 'deployed') return end({ outcome: 'ask', pr, gate, fixes, cloud, deployed, why: deployed?.detail ?? 'deploying main\'s cloud did not finish', next: `Nothing merged, so no host shipped. Ask the user to settle main's cloud deploy (applied migrations stay: they are additive); once it is, ${rerun}.` })
-  cloudDeploy = `deployed ${deployed.version ?? ''} before the merge: ${deployed.check ?? deployed.detail}`
+  cloudDeploy = `deployed ${deployed.version ?? ''} (previous ${deployed.previous_version ?? 'not noted'}) before the merge: ${deployed.check ?? deployed.detail}`
 }
 const merged = await agent(`Merge release PR #${pr}, which passed its gate on ${gate.head}: \`gh pr merge ${pr} --repo ${REPO} --merge --match-head-commit ${gate.head}\`, a merge commit, never squash or rebase (the crate mirrors only fast-forward). Do nothing else. If it fails: status merge_failed with why. Otherwise status merged with merge_commit (\`gh pr view ${pr} --repo ${REPO} --json mergeCommit\`).`,
   { label: 'merge', phase: 'Release', schema: MERGED })
 if (merged?.status !== 'merged') {
-  return end({ outcome: 'stopped', pr, version, facts, gate, fixes, merge: merged, why: merged?.detail ?? 'merging did not finish', next: `Check \`gh pr view ${pr} --json state,mergeCommit\` before saying anything: if it did merge, the release steps after the merge (${DEPLOY_DIRS} deploys, merging ${branch} into dev, watching the runs, cleanup) are still to do. If not, report why; the release branch and its worktree are kept.` })
+  const cloudNote = facts.cloud_changed ? ` Main's cloud already runs the gated head (${cloudDeploy}): rerun to merge, or if the release is dropped, \`npx wrangler rollback <its previous version>\` in cloud/.` : ''
+  return end({ outcome: 'stopped', pr, version, facts, gate, fixes, cloud: cloudDeploy, merge: merged, why: merged?.detail ?? 'merging did not finish', next: `Check \`gh pr view ${pr} --json state,mergeCommit\` before saying anything: if it did merge, the release steps after the merge (${DEPLOY_DIRS} deploys, merging ${branch} into dev, watching the runs, cleanup) are still to do. If not, report why; the release branch and its worktree are kept.${cloudNote}` })
 }
 
 // A missing merge_commit still leaves the follow-up a runnable ancestor check.

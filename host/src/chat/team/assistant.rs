@@ -147,20 +147,30 @@ impl App<'_> {
 
 /// A label's longest, in bytes.
 const LABEL_BYTES: usize = 60;
-const OLD_CLOUD: &str =
-    "Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.";
+
+/// The refusal of a cloud call that names no assistant app: the cloud runs older code than this host.
+#[derive(Debug)]
+struct OldCloud;
+
+impl std::fmt::Display for OldCloud {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.")
+    }
+}
+
+impl std::error::Error for OldCloud {}
 
 /// How a cloud call ended, a refusal for an older cloud apart from the other failures.
 fn cloud_outcome(done: &Result<Value>) -> ToolOutcome {
     match done {
         Ok(_) => ToolOutcome::Ok,
-        Err(e) if e.chain().any(|c| c.to_string() == OLD_CLOUD) => ToolOutcome::OldCloud,
+        Err(e) if e.downcast_ref::<OldCloud>().is_some() => ToolOutcome::OldCloud,
         Err(_) => ToolOutcome::Failed,
     }
 }
 
 async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args: &Value) -> Result<Value> {
-    let client = app.client.ok_or_else(|| anyhow!(OLD_CLOUD))?;
+    let client = app.client.ok_or(OldCloud)?;
     let sender = Sender::Cloud(client.to_owned());
     // What the user set first; that no rows apply out of the account the account check says next.
     if rules::widest(&rules::load(&hub.store), &sender) == Level::Deny {
@@ -264,7 +274,7 @@ impl Asker {
     /// The assistant app `app`, with its own mailbox here, kept from the call when the state pull hasn't brought it yet.
     fn cloud(hub: &Hub, app: &App<'_>) -> Result<Self> {
         let (Some(client), Some(address), Some(label)) = (app.client, app.address, app.label()) else {
-            bail!(OLD_CLOUD)
+            bail!(OldCloud)
         };
         let mailbox = crate::remote::assistants::mailbox(hub, client, address, &label)?;
         let sender = Sender::Cloud(client.to_owned());

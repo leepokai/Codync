@@ -283,10 +283,16 @@ async fn auto_lead(host: &Host) -> (String, String) {
     let found = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let sync = common::snapshot(&host.base, &host.token).await;
-            if let Some(lead) =
-                sync["bots"].as_array().unwrap().iter().find(|bot| bot["lead"] == true && bot["deleted"] != true)
+            if let Some(lead) = sync["bots"]
+                .as_array()
+                .expect("bots is a list")
+                .iter()
+                .find(|bot| bot["lead"] == true && bot["deleted"] != true)
             {
-                return (lead["id"].as_str().unwrap().to_owned(), lead["name"].as_str().unwrap().to_owned());
+                return (
+                    lead["id"].as_str().expect("id is a string").to_owned(),
+                    lead["name"].as_str().expect("name is a string").to_owned(),
+                );
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

@@ -22,7 +22,7 @@ internal typealias ModelLoad = suspend (String, String?, Boolean) -> AgentModels
  * once, and is asked for again when the link comes back. [retry] (the refresh) asks the computer to read it from the
  * agent again.
  */
-internal class ModelCatalog(private val kept: State<AgentModels?>, private var asked: Int) {
+internal class ModelCatalog(private val kept: State<AgentModels?>) {
     /** The last answer here, for a loader that doesn't keep its lists in the store. */
     private var answer by mutableStateOf<AgentModels?>(null)
     val catalog: AgentModels? get() = kept.value ?: answer
@@ -32,6 +32,8 @@ internal class ModelCatalog(private val kept: State<AgentModels?>, private var a
         private set
     /** Bumped to read the list from the agent again. */
     var retry by mutableIntStateOf(0)
+    /** The refreshes [load] has seen. */
+    private var asked = 0
 
     /** What [load] read last, for [refresh]. */
     private var last: (suspend (Boolean) -> Unit)? = null
@@ -49,29 +51,28 @@ internal class ModelCatalog(private val kept: State<AgentModels?>, private var a
 
     private suspend fun read(load: ModelLoad, backend: String, loginProfile: String?, online: Boolean, refresh: Boolean) {
         failure = null; loading = false
-        if (backend == "custom") return
+        // A custom command lists no models, only its permission choices: a host too old to answer says nothing.
+        val custom = backend == "custom"
         if (!online) {
-            if (catalog == null) failure = "Connect to this computer to load its models. You can still enter a model ID."
+            if (catalog == null && !custom) failure = "Connect to this computer to load its models. You can still enter a model ID."
             return
         }
         loading = true
         try { answer = load(backend, loginProfile, refresh) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { failure = "Couldn't load models: ${error.message ?: "Try again."}" }
+        catch (error: Exception) { if (!custom) failure = "Couldn't load models: ${error.message ?: "Try again."}" }
         finally { loading = false }
     }
 }
 
 /**
- * [backend]'s models for [loginProfile] on [state]'s computer, loaded again when the link comes back, on `retry` or when
- * [reload] (another picker's refresh) changes.
+ * [backend]'s models for [loginProfile] on [state]'s computer, loaded again when the link comes back or on `retry`.
  */
-@Composable internal fun rememberModelCatalog(state: AppState, load: ModelLoad, backend: String, loginProfile: String?, reload: Int = 0): ModelCatalog {
+@Composable internal fun rememberModelCatalog(state: AppState, load: ModelLoad, backend: String, loginProfile: String?): ModelCatalog {
     val online = state.actualConnection is LinkState.Ready
     val kept = rememberUpdatedState(state.modelLists[modelListKey(backend, loginProfile)])
     // The list belongs to the computer, the agent and its login profile.
-    val models = remember(state.computer.id, backend, loginProfile) { ModelCatalog(kept, reload) }
-    val asks = models.retry + reload
-    LaunchedEffect(state.computer.id, backend, loginProfile, online, asks) { models.load(load, backend, loginProfile, online, asks) }
+    val models = remember(state.computer.id, backend, loginProfile) { ModelCatalog(kept) }
+    LaunchedEffect(state.computer.id, backend, loginProfile, online, models.retry) { models.load(load, backend, loginProfile, online, models.retry) }
     return models
 }

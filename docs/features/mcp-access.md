@@ -48,7 +48,7 @@ call's `accessLimit` (which can narrow it but never widen it).
 | Read only | list, read, wait | — |
 | Ask | start threads, write to them, steer and stop them, answer choices | with every request an approval card (network ceiling Ask) |
 | Auto | the same | in the agent's own auto mode; anything it asks for is a card (ceiling Auto) |
-| Allow | the same, plus pick the agent's mode and model options, run routines and workflows | with requests approved by themselves |
+| Allow | the same, plus pick the agent's mode and model options, run routines and workflows | in its bot's mode, or the mode the call picks, with no ceiling |
 
 The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
 `message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
@@ -57,7 +57,7 @@ or cloud assistant, and writes to a cloud assistant or answers another computer 
 
 A thread keeps the level it was started at (`Task::started_by`): `work::access_of` turns it into the thread's
 per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. A thread the
-user started that approves its own requests counts as Allow. **Approval cards are never answered through MCP**:
+user started in a mode picked for it counts as Allow, one in its bot's as Ask. **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// A bot running the fixture that approves tool requests by itself.
 async fn auto_bot(host: &Host) -> String {
     let bot = host.fixture_bot("Hermes", "elicitation_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     bot
 }
 

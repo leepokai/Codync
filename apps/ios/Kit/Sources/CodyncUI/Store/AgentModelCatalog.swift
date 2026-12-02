@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// One agent login's model list as its computer's host has it, for the model pickers (`AgentModelPicker`,
-/// `ModelPanel`, `ApprovalPicker`): the list the computer gave last shows at once (`BotStore.models`, which the
+/// `ModelPanel`): the list the computer gave last shows at once (`BotStore.models`, which the
 /// host's `models` events keep current), and is asked for again when the computer, agent, login profile or link
 /// changes. `retry` (the refresh) asks the computer to read it from the agent again.
 @Observable @MainActor final class AgentModelCatalog {
@@ -28,9 +28,10 @@ import SwiftUI
         self.login = login
         failure = nil
         loading = false
-        guard backend != "custom" else { return }
+        // A custom command lists no models, only its permission modes (Ask me, Approve automatically): nothing to
+        // say while offline.
         guard store.connection == .online, let client = store.client else {
-            if catalog == nil { failure = "Connect to this computer to load its models. You can still enter a model ID." }
+            if catalog == nil, backend != "custom" { failure = "Connect to this computer to load its models. You can still enter a model ID." }
             return
         }
         let refresh = refresh || retry != asked
@@ -42,7 +43,8 @@ import SwiftUI
             withAnimation(animation) { store.keepModels(response, for: login) }
         } catch {
             guard !Task.isCancelled else { return }
-            failure = "Couldn't load models: \(error.localizedDescription)"
+            // An older host has no list for a custom command; its control then shows the mode it's in.
+            if backend != "custom" { failure = "Couldn't load models: \(error.localizedDescription)" }
         }
         loading = false
     }

@@ -17,7 +17,7 @@ async fn kept_host() -> Host {
 async fn kept_bot(host: &Host) -> (String, PathBuf) {
     let bot = json!({
         "name": "Kept", "backend": "custom", "command": common::fixture_command("kept_agent.py", ""),
-        "permission": "ask", "notify": false,
+        "notify": false,
     });
     let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     (id, common::folder(&host.home, "Kept"))

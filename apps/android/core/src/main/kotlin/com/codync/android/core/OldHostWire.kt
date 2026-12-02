@@ -2,6 +2,7 @@ package com.codync.android.core
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
 //
@@ -33,7 +34,20 @@ fun hostCallFor(hostVersion: String?, method: String, body: JsonObject): Pair<St
         if (speaksThreads(hostVersion)) method to body else "taskEntries" to JsonObject(body - "threadId" + body.oldNames("threadId" to "taskId"))
     method in TASK_CALLS -> method to JsonObject(body + body.oldNames("taskId" to "itemId"))
     method == "updateBot" || method == "createBot" -> method to JsonObject(body + body.oldNames("maxThreads" to "maxAgents", "threadWorktrees" to "taskWorktrees"))
+    method == "startThread" -> method to body.withPermission()
     else -> method to body
+}
+
+/**
+ * Hosts before 2.57.0: goes when MIN_HOST reaches 2.57.0. Such a host requires a thread setup's `approval.permission`
+ * (its own Approvals, since folded into the mode): `auto` for Approve automatically, else `ask`. A newer one ignores it.
+ */
+private fun JsonObject.withPermission(): JsonObject {
+    val setup = this["setup"] as? JsonObject ?: return this
+    val approval = setup["approval"] as? JsonObject ?: return this
+    val permission = if (approval.text("mode") == AgentMode.APPROVE_ALL) "auto" else "ask"
+    val withIt = JsonObject(approval + ("permission" to JsonPrimitive(permission)))
+    return JsonObject(this + ("setup" to JsonObject(setup + ("approval" to withIt))))
 }
 
 /** What this holds under each new name, under its old one. */

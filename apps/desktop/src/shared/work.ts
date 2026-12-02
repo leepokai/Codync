@@ -252,7 +252,7 @@ export interface ThreadSetup {
   /** In a git project: its own worktree or the project itself; left out, the bot's worktree mode decides. */
   place?: ThreadPlace
   model?: ThreadModel
-  approval?: { permission: string; mode: string | null }
+  approval?: { mode: string | null }
   /** A thread opened beside a workflow to build it by talking: its workflow tools reach that one only. */
   workflow?: string
 }

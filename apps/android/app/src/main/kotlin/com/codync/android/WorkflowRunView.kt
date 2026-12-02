@@ -207,10 +207,11 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
         "done" -> "checkmark.circle.fill"
         "failed" -> "xmark.circle.fill"
         "approval" -> "exclamationmark.circle.fill"
-        "running", "stopping" -> "circle"
+        "running", "stopping" -> null
         else -> "circle"
     }
-    Symbol(name, size = 18.dp, tint = runInk(status))
+    // A run that is going: the working orb, as on every working row.
+    if (name == null) ThinkingOrb(size = 18.dp, color = runInk(status)) else Symbol(name, size = 18.dp, tint = runInk(status))
 }
 
 @Composable private fun RunPill(status: String, ink: Color) {

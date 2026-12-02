@@ -15,7 +15,7 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     return entries.filter((e) => e.kind === 'user').length
   }
   try {
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], skills: [skill.id], permission: 'auto' })
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], skills: [skill.id], mode: 'approveAll' })
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 

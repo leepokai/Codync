@@ -7,6 +7,7 @@ use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay, fuzzy}
 use super::super::connections::Step;
 use super::super::l10n::{fill, tr};
 use super::{Fields, Input, Market, Reply, Row, Submit, TABS, Tab, ctrl, s};
+use crate::analytics::reported::{ConnectorFrom, ConnectorState, Reported};
 
 /// Registry rows kept loaded under the cursor on Connectors, about the list's height.
 const AHEAD: usize = 20;
@@ -247,7 +248,7 @@ impl App {
                     })
                     .collect();
                 let mut f = Fields {
-                    title: tr("Add connector").into_owned(),
+                    title: title.clone(),
                     note: String::new(),
                     choices,
                     choice: 0,
@@ -258,6 +259,12 @@ impl App {
                     submit: Submit::Connector(item),
                 };
                 connector_inputs(&mut f, &host);
+                let state = if missing_runtime(&f, &host).is_some() {
+                    ConnectorState::NeedsRuntime
+                } else {
+                    ConnectorState::NotConnected
+                };
+                self.track(Reported::ConnectorDetailOpened { from: ConnectorFrom::Extensions, state });
                 self.overlays.push(Overlay::Market(m));
                 self.overlays.push(Overlay::Fields(Box::new(f)));
                 return None;
@@ -296,8 +303,12 @@ pub(in crate::tui) fn missing_runtime(f: &Fields, host: &str) -> Option<String> 
     Some(fill(&tr("Runs with {runtime}, which isn't installed on {name}."), &[("runtime", runtime), ("name", host)]))
 }
 
-/// What a connector's form says above its inputs on computer `host`.
+/// What a connector's form says above its inputs on computer `host`: that it isn't connected, and what Connect asks for.
 fn setup_note(item: &Value, host: &str) -> String {
+    format!("{} · {}", tr("Not connected"), setup_needs(item, host))
+}
+
+fn setup_needs(item: &Value, host: &str) -> String {
     let options = item["options"].as_array().map(Vec::as_slice).unwrap_or_default();
     let bare = options.len() == 1 && options[0]["inputs"].as_array().is_none_or(Vec::is_empty);
     match (bare, options.first().is_some_and(|o| o["kind"] == "remote")) {
@@ -443,6 +454,26 @@ mod tests {
         app.open_agent("kimi", false);
         let Some(Overlay::Agent(a)) = app.overlays.last() else { panic!("the agent sheet is open") };
         assert!(!a.busy && !app.agent_set_up(a), "a registry agent that never ran waits for Set up");
+    }
+
+    // Opening a connector does nothing, even with nothing to fill in: its form says it isn't connected, and only ↵
+    // (its Connect) installs it.
+    #[tokio::test]
+    async fn opening_a_connector_connects_nothing_until_enter() {
+        let mut app = open();
+        app.host = "Mac".into();
+        let item = json!({"name": "notion", "title": "Notion", "options": [{"id": "remote:0", "kind": "remote", "inputs": []}]});
+        answer(&mut app, "", None, Ok(json!({"items": [item], "nextCursor": null})));
+        move_to(&mut app, 1);
+        let Some(Overlay::Market(m)) = app.overlays.pop() else { panic!("the marketplace is open") };
+        assert!(app.market_key(m, KeyEvent::from(KeyCode::Enter)).is_none());
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
+        assert_eq!(f.title, "Notion");
+        assert!(f.note.starts_with("Not connected · No keys needed here."), "{}", f.note);
+        assert!(!f.saving, "nothing is on its way before ↵");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
+        assert!(f.saving, "↵ connects");
     }
 
     #[tokio::test]

@@ -394,12 +394,14 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
         inner.x,
         by,
         14,
-        if f.saving {
+        if f.saving && matches!(f.submit, Submit::Connector(_)) {
+            " … Connecting "
+        } else if f.saving {
             " … Saving "
         } else if matches!(f.submit, Submit::Connection(_)) {
             " ↵ Continue "
         } else if matches!(f.submit, Submit::Connector(_)) {
-            " ↵ Add "
+            " ↵ Connect "
         } else {
             " ↵ Save "
         },

@@ -42,6 +42,12 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
+export type ConnectorFrom = 'extensions' | 'chat'
+/** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
+export type ConnectStep = 'setup' | 'install' | 'sign_in'
+/** Which step of a Connect failed. */
+export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 
 export type SignInProvider = 'apple' | 'google' | 'github'
 
@@ -83,6 +89,11 @@ export type AnalyticsEvent =
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
   | { event: 'image_preview_action'; action: ImageAction; from: ImageFrom; outcome: 'done' | 'failed'; error?: ImageFailure }
+  /** A connector's detail sheet opened; nothing connects until Connect. */
+  | { event: 'connector_detail_opened'; from: ConnectorFrom; state: 'not_connected' | 'connected' | 'needs_sign_in' | 'needs_runtime' }
+  | { event: 'connector_connect_tapped'; from: ConnectorFrom; step: ConnectStep }
+  | { event: 'connector_connect_finished'; from: ConnectorFrom; outcome: 'connected' | 'cancelled' }
+  | { event: 'connector_connect_finished'; from: ConnectorFrom; outcome: 'failed'; error: ConnectFailure }
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }

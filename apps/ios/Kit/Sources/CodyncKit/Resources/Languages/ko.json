@@ -2447,7 +2447,7 @@
   "Terminal": "터미널",
   "New terminal": "새 터미널",
   "No agent here takes login profiles yet.": "아직 로그인 프로필을 쓸 수 있는 에이전트가 없습니다.",
-  "Opens the agent\u2019s setup.": "에이전트 설정을 엽니다.",
+  "Opens the agent’s setup.": "에이전트 설정을 엽니다.",
   "{count} besides the default one": "기본 외 {count}개",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "각 에이전트는 {name}에 이미 있는 로그인이나 자체 로그인 프로필(다른 계정 또는 API 키)로 실행됩니다.",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "이 에이전트가 쓸 수 있는 다른 계정이나 API 키입니다. 봇은 설정의 에이전트에서 고릅니다.",
@@ -2679,5 +2679,7 @@
   "Enter lists the files": "Enter로 파일 목록",
   "Enter or → opens a group, ← closes it, type to filter": "Enter 또는 →로 그룹 열기, ←로 닫기, 입력해 필터",
   "Needs {runtime}": "{runtime} 필요",
-  "Runs with {runtime}, which isn't installed on {name}.": "{runtime}(으)로 실행되지만 {name}에 설치되어 있지 않습니다."
+  "Runs with {runtime}, which isn't installed on {name}.": "{runtime}(으)로 실행되지만 {name}에 설치되어 있지 않습니다.",
+  "Disconnect {name}?": "{name} 연결을 해제할까요?",
+  "A bot can use it once you turn it on in the bot's settings.": "봇 설정에서 켜면 봇이 사용할 수 있습니다."
 }

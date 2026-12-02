@@ -76,7 +76,6 @@ import kotlinx.coroutines.launch
     var skills by remember { mutableStateOf(emptyList<MarketSkill>()) }
     var loadingSkills by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var installing by remember { mutableStateOf<MarketConnector?>(null) }
     var viewingConnector by remember { mutableStateOf<MarketConnector?>(null) }
     var busySkill by remember { mutableStateOf<String?>(null) }
     var addingConnector by remember { mutableStateOf(false) }
@@ -145,8 +144,9 @@ import kotlinx.coroutines.launch
                     val rows = connectors.items.items
                     items(rows, key = { it.name }) { c ->
                         val added = state.plugins?.hasConnector(c.name) == true
-                        MarketRow(c.title, c.description ?: c.name, added, open = if (added) null else ({ viewingConnector = c }),
-                            icon = { ServiceLogo(c.website, c.title, c.name) }) { installing = c }
+                        // Its page, where Connect is: neither the row nor its Add connects anything.
+                        MarketRow(c.title, c.description ?: c.name, added, open = { viewingConnector = c },
+                            icon = { ServiceLogo(c.website, c.title, c.name) }) { viewingConnector = c }
                     }
                     connectors.cursor?.let { cursor -> item { LoadMoreRow(cursor, connectors.error != null) { connectors.loadMore() } } }
                 }
@@ -207,8 +207,7 @@ import kotlinx.coroutines.launch
         // The sheet's own close, over the page.
         Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { IconButton("Close", "xmark", action = dismiss) }
     }
-    CodyncSheet(installing, { installing = null }) { InstallConnectorSheet(it, state, store) { submit() } }
-    CodyncSheet(viewingConnector, { viewingConnector = null }) { InstallConnectorSheet(it, state, store, addsAtOnce = false) { submit() } }
+    CodyncSheet(viewingConnector, { viewingConnector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Extensions) { submit() } }
     CodyncSheet(showCredentials, { showCredentials = false }) { CredentialsView(state, store) }
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }

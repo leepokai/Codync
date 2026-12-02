@@ -92,11 +92,12 @@ extension MarketplaceView {
             ItemGrid {
                 ForEach(connectors.items.items) { c in
                     let added = model.hasConnector(registryName: c.name)
+                    // Its page, where Connect is: neither the row nor its Add connects anything.
                     MarketRow(title: c.title, subtitle: c.description ?? c.name, added: added,
-                              open: added ? nil : { viewingConnector = c }) {
+                              open: { viewingConnector = c }) {
                         ServiceLogo(website: c.website, name: c.title, registryName: c.name)
                     } add: {
-                        installing = c
+                        viewingConnector = c
                     }
                 }
             }

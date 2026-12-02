@@ -2447,7 +2447,7 @@
   "Terminal": "ターミナル",
   "New terminal": "新しいターミナル",
   "No agent here takes login profiles yet.": "ここにはまだログインプロファイルを使えるエージェントがありません。",
-  "Opens the agent\u2019s setup.": "エージェントのセットアップを開きます。",
+  "Opens the agent’s setup.": "エージェントのセットアップを開きます。",
   "{count} besides the default one": "デフォルト以外に {count} 件",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "各エージェントは {name} に既にあるログイン、または専用のログインプロファイル（別のアカウントや API キー）で動きます。",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "このエージェントが使える他のアカウントや API キー。ボットは設定の「エージェント」で選びます。",
@@ -2679,5 +2679,7 @@
   "Enter lists the files": "Enter でファイル一覧",
   "Enter or → opens a group, ← closes it, type to filter": "Enter か → でグループを開き、← で閉じ、入力で絞り込み",
   "Needs {runtime}": "{runtime} が必要",
-  "Runs with {runtime}, which isn't installed on {name}.": "{runtime} で実行しますが、{name} にインストールされていません。"
+  "Runs with {runtime}, which isn't installed on {name}.": "{runtime} で実行しますが、{name} にインストールされていません。",
+  "Disconnect {name}?": "{name} の接続を解除しますか?",
+  "A bot can use it once you turn it on in the bot's settings.": "ボットの設定でオンにすると、ボットが使えるようになります。"
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::super::app::{After, AgentModel, App, Entry, ModelKey, Overlay, Toggle, rename_fold};
 use super::super::l10n::tr;
 use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
+use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
@@ -215,6 +216,15 @@ impl App {
                 self.flash("Saved");
                 self.refresh_sheets();
             }
+            Reply::ConnectorInstalled => {
+                let outcome = ConnectOutcome::Connected;
+                self.track(Reported::ConnectorConnectFinished {
+                    from: ConnectorFrom::Extensions,
+                    outcome,
+                    error: None,
+                });
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
+            }
             Reply::ThreadRenamed { bot, task, title } => {
                 self.retitle_older(&bot, &task, &title);
                 self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
@@ -304,7 +314,14 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
+            Reply::FieldsSaved
+            | Reply::ConnectorInstalled
+            | Reply::SectionRenamed { .. }
+            | Reply::ThreadRenamed { .. } => {
+                if matches!(r, Reply::ConnectorInstalled) {
+                    let (outcome, error) = (ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                    self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
+                }
                 match self.overlays.last_mut() {
                     Some(Overlay::Fields(f)) => {
                         f.saving = false;

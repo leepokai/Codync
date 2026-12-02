@@ -177,7 +177,7 @@ sides (resolved conflicts, or both sides' changes put together); what the merge 
 when it landed.
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY; the tests that wait out a deadline start first, beside the rest), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY; the six tests that wait out a deadline run beside the rest, in a nextest run of their own), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.

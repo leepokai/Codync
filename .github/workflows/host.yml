@@ -21,6 +21,8 @@ jobs:
   test:
     if: github.event_name == 'pull_request'
     strategy:
+      # One OS failing still shows how the others fare.
+      fail-fast: false
       matrix:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -54,14 +56,19 @@ jobs:
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      # Six slots more than the runner's cores: the profile starts the six tests that wait out a deadline
-      # (five the 270-second choice deadline, one a minute) first, and they sleep through it beside the
-      # rest instead of holding the cores' slots for nine minutes.
+      # The six tests that wait out a deadline run beside the rest, in a nextest run of their own
+      # (`ci-deadline`), so they never hold the cores' slots; the rest (`ci-rest`) keeps one slot per core.
       - name: cargo nextest run
         shell: bash
         run: |
-          cores=$(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
-          cargo nextest run --workspace --profile ci --test-threads $((cores + 6))
+          cargo nextest run --workspace --profile ci --no-run
+          cargo nextest run --workspace --profile ci-deadline > "$RUNNER_TEMP/deadline.log" 2>&1 &
+          deadline=$!
+          status=0
+          cargo nextest run --workspace --profile ci-rest || status=$?
+          wait "$deadline" || status=$?
+          echo "::group::The tests that wait out a deadline"; cat "$RUNNER_TEMP/deadline.log"; echo "::endgroup::"
+          exit "$status"
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

@@ -105,6 +105,9 @@ import kotlinx.coroutines.withContext
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
     // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it.
     LaunchedEffect(state.callRequest) { if (store.takeCallRequest(bot.id) && state.voice == null) startCall() }
+    // The computer's skills, which a skill's chip names (the box's and a sent bubble's), once it is reachable.
+    val online = state.actualConnection is LinkState.Ready
+    LaunchedEffect(online) { if (online && state.plugins == null) store.refreshPlugins() }
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -209,7 +212,7 @@ import kotlinx.coroutines.withContext
     CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
-    CodyncSheet(connector, { connector = null; setupEntry = null }) { InstallConnectorSheet(it, state, store, setupEntry) }
+    CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
     }
 }
 

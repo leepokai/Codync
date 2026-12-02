@@ -51,6 +51,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -215,20 +219,44 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
+        // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
+        // A stored stub shows its short label, so the chip is taken from that label and a tap still opens the stored row.
+        val commands = if ('/' in shown) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
+        val chip = SlashCommands.chip(shown, commands)
+        val marks = SlashCommands.skillWords(shown, commands.filter { it.isSkill }.mapTo(HashSet()) { it.name },
+            later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
                 menu.textItems(textCopyItem(context, shown))
-            }) { UserText(shown, quote, openQuote) }
+            }) { UserText(shown, quote, openQuote, chip, marks) }
         SendStatusLine(entry.status)
     }
 }
 
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null) {
+/** [marks]: the skills [text] names ([SlashCommands.skillWords]); a leading one is [chip]. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, chip: LeadingCommand? = null,
+    marks: List<IntRange> = emptyList()) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (text.isNotEmpty()) Text(text, style = Type.body, color = Palette.text)
+        if (chip != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkillChip(chip.command, Modifier.alignByBaseline())
+            val lead = text.length - chip.rest.length
+            if (chip.rest.isNotEmpty()) Text(skillMarked(chip.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
+
+/** [text] with each skill it names later on ([marks]) set off on the chip's fill (iOS `UserBubble.words`). */
+@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+    val fill = Palette.field
+    return buildAnnotatedString {
+        append(text)
+        marks.forEach { addStyle(SpanStyle(background = fill, fontWeight = FontWeight.Medium), it.first, it.last + 1) }
+    }
+}
+
+/** Whether the user wrote it themselves, not the host or an outside app: only there does a skill later in the text count (host `market::Words`). */
+private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.content != "host" && data["mcp"] == null
 
 /** The message a reply quotes, as its first line without Markdown markers: in its bubble, and in the composer while replying.
  *  With [open] (in a bubble), a tap brings the quoted message into view. */

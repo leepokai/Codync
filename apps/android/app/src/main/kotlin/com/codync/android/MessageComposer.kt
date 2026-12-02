@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -95,23 +96,61 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     draftKey: String = bot.id, queued: List<Entry> = emptyList()) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
+    // A picked (or typed out) skill and its space sit in the box as one chip; the field holds what follows it ([ChipField]).
+    var chip by remember(draftKey) { mutableStateOf<SlashCommand?>(null) }
+    val commandsNow by rememberUpdatedState(SlashCommands.all(bot, state))
+    /** The draft: the chip's command and its space, then the words. */
+    fun current(): String = ChipField.draft(chip, text.text.toString())
+    /** Puts [value] in the box, its leading skill as the chip. */
+    fun show(value: String) {
+        val (found, shown) = ChipField.show(value, commandsNow)
+        chip = found
+        text.setTextAndPlaceCursorAtEnd(shown)
+    }
     val files = draft?.files.orEmpty()
     val queuing = "draft-send:$draftKey" in state.busy
     val importing = "attachments" in state.busy
     // What this box sent to the store, so a draft set elsewhere (a routine request) can be told from our own echo.
     val echoes = remember(draftKey) { ArrayDeque<String>() }
     LaunchedEffect(text, draftKey) {
-        snapshotFlow { text.text.toString() }.collect {
-            echoes.addLast(it); while (echoes.size > 32) echoes.removeFirst()
-            store.editDraft(draftKey, it)
+        var before = text.text.toString()
+        snapshotFlow { text.text.toString() }.collect { shown ->
+            val old = before.also { before = shown }
+            when (val edit = ChipField.edited(chip, old, shown, commandsNow)) {
+                ChipField.Edit.MarkMoved -> {
+                    text.edit { val at = asCharSequence().indexOf(ChipField.MARK); replace(at, at + 1, ""); replace(0, 0, ChipField.MARK) }
+                    return@collect
+                }
+                ChipField.Edit.Removed -> { chip = null; Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = true)) }
+                ChipField.Edit.Typed -> { show(shown); return@collect }
+                is ChipField.Edit.WordDeleted -> {
+                    text.edit { replace(0, length, edit.rest); placeCursorBeforeCharAt(edit.caret) }
+                    Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = edit.caret == 0))
+                    return@collect
+                }
+                ChipField.Edit.Keep -> {}
+            }
+            val value = current()
+            echoes.addLast(value); while (echoes.size > 32) echoes.removeFirst()
+            store.editDraft(draftKey, value)
         }
     }
+    // The caret never rests in front of the chip's mark, where Backspace would have nothing to delete (nor does select-all).
+    LaunchedEffect(text) {
+        snapshotFlow { text.selection }.collect { selection ->
+            ChipField.keepOffMark(chip, text.text.toString(), selection.start, selection.end)?.let { (start, end) ->
+                text.edit { this.selection = TextRange(start, end) }
+            }
+        }
+    }
+    // A draft kept with a skill shows its chip once the computer's skills are read.
+    LaunchedEffect(commandsNow) { if (chip == null && SlashCommands.draftChip(current(), commandsNow) != null) show(current()) }
     // Choosing a message to reply to goes straight to typing.
     val focus = remember { FocusRequester() }
     LaunchedEffect(replyTo?.id) { if (replyTo != null && about == null) focus.requestFocus() }
     LaunchedEffect(draft?.text) {
         val external = draft?.text.orEmpty()
-        if (external != text.text.toString() && external !in echoes) text.setTextAndPlaceCursorAtEnd(external)
+        if (external != current() && external !in echoes) show(external)
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,11 +159,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     DisposableEffect(dictation) { onDispose { dictation.stop() } }
     val receiver = fileReceiver(store, draftKey, importing || queuing)
     val online = state.actualConnection is LinkState.Ready
-    val empty = text.text.isBlank() && files.isEmpty()
+    val empty = current().isBlank() && files.isEmpty()
     // Offline computers still take text (`holdsText`). Files need the computer.
     val canSend = !empty && !importing && !queuing && (online || state.holdsText && files.isEmpty())
     val working = bot.isWorking(bot.id)
-    val bare = text.text.isEmpty() && files.isEmpty()
+    val bare = current().isEmpty() && files.isEmpty()
     val trailing = when {
         onInterrupt != null && bare -> Trailing.Interrupt
         working && bare -> Trailing.Stop
@@ -138,27 +177,31 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         working -> tr("Queue a message for {name}").replace("{name}", bot.name)
         else -> tr("Ask {name}").replace("{name}", bot.name)
     }
-    val typed = text.text.toString()
+    val typed = current()
     val members = bot.memberBots(state.bots)
     val hostVersion = state.hello?.text("version")
-    val commands = SlashCommands.query(typed)?.let { SlashCommands.list(bot, it, state.plugins?.skills.orEmpty(), members, hostVersion) }.orEmpty()
-    // Starting a command: list the computer's skills again, once each time the draft becomes "/".
-    val startingCommand = typed == "/"
+    // The `/partial` at the caret: the whole draft lists every command, mid-text only the skills.
+    val slash = text.slashTrigger()
+    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, hostVersion, it.place) }.orEmpty()
+    // Starting a command: list the computer's skills again, once each time a `/` opens the list.
+    val startingCommand = slash?.query?.isEmpty() == true
     LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
         members.filter { query.isEmpty() || it.name.contains(query, true) }
     }.orEmpty()
-    fun clear() = text.edit { replace(0, length, "") }
-    fun mention(member: Bot) = text.setTextAndPlaceCursorAtEnd(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
+    fun clear() = show("")
+    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
+    /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
+    fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")
     fun run(command: SlashCommand) {
-        if (command.fills) text.setTextAndPlaceCursorAtEnd("/${command.name} ") else { store.toggleFastMode(bot); clear() }
+        if (command.fills) fill(command.name) else { store.toggleFastMode(bot); clear() }
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.
         dictation.stop()
         // The box now, not as composed: a send after dictation has the transcript too.
-        val message = text.text.toString()
+        val message = current()
         val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion) else null
         if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
     }
@@ -187,13 +230,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, chip = chip?.let { { SkillChip(it) } }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             leading = { AddFilesButton(store, draftKey, enabled = !queuing) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
-            DictationButton(dictation, state, store, 34.dp, { text.text.toString() }) { change ->
-                text.setTextAndPlaceCursorAtEnd(change(text.text.toString()))
-            }
+            DictationButton(dictation, state, store, 34.dp, { current() }) { change -> show(change(current())) }
         }) {
             when (trailing) {
                 Trailing.Interrupt -> onInterrupt?.invoke()
@@ -285,13 +326,23 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     }
 }
 
+/** The `/` being typed at the caret, while nothing is selected. */
+private fun TextFieldState.slashTrigger(): SlashTrigger? =
+    selection.takeIf { it.collapsed }?.let { SlashTrigger.at(text.toString(), it.start) }
+
+/** `/<name> ` in place of [trigger]'s `/partial`, the caret after it. */
+private fun TextFieldState.fill(trigger: SlashTrigger, name: String) {
+    val (filled, caret) = trigger.fill(name, text.toString())
+    edit { replace(0, length, filled); placeCursorBeforeCharAt(caret) }
+}
+
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files).
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
-    field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
+    chip: (@Composable () -> Unit)? = null, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
@@ -299,10 +350,14 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             if (ctrlEnter && trailing == Trailing.Send && canSend) act()
             ctrlEnter
         }
-        BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().then(field).then(sendKey).padding(start = 10.dp, end = 10.dp, top = 8.dp),
-            textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-            decorator = { input -> Box { if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis); input() } })
+        // [chip]: a picked command, before the words.
+        Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            chip?.let { Box(Modifier.alignByBaseline()) { it() } }
+            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).alignByBaseline().then(field).then(sendKey),
+                textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+                decorator = { input -> Box { if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis); input() } })
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             leading()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,

@@ -128,6 +128,8 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `installConnector` from a connector's form (its Connect): saved like `FieldsSaved`, and how it ended is reported.
+    ConnectorInstalled,
     /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
     ThreadRenamed {
         bot: String,

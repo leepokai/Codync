@@ -133,7 +133,7 @@ test('find in a conversation keeps to the messages, steps through matches and ke
     await expect(page.getByRole('search')).toBeVisible()
 
     // Escape closes the bar from anywhere in the window, not only its field.
-    await page.locator('.composer textarea').click()
+    await page.locator('.composer .composer-input').click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('search')).toHaveCount(0)
     expect(await page.evaluate(() => CSS.highlights.has('find-match'))).toBe(false)

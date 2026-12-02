@@ -175,16 +175,44 @@ struct UserBubble: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
-                    Text(text)
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .textSelection(.enabled)
+                    let commands = SlashCommands.all(for: entry.botId, in: model)
+                    let marks = SlashCommands.skillWords(text, skills: Set(commands.filter(\.isSkill).map(\.name)),
+                                                         later: entry.data.userWrote && readsMidText)
+                    if text.hasPrefix("/"), let chip = SlashCommands.chip(text, commands: commands) {
+                        let lead = text.count - chip.rest.count
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            SkillChip(command: chip.command)
+                            if !chip.rest.isEmpty { words(chip.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
+                        }
+                    } else {
+                        words(text, marks: marks)
+                    }
                 }
             }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
+    }
+
+    /// Whether the computer's host reads a skill later in a message (an unknown version is taken as current).
+    private var readsMidText: Bool {
+        !((model.hostVersion?.version).map { AppVersion.isBelow($0, SlashCommands.midTextSkillHost) } ?? false)
+    }
+
+    /// The text, a skill it names later on (`marks`, character offsets) set off on the chip's fill.
+    private func words(_ text: String, marks: [Range<Int>] = []) -> some View {
+        var styled = AttributedString(text)
+        for mark in marks {
+            let start = styled.characters.index(styled.startIndex, offsetBy: mark.lowerBound)
+            let range = start..<styled.characters.index(start, offsetBy: mark.count)
+            styled[range].backgroundColor = Palette.field
+            styled[range].font = .body.weight(.medium)
+        }
+        return Text(styled)
+            .font(.body)
+            .foregroundStyle(Palette.text)
+            .textSelection(.enabled)
     }
 
     private var menu: MessageMenu {

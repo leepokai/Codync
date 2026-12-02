@@ -9,7 +9,7 @@ description: Install the current Codync Dev build on this Mac, the connected iPh
 
 1. Sync first: `git pull --rebase --autostash origin dev` in the checkout you install from (normally the main checkout on `dev`; a worktree installs its own branch).
 2. Run `tools/install-dev.sh` from that checkout, awaited with a 20-minute timeout (`IPHONE_UDID=<udid>` picks the phone when more than one is connected); what it does is in the script's header and the development guide below.
-3. Report its last lines per target: the `/health` JSON of this Mac and the Mac mini (version, `environment: dev`, binary hash), and the iPhone's one line. A Mac or Mac mini target that failed is reported with its log path, never left out.
+3. Report its last lines per target: the `/health` JSON of this Mac and the Mac mini (version, `environment: dev`, binary hash), and the iPhone's one line. A Mac or Mac mini target that failed is reported with its log path, never left out. Run on the Mac mini itself (a Mac mini with no `Host mac-mini` ssh entry), this Mac is the Mac mini: it is installed once and the Mac mini line says so, with no ssh.
 
 **iPhone: one try, then move on.** When no phone is connected or reachable, it is locked (CoreDevice error 4016), or the install or launch fails, report one line (e.g. `iPhone: skipped — locked; app at <path>`) and carry on. Never rerun the script or `devicectl` for the phone, wait for it, or ask the user to unlock it before finishing; it does not count as a failure of the install (the script exits 0 when this Mac and the Mac mini succeed).
 

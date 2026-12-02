@@ -50,13 +50,15 @@ class ConnectorDetailStateTest {
 
     @Test fun `a Connect tap sets up, installs, or finishes the saved connector`() {
         val keyed = option("npm", inputs = listOf(MarketInput("KEY", secret = true, required = true)))
-        assertEquals(ConnectAction.SetUp, connectAction(item(keyed), null, keyed, settingUp = false, failed = false))
-        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), null, keyed, settingUp = true, failed = false))
-        assertEquals(ConnectAction.Install(option("npm")), connectAction(item(option("npm")), null, option("npm"), settingUp = false, failed = false))
-        assertEquals(ConnectAction.Settle(installed()), connectAction(item(keyed), installed(), keyed, settingUp = false, failed = false))
-        // A failed try installs again, so typed keys replace the saved ones.
-        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), installed(), keyed, settingUp = true, failed = true))
-        assertNull(connectAction(item(), null, null, settingUp = false, failed = false))
+        assertEquals(ConnectAction.SetUp, connectAction(item(keyed), null, keyed, settingUp = false, reinstall = false))
+        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), null, keyed, settingUp = true, reinstall = false))
+        assertEquals(ConnectAction.Install(option("npm")), connectAction(item(option("npm")), null, option("npm"), settingUp = false, reinstall = false))
+        assertEquals(ConnectAction.Settle(installed()), connectAction(item(keyed), installed(), keyed, settingUp = false, reinstall = false))
+        // A failed try that installed it installs again, so typed keys replace the saved ones.
+        assertEquals(ConnectAction.Install(keyed), connectAction(item(keyed), installed(), keyed, settingUp = true, reinstall = true))
+        // One installed before the sheet opened only settles again after a failed try, whatever way the sheet shows.
+        assertEquals(ConnectAction.Settle(installed()), connectAction(item(keyed, option("remote")), installed(), keyed, settingUp = true, reinstall = false))
+        assertNull(connectAction(item(), null, null, settingUp = false, reinstall = false))
         assertEquals(ConnectStep.Setup, ConnectAction.SetUp.step)
         assertEquals(ConnectStep.SignIn, ConnectAction.Settle(installed("signedOut")).step)
         assertEquals(ConnectStep.Install, ConnectAction.Settle(installed()).step)

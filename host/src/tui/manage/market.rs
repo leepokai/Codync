@@ -474,6 +474,15 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
         assert!(f.saving, "↵ connects");
+
+        // A failed Connect keeps the form open with why; the next one that goes through closes it, saying Connected.
+        app.on_sheet_reply(Reply::ConnectorInstalled, Err("npx failed".into()));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!((f.saving, f.error.as_deref()), (false, Some("npx failed")));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        app.on_sheet_reply(Reply::ConnectorInstalled, Ok(json!({"id": "c1"})));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Market(_))), "the form closes onto the marketplace");
+        assert_eq!(app.hint.as_ref().map(|(text, _)| text.as_str()), Some("Connected"));
     }
 
     #[tokio::test]

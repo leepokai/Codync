@@ -22,6 +22,8 @@ struct ConnectorDetailSheet: View {
     @State private var error: String?
     /// A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
     @State private var failed = false
+    /// This sheet's Connect installed it: after a failure, the next Connect installs again rather than only settling.
+    @State private var installedHere = false
 
     init(item: MarketConnector, from: AnalyticsEvent.ConnectorFrom, requestId: String? = nil, done: @escaping () -> Void) {
         self.item = item
@@ -42,7 +44,7 @@ struct ConnectorDetailSheet: View {
     private var disconnects: Bool { status == .connected && requestId == nil }
 
     private var blocked: Bool {
-        connectBlocked(status: status, option: option, values: values, settingUp: settingUp, installed: installed)
+        status.blocksConnect(option: option, values: values, settingUp: settingUp, installed: installed)
     }
 
     var body: some View {
@@ -195,7 +197,7 @@ struct ConnectorDetailSheet: View {
     // MARK: Actions
 
     private func connect() {
-        guard let action = item.connectAction(installed: installed, option: option, settingUp: settingUp, failed: failed) else { return }
+        guard let action = item.connectAction(installed: installed, option: option, settingUp: settingUp, reinstall: failed && installedHere) else { return }
         Analytics.shared.capture(.connectorConnectTapped(from, step: action.step))
         switch action {
         case .setUp:
@@ -205,6 +207,7 @@ struct ConnectorDetailSheet: View {
         case let .install(option):
             run {
                 let c = try await step(.install) { try await model.installConnector(item, option: option.id, inputs: values) }
+                installedHere = true
                 values.removeAll()
                 return try await settle(c)
             }

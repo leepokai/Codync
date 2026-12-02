@@ -48,13 +48,15 @@ private func installed(auth: String? = nil, registryName: String = "io.example/s
 
 @Test func aConnectTapSetsUpInstallsOrFinishesTheSavedConnector() {
     let keyed = option("npm", inputs: [MarketConnector.Input(name: "KEY", secret: true, required: true)])
-    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: false, failed: false) == .setUp)
-    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: true, failed: false) == .install(keyed))
-    #expect(item([option("npm")]).connectAction(installed: nil, option: option("npm"), settingUp: false, failed: false) == .install(option("npm")))
-    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: false, failed: false) == .settle(installed()))
-    // A failed try installs again, so typed keys replace the saved ones.
-    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: true, failed: true) == .install(keyed))
-    #expect(item([]).connectAction(installed: nil, option: nil, settingUp: false, failed: false) == nil)
+    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: false, reinstall: false) == .setUp)
+    #expect(item([keyed]).connectAction(installed: nil, option: keyed, settingUp: true, reinstall: false) == .install(keyed))
+    #expect(item([option("npm")]).connectAction(installed: nil, option: option("npm"), settingUp: false, reinstall: false) == .install(option("npm")))
+    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: false, reinstall: false) == .settle(installed()))
+    // A failed try that installed it installs again, so typed keys replace the saved ones.
+    #expect(item([keyed]).connectAction(installed: installed(), option: keyed, settingUp: true, reinstall: true) == .install(keyed))
+    // One installed before the sheet opened only settles again after a failed try, whatever way the sheet shows.
+    #expect(item([keyed, option("remote")]).connectAction(installed: installed(), option: keyed, settingUp: true, reinstall: false) == .settle(installed()))
+    #expect(item([]).connectAction(installed: nil, option: nil, settingUp: false, reinstall: false) == nil)
     #expect(ConnectAction.setUp.step == .setup)
     #expect(ConnectAction.settle(installed(auth: "signedOut")).step == .signIn)
     #expect(ConnectAction.settle(installed()).step == .install)
@@ -65,10 +67,10 @@ private func installed(auth: String? = nil, registryName: String = "io.example/s
                                        MarketConnector.Input(name: "URL", secret: false, required: true, default: "x")])
     #expect(!keyed.complete([:]))
     #expect(keyed.complete(["KEY": "k"]))
-    #expect(connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: true, installed: nil))
-    #expect(!connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: false, installed: nil))
-    #expect(!connectBlocked(status: .notConnected, option: keyed, values: [:], settingUp: true, installed: installed()))
-    #expect(connectBlocked(status: .notConnected, option: keyed, values: ["KEY": "", "URL": "y"], settingUp: true, installed: installed()))
-    #expect(connectBlocked(status: .needsRuntime("docker"), option: keyed, values: ["KEY": "k"], settingUp: true, installed: nil))
-    #expect(connectBlocked(status: .notConnected, option: nil, values: [:], settingUp: true, installed: nil))
+    #expect(ConnectorStatus.notConnected.blocksConnect(option: keyed, values: [:], settingUp: true, installed: nil))
+    #expect(!ConnectorStatus.notConnected.blocksConnect(option: keyed, values: [:], settingUp: false, installed: nil))
+    #expect(!ConnectorStatus.notConnected.blocksConnect(option: keyed, values: [:], settingUp: true, installed: installed()))
+    #expect(ConnectorStatus.notConnected.blocksConnect(option: keyed, values: ["KEY": "", "URL": "y"], settingUp: true, installed: installed()))
+    #expect(ConnectorStatus.needsRuntime("docker").blocksConnect(option: keyed, values: ["KEY": "k"], settingUp: true, installed: nil))
+    #expect(ConnectorStatus.notConnected.blocksConnect(option: nil, values: [:], settingUp: true, installed: nil))
 }

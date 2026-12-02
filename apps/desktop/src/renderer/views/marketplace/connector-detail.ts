@@ -32,16 +32,20 @@ export const needsSetup = (item: MarketConnector, option: InstallOption | undefi
   item.options.length > 1 || (option?.inputs.length ?? 0) > 0
 
 /**
- * What a Connect tap does: show where it runs and its keys, install (again, after a failed try: the host keeps the
- * connector it saved unless new values or another way to run it come in), or sign in / finish the saved connector.
+ * What a Connect tap does: show where it runs and its keys, install, or sign in / finish the saved connector.
  */
 export type ConnectAction =
   | { kind: 'setUp' }
   | { kind: 'install'; option: InstallOption }
   | { kind: 'settle'; connector: InstalledConnector }
 
-export function connectAction(item: MarketConnector, installed: InstalledConnector | null, option: InstallOption | undefined, settingUp: boolean, failed: boolean): ConnectAction | null {
-  if (installed && !failed) return { kind: 'settle', connector: installed }
+/**
+ * `reinstall`: a Connect on this page installed it and then failed, so the next one installs again (the host keeps the
+ * connector it saved unless new values or another way to run it come in). One installed before the page opened is
+ * only signed in or checked again, never replaced by the page's way to run.
+ */
+export function connectAction(item: MarketConnector, installed: InstalledConnector | null, option: InstallOption | undefined, settingUp: boolean, reinstall: boolean): ConnectAction | null {
+  if (installed && !reinstall) return { kind: 'settle', connector: installed }
   if (!option) return null
   if (!settingUp && needsSetup(item, option)) return { kind: 'setUp' }
   return { kind: 'install', option }

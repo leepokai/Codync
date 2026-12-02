@@ -24,6 +24,15 @@ public enum ConnectorStatus: Equatable, Sendable {
         }
     }
 
+    /// Whether Connect is off: the way to run needs a runtime the computer lacks, or keys are missing. After a failed
+    /// try, Connect with nothing typed tries the connector it saved again.
+    public func blocksConnect(option: MarketConnector.InstallOption?, values: [String: String], settingUp: Bool,
+                              installed: InstalledConnector?) -> Bool {
+        if case .needsRuntime = self { return true }
+        let retrying = installed != nil && values.values.allSatisfy(\.isEmpty)
+        return settingUp && option?.complete(values) != true && !retrying
+    }
+
     /// `connector_detail_opened`'s `state`.
     public var event: AnalyticsEvent.ConnectorState {
         switch self {
@@ -35,8 +44,7 @@ public enum ConnectorStatus: Equatable, Sendable {
     }
 }
 
-/// What a Connect tap does: show where it runs and its keys, install (again, after a failed try: the host keeps the
-/// connector it saved unless new values or another way to run it come in), or sign in / finish the saved connector.
+/// What a Connect tap does: show where it runs and its keys, install, or sign in / finish the saved connector.
 public enum ConnectAction: Equatable, Sendable {
     case setUp
     case install(MarketConnector.InstallOption)
@@ -68,9 +76,12 @@ public extension MarketConnector {
         options.count > 1 || !(option?.inputs.isEmpty ?? true)
     }
 
-    /// What Connect does next; nil when there is no way to run it.
-    func connectAction(installed: InstalledConnector?, option: InstallOption?, settingUp: Bool, failed: Bool) -> ConnectAction? {
-        if let installed, !failed { return .settle(installed) }
+    /// What Connect does next; nil when there is no way to run it. `reinstall`: a Connect on the sheet installed it and
+    /// then failed, so the next one installs again (the host keeps the connector it saved unless new values or another
+    /// way to run it come in). One installed before the sheet opened is only signed in or checked again, never
+    /// replaced by the sheet's way to run.
+    func connectAction(installed: InstalledConnector?, option: InstallOption?, settingUp: Bool, reinstall: Bool) -> ConnectAction? {
+        if let installed, !reinstall { return .settle(installed) }
         guard let option else { return nil }
         if !settingUp && needsSetup(option) { return .setUp }
         return .install(option)
@@ -82,13 +93,4 @@ public extension MarketConnector.InstallOption {
     func complete(_ values: [String: String]) -> Bool {
         !inputs.contains { $0.required && (values[$0.name] ?? $0.default ?? "").isEmpty }
     }
-}
-
-/// Whether Connect is off: the way to run needs a runtime the computer lacks, or keys are missing. After a failed try,
-/// Connect with nothing typed tries the connector it saved again.
-public func connectBlocked(status: ConnectorStatus, option: MarketConnector.InstallOption?, values: [String: String],
-                           settingUp: Bool, installed: InstalledConnector?) -> Bool {
-    if case .needsRuntime = status { return true }
-    let retrying = installed != nil && values.values.allSatisfy(\.isEmpty)
-    return settingUp && option?.complete(values) != true && !retrying
 }

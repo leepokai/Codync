@@ -1,10 +1,13 @@
 # A connector's page on the phones: opening a connector with nothing to fill in, by its row or its Add, installs nothing
-# and says Not connected; Connect installs it and the page turns Connected, and Disconnect (confirmed) removes it. The
-# desktop's half is apps/desktop/e2e/connector-detail.spec.ts. The phone must already be signed in and paired with the
-# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; it needs the
-# host online to reach the connectors catalog.
+# and says Not connected; Connect installs it and the page turns Connected, and Disconnect (confirmed) removes it. GitHub's
+# page, with a choice of where it runs and a key, shows Runs and Setup on the first Connect and installs nothing yet. A
+# chat's connection request is connector-request.yaml (the `extensions` run needs its REQUEST_AGENT). The desktop's half
+# is apps/desktop/e2e/connector-detail.spec.ts. The phone must already be signed in and paired with the host (a
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; it needs the host
+# online to reach the connectors catalog.
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py" apps/maestro
 appId: com.pokai.Codync.ios.dev
 tags:
   - extensions
@@ -80,3 +83,28 @@ tags:
     file: connector-detail.js
     env:
       INSTALLED: "0"
+# GitHub's page: the first Connect shows where it runs and its key, and connects nothing yet.
+- tapOn: "Close"
+- tapOn: "Clear search"
+- tapOn: "Search agents, connectors and skills"
+- inputText: "github-mcp-server"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Connect AI assistants to GitHub.*"
+    timeout: 20000
+- tapOn: "Connect AI assistants to GitHub.*"
+- extendedWaitUntil:
+    visible: "Not connected"
+    timeout: 10000
+- assertNotVisible: "Runs"
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Runs"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Setup"
+- runScript:
+    file: connector-detail.js
+    env:
+      INSTALLED: "0"
+      REGISTRY_NAME: ${output.github}

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, appPage, attach, openPage } from './sandbox.ts'
 
@@ -100,39 +100,15 @@ test('Connect shows where it runs and its keys before connecting', async () => {
   }
 })
 
-// A scripted agent: `REQUEST <registryName>` asks for that connector with the connectors tools' request_connection.
-const requestAgent = `import json,subprocess,sys
-servers=[]
-def send(m): sys.stdout.write(json.dumps(m)+"\\n"); sys.stdout.flush()
-def say(t): send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":t}}}})
-def request(name):
-    s=next(s for s in servers if s["name"]=="connectors")
-    with subprocess.Popen([s["command"],*s["args"]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf-8") as p:
-        def rpc(i,m,a):
-            p.stdin.write(json.dumps({"jsonrpc":"2.0","id":i,"method":m,"params":a})+"\\n"); p.stdin.flush()
-            return json.loads(p.stdout.readline())
-        rpc(0,"initialize",{"protocolVersion":"2025-06-18"})
-        out=rpc(1,"tools/call",{"name":"request_connection","arguments":{"registryName":name,"reason":"to test the card"}})
-        p.stdin.close()
-        return json.dumps(out)
-for line in sys.stdin:
-    m=json.loads(line); meth=m.get("method")
-    if meth=="initialize": send({"jsonrpc":"2.0","id":m["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":False}}})
-    elif meth=="session/new":
-        servers=m["params"]["mcpServers"]; send({"jsonrpc":"2.0","id":m["id"],"result":{"sessionId":"s1"}})
-    elif meth=="session/prompt":
-        last=m["params"]["prompt"][0]["text"].splitlines()[-1]
-        say("Requested: "+request(last.split(" ",1)[1]) if last.startswith("REQUEST ") else "ok")
-        send({"jsonrpc":"2.0","id":m["id"],"result":{"stopReason":"end_turn"}})
-`
+// A scripted agent: `REQUEST <registryName>` asks for that connector with the connectors tools' request_connection
+// (host/tests/fixtures/connection_request_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
+const requestAgent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/connection_request_agent.py')
 
 // A chat's connection request: the card's Connect opens the connector's page, which installs nothing until its own
 // Connect, which then answers the request and goes back to the chat.
 test("a chat's connection request opens the connector's page, which connects only on Connect", async () => {
   test.setTimeout(150_000)
   const { browser, page } = await attach()
-  const script = test.info().outputPath('request_agent.py')
-  writeFileSync(script, requestAgent)
   const name = `Connection request e2e ${Date.now()}`
   let item: Item | undefined
   let botId: string | undefined
@@ -142,7 +118,7 @@ test("a chat's connection request opens the connector's page, which connects onl
     const { name: registryName, title } = item!
     for (const c of await installedFrom(page, registryName)) await api(page, 'removeConnector', { id: c.id })
     botId = (await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(script), connectors: [], skills: [], notify: false,
+      name, backend: 'custom', command: fixtureCommand(requestAgent), connectors: [], skills: [], notify: false,
     })).bot.id
     await api(page, 'send', { botId, text: `REQUEST ${registryName}` })
     await page.locator('.roster-row', { hasText: name }).click()

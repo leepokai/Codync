@@ -45,8 +45,10 @@ test('a Connect tap sets up, installs, or finishes the saved connector', () => {
   assert.deepEqual(connectAction(item([keyed]), null, keyed, true, false), { kind: 'install', option: keyed })
   assert.deepEqual(connectAction(item([option('npm')]), null, option('npm'), false, false), { kind: 'install', option: option('npm') })
   assert.deepEqual(connectAction(item([keyed]), installed(), keyed, false, false), { kind: 'settle', connector: installed() })
-  // A failed try installs again, so typed keys replace the saved ones.
+  // A failed try that installed it installs again, so typed keys replace the saved ones.
   assert.deepEqual(connectAction(item([keyed]), installed(), keyed, true, true), { kind: 'install', option: keyed })
+  // One installed before the page opened only settles again after a failed try, whatever way the page shows.
+  assert.deepEqual(connectAction(item([keyed, option('remote')]), installed(), keyed, true, false), { kind: 'settle', connector: installed() })
   assert.equal(connectAction(item([]), null, undefined, false, false), null)
   assert.equal(tapStep({ kind: 'setUp' }), 'setup')
   assert.equal(tapStep({ kind: 'settle', connector: installed('signedOut') }), 'sign_in')

@@ -199,26 +199,10 @@ impl App {
                 self.shell =
                     Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
-            Reply::FieldsSaved => {
-                if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
-                    self.overlays.truncate(i);
-                }
-                // A renamed login profile comes back with the agents.
-                if let Some(agents) = v["backends"].as_array() {
-                    self.backends.clone_from(agents);
-                }
-                if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
-                    && v.get("signedIn").is_some()
-                {
-                    a.auth = Some(v);
-                    a.busy = false;
-                }
-                self.flash("Saved");
-                self.refresh_sheets();
-            }
+            Reply::FieldsSaved => self.fields_saved(v, "Saved"),
             Reply::ConnectorInstalled => {
                 self.connect_finished(ConnectOutcome::Connected, None);
-                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
+                self.fields_saved(v, "Connected");
             }
             Reply::ThreadRenamed { bot, task, title } => {
                 self.retitle_older(&bot, &task, &title);
@@ -294,6 +278,25 @@ impl App {
         }
         self.modes.insert(key.clone(), crate::tui::app::parse_modes(v));
         self.models.insert(key, Some(list));
+    }
+
+    /// A Fields sheet's call went through: the sheet closes and `note` flashes.
+    fn fields_saved(&mut self, v: Value, note: &str) {
+        if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
+            self.overlays.truncate(i);
+        }
+        // A renamed login profile comes back with the agents.
+        if let Some(agents) = v["backends"].as_array() {
+            self.backends.clone_from(agents);
+        }
+        if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
+            && v.get("signedIn").is_some()
+        {
+            a.auth = Some(v);
+            a.busy = false;
+        }
+        self.flash(note);
+        self.refresh_sheets();
     }
 
     /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).

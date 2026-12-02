@@ -79,6 +79,8 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     var error by remember { mutableStateOf<String?>(null) }
     // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
     var failed by remember(item.name) { mutableStateOf(false) }
+    // This sheet's Connect installed it: after a failure, the next Connect installs again rather than only settling.
+    var installedHere by remember(item.name) { mutableStateOf(false) }
     val option = item.options.firstOrNull { it.id == optionId } ?: item.options.firstOrNull()
     val installed = installedFor(item, state.plugins?.connectors.orEmpty())
     val status = ConnectorStatus.of(installed, option, failed)
@@ -134,13 +136,14 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     }
 
     fun connect() {
-        val action = connectAction(item, installed, option, settingUp, failed) ?: return
+        val action = connectAction(item, installed, option, settingUp, failed && installedHere) ?: return
         Analytics.capture(AnalyticsEvent.ConnectorConnectTapped(from, action.step))
         when (action) {
             ConnectAction.SetUp -> settingUp = true
             is ConnectAction.Settle -> attempt { settle(action.connector) }
             is ConnectAction.Install -> attempt {
                 val c = step(ConnectFailure.Install) { store.installConnector(item, action.option, values) }
+                installedHere = true
                 values = emptyMap()
                 settle(c)
             }

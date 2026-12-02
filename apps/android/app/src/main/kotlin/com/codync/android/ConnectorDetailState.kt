@@ -33,10 +33,7 @@ internal sealed interface ConnectorStatus {
     }
 }
 
-/**
- * What a Connect tap does: show where it runs and its keys, install (again, after a failed try: the host keeps the
- * connector it saved unless new values or another way to run it come in), or sign in / finish the saved connector.
- */
+/** What a Connect tap does: show where it runs and its keys, install, or sign in / finish the saved connector. */
 internal sealed interface ConnectAction {
     data object SetUp : ConnectAction
     data class Install(val option: InstallOption) : ConnectAction
@@ -62,10 +59,15 @@ internal fun firstRunnable(item: MarketConnector): String =
 internal fun needsSetup(item: MarketConnector, option: InstallOption?): Boolean =
     item.options.size > 1 || option?.inputs?.isNotEmpty() == true
 
-/** What Connect does next; null when there is no way to run it. */
+/**
+ * What Connect does next; null when there is no way to run it. [reinstall]: a Connect on the sheet installed it and then
+ * failed, so the next one installs again (the host keeps the connector it saved unless new values or another way to run
+ * it come in). One installed before the sheet opened is only signed in or checked again, never replaced by the sheet's
+ * way to run.
+ */
 internal fun connectAction(item: MarketConnector, installed: InstalledConnector?, option: InstallOption?, settingUp: Boolean,
-    failed: Boolean): ConnectAction? = when {
-    installed != null && !failed -> ConnectAction.Settle(installed)
+    reinstall: Boolean): ConnectAction? = when {
+    installed != null && !reinstall -> ConnectAction.Settle(installed)
     option == null -> null
     !settingUp && needsSetup(item, option) -> ConnectAction.SetUp
     else -> ConnectAction.Install(option)

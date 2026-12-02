@@ -9,7 +9,7 @@ import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import type { ConnectFailure, ConnectorFrom } from '@shared/analytics'
 import { connectAction, connectBlocked, connectorStatus, firstRunnable, installedFor, statusEvent, tapStep, type ConnectorStatus } from './connector-detail'
-import { errorText, market, needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector, type MarketInput } from './market-models'
+import { errorText, market, needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector } from './market-models'
 import { ErrorText, Field, ServiceLogo, WebLink } from './pieces'
 import { usePlugins } from './plugins'
 
@@ -49,10 +49,11 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   const [error, setError] = useState<string | null>(null)
   // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
   const [failed, setFailed] = useState(false)
+  // This page's Connect installed it: after a failure, the next Connect installs again rather than only settling.
+  const [installedHere, setInstalledHere] = useState(false)
   const option = item.options.find((o) => o.id === optionId) ?? item.options[0]
   const installed = installedFor(item, plugins.installedConnectors)
   const status = connectorStatus(installed, option, failed)
-  const onHost = (template: string) => fill(tr(template), { name: store.hostName })
 
   useEffect(() => {
     // Opened from a chat before Extensions loaded the installed list: load it, so the card and the event read what is there.
@@ -103,13 +104,14 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   }
 
   const connect = () => {
-    const action = connectAction(item, installed, option, settingUp, failed)
+    const action = connectAction(item, installed, option, settingUp, failed && installedHere)
     if (!action) return
     analytics.track({ event: 'connector_connect_tapped', from, step: tapStep(action) })
     if (action.kind === 'setUp') setSettingUp(true)
     else if (action.kind === 'settle') void run(() => settle(action.connector))
     else void run(async () => {
       const c = await step('install', () => plugins.installConnector(item, action.option.id, values))
+      setInstalledHere(true)
       setValues({})
       return settle(c)
     })
@@ -136,12 +138,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
     <SheetPage className="connector-detail">
       <ModalHeader title="" />
       <CardForm>
-        <VStack align="center" gap={8} className="connector-hero">
-          <ServiceLogo website={item.website} name={item.title} registryName={item.name} size={72} />
-          <Text as="h2" size="title2" weight="semibold" tone="text">{item.title}</Text>
-          {item.description ? <Text tone="secondary" lines={4} className="connector-hero-text">{item.description}</Text> : null}
-          {item.website && URL.canParse(item.website) ? <WebLink title={item.website} url={item.website} className="small truncate" /> : null}
-        </VStack>
+        <ConnectorHero item={item} />
         <CardSection title="Connection">
           <HStack gap={12}>
             <VStack gap={2} grow>
@@ -155,25 +152,18 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
         <Reveal show={settingUp && (!installed || failed)}>
           <VStack gap={28}>
             {item.options.length > 1 ? (
-              <CardSection title="Runs">
-                <ChoiceList
-                  selection={optionId}
-                  onChange={(id) => {
-                    setOptionId(id)
-                    setValues({})
-                  }}
-                  options={item.options.map((o) => ({
-                    id: o.id,
-                    label: o.kind === 'remote' ? fill(tr('Hosted by {name}'), { name: item.title }) : fill(tr('On {name} ({kind})'), { name: store.hostName, kind: o.kind }),
-                    detail: o.missing ? fill(tr('Needs {runtime}'), { runtime: o.missing }) : null,
-                  }))}
-                />
-              </CardSection>
+              <RunsSection
+                item={item}
+                selection={optionId}
+                host={store.hostName}
+                onChange={(id) => {
+                  setOptionId(id)
+                  setValues({})
+                }}
+              />
             ) : null}
             {option && option.inputs.length > 0 && !option.missing ? (
-              <CardSection title="Setup" footer={onHost('Keys are saved on {name} only.')}>
-                {option.inputs.map((input) => <InputField key={`${option.id}/${input.name}`} input={input} value={values[input.name] ?? ''} onChange={(v) => setValues((old) => ({ ...old, [input.name]: v }))} />)}
-              </CardSection>
+              <SetupSection option={option} values={values} host={store.hostName} onChange={(name, v) => setValues((old) => ({ ...old, [name]: v }))} />
             ) : null}
           </VStack>
         </Reveal>
@@ -196,13 +186,47 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   )
 }
 
-function InputField({ input, value, onChange }: { input: MarketInput; value: string; onChange: (value: string) => void }) {
+function ConnectorHero({ item }: { item: MarketConnector }) {
+  return (
+    <VStack align="center" gap={8} className="connector-hero">
+      <ServiceLogo website={item.website} name={item.title} registryName={item.name} size={72} />
+      <Text as="h2" size="title2" weight="semibold" tone="text">{item.title}</Text>
+      {item.description ? <Text tone="secondary" lines={4} className="connector-hero-text">{item.description}</Text> : null}
+      {item.website && URL.canParse(item.website) ? <WebLink title={item.website} url={item.website} className="small truncate" /> : null}
+    </VStack>
+  )
+}
+
+/** Where it runs, when there is a choice: the service's own server or a package on computer `host`. */
+function RunsSection({ item, selection, host, onChange }: { item: MarketConnector; selection: string; host: string; onChange: (id: string) => void }) {
   const tr = useTr()
   return (
-    <VStack gap={4}>
-      <Field label={input.name} value={value} secret={input.secret} placeholder={input.secret ? input.name : (input.default ?? input.placeholder ?? input.name)} onChange={onChange} />
-      {input.description ? <Text size="caption" tone="secondary">{input.description + (input.required ? '' : tr(' (optional)'))}</Text> : null}
-    </VStack>
+    <CardSection title="Runs">
+      <ChoiceList
+        selection={selection}
+        onChange={onChange}
+        options={item.options.map((o) => ({
+          id: o.id,
+          label: o.kind === 'remote' ? fill(tr('Hosted by {name}'), { name: item.title }) : fill(tr('On {name} ({kind})'), { name: host, kind: o.kind }),
+          detail: o.missing ? fill(tr('Needs {runtime}'), { runtime: o.missing }) : null,
+        }))}
+      />
+    </CardSection>
+  )
+}
+
+/** The keys `option` asks for, saved on computer `host` only. */
+function SetupSection({ option, values, host, onChange }: { option: InstallOption; values: Record<string, string>; host: string; onChange: (name: string, value: string) => void }) {
+  const tr = useTr()
+  return (
+    <CardSection title="Setup" footer={fill(tr('Keys are saved on {name} only.'), { name: host })}>
+      {option.inputs.map((input) => (
+        <VStack key={`${option.id}/${input.name}`} gap={4}>
+          <Field label={input.name} value={values[input.name] ?? ''} secret={input.secret} placeholder={input.secret ? input.name : (input.default ?? input.placeholder ?? input.name)} onChange={(v) => onChange(input.name, v)} />
+          {input.description ? <Text size="caption" tone="secondary">{input.description + (input.required ? '' : tr(' (optional)'))}</Text> : null}
+        </VStack>
+      ))}
+    </CardSection>
   )
 }
 

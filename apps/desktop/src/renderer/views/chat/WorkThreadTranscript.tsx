@@ -83,7 +83,7 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
       ) : null}
       <MineStatus entry={entry} thread={thread} />
       {/* Beside the bubble on hover, as in the chat. */}
-      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton title="Rewind to here" icon="arrow.uturn.backward" size={26} onClick={rewind} /></div> : null}
+      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton title="Rewind to here" icon="clock.arrow.circlepath" size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }

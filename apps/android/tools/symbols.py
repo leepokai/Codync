@@ -38,7 +38,6 @@ MAP = {
     "arrow.turn.right.up": "turn_right",
     "arrow.up": "arrow_upward",
     "arrow.up.doc.on.clipboard": "content_paste_go",
-    "arrow.uturn.backward": "undo",
     "arrow.up.left.and.arrow.down.right": "open_in_full",
     "arrow.up.to.line": "vertical_align_top",
     "arrow.up.right": "arrow_outward",

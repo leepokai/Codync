@@ -38,6 +38,9 @@ test('Rewind to here takes the message and what followed out of the chat, refill
     await rewind.click()
     const dialog = page.getByRole('alertdialog').filter({ hasText: 'Rewind to this message?' })
     await expect(dialog).toContainText('Messages to other bots, tasks, routines and files made since stay.')
+    // Its turn started in the bot's own folder, which keeps versions: the folder can go back too.
+    await expect(dialog.getByRole('button', { name: 'Rewind with folder' })).toBeVisible()
+    await page.waitForTimeout(400)
     await page.screenshot({ path: test.info().outputPath('rewind-dialog.png') })
     await dialog.getByRole('button', { name: 'Rewind', exact: true }).click()
 

@@ -35,7 +35,7 @@ internal val Entry.isRewindable: Boolean
 internal data class RewindTarget(val entry: Entry, val botId: String, val taskId: String?, val draftKey: String)
 
 /** Rewind to here, in a message's long-press menu. */
-internal fun rewindItem(rewind: () -> Unit) = MenuItem("Rewind to here", icon = "arrow.uturn.backward", action = rewind)
+internal fun rewindItem(rewind: () -> Unit) = MenuItem("Rewind to here", icon = "clock.arrow.circlepath", action = rewind)
 
 private fun RewindTarget.body(folder: Boolean? = null) = buildJsonObject {
     put("botId", botId)

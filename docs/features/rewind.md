@@ -57,7 +57,7 @@ bot's own folder. The confirm dialog says so in one line.
 
 ## Clients
 
-- Desktop: **Rewind to here** (`arrow.uturn.backward`) beside Reply in a user message's hover actions and in its
+- Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
   and, when offered, **Rewind with folder**. Gated on the host version (`rewind.ts`, 2.57.1).
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same

@@ -221,7 +221,7 @@ struct UserBubble: View {
 
     private var menu: MessageMenu {
         MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
-                       more: rewind.map { [MenuItem("Rewind to here", icon: "arrow.uturn.backward", action: $0)] } ?? [])
+                       more: rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? [])
     }
 
     @ViewBuilder private var status: some View {

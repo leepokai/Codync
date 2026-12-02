@@ -65,7 +65,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
   return (
     <div className="workflow-hud">
       <HStack gap={8}>
-        {title ? <IconButton title="Undo" icon="arrow.uturn.backward" disabled={!canUndo} onClick={onUndo} /> : null}
+        {title ? <IconButton title="Undo" icon="clock.arrow.circlepath" disabled={!canUndo} onClick={onUndo} /> : null}
         {title ? <IconButton title="Redo" icon="arrow.uturn.forward" disabled={!canRedo} onClick={onRedo} /> : null}
         {title ? (
           <span className="workflow-title-wrap">

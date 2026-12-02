@@ -186,7 +186,7 @@ export function TimeSeparator({ date }: { date: number }) {
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export const rewindItem = (rewind: () => void): MenuItem => ({ title: 'Rewind to here', icon: 'arrow.uturn.backward', action: rewind })
+export const rewindItem = (rewind: () => void): MenuItem => ({ title: 'Rewind to here', icon: 'clock.arrow.circlepath', action: rewind })
 
 export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
   const store = useStore()
@@ -407,7 +407,7 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
         <Icon name="face.smiling" size={14} />
       </button>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
-      {rewind ? <IconButton title="Rewind to here" icon="arrow.uturn.backward" size={26} onClick={rewind} /> : null}
+      {rewind ? <IconButton title="Rewind to here" icon="clock.arrow.circlepath" size={26} onClick={rewind} /> : null}
       <button ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
       </button>

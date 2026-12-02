@@ -117,6 +117,7 @@ export type AnalyticsEvent =
   | { event: 'bot_drag_refused'; grouped: boolean }
   | { event: 'desktop_notifications_set'; on: boolean }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  | { event: 'chat_mention_chip_clicked' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

@@ -228,6 +228,8 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// A member chip in a group composer was clicked (desktop); content-free.
+    ChatMentionChipClicked,
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -852,6 +854,7 @@ mod tests {
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "failed", "error": "refused"}),
                 Event::ReachAccountAnswered,
             ),
+            (json!({"event": "chat_mention_chip_clicked", "app": "desktop"}), Event::ChatMentionChipClicked),
         ];
         for (body, event) in cases {
             let mut expected = body.clone();

@@ -25,10 +25,15 @@ jobs:
   host:
     runs-on: macos-26
     timeout-minutes: 30
+    # The commit built, so the shards test the same one even when dev moves on during the build.
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
@@ -64,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ needs.host.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24

@@ -1,0 +1,418 @@
+use super::{Host, entry, result, row, task, task_prompts, tell, thread_prompts, wait};
+use serde_json::{Value, json};
+
+const TITLE: &str = "Ship it";
+const SKILL: &str = "- B: Release steps.";
+
+async fn setup_task(host: &Host) -> (String, Value, Value) {
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system track-skills").await;
+    host.reply(&bot, "ADD Ship it|Finish the release").await;
+    let done = task(host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(host, &bot, TITLE).try_into().unwrap();
+    assert!(!text(&opening).contains(SKILL), "{opening}");
+    (bot, done, opening)
+}
+
+async fn enable_skill(host: &Host, bot: &str) {
+    host.call(
+        "chatCall",
+        json!({"botId": bot, "name": "save_skill",
+            "arguments": {"name": "B", "description": "Release steps.", "instructions": "1. Build."}}),
+    )
+    .await;
+}
+
+async fn disable_skills(host: &Host, bot: &str) {
+    assert_eq!(host.call("updateBot", json!({"id": bot, "skills": []})).await["bot"]["skills"], json!([]));
+}
+
+fn text(prompt: &Value) -> &str {
+    prompt["text"].as_str().unwrap()
+}
+
+async fn prompt(host: &Host, bot: &str, words: &str) -> Value {
+    wait(words, async || host.log(bot, "prompts.jsonl").into_iter().find(|p| text(p).contains(words))).await
+}
+
+#[tokio::test]
+async fn a_task_retries_the_skill_update_after_refusal() {
+    let host = Host::start().await;
+    let (bot, done, opening) = setup_task(&host).await;
+    enable_skill(&host, &bot).await;
+    let refused = "read B RETURN_REFUSAL";
+    assert_eq!(tell(&host, &bot, &done, refused).await["reopened"], true);
+    let received = prompt(&host, &bot, refused).await;
+    assert_eq!(received["session"], opening["session"]);
+    assert!(text(&received).contains("<skills_update>") && text(&received).contains(SKILL), "{received}");
+
+    let failed = task(&host, &bot, TITLE, "failed").await;
+    let [outcome] = host.log(&bot, "prompt_outcomes.jsonl").try_into().unwrap();
+    assert_eq!(outcome, json!({"session": opening["session"], "stopReason": "refusal", "cancelReceived": false}));
+
+    let retry = "retry after refusal";
+    assert_eq!(tell(&host, &bot, &failed, retry).await["reopened"], true);
+    let finished = result(&host, &bot, TITLE, &format!("Thread {retry}:")).await;
+    let retried = prompt(&host, &bot, retry).await;
+    assert_eq!(retried["session"], opening["session"]);
+    let again = "check after successful retry";
+    assert_eq!(tell(&host, &bot, &finished, again).await["reopened"], true);
+    result(&host, &bot, TITLE, &format!("Thread {again}:")).await;
+    let checked = prompt(&host, &bot, again).await;
+    assert_eq!(checked["session"], opening["session"]);
+    let counts = [&received, &retried, &checked].map(|p| text(p).matches("<skills_update>").count());
+    eprintln!("task refusal: {outcome}, skill updates {counts:?}");
+    assert_eq!(counts, [1, 1, 0]);
+    assert!(text(&retried).contains(SKILL), "{retried}");
+}
+
+#[tokio::test]
+async fn a_chat_revokes_a_skill_seen_before_stop_when_its_agent_returns_end_turn() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard").await;
+    let hello = "open the chat for the skill test";
+    host.reply(&bot, hello).await;
+    let opening = prompt(&host, &bot, hello).await;
+    enable_skill(&host, &bot).await;
+
+    let stopped = "STOP_CHAT_WITH_END_TURN";
+    host.call("send", json!({"botId": bot, "text": stopped})).await;
+    let received = prompt(&host, &bot, stopped).await;
+    assert_eq!(received["session"], opening["session"]);
+    assert!(text(&received).contains("<agent_profile_update>") && text(&received).contains(SKILL), "{received}");
+    host.call("stop", json!({"botId": bot})).await;
+    entry(&host, &bot, "the chat stop notice", |e| e["data"]["stopReason"] == "cancelled").await;
+    let [outcome] = host.log(&bot, "prompt_outcomes.jsonl").try_into().unwrap();
+    assert_eq!(outcome, json!({"session": opening["session"], "stopReason": "end_turn", "cancelReceived": true}));
+    wait("the stopped chat to be idle", async || (row(&host, &bot).await["status"] == "idle").then_some(())).await;
+
+    disable_skills(&host, &bot).await;
+    let retry = "continue the chat without B";
+    host.reply(&bot, retry).await;
+    let retried = prompt(&host, &bot, retry).await;
+    assert_eq!(retried["session"], opening["session"]);
+    let again = "check the chat after successful retry";
+    host.reply(&bot, again).await;
+    let checked = prompt(&host, &bot, again).await;
+    assert_eq!(checked["session"], opening["session"]);
+    let counts = [&received, &retried, &checked].map(|p| text(p).matches("<agent_profile_update>").count());
+    eprintln!("chat stop: {outcome}, profile updates {counts:?}");
+    assert_eq!(counts, [1, 1, 0]);
+    assert!(text(&retried).contains("\nSkills: none.\n"), "{retried}");
+}
+
+#[tokio::test]
+async fn a_reopened_claude_user_thread_revokes_a_skill_from_a_profile_update() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "claude report-compaction track-skills").await;
+    host.call("startThread", json!({"botId": bot, "text": TITLE})).await;
+    let opened = result(&host, &bot, TITLE, "Thread Ship it:").await;
+    let first = prompt(&host, &bot, TITLE).await;
+    let session = &first["session"];
+    let overlay = host.workspace(&bot).join(format!("fixture-skills-{}", session.as_str().unwrap()));
+
+    enable_skill(&host, &bot).await;
+    tell(&host, &bot, &opened, "read the release steps").await;
+    let done = result(&host, &bot, TITLE, "Thread read the release steps:").await;
+    assert!(std::fs::read_to_string(&overlay).unwrap().contains(SKILL));
+    host.restart(|_| {}).await;
+    tell(&host, &bot, &done, "keep the release skill").await;
+    let done = result(&host, &bot, TITLE, "Thread keep the release skill:").await;
+    let kept = prompt(&host, &bot, "keep the release skill").await;
+    assert_eq!(&kept["session"], session);
+    assert!(!text(&kept).contains("<agent_profile_update>"), "the thread already heard this skill");
+    disable_skills(&host, &bot).await;
+    host.restart(|_| {}).await;
+
+    tell(&host, &bot, &done, "continue after restart").await;
+    let revoked = result(&host, &bot, TITLE, "Thread continue after restart:").await;
+    let resumed = prompt(&host, &bot, "continue after restart").await;
+    assert_eq!(&resumed["session"], session);
+    assert!(
+        host.log(&bot, "claude_sessions.jsonl")
+            .iter()
+            .any(|e| { e["method"] == "session/load" && &e["session"] == session && e["pid"] == resumed["pid"] })
+    );
+    assert!(text(&resumed).contains("\nSkills: none.\n"), "the resumed thread must revoke its earlier profile update");
+    assert!(std::fs::read_to_string(overlay).unwrap().lines().any(|line| line == "Skills: none."));
+    tell(&host, &bot, &revoked, "check after revocation").await;
+    result(&host, &bot, TITLE, "Thread check after revocation:").await;
+    let checked = prompt(&host, &bot, "check after revocation").await;
+    assert!(!text(&checked).contains("<agent_profile_update>"), "the revocation was already delivered");
+}
+
+#[tokio::test]
+async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    let hello = "open the chat with B";
+    host.reply(&bot, hello).await;
+    let opening = prompt(&host, &bot, hello).await;
+    let session = &opening["session"];
+    let [created] = host.log(&bot, "standard_sessions.jsonl").try_into().unwrap();
+    assert_eq!(created["method"], "session/new");
+    assert_eq!(&created["session"], session);
+    assert!(created["system"].as_str().unwrap().contains(SKILL), "{created}");
+
+    disable_skills(&host, &bot).await;
+    let compact = "revoke B and COMPACT_AGAIN";
+    host.reply(&bot, compact).await;
+    let received = prompt(&host, &bot, compact).await;
+    let notice = entry(&host, &bot, "the agent's compaction notice", |e| e["data"]["compaction"].is_object()).await;
+    assert_eq!(notice["data"]["compaction"]["byHost"], false);
+    let [outcome] = host.log(&bot, "prompt_outcomes.jsonl").try_into().unwrap();
+    assert_eq!(outcome, json!({"session": session, "stopReason": "end_turn", "cancelReceived": false}));
+    let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
+    assert_eq!(&dropped["session"], session);
+    assert!(dropped["dropped"].as_str().unwrap().lines().any(|line| line == "Skills: none."), "{dropped}");
+    let overlay = host.workspace(&bot).join(format!("fixture-skills-{}", session.as_str().unwrap()));
+    assert!(!overlay.exists(), "compaction discarded the revocation");
+
+    let retry = "continue the compacted chat";
+    host.reply(&bot, retry).await;
+    let retried = prompt(&host, &bot, retry).await;
+    let again = "check the chat after compaction recovery";
+    host.reply(&bot, again).await;
+    let checked = prompt(&host, &bot, again).await;
+    assert_eq!(host.log(&bot, "standard_sessions.jsonl"), [created]);
+    let counts = [&received, &retried, &checked].map(|p| {
+        assert_eq!(&p["session"], session);
+        assert_eq!(p["pid"], opening["pid"]);
+        text(p).matches("<agent_profile_update>").count()
+    });
+    eprintln!(
+        "standard chat {session} kept B in its system prompt and dropped the Skills: none. update before {outcome}, profile updates {counts:?}"
+    );
+    assert_eq!(counts, [1, 1, 0], "repeat the revocation once after its turn compacted");
+    assert!(text(&retried).contains("\nSkills: none.\n"), "{retried}");
+    assert!(std::fs::read_to_string(overlay).unwrap().lines().any(|line| line == "Skills: none."));
+}
+
+#[tokio::test]
+async fn a_standard_chat_repeats_a_confirmed_revocation_after_later_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "open with B").await;
+    let [opening] = host.log(&bot, "standard_sessions.jsonl").try_into().unwrap();
+    assert!(opening["system"].as_str().unwrap().contains(SKILL));
+
+    disable_skills(&host, &bot).await;
+    host.reply(&bot, "revoke B before summarizing").await;
+    let revoked = prompt(&host, &bot, "revoke B before summarizing").await;
+    assert!(text(&revoked).contains("\nSkills: none.\n"), "{revoked}");
+    host.reply(&bot, "summarize after revocation COMPACT_AGAIN").await;
+    let compacted = prompt(&host, &bot, "summarize after revocation COMPACT_AGAIN").await;
+    assert!(!text(&compacted).contains("<agent_profile_update>"), "the revocation was already confirmed");
+    let [dropped]: [Value; 1] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
+    assert!(dropped["dropped"].as_str().unwrap().lines().any(|line| line == "Skills: none."), "{dropped}");
+
+    host.reply(&bot, "continue after summarizing").await;
+    let retried = prompt(&host, &bot, "continue after summarizing").await;
+    assert_eq!(retried["session"], opening["session"]);
+    assert!(text(&retried).contains("\nSkills: none.\n"), "the retained system prompt still lists B: {retried}");
+    host.reply(&bot, "continue after profile refresh").await;
+    let next = prompt(&host, &bot, "continue after profile refresh").await;
+    assert!(!text(&next).contains("<agent_profile_update>"), "{next}");
+}
+
+#[tokio::test]
+async fn a_retried_first_prompt_revokes_a_skill_added_to_its_opening() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction").await;
+    let first = "reject the initial prompt FAIL_SKILL_PROMPT COMPACT_AGAIN";
+    host.call("send", json!({"botId": bot, "text": first})).await;
+    entry(&host, &bot, "the rejected prompt", |e| {
+        e["data"]["text"].as_str().is_some_and(|text| text.contains("Fixture rejected the prompt"))
+    })
+    .await;
+    let rejected = prompt(&host, &bot, first).await;
+    assert!(text(&rejected).contains("<bot-profile>") && !text(&rejected).contains(SKILL), "{rejected}");
+    enable_skill(&host, &bot).await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER disable_skill_after_render AFTER UPDATE OF v ON kv
+         WHEN CASE WHEN NEW.k GLOB 'context.*' AND json_valid(NEW.v)
+              THEN json_extract(NEW.v, '$.epoch') = 1
+               AND json_extract(NEW.v, '$.systemIdentity.skills_brief') LIKE '%Release steps.%' END
+         BEGIN
+             UPDATE bots SET config = json_set(config, '$.skills', json('[]'))
+             WHERE NEW.k = 'context.' || id || '.' || session_id;
+         END;",
+    )
+    .unwrap();
+    let retry = "retry after the rejected opening";
+    host.reply(&bot, retry).await;
+    let retried = prompt(&host, &bot, retry).await;
+    assert_eq!(retried["session"], rejected["session"]);
+    let (opening, rest) = text(&retried).split_once("</bot-profile>").unwrap();
+    assert!(opening.contains(SKILL), "the opening rendered while B was enabled: {opening}");
+    assert!(rest.contains("<agent_profile_update>") && rest.contains("\nSkills: none.\n"), "{rest}");
+    host.reply(&bot, "continue without the revoked skill").await;
+    let next = prompt(&host, &bot, "continue without the revoked skill").await;
+    assert!(!text(&next).contains("<agent_profile_update>") && !text(&next).contains(SKILL), "{next}");
+}
+
+#[tokio::test]
+async fn a_first_message_chat_clears_its_last_skill_after_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    let first = "open with B and COMPACT_AGAIN";
+    host.reply(&bot, first).await;
+    let opening = prompt(&host, &bot, first).await;
+    assert!(text(&opening).contains(SKILL));
+    entry(&host, &bot, "the compaction notice", |e| e["data"]["compaction"].is_object()).await;
+
+    disable_skills(&host, &bot).await;
+    let resume = "continue with no skills";
+    host.reply(&bot, resume).await;
+    let refreshed = prompt(&host, &bot, resume).await;
+    assert_eq!(refreshed["session"], opening["session"]);
+    assert!(text(&refreshed).contains("Your context was summarized"));
+    assert!(!text(&refreshed).contains(SKILL));
+    assert_eq!(text(&refreshed).lines().filter(|line| *line == "Skills: none.").count(), 1);
+
+    let next = "continue after the refresh";
+    host.reply(&bot, next).await;
+    let later = prompt(&host, &bot, next).await;
+    assert_eq!(later["session"], opening["session"]);
+    assert!(!text(&later).contains("Skills: none."));
+}
+
+#[tokio::test]
+async fn a_compacted_task_clears_its_last_disabled_skill() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release COMPACT_AGAIN").await;
+    let done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    assert!(text(&opening).contains(SKILL), "{opening}");
+
+    disable_skills(&host, &bot).await;
+    let resume = "continue the compacted task";
+    assert_eq!(tell(&host, &bot, &done, resume).await["reopened"], true);
+    let resumed = prompt(&host, &bot, resume).await;
+    assert_eq!(resumed["session"], opening["session"]);
+    assert!(text(&resumed).contains("\nSkills: none.\n</skills_update>"), "{resumed}");
+}
+
+#[tokio::test]
+async fn a_first_message_task_repeats_a_confirmed_revocation_after_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release").await;
+    let mut done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    let session = &opening["session"];
+    assert!(text(&opening).contains(SKILL), "{opening}");
+    disable_skills(&host, &bot).await;
+
+    let mut updates = Vec::new();
+    for message in
+        ["revoke B", "summarize after revocation COMPACT_AGAIN", "continue after the summary", "continue again"]
+    {
+        assert_eq!(tell(&host, &bot, &done, message).await["reopened"], true);
+        done = result(&host, &bot, TITLE, &format!("Thread {message}:")).await;
+        let received = prompt(&host, &bot, message).await;
+        assert_eq!(&received["session"], session);
+        updates.push(text(&received).matches("\nSkills: none.\n</skills_update>").count());
+    }
+    let dropped = host
+        .log(&bot, "compacted_skills.jsonl")
+        .into_iter()
+        .find(|event| &event["session"] == session)
+        .expect("compaction dropped the task's skill update");
+    assert!(dropped["dropped"].as_str().unwrap().ends_with("\nSkills: none."), "{dropped}");
+    assert_eq!(updates, [1, 0, 1, 0], "repeat the revocation once after compaction");
+}
+
+#[tokio::test]
+async fn a_compacted_task_gets_a_skill_reenabled_after_its_opening_was_rendered() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release COMPACT_AGAIN").await;
+    let done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    assert!(text(&opening).contains(SKILL), "{opening}");
+    let session = opening["session"].as_str().unwrap();
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TABLE fixture_skill_reenable(snapshot TEXT PRIMARY KEY, bot TEXT NOT NULL, skills TEXT NOT NULL);
+         CREATE TRIGGER reenable_skill AFTER UPDATE OF v ON kv
+         WHEN CASE WHEN EXISTS (SELECT 1 FROM fixture_skill_reenable WHERE snapshot = NEW.k)
+                   THEN json_extract(NEW.v, '$.systemIdentity.skills_brief') = '' END
+         BEGIN
+             UPDATE bots SET config = json_set(config, '$.skills', json((SELECT skills FROM fixture_skill_reenable)))
+             WHERE id = (SELECT bot FROM fixture_skill_reenable);
+             DELETE FROM fixture_skill_reenable;
+         END;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO fixture_skill_reenable SELECT ?1, id, json_extract(config, '$.skills') FROM bots WHERE id = ?2",
+        [&format!("context.{bot}.{session}"), &bot],
+    )
+    .unwrap();
+    disable_skills(&host, &bot).await;
+
+    let resume = "continue with the reenabled skill";
+    assert_eq!(tell(&host, &bot, &done, resume).await["reopened"], true);
+    let resumed =
+        wait(resume, async || thread_prompts(&host, &bot).into_iter().find(|p| text(p).contains(resume))).await;
+    assert_eq!(resumed["session"], session);
+    let pending: i64 = db.query_row("SELECT count(*) FROM fixture_skill_reenable", [], |r| r.get(0)).unwrap();
+    assert_eq!(pending, 0, "the skill was reenabled after the opening was rendered");
+    let (opening, rest) = text(&resumed).split_once("</bot-profile>").unwrap();
+    assert!(opening.contains("Your context was summarized") && !opening.contains(SKILL), "{opening}");
+    assert!(rest.contains("<skills_update>") && rest.contains(SKILL), "missing refreshed skill list: {rest}");
+}
+
+#[tokio::test]
+async fn a_task_revokes_an_unacknowledged_skill_after_a_host_crash() {
+    let mut host = Host::start().await;
+    let (bot, done, opening) = setup_task(&host).await;
+    let session = &opening["session"];
+    enable_skill(&host, &bot).await;
+    let interrupted = "read B HOLD:crash_delivery";
+    assert_eq!(tell(&host, &bot, &done, interrupted).await["reopened"], true);
+    let received = prompt(&host, &bot, interrupted).await;
+    assert_eq!(&received["session"], session);
+    assert!(text(&received).contains("<skills_update>") && text(&received).contains(SKILL), "{received}");
+    let overlay = host.workspace(&bot).join(format!("fixture-skills-{}", session.as_str().unwrap()));
+    wait("the fixture to apply B", async || {
+        std::fs::read_to_string(&overlay).ok().filter(|skills| skills.contains(SKILL))
+    })
+    .await;
+    disable_skills(&host, &bot).await;
+    let working = task(&host, &bot, TITLE, "working").await;
+    assert_eq!(working["thread"], done["thread"]);
+    assert!(!host.workspace(&bot).join("release-crash_delivery").exists());
+    host.crash();
+    host.restart(|_| {}).await;
+
+    let resumed = prompt(&host, &bot, "Codync restarted on this computer").await;
+    assert_eq!(&resumed["session"], session);
+    assert_ne!(resumed["pid"], received["pid"]);
+    assert!(host.log(&bot, "standard_sessions.jsonl").iter().any(|event| {
+        event["method"] == "session/load" && &event["session"] == session && event["pid"] == resumed["pid"]
+    }));
+    let finished = task(&host, &bot, TITLE, "done").await;
+    assert_eq!(finished["thread"], done["thread"]);
+    let again = "check after the host restart";
+    assert_eq!(tell(&host, &bot, &finished, again).await["reopened"], true);
+    result(&host, &bot, TITLE, &format!("Thread {again}:")).await;
+    let checked = prompt(&host, &bot, again).await;
+    assert_eq!(&checked["session"], session);
+    let counts = [&received, &resumed, &checked].map(|p| text(p).matches("<skills_update>").count());
+    eprintln!("task crash: reapplied session {session} on a new fixture process, skill updates {counts:?}");
+    assert_eq!(counts, [1, 1, 0]);
+    assert!(text(&resumed).contains("\nSkills: none.\n</skills_update>"), "{resumed}");
+    assert!(std::fs::read_to_string(overlay).unwrap().ends_with("\nSkills: none."));
+}

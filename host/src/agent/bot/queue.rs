@@ -4,6 +4,7 @@ use super::sign_in::Held;
 use super::{
     Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
 };
+use crate::LockExt;
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::memory;
@@ -293,6 +294,13 @@ impl Actor {
         self.forget_session();
     }
 
+    pub(super) fn finish_workflow_step(&mut self, id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        if !self.hub.workflows.finish(&self.hub, id, output, error, stopped) {
+            let slot = crate::workflows::session_slot(id);
+            self.set_session(Some(&slot), None);
+        }
+    }
+
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
@@ -314,7 +322,8 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                                self.start_failed(&error);
+                                self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -322,7 +331,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                            self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }
@@ -555,6 +564,7 @@ impl Actor {
             r.message = None;
             r.session = None;
         });
+        *self.thread_turn.locked() = None;
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
     }
@@ -589,7 +599,8 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         if self.cfg.is_thread() {
-            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+            let turn = self.thread_turn.locked().clone();
+            let goes_on = work::finished(&self.hub, &self.cfg, outcome, turn);
             if !goes_on {
                 // Its task's next round begins from what runs then.
                 self.detached_before = None;
@@ -620,8 +631,11 @@ impl Actor {
         text: Option<String>,
     ) {
         if let Some(id) = self.active_routine.take() {
-            // The deadline also covers a session setup that ran out the clock before any turn began.
-            let timed_out = self.routine_timed_out || self.routine_deadline.is_some_and(|d| Instant::now() >= d);
+            let reached_deadline = self
+                .routine_setup_timed_out
+                .take()
+                .unwrap_or_else(|| self.routine_deadline.is_some_and(|d| Instant::now() >= d));
+            let timed_out = self.routine_timed_out || reached_deadline;
             self.routine_completion = Some(RoutineCompletion { id, status, detail, text, timed_out });
             self.routine_deadline = None;
             self.retry_routine_completion();

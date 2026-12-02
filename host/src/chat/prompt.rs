@@ -24,7 +24,8 @@ pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -
 /// (`BotConfig::plain`) has no `send_message`: it hears the words alone.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
-    let asked = of_message(&hub.store, &bot.skills, &uploads::root(bot), data);
+    let skills = crate::chat::context::enabled_skills(&hub.store, bot);
+    let asked = of_message(&hub.store, &skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
     let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {

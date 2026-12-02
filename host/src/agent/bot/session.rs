@@ -2,7 +2,7 @@
 
 use super::fast_mode::Listing;
 use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
-use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
+use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
@@ -204,15 +204,25 @@ impl Actor {
         Ok(conn)
     }
 
-    /// `ensure_session` for the turn: a routine run's setup must end by its time limit, and setup cut short
-    /// mustn't leave the agent opening a session the host never learns of.
+    /// Bounds a routine's session setup and cleans up an unfinished opening when the agent can stop.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
-        let Some(deadline) = self.routine_deadline else { return self.ensure_session(slot).await };
-        let setup = tokio::time::timeout_at(deadline.into(), self.ensure_session(slot)).await;
+        let setup = if let Some(deadline) = self.routine_deadline {
+            tokio::time::timeout_at(deadline.into(), self.ensure_session(slot))
+                .await
+                .context("routine session setup timed out")
+                .flatten()
+        } else {
+            self.ensure_session(slot).await
+        };
         if setup.is_err() {
+            // Closing an unused session cannot change whether routine setup timed out.
+            if self.active_routine.is_some() {
+                self.routine_setup_timed_out = self.routine_deadline.map(|deadline| Instant::now() >= deadline);
+            }
             self.drop_unanswered().await;
+            self.retire_unprepared_reopen().await;
         }
-        setup.context("routine session setup timed out")?
+        setup
     }
 
     /// Makes sure the agent runs and `slot`'s session (main, or a routine run's) is live;
@@ -224,12 +234,14 @@ impl Actor {
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
-        // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
-        // its next new session gets the new tools.
-        if std::mem::take(&mut self.restart_before_turn)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some())
-        {
-            self.kill_agent().await;
+        let reopen_still_held = !self.retire_unprepared_reopen().await;
+        let restart = self.restart_before_turn && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some());
+        // An agent that can't resume keeps its process and session until the next new session gets the new tools.
+        if !reopen_still_held {
+            self.restart_before_turn = false;
+            if restart {
+                self.kill_agent().await;
+            }
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
@@ -282,22 +294,29 @@ impl Actor {
         // re-rendered them, loading the session again swaps the prompt in (the adapter
         // rebuilds its query and resumes the same conversation).
         let current = self.session_for(slot);
-        let snapshot = match (&current, instructions) {
-            (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid).await?),
+        let claude_snapshot = match (&current, instructions) {
+            (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid, instructions).await?),
             _ => None,
         };
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
-        if let Some(sid) = current {
-            let prompt_current =
-                snapshot.as_ref().is_none_or(|s| self.applied_system.get(&sid).is_some_and(|t| *t == s.system));
-            if conn.loaded.contains_key(&sid) && prompt_current {
-                if !self.servers_dropped().await {
-                    self.turn_session = Some(sid);
-                    return Ok(());
-                }
+        if let Some(sid) = &current
+            && conn.loaded.contains_key(sid)
+            && !restart
+            && claude_snapshot.as_ref().is_none_or(|s| self.applied_system.get(sid).is_some_and(|t| *t == s.system))
+        {
+            if !self.servers_dropped().await {
+                self.turn_session = current;
+                return Ok(());
+            }
+            if !reopen_still_held {
                 self.retire(Retired::ServersLost).await;
                 return Box::pin(self.ensure_session(slot)).await;
             }
+        }
+        if reopen_still_held {
+            bail!(super::lifecycle::REOPEN_BUSY);
+        }
+        if let Some(sid) = current {
             let Some(reopen) = conn.sessions.reopen() else {
                 tracing::info!(bot = %self.cfg.id, "the agent can't resume sessions; starting a fresh one");
                 self.set_session(slot, None);
@@ -305,49 +324,56 @@ impl Actor {
             };
             self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
             let mut params = self.session_params(&servers, Some(&sid));
+            let snapshot = if instructions == Instructions::SystemPrompt {
+                Some(self.snapshot(&sid, instructions).await?)
+            } else {
+                claude_snapshot
+            };
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, &s.system);
-            }
-            if instructions == Instructions::SystemPrompt {
-                params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
+                self.instruct(&mut params, instructions, &s.system);
             }
             let res = self.session_request(reopen.method(), params).await;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
             let about_agent = drop_replay(conn);
             match res {
                 Ok(res) => {
-                    // A resumed session can come back on the agent's last-used model (Cursor
-                    // keeps one for all its sessions), so the bot's own is set again.
+                    conn.loaded.remove(&sid);
+                    conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));
+                    let as_bot = context::as_bot(&self.cfg, &self.task_source);
+                    if !as_bot && let Some(s) = &snapshot {
+                        let delivery = if instructions == Instructions::ClaudeMeta {
+                            context::TaskSystemDelivery::Immediate
+                        } else {
+                            context::TaskSystemDelivery::MayDefer
+                        };
+                        context::task_system_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;
+                    }
+                    // The resumed session can come back on the agent's last-used model.
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() {
-                        match select_model(&conn.acp, &res, &sid, &self.cfg).await {
-                            Ok(selected) => selected,
-                            Err(error) => {
-                                // The agent now holds a session the host doesn't track, and `session/resume` refuses
-                                // one it holds. Stopped, it takes the session again on the next message.
-                                if reopen == acp::Reopen::Resume {
-                                    self.kill_agent().await;
-                                }
-                                return Err(error);
-                            }
-                        }
+                        select_model(&conn.acp, &res, &sid, &self.cfg).await?
                     } else {
                         res
                     };
-                    conn.loaded.insert(sid.clone(), Instant::now());
-                    conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
-                    self.note_options(&sid, &res, Listing::Session);
-                    for update in &about_agent {
-                        self.on_session_wide(update);
-                    }
-                    if let Some(s) = snapshot {
-                        // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
-                        // what it heard since: neither goes back to what that prompt says.
-                        context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                    if instructions == Instructions::ClaudeMeta
+                        && let Some(s) = snapshot
+                    {
+                        if as_bot {
+                            context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        }
                         if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
                             analytics::memory_notice(&self.hub, memory::Notice::Held);
                         }
                         self.applied_system.insert(sid.clone(), s.system);
+                    }
+                    self.note_options(&sid, &res, Listing::Session);
+                    self.sync_mode(&sid).await?;
+                    let conn = self.conn.as_mut().context("agent not running")?;
+                    conn.unprepared_reopen = None;
+                    conn.loaded.insert(sid.clone(), Instant::now());
+                    conn.renamed.insert(sid.clone(), renamed);
+                    for update in &about_agent {
+                        self.on_session_wide(update);
                     }
                     self.turn_session = Some(sid);
                     return Ok(());
@@ -361,10 +387,12 @@ impl Actor {
         if slot.is_none() {
             crate::chat::work::began(&self.hub, &self.cfg);
         }
-        let (revision, system) = {
+        let (revision, system, identity) = {
             let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
             tokio::task::spawn_blocking(move || {
-                (memory::current_revision(&hub.store, cfg.owner()), context::render(&hub.store, &cfg))
+                let revision = memory::current_revision(&hub.store, cfg.owner());
+                let (system, identity) = context::render_with_identity(&hub.store, &cfg);
+                (revision, system, identity)
             })
             .await?
         };
@@ -372,7 +400,7 @@ impl Actor {
         self.instruct(&mut params, instructions, &system);
         let res = self.session_request("session/new", params).await?;
         let sid = self.adopt_opened(&res, slot, renamed).await?;
-        context::adopt(&self.hub.store, &self.cfg, &sid, system.clone(), revision)?;
+        context::adopt(&self.hub.store, &self.cfg, &sid, system.clone(), identity, revision)?;
         if instructions == Instructions::ClaudeMeta {
             self.applied_system.insert(sid, system);
         }
@@ -409,19 +437,28 @@ impl Actor {
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
         let conn = self.conn.as_mut().ok_or_else(|| anyhow!("agent not running"))?;
-        conn.opening = acp::opens_session(method);
-        let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
-        conn.opening = false;
+        let opens = acp::opens_session(method);
+        if opens {
+            conn.opening = true;
+        }
+        let preparing_reopen = matches!(conn.unprepared_reopen, Some(UnpreparedReopen::Close(_)));
+        let timeout = if preparing_reopen { REOPEN_SETUP_REQUEST_TIMEOUT } else { SESSION_TIMEOUT };
+        let answered = tokio::time::timeout(timeout, conn.acp.request(method, params)).await;
+        if opens {
+            conn.opening = false;
+        }
         if let Ok(result) = answered {
             return result;
         }
-        self.kill_agent().await;
-        let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());
+        // An unfinished reopen closes its session before considering whether the agent can stop.
+        if !conn.opening && !preparing_reopen {
+            self.kill_agent().await;
+        }
+        let message = format!("the agent didn't answer {method} within {}s", timeout.as_secs());
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
-    /// A routine's time limit cut a session request short. An agent that can resume stops, so a session it might
-    /// still open goes with its process; one that can't keeps running rather than lose the sessions it has.
+    /// Retires a resumable agent whose session-opening request was cut short.
     async fn drop_unanswered(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::take(&mut conn.opening) {
@@ -467,6 +504,9 @@ async fn watch_servers(conn: &mut Conn) {
 
 /// How long opening a session (`session/new`, `session/load`, `session/resume`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
+
+/// Bounds approval setup on a reopened session even when the turn has no routine deadline.
+const REOPEN_SETUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
 /// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for

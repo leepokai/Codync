@@ -14,12 +14,15 @@ impl Actor {
     /// The model this step runs: its own, unless that model's own limit is used up on this login (`model_rests`),
     /// then the next of the agent's models that isn't, with a line in the chat. Another model starts the agent again
     /// on it.
-    pub(in crate::agent::bot) async fn settle_model(&mut self, now: i64) {
-        let Some(step) = self.step() else { return };
+    pub(in crate::agent::bot) async fn settle_model(&mut self, now: i64) -> anyhow::Result<()> {
+        let Some(step) = self.step() else { return Ok(()) };
         let own = fallback::effective(&self.base, step);
         let wanted = self.model_for(&own, now);
         if wanted == self.cfg.model {
-            return;
+            return Ok(());
+        }
+        if !self.retire_unprepared_reopen().await {
+            anyhow::bail!(super::super::lifecycle::REOPEN_BUSY);
         }
         let from = self.cfg.model.clone().or_else(|| own.model.clone());
         self.cfg.model.clone_from(&wanted);
@@ -31,6 +34,7 @@ impl Actor {
         }
         self.restart_agent().await;
         self.mark_step();
+        Ok(())
     }
 
     /// The model `own` (a step as set up) runs at `now`: its own, or the first of its agent's next models that isn't

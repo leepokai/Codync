@@ -35,10 +35,10 @@ its own context and compacts it itself.
   - **Every other harness** receives it in the first message of each session (`<bot-profile>…</bot-profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
-  snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
-  alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
-  started, a routine's run and another bot's request are told who the bot is, without the chat's own paragraphs. Its
-  snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
+  snapshot rendered for where its task came from (`render_thread`). A task the bot handed out gets its task
+  instructions and the bot's enabled skills. It looks up memory through the `memory` server. A thread the user
+  started, a routine's run and another bot's request get the bot's profile in their instructions. Thread snapshots
+  are kept with their bot's (`context.<bot>` under `BotConfig::owner`).
 - **Compaction epoch:** Codync advertises `clientCapabilities.session.compaction`. Each completed
   `compaction_update` (deduplicated by `compactionId`) increments `context.epoch.<bot>`; for an agent that has
   never sent one, so does its `usage_update.used` falling below half of a previous value of at least 20k (a
@@ -49,7 +49,10 @@ its own context and compacts it itself.
   `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`. The next compaction folds it into the snapshot.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
-  heard since stands; only the first application of a re-rendered prompt (`snapshot.applied`) resets `announced`.
+  heard since stands. Applying a newly rendered prompt updates the profile. If the skill list the session last heard is
+  uncertain, the next message restates it, including an empty list. A task handed out by a bot receives its skills in
+  a `<skills_update>` block. The host records delivery before publishing the task result. After a stopped or failed
+  prompt, the next ordinary prompt in that conversation confirms the current list, even after an agent handoff.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
   paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
   Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and

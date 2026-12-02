@@ -10,8 +10,8 @@ failed: `end_turn` with no reply, with pi's error only in the notification Codyn
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
-the login's other windows with room) and fails with the usage-limit error. Every request goes to
-`<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in."""
+the login's other windows with room) and fails with the usage-limit error. `<name>.hold` holds a successful answer.
+Every request goes to `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in."""
 
 import json
 import os
@@ -101,6 +101,8 @@ for line in sys.stdin:
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Edited a.txt"}})
             send({"id": message["id"], "error": LIMIT})
         else:
+            while os.path.exists(f"{NAME}.hold"):
+                time.sleep(0.01)
             if os.path.exists(f"{NAME}.work"):
                 diff = {"type": "diff", "path": f"{NAME}.txt", "oldText": "old\n", "newText": "new\n"}
                 tool = {"toolCallId": "w1", "title": f"Edit {NAME}.txt", "kind": "edit", "status": "completed"}

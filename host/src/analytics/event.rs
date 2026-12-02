@@ -255,6 +255,7 @@ pub enum Event {
     SkillInstalled,
     SkillRemoved,
     SkillWritten,
+    SkillSaveFailed,
     /// A manager bot's `create_bot` or `update_bot`.
     TeamManaged,
     /// A computer call found another session's turn holding the computer (the computer lock).
@@ -499,6 +500,7 @@ impl Event {
             Self::SkillInstalled => "skill_installed",
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",
+            Self::SkillSaveFailed => "skill_save_failed",
             Self::TeamManaged => "team_managed",
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",

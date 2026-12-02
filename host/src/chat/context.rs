@@ -17,8 +17,10 @@ pub use missing::Missing;
 
 use crate::chat::work::Source;
 use crate::store::{BotConfig, Store};
-use anyhow::Result;
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Identity {
@@ -44,12 +46,33 @@ impl Identity {
         Self {
             name: cfg.name.trim().to_owned(),
             description: cfg.description.trim().to_owned(),
-            skills_brief: crate::market::skills_brief(store, &cfg.skills).unwrap_or_default(),
+            skills_brief: current_skills(store, cfg),
             lead: Some(cfg.lead),
             projects: cfg.projects.clone(),
             project_settings: crate::agent::project_settings::linked(cfg).is_some(),
         }
     }
+
+    fn skills_or_none(&self) -> &str {
+        if self.skills_brief.is_empty() { "Skills: none." } else { &self.skills_brief }
+    }
+}
+
+fn current_skills(store: &Store, cfg: &BotConfig) -> String {
+    crate::market::skills_brief(store, &enabled_skills(store, cfg)).unwrap_or_default()
+}
+
+/// Standalone sessions use an empty skill list. Bot-backed sessions use their owner's saved list or `cfg.skills`.
+pub fn enabled_skills<'a>(store: &Store, cfg: &'a BotConfig) -> Cow<'a, [String]> {
+    if cfg.plain {
+        return Cow::Borrowed(&[]);
+    }
+    store
+        .bot(cfg.owner())
+        .ok()
+        .flatten()
+        .filter(|row| !row.deleted)
+        .map_or(Cow::Borrowed(&cfg.skills), |row| Cow::Owned(row.config.skills))
 }
 
 /// The start of `lead::BRIEF` in every version of it: instructions that hold it gave the bot the lead's role.
@@ -69,6 +92,26 @@ pub struct Snapshot {
     pub system_identity: Identity,
     /// The identity the agent last heard of (`system` or a later update block).
     pub announced: Identity,
+    /// The epoch of the delivered opening or update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    announced_epoch: Option<u32>,
+    /// The prompt update still awaiting a receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_announcement: Option<PendingAnnouncement>,
+    /// The skill block from the last opening accounted for in this session.
+    #[serde(
+        default,
+        rename = "confirmedTaskSkills",
+        alias = "loadedTaskSkills",
+        skip_serializing_if = "Option::is_none"
+    )]
+    confirmed_opening_skills: Option<String>,
+    /// The skill block sent on a standard reopen that still needs confirmation in a prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_task_skills: Option<String>,
+    /// A prompt or a reopened session may have replaced the last acknowledged skill list.
+    #[serde(default, rename = "taskSkillsUncertain", skip_serializing_if = "std::ops::Not::not")]
+    skills_uncertain: bool,
     /// The memory revision `system` holds (`memory::current_revision` before it was rendered).
     #[serde(default)]
     pub memory: String,
@@ -85,6 +128,23 @@ pub struct Snapshot {
     pub applied: bool,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct PendingAnnouncement {
+    receipt: String,
+    may_have_led: bool,
+}
+
+impl Snapshot {
+    pub fn needs_resend(&self) -> bool {
+        self.announced_epoch.is_some_and(|announced| announced < self.epoch)
+    }
+
+    fn pending_lead(&self) -> bool {
+        self.pending_announcement.as_ref().is_some_and(|pending| pending.may_have_led)
+    }
+}
+
 // A bot talks in several sessions (its chat and groups, routine runs), each with its own: snapshots
 // and epochs are kept per session.
 fn key(bot_id: &str, session: &str) -> String {
@@ -97,15 +157,17 @@ fn epoch_key(bot_id: &str, session: &str) -> String {
 
 /// `(epoch, last compaction id)` stored as `session \t epoch \t id`.
 fn epoch_state(store: &Store, bot_id: &str, session: &str) -> (u32, String) {
-    store
-        .kv_get(&epoch_key(bot_id, session))
-        .and_then(|v| {
-            let mut parts = v.splitn(3, '\t');
-            (parts.next()? == session).then(|| {
-                (parts.next().and_then(|n| n.parse().ok()).unwrap_or(0), parts.next().unwrap_or("").to_owned())
-            })
-        })
-        .unwrap_or_default()
+    parse_epoch_state(store.kv_get(&epoch_key(bot_id, session)).as_deref(), session)
+}
+
+fn parse_epoch_state(raw: Option<&str>, session: &str) -> (u32, String) {
+    let mut parts = raw.unwrap_or_default().splitn(3, '\t');
+    if parts.next() != Some(session) {
+        return (0, String::new());
+    }
+    let epoch = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    let last = parts.next().unwrap_or_default();
+    (epoch, last.to_owned())
 }
 
 /// How many times the agent has compacted `session`.
@@ -124,8 +186,20 @@ pub fn bump_epoch(store: &Store, bot_id: &str, session: &str, compaction_id: &st
     Ok(true)
 }
 
-fn load(store: &Store, bot_id: &str, session: &str) -> Option<Snapshot> {
-    store.kv_get(&key(bot_id, session)).and_then(|v| parse(&v))
+fn read_kv(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn.query_row("SELECT v FROM kv WHERE k = ?1", [key], |row| row.get(0)).optional()?)
+}
+
+fn read_snapshot(conn: &Connection, key: &str) -> Result<Option<Snapshot>> {
+    Ok(read_kv(conn, key)?.as_deref().and_then(parse))
+}
+
+fn write_snapshot(conn: &Connection, key: &str, snapshot: &Snapshot) -> Result<()> {
+    conn.execute(
+        "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+        (key, serde_json::to_string(snapshot)?),
+    )?;
+    Ok(())
 }
 
 /// A stored snapshot. One from before the lead could move (2.33.0) told the agent its role in `system` alone.
@@ -143,44 +217,71 @@ fn save(store: &Store, bot_id: &str, s: &Snapshot) -> Result<()> {
 
 /// The snapshot for `session` at its current epoch, rendering a fresh one when
 /// the stored one belongs to another session or an earlier epoch.
-pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
+pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt: bool) -> Result<Snapshot> {
     // A thread's sessions are kept with its bot's, as its memory is.
     let owner = cfg.owner();
     let epoch = epoch(store, owner, session);
-    let stored = load(store, owner, session);
-    if let Some(s) = stored.as_ref().filter(|s| s.epoch == epoch && !s.system.is_empty()) {
-        return Ok(s.clone());
+    let snapshot_key = key(owner, session);
+    if let Some(s) = store.kv_get(&snapshot_key).as_deref().and_then(parse)
+        && s.session == session
+        && s.epoch == epoch
+        && !s.system.is_empty()
+    {
+        return Ok(s);
     }
-    let identity = Identity::of(store, cfg);
     let memory = crate::chat::memory::current_revision(store, owner);
-    let unprompted = stored.as_ref().is_some_and(|old| old.unprompted);
-    let s = Snapshot {
-        session: session.to_owned(),
-        epoch,
-        system: render(store, cfg),
-        system_identity: identity.clone(),
-        unprompted,
-        // A re-render reaches the agent only as Claude's system prompt or a re-sent profile (see `mark_announced`):
-        // until then it knows the identity it last heard, so an update it missed is still announced.
-        announced: stored.map_or(identity, |old| old.announced),
-        memory,
-        told: Vec::new(),
-        applied: false,
-    };
-    save(store, owner, &s)?;
-    Ok(s)
+    let (system, identity) = render_with_identity(store, cfg);
+    store.with_immediate(|tx| {
+        let stored = read_snapshot(tx, &snapshot_key)?.filter(|s| s.session == session);
+        if let Some(s) = stored.as_ref().filter(|s| s.epoch >= epoch && !s.system.is_empty()) {
+            return Ok(s.clone());
+        }
+        let snapshot = match stored {
+            Some(old) => Snapshot {
+                epoch: epoch.max(old.epoch),
+                system,
+                skills_uncertain: old.skills_uncertain
+                    || (opening_in_prompt && epoch > old.epoch && identity.skills_brief.is_empty()),
+                system_identity: identity,
+                announced_epoch: old.announced_epoch.or(Some(old.epoch)),
+                memory,
+                told: Vec::new(),
+                applied: false,
+                ..old
+            },
+            None => Snapshot {
+                session: session.to_owned(),
+                epoch,
+                system,
+                system_identity: identity.clone(),
+                announced: identity,
+                announced_epoch: None,
+                pending_announcement: None,
+                confirmed_opening_skills: None,
+                pending_task_skills: None,
+                skills_uncertain: false,
+                memory,
+                unprompted: opening_in_prompt && epoch > 0,
+                told: Vec::new(),
+                applied: false,
+            },
+        };
+        write_snapshot(tx, &snapshot_key, &snapshot)?;
+        Ok(snapshot)
+    })
 }
 
 /// One session's instructions are rendered again on its next turn: before a compaction the host starts, so the
 /// compaction keeps them as they are now.
 pub fn refresh(store: &Store, bot_id: &str, session: &str) -> Result<()> {
-    match load(store, bot_id, session) {
-        Some(mut s) => {
+    let snapshot_key = key(bot_id, session);
+    store.with_immediate(|tx| {
+        if let Some(mut s) = read_snapshot(tx, &snapshot_key)? {
             s.system.clear();
-            save(store, bot_id, &s)
+            write_snapshot(tx, &snapshot_key, &s)?;
         }
-        None => Ok(()),
-    }
+        Ok(())
+    })
 }
 
 /// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
@@ -197,29 +298,46 @@ pub fn invalidate(store: &Store, bot_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Records `system` (already handed to a new session), rendered at memory revision `memory`, as that session's
-/// snapshot.
-pub fn adopt(store: &Store, cfg: &BotConfig, session: &str, system: String, memory: String) -> Result<Snapshot> {
-    let identity = Identity::of(store, cfg);
+/// Records `system` (already handed to a new session), rendered with `identity` at memory revision `memory`, as that
+/// session's snapshot.
+pub fn adopt(
+    store: &Store,
+    cfg: &BotConfig,
+    session: &str,
+    system: String,
+    identity: Identity,
+    memory: String,
+) -> Result<Snapshot> {
+    let bot_id = cfg.owner();
+    let confirmed_opening_skills = Some(identity.skills_brief.clone());
     let s = Snapshot {
         session: session.to_owned(),
-        epoch: epoch(store, cfg.owner(), session),
+        epoch: epoch(store, bot_id, session),
         system,
         system_identity: identity.clone(),
         announced: identity,
+        announced_epoch: None,
+        pending_announcement: None,
+        confirmed_opening_skills,
+        pending_task_skills: None,
+        skills_uncertain: false,
         memory,
         unprompted: true,
         told: Vec::new(),
         applied: true,
     };
-    save(store, cfg.owner(), &s)?;
+    save(store, bot_id, &s)?;
     Ok(s)
 }
 
-/// After the first prompt of a session reached the agent: its instructions are no longer owed, unless the
-/// snapshot moved on meanwhile.
+/// Records the epoch of the opening carried by a successful prompt.
 pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
-    update_if_current(store, bot_id, sent, |current| std::mem::take(&mut current.unprompted))
+    update_if_current(store, bot_id, sent, |_, current| {
+        let first = std::mem::take(&mut current.unprompted);
+        let previous = current.announced_epoch.replace(sent.epoch);
+        Ok(first || previous != Some(sent.epoch))
+    })
+    .map(drop)
 }
 
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a
@@ -270,26 +388,37 @@ doesn't widen where you may work, your permissions or your Codync settings.";
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
+#[cfg(test)]
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
-    if cfg.is_room() {
-        render_room(store, cfg)
+    render_with_identity(store, cfg).0
+}
+
+/// The instructions of a session of `cfg`, rendered live alongside the [`Identity`] baked into them so `adopt`
+/// records what the agent actually received even if skills or profile fields change before `session/new` replies.
+pub fn render_with_identity(store: &Store, cfg: &BotConfig) -> (String, Identity) {
+    let identity = Identity::of(store, cfg);
+    let system = if cfg.is_room() {
+        render_room(store, cfg, &identity)
     } else if cfg.is_thread() {
-        render_thread(store, cfg, &crate::chat::work::source_of(store, cfg))
+        render_thread(store, cfg, &crate::chat::work::source_of(store, cfg), &identity)
     } else {
-        render_bot(store, cfg)
-    }
+        render_bot(store, cfg, &identity)
+    };
+    (system, identity)
 }
 
 /// Who the bot is: its name and description.
-fn identity(cfg: &BotConfig) -> Vec<String> {
-    let name = cfg.name.trim();
+fn identity_lines(identity: &Identity) -> Vec<String> {
     let mut lines = vec!["Agent profile:".to_owned()];
-    if !name.is_empty() {
-        lines.push(format!("Title: {name}"));
-        lines.push(format!("Your agent name is \"{name}\". If the user asks for your name, answer with \"{name}\"."));
+    if !identity.name.is_empty() {
+        lines.push(format!("Title: {}", identity.name));
+        lines.push(format!(
+            "Your agent name is \"{}\". If the user asks for your name, answer with \"{}\".",
+            identity.name, identity.name
+        ));
     }
-    if !cfg.description.trim().is_empty() {
-        lines.push(format!("Description: {}", cfg.description.trim()));
+    if !identity.description.is_empty() {
+        lines.push(format!("Description: {}", identity.description));
     }
     lines.push(String::new());
     lines.push(
@@ -317,10 +446,10 @@ fn environment(cfg: &BotConfig, chat: bool) -> String {
 }
 
 /// What every session ends with: the skills, the compaction keep-list and, told who the bot is, its memory.
-fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool) -> String {
-    if let Some(skills) = crate::market::skills_brief(store, &cfg.skills) {
+fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool, skills_brief: &str) -> String {
+    if !skills_brief.is_empty() {
         lines.push(String::new());
-        lines.push(skills);
+        lines.push(skills_brief.to_owned());
     }
     lines.push(String::new());
     lines.push(codync_mem::compaction::KEEP.to_owned());
@@ -334,8 +463,8 @@ fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool)
 }
 
 /// The bot's own instructions.
-fn render_bot(store: &Store, cfg: &BotConfig) -> String {
-    let mut lines = identity(cfg);
+fn render_bot(store: &Store, cfg: &BotConfig, identity: &Identity) -> String {
+    let mut lines = identity_lines(identity);
     if cfg.lead {
         lines.push(crate::chat::lead::BRIEF.to_owned());
     }
@@ -361,13 +490,13 @@ fn render_bot(store: &Store, cfg: &BotConfig) -> String {
     lines.push(crate::routines::BRIEF.to_owned());
     lines.push(String::new());
     lines.push(crate::chat::work::BRIEF.to_owned());
-    closing(store, cfg, lines, true)
+    closing(store, cfg, lines, true, &identity.skills_brief)
 }
 
 /// A group reply thread's instructions: who the bot is, its memory and its folders, and the room it answers; none of
 /// the chat's own paragraphs (messages, other conversations, the event box, follow-ups).
-fn render_room(store: &Store, cfg: &BotConfig) -> String {
-    let mut lines = identity(cfg);
+fn render_room(store: &Store, cfg: &BotConfig, identity: &Identity) -> String {
+    let mut lines = identity_lines(identity);
     lines.push(ROOM.to_owned());
     lines.push(String::new());
     lines.push(environment(cfg, false));
@@ -375,14 +504,14 @@ fn render_room(store: &Store, cfg: &BotConfig) -> String {
     lines.push(workspace(cfg));
     lines.push(String::new());
     lines.push(crate::dev_servers::BRIEF.to_owned());
-    closing(store, cfg, lines, true)
+    closing(store, cfg, lines, true, &identity.skills_brief)
 }
 
 /// A thread's instructions: what its task needs, never the chat's own paragraphs (messages, rooms, the event box).
 /// On a handed-out task it is told the task alone; otherwise who the bot is too, as the bot away from its chat.
-fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
+fn render_thread(store: &Store, cfg: &BotConfig, source: &Source, identity: &Identity) -> String {
     let as_bot = as_bot(cfg, source);
-    let mut lines = if as_bot { identity(cfg) } else { Vec::new() };
+    let mut lines = if as_bot { identity_lines(identity) } else { Vec::new() };
     lines.push(
         match source {
             Source::Bot => TASK,
@@ -416,7 +545,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         lines.push(String::new());
         lines.push(OTHER_COMPUTERS.to_owned());
     }
-    closing(store, cfg, lines, as_bot)
+    closing(store, cfg, lines, as_bot, &identity.skills_brief)
 }
 
 /// Whose a thread's folder is.
@@ -472,32 +601,43 @@ fn workspace_origin(cfg: &BotConfig) -> &'static str {
 /// The `<agent_profile_update>` block to append to the next message when the bot's identity changed since the agent
 /// last heard it: only the parts that changed, none when no change is worth telling (the identity is still to
 /// acknowledge).
-pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Option<(Option<String>, Identity)> {
+pub fn profile_update(
+    store: &Store,
+    snapshot: &Snapshot,
+    cfg: &BotConfig,
+    resend: bool,
+) -> Option<(Option<String>, Identity)> {
     let identity = Identity::of(store, cfg);
     let heard = &snapshot.announced;
-    if identity == *heard {
+    let resend_profile = resend || snapshot.pending_announcement.is_some();
+    let resend_skills = resend_profile || snapshot.skills_uncertain;
+    if !resend_skills && identity == *heard {
         return None;
     }
     let or_none = |s: &str, none: &str| if s.is_empty() { none.to_owned() } else { s.to_owned() };
     let mut lines = Vec::new();
-    if identity.name != heard.name {
+    if resend_profile || identity.name != heard.name {
         lines.push(format!("Current name: {}", or_none(&identity.name, "(no name)")));
     }
-    if identity.description != heard.description {
+    if resend_profile || identity.description != heard.description {
         lines.push(format!("Current description: {}", or_none(&identity.description, "(no description)")));
     }
-    if identity.skills_brief != heard.skills_brief {
-        lines.push(or_none(&identity.skills_brief, "Skills: none."));
+    if resend_skills || identity.skills_brief != heard.skills_brief {
+        lines.push(identity.skills_or_none().to_owned());
     }
     // A thread has none: the bot's projects are the bot's to send work to.
-    if !cfg.in_box() && (identity.projects != heard.projects || identity.project_settings != heard.project_settings) {
+    if !cfg.in_box()
+        && (resend_profile
+            || identity.projects != heard.projects
+            || identity.project_settings != heard.project_settings)
+    {
         lines.push(projects_line(&identity.projects, crate::agent::project_settings::instructions(cfg)));
     }
     // Its role, when it now leads, or no longer does after its instructions or an earlier update said it did.
-    if identity.lead != heard.lead {
+    if resend_profile || identity.lead != heard.lead {
         if identity.lead == Some(true) {
             lines.push(crate::chat::lead::BRIEF.to_owned());
-        } else if heard.lead == Some(true) || snapshot.system_identity.lead == Some(true) {
+        } else if heard.lead == Some(true) || snapshot.system_identity.lead == Some(true) || snapshot.pending_lead() {
             lines.push(NOT_LEAD.to_owned());
         }
     }
@@ -511,42 +651,161 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
     Some((text, identity))
 }
 
-/// After the turn that carried an update reached the agent: remember it heard
-/// `identity`, unless the snapshot moved on meanwhile (a compaction re-rendered it).
-pub fn mark_announced(store: &Store, bot_id: &str, turn_snapshot: &Snapshot, identity: Identity) -> Result<()> {
-    update_if_current(store, bot_id, turn_snapshot, |current| {
-        let changed = current.announced != identity;
-        current.announced = identity;
-        changed
+/// Replaces the skill list a handed-out task last heard.
+pub fn task_skills_update(
+    store: &Store,
+    snapshot: &Snapshot,
+    cfg: &BotConfig,
+    resend: bool,
+) -> Option<(String, Identity)> {
+    let skills_brief = current_skills(store, cfg);
+    if !resend
+        && snapshot.pending_announcement.is_none()
+        && !snapshot.skills_uncertain
+        && snapshot.pending_task_skills.is_none()
+        && skills_brief == snapshot.announced.skills_brief
+    {
+        return None;
+    }
+    let identity = Identity { skills_brief, ..snapshot.announced.clone() };
+    let text = format!(
+        "<skills_update>\nUse this list in place of all earlier skill lists for this task.\n{}\n</skills_update>",
+        identity.skills_or_none()
+    );
+    Some((text, identity))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TaskSystemDelivery {
+    Immediate,
+    MayDefer,
+}
+
+/// Accounts for the skills in a successfully reopened task's system prompt.
+pub fn task_system_reopened(store: &Store, bot_id: &str, sent: &Snapshot, delivery: TaskSystemDelivery) -> Result<()> {
+    let skills = &sent.system_identity.skills_brief;
+    update_if_current(store, bot_id, sent, |_, current| {
+        let differs_from_announced = &current.announced.skills_brief != skills;
+        let changed = current.confirmed_opening_skills.as_ref().map_or(differs_from_announced, |last| last != skills);
+        if delivery == TaskSystemDelivery::MayDefer
+            && (current.confirmed_opening_skills.is_none()
+                || (changed && differs_from_announced)
+                || current.pending_task_skills.is_some())
+        {
+            if current.pending_task_skills.as_ref() == Some(skills) {
+                return Ok(false);
+            }
+            current.pending_task_skills = Some(skills.clone());
+            return Ok(true);
+        }
+        let cleared = current.pending_task_skills.take().is_some();
+        if current.confirmed_opening_skills.as_ref() == Some(skills) {
+            return Ok(cleared);
+        }
+        current.confirmed_opening_skills = Some(skills.clone());
+        if changed && delivery == TaskSystemDelivery::Immediate {
+            current.announced.skills_brief.clone_from(skills);
+        }
+        Ok(true)
     })
+    .map(drop)
+}
+
+pub(crate) fn mark_announcement_pending(
+    store: &Store,
+    bot_id: &str,
+    sent: &mut Snapshot,
+    identity: &Identity,
+    as_bot: bool,
+) -> Result<()> {
+    let mut pending = PendingAnnouncement {
+        receipt: uuid::Uuid::new_v4().to_string(),
+        may_have_led: as_bot && identity.lead == Some(true),
+    };
+    let saved = update_if_current(store, bot_id, sent, |_, current| {
+        pending.may_have_led |= current.pending_lead();
+        current.pending_announcement = Some(pending.clone());
+        current.skills_uncertain |= !as_bot;
+        Ok(true)
+    })?;
+    ensure!(saved, "session context changed before sending its update");
+    sent.pending_announcement = Some(pending);
+    Ok(())
+}
+
+pub(crate) fn acknowledge_announcement(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identity) -> Result<()> {
+    update_if_current(store, bot_id, sent, |tx, current| {
+        if sent.pending_announcement.is_none() || current.pending_announcement != sent.pending_announcement {
+            return Ok(false);
+        }
+        // The compaction epoch can advance before the next prompt refreshes its snapshot.
+        let raw_epoch = read_kv(tx, &epoch_key(bot_id, &sent.session))?;
+        let (current_epoch, _) = parse_epoch_state(raw_epoch.as_deref(), &sent.session);
+        if current_epoch > sent.epoch {
+            return Ok(false);
+        }
+        current.pending_announcement = None;
+        current.skills_uncertain = false;
+        record_announced(current, sent, identity);
+        Ok(true)
+    })
+    .map(drop)
+}
+
+#[cfg(test)]
+fn mark_announced(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identity) -> Result<()> {
+    update_if_current(store, bot_id, sent, |_, current| Ok(record_announced(current, sent, identity))).map(drop)
+}
+
+fn record_announced(current: &mut Snapshot, sent: &Snapshot, identity: Identity) -> bool {
+    let changed = current.announced != identity;
+    current.announced = identity;
+    let previous = current.announced_epoch.replace(sent.epoch);
+    if sent.pending_task_skills.is_some() && current.pending_task_skills == sent.pending_task_skills {
+        current.confirmed_opening_skills = current.pending_task_skills.take();
+        return true;
+    }
+    changed || previous != Some(sent.epoch)
 }
 
 /// The agent took the session up with `sent.system` as its system prompt. The first time, that prompt names the
 /// bot as it was rendered (a re-render's identity may be newer than what the agent heard); later it is the same
 /// prompt again, so what the agent heard since in the conversation (profile updates) still stands.
 pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
-    update_if_current(store, bot_id, sent, |current| {
-        if current.applied {
-            return false;
+    update_if_current(store, bot_id, sent, |_, current| {
+        let skills = &sent.system_identity.skills_brief;
+        let previous = current.confirmed_opening_skills.as_ref();
+        if current.applied && previous == Some(skills) {
+            return Ok(false);
         }
-        current.applied = true;
-        current.announced = current.system_identity.clone();
-        true
+        current.skills_uncertain |= current.needs_resend()
+            || previous.is_none()
+            || (previous != Some(skills) && skills != &current.announced.skills_brief);
+        current.confirmed_opening_skills = Some(skills.clone());
+        if !current.applied {
+            let mut identity = sent.system_identity.clone();
+            identity.skills_brief.clone_from(&current.announced.skills_brief);
+            record_announced(current, sent, identity);
+            current.applied = true;
+        }
+        Ok(true)
     })
+    .map(drop)
 }
 
 /// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
 /// aren't told again until its instructions are rendered anew.
 pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
-    update_if_current(store, bot_id, sent, |current| {
+    update_if_current(store, bot_id, sent, |_, current| {
         let before = current.told.len();
         for m in missing {
             if !current.told.contains(m) {
                 current.told.push(*m);
             }
         }
-        current.told.len() != before
+        Ok(current.told.len() != before)
     })
+    .map(drop)
 }
 
 /// Applies `change` to the stored snapshot of `sent`'s session unless it moved on meanwhile (a re-render);
@@ -555,13 +814,21 @@ fn update_if_current(
     store: &Store,
     bot_id: &str,
     sent: &Snapshot,
-    change: impl FnOnce(&mut Snapshot) -> bool,
-) -> Result<()> {
-    let Some(mut current) = load(store, bot_id, &sent.session) else { return Ok(()) };
-    if current.epoch != sent.epoch || current.system != sent.system || !change(&mut current) {
-        return Ok(());
-    }
-    save(store, bot_id, &current)
+    change: impl FnOnce(&Connection, &mut Snapshot) -> Result<bool>,
+) -> Result<bool> {
+    let snapshot_key = key(bot_id, &sent.session);
+    store.with_immediate(|tx| {
+        let Some(mut current) = read_snapshot(tx, &snapshot_key)? else { return Ok(false) };
+        if current.session != sent.session
+            || current.epoch != sent.epoch
+            || current.system != sent.system
+            || !change(tx, &mut current)?
+        {
+            return Ok(false);
+        }
+        write_snapshot(tx, &snapshot_key, &current)?;
+        Ok(true)
+    })
 }
 
 #[cfg(test)]
@@ -588,7 +855,8 @@ mod tests {
     #[test]
     fn a_thread_on_a_handed_out_task_is_told_the_task_alone() {
         let store = store();
-        let text = render_thread(&store, &thread_of(&cfg("Fixer", "Fix bugs")), &Source::Bot);
+        let thread = thread_of(&cfg("Fixer", "Fix bugs"));
+        let text = render_thread(&store, &thread, &Source::Bot, &Identity::of(&store, &thread));
         assert!(text.starts_with(TASK), "{text}");
         for absent in ["Fixer", "Description:", "add_task", "Other conversations", "Messages:", "Other computers"] {
             assert!(!text.contains(absent), "{absent} in: {text}");
@@ -600,7 +868,8 @@ mod tests {
     #[test]
     fn a_thread_the_user_opened_is_the_bot_away_from_its_chat() {
         let store = store();
-        let text = render_thread(&store, &thread_of(&cfg("Fixer", "Fix bugs")), &Source::User);
+        let thread = thread_of(&cfg("Fixer", "Fix bugs"));
+        let text = render_thread(&store, &thread, &Source::User, &Identity::of(&store, &thread));
         assert!(text.contains("Title: Fixer") && text.contains("Description: Fix bugs"), "{text}");
         assert!(text.contains(USER), "{text}");
         for absent in ["add_task", "Other conversations", "Messages:", crate::routines::BRIEF] {
@@ -612,9 +881,10 @@ mod tests {
     fn a_routines_run_and_a_request_keep_the_routines_they_can_use() {
         let store = store();
         let thread = thread_of(&cfg("Fixer", "Fix bugs"));
-        let run = render_thread(&store, &thread, &Source::Routine { id: "r1".into(), run: "run-1".into() });
+        let identity = Identity::of(&store, &thread);
+        let run = render_thread(&store, &thread, &Source::Routine { id: "r1".into(), run: "run-1".into() }, &identity);
         assert!(run.contains(crate::routines::BRIEF) && run.contains(OTHER_COMPUTERS), "{run}");
-        let asked = render_thread(&store, &thread, &Source::Request { id: None });
+        let asked = render_thread(&store, &thread, &Source::Request { id: None }, &identity);
         assert!(asked.contains(crate::routines::BRIEF) && !asked.contains(OTHER_COMPUTERS), "{asked}");
         assert!(!run.contains("add_task") && !asked.contains("add_task"));
     }
@@ -632,7 +902,8 @@ mod tests {
     #[test]
     fn a_bot_is_told_its_projects_and_hears_when_they_change() {
         let store = store();
-        let mut bot = cfg("Fixer", "");
+        let original = cfg("Fixer", "");
+        let mut bot = original.clone();
         let alone = render(&store, &bot);
         assert!(
             alone.contains("Workspace: your own folder is /tmp") && alone.contains("You have no projects"),
@@ -645,14 +916,17 @@ mod tests {
             "{system}"
         );
         assert!(system.contains("add_task folder") && system.contains("never change your own folder"), "{system}");
-        assert!(!render_thread(&store, &thread_of(&cfg("Fixer", "")), &Source::User).contains("Your projects"));
+        let thread = thread_of(&original);
+        let thread_text = render_thread(&store, &thread, &Source::User, &Identity::of(&store, &thread));
+        assert!(!thread_text.contains("Your projects"));
 
-        let first = adopt(&store, &cfg("Fixer", ""), "s1", "SYSTEM".into(), String::new()).expect("adopt");
-        let (text, _) = profile_update(&store, &first, &bot).expect("its projects changed");
+        let identity = Identity::of(&store, &original);
+        let first = adopt(&store, &original, "s1", "SYSTEM".into(), identity, String::new()).expect("adopt");
+        let (text, _) = profile_update(&store, &first, &bot, false).expect("its projects changed");
         let text = text.expect("something to say");
         assert!(text.contains("/code/app (your default)"), "{text}");
         let renamed = thread_of(&cfg("Fixer 2", ""));
-        let (text, _) = profile_update(&store, &first, &renamed).expect("its name changed");
+        let (text, _) = profile_update(&store, &first, &renamed, false).expect("its name changed");
         let text = text.expect("something to say");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
     }
@@ -675,14 +949,15 @@ mod tests {
             Source::Routine { id: "r1".into(), run: "run-1".into() },
             Source::Request { id: None },
         ];
-        let sessions = std::iter::once(render_bot(&store, &bot))
-            .chain(sources.iter().map(|source| render_thread(&store, &thread, source)));
+        let identity = Identity::of(&store, &thread);
+        let sessions = std::iter::once(render(&store, &bot))
+            .chain(sources.iter().map(|source| render_thread(&store, &thread, source, &identity)));
         assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         for text in sessions {
             assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
             assert!(!Missing::of(&text, false).contains(&Missing::Precedence));
         }
-        let before = render_bot(&store, &bot).replace(PRECEDENCE, "");
+        let before = render(&store, &bot).replace(PRECEDENCE, "");
         assert_eq!(Missing::of(&before, false), [Missing::Precedence]);
         assert_eq!(Missing::Precedence.text(), format!("[Codync: {PRECEDENCE}]"));
     }
@@ -699,25 +974,26 @@ mod tests {
     fn snapshot_is_frozen_until_compaction_and_updates_are_announced_once() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
-        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        let first =
+            adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         // Frozen: resolving again returns the same text, even though a live render differs.
-        assert_eq!(resolve(&store, &a, "s1").expect("resolve").system, "SYSTEM v1");
-        assert!(profile_update(&store, &first, &a).is_none());
+        assert_eq!(resolve(&store, &a, "s1", true).expect("resolve").system, "SYSTEM v1");
+        assert!(profile_update(&store, &first, &a, false).is_none());
 
         let b = cfg("Fixer", "Fix bugs and write tests");
-        let (text, identity) = profile_update(&store, &first, &b).expect("changed");
+        let (text, identity) = profile_update(&store, &first, &b, false).expect("changed");
         let text = text.expect("something to say");
         assert!(text.contains("Current description: Fix bugs and write tests"));
         assert!(!text.contains("Current name") && !text.contains("Skills") && !text.contains("projects"), "{text}");
         mark_announced(&store, &a.id, &first, identity).expect("mark");
-        let snap = resolve(&store, &b, "s1").expect("resolve");
+        let snap = resolve(&store, &b, "s1", true).expect("resolve");
         assert_eq!(snap.system, "SYSTEM v1");
-        assert!(profile_update(&store, &snap, &b).is_none());
+        assert!(profile_update(&store, &snap, &b, false).is_none());
 
         // A compaction folds the new identity into a fresh render.
         assert!(bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
         assert!(!bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
-        let folded = resolve(&store, &b, "s1").expect("resolve");
+        let folded = resolve(&store, &b, "s1", true).expect("resolve");
         assert_eq!(folded.epoch, 1);
         assert!(folded.system.contains("Description: Fix bugs and write tests"));
         // A new session starts over at epoch 0.
@@ -734,10 +1010,11 @@ mod tests {
         skill("When shipping");
         let mut a = cfg("Fixer", "Fix bugs");
         a.skills = vec!["release".into()];
-        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
-        assert!(profile_update(&store, &first, &a).is_none());
+        let first =
+            adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
+        assert!(profile_update(&store, &first, &a, false).is_none());
         skill("When shipping a release or a hotfix");
-        let (text, _) = profile_update(&store, &first, &a).expect("the description changed");
+        let (text, _) = profile_update(&store, &first, &a, false).expect("the description changed");
         let text = text.expect("something to say");
         assert!(text.contains("- Release: When shipping a release or a hotfix"), "{text}");
     }
@@ -746,12 +1023,12 @@ mod tests {
     fn a_memory_change_re_renders_but_keeps_what_the_agent_heard() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
-        adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         let b = cfg("Fixer", "Fix bugs and write tests");
         invalidate(&store, &a.id).expect("invalidate");
-        let snap = resolve(&store, &b, "s1").expect("resolve");
+        let snap = resolve(&store, &b, "s1", true).expect("resolve");
         assert!(snap.system.contains("Description: Fix bugs and write tests"), "re-rendered");
-        assert!(profile_update(&store, &snap, &b).is_some(), "the agent never heard the new description");
+        assert!(profile_update(&store, &snap, &b, false).is_some(), "the agent never heard the new description");
     }
 
     #[test]
@@ -759,7 +1036,8 @@ mod tests {
         let store = store();
         let mut lead = cfg("Fixer", "Fix bugs");
         lead.lead = true;
-        adopt(&store, &lead, "s1", render(&store, &lead), String::new()).expect("adopt");
+        let (system, identity) = render_with_identity(&store, &lead);
+        adopt(&store, &lead, "s1", system, identity, String::new()).expect("adopt");
         // A snapshot from before the lead could move: the role was in its instructions alone.
         let k = key(&lead.id, "s1");
         let mut old: serde_json::Value = serde_json::from_str(&store.kv_get(&k).expect("saved")).expect("json");
@@ -767,54 +1045,81 @@ mod tests {
             old[identity].as_object_mut().expect("an identity").remove("lead");
         }
         store.kv_set(&k, &old.to_string()).expect("save");
-        let snap = resolve(&store, &lead, "s1").expect("resolve");
-        assert!(profile_update(&store, &snap, &lead).is_none(), "it heard its role in its instructions");
+        let snap = resolve(&store, &lead, "s1", true).expect("resolve");
+        assert!(profile_update(&store, &snap, &lead, false).is_none(), "it heard its role in its instructions");
 
         let mut other = lead.clone();
         other.lead = false;
-        let (text, identity) = profile_update(&store, &snap, &other).expect("the role moved");
+        let (text, identity) = profile_update(&store, &snap, &other, false).expect("the role moved");
         let text = text.expect("something to say");
         assert!(text.contains(NOT_LEAD) && !text.contains(crate::chat::lead::BRIEF), "{text}");
         mark_announced(&store, &lead.id, &snap, identity).expect("mark");
-        let snap = resolve(&store, &other, "s1").expect("resolve");
-        assert!(profile_update(&store, &snap, &other).is_none(), "told once");
-        let (text, _) = profile_update(&store, &snap, &lead).expect("it leads again");
+        let snap = resolve(&store, &other, "s1", true).expect("resolve");
+        assert!(profile_update(&store, &snap, &other, false).is_none(), "told once");
+        let (text, _) = profile_update(&store, &snap, &lead, false).expect("it leads again");
         let text = text.expect("something to say");
         assert!(text.contains(crate::chat::lead::BRIEF), "{text}");
+    }
+
+    #[test]
+    fn a_reopened_older_profile_confirms_the_current_skills_once() {
+        let store = store();
+        let bot = cfg("Mika", "");
+        let snapshot_key = key(&bot.id, "s1");
+        let first =
+            adopt(&store, &bot, "s1", "frozen".into(), Identity::of(&store, &bot), String::new()).expect("opening");
+        let mut legacy = serde_json::to_value(first).expect("saved snapshot");
+        legacy.as_object_mut().expect("snapshot object").remove("confirmedTaskSkills");
+        store.kv_set(&snapshot_key, &legacy.to_string()).expect("legacy snapshot");
+        let snapshot = || resolve(&store, &bot, "s1", false).expect("resolve");
+        mark_applied(&store, &bot.id, &snapshot()).expect("reopen");
+        let mut sent = snapshot();
+        let (notice, identity) = profile_update(&store, &sent, &bot, false).expect("refresh the older session");
+        let notice = notice.expect("confirm the skill list");
+        assert!(!notice.contains("Current name") && !notice.contains("Current description"));
+        assert!(notice.contains("\nSkills: none.\n"));
+        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("send update");
+        acknowledge_announcement(&store, &bot.id, &sent, identity).expect("confirm delivery");
+        mark_applied(&store, &bot.id, &snapshot()).expect("reopen again");
+        assert!(profile_update(&store, &snapshot(), &bot, false).is_none());
     }
 
     #[test]
     fn taking_a_session_up_again_keeps_the_updates_it_heard() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
-        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        let first =
+            adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         let b = cfg("Fixer", "Fix bugs and write tests");
-        let (_, identity) = profile_update(&store, &first, &b).expect("changed");
+        let (_, identity) = profile_update(&store, &first, &b, false).expect("changed");
         mark_announced(&store, &a.id, &first, identity).expect("mark");
         // The agent stopped while idle and took the session up with the same frozen prompt: nothing new to it.
         for _ in 0..2 {
-            let snap = resolve(&store, &b, "s1").expect("resolve");
+            let snap = resolve(&store, &b, "s1", false).expect("resolve");
             mark_applied(&store, &a.id, &snap).expect("applied");
-            assert!(profile_update(&store, &resolve(&store, &b, "s1").unwrap(), &b).is_none(), "told once");
+            assert!(
+                profile_update(&store, &resolve(&store, &b, "s1", false).unwrap(), &b, false).is_none(),
+                "told once"
+            );
         }
         // A prompt rendered anew names the bot as it is now, the first time it is applied.
         invalidate(&store, &a.id).expect("invalidate");
         let c = cfg("Fixer", "Only tests");
-        let fresh = resolve(&store, &c, "s1").expect("resolve");
+        let fresh = resolve(&store, &c, "s1", false).expect("resolve");
         assert!(!fresh.applied);
         mark_applied(&store, &a.id, &fresh).expect("applied");
-        assert!(profile_update(&store, &resolve(&store, &c, "s1").unwrap(), &c).is_none());
+        assert!(profile_update(&store, &resolve(&store, &c, "s1", false).unwrap(), &c, false).is_none());
     }
 
     #[test]
     fn a_paragraph_told_by_another_build_doesnt_lose_the_snapshot() {
         let store = store();
         let a = cfg("Fixer", "");
-        let s = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        let s = adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         let mut raw = serde_json::to_value(&s).expect("json");
         raw["told"] = serde_json::json!(["follow_up", "not_a_paragraph"]);
         store.kv_set(&key(&a.id, "s1"), &raw.to_string()).expect("save");
-        let back = resolve(&store, &a, "s1").expect("resolve");
+        let back = resolve(&store, &a, "s1", false).expect("resolve");
         assert_eq!((back.system.as_str(), back.told.as_slice()), ("SYSTEM v1", &[Missing::FollowUp][..]));
     }
 
@@ -830,9 +1135,130 @@ mod tests {
     fn a_new_sessions_instructions_stay_owed_until_a_prompt_carried_them() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
-        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
-        assert!(resolve(&store, &a, "s1").expect("resolve").unprompted, "survives a restart");
+        let first =
+            adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
+        assert!(resolve(&store, &a, "s1", true).expect("resolve").unprompted, "survives a restart");
         mark_prompted(&store, &a.id, &first).expect("mark");
-        assert!(!resolve(&store, &a, "s1").expect("resolve").unprompted);
+        assert!(!resolve(&store, &a, "s1", true).expect("resolve").unprompted);
+    }
+
+    #[test]
+    fn a_missing_snapshot_after_compaction_only_owes_an_opening_in_the_prompt() {
+        let store = store();
+        let bot = cfg("Fixer", "Fix bugs");
+        for (sid, opening_in_prompt) in [("first-message", true), ("system-prompt", false)] {
+            bump_epoch(&store, &bot.id, sid, "c1").expect("compaction");
+            let snapshot = resolve(&store, &bot, sid, opening_in_prompt).expect("rebuild missing snapshot");
+            assert_eq!(snapshot.unprompted, opening_in_prompt);
+        }
+    }
+
+    #[test]
+    fn a_late_announcement_does_not_settle_a_newer_compaction() {
+        let store = store();
+        let bot = cfg("Fixer", "Fix bugs");
+        let sid = "s1";
+        let first = resolve(&store, &bot, sid, true).expect("initial snapshot");
+        assert!(!first.needs_resend());
+
+        bump_epoch(&store, &bot.id, sid, "c1").expect("first compaction");
+        let sent = resolve(&store, &bot, sid, true).expect("sent snapshot");
+        assert!(sent.needs_resend());
+
+        bump_epoch(&store, &bot.id, sid, "c2").expect("second compaction");
+        let latest = resolve(&store, &bot, sid, true).expect("latest snapshot");
+        mark_announced(&store, &bot.id, &sent, sent.system_identity.clone()).expect("late acknowledgement");
+        assert!(resolve(&store, &bot, sid, true).expect("resolve after late acknowledgement").needs_resend());
+
+        mark_announced(&store, &bot.id, &latest, latest.system_identity.clone()).expect("current acknowledgement");
+        assert!(!resolve(&store, &bot, sid, true).expect("resolve after current acknowledgement").needs_resend());
+    }
+
+    #[test]
+    fn a_receipt_after_compaction_leaves_the_unrefreshed_snapshot_pending() {
+        let store = store();
+        let bot = cfg("Fixer", "Fix bugs");
+        let mut sent = resolve(&store, &bot, "s1", false).expect("snapshot");
+        let updated = cfg("Fixer", "Fix bugs and write tests");
+        let (_, identity) = profile_update(&store, &sent, &updated, false).expect("profile update");
+        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("record the update");
+        let snapshot_key = key(&bot.id, &sent.session);
+        let pending = store.kv_get(&snapshot_key).expect("pending snapshot");
+
+        assert!(bump_epoch(&store, &bot.id, &sent.session, "c1").expect("compaction"));
+        acknowledge_announcement(&store, &bot.id, &sent, identity).expect("receipt before the snapshot is refreshed");
+        assert!(
+            store.kv_get(&snapshot_key).as_deref() == Some(pending.as_str()),
+            "a receipt from before compaction changed the pending snapshot"
+        );
+    }
+
+    #[test]
+    fn a_late_receipt_does_not_acknowledge_a_newer_update_in_the_same_snapshot() {
+        let store = store();
+        let bot = cfg("Fixer", "Fix bugs");
+        let sid = "s1";
+        let mut grant = resolve(&store, &bot, sid, true).expect("snapshot");
+        let lead = BotConfig { lead: true, ..bot.clone() };
+        let (_, granted) = profile_update(&store, &grant, &lead, false).expect("grant the role");
+        mark_announcement_pending(&store, &bot.id, &mut grant, &granted, true).expect("record the grant");
+
+        let mut revoke = resolve(&store, &bot, sid, true).expect("snapshot with the pending grant");
+        let (text, revoked) = profile_update(&store, &revoke, &bot, false).expect("revoke the role");
+        let text = text.expect("something to say");
+        assert!(text.contains(NOT_LEAD), "{text}");
+        mark_announcement_pending(&store, &bot.id, &mut revoke, &revoked, true).expect("record the revocation");
+        acknowledge_announcement(&store, &bot.id, &grant, granted).expect("late receipt");
+        let pending = resolve(&store, &bot, sid, true).expect("snapshot after the late receipt");
+        assert_eq!(pending.pending_announcement, revoke.pending_announcement);
+        assert_eq!(pending.announced, revoked);
+
+        acknowledge_announcement(&store, &bot.id, &revoke, revoked).expect("current receipt");
+        let settled = resolve(&store, &bot, sid, true).expect("snapshot after the current receipt");
+        assert!(profile_update(&store, &settled, &bot, false).is_none());
+    }
+
+    #[test]
+    fn a_thread_profile_reads_its_owners_current_skills() {
+        let store = store();
+        let mut owner = cfg("Fixer", "Fix bugs");
+        store.save_bot(&owner).expect("save owner");
+        let mut thread = owner.clone();
+        thread.id = "thread-1".into();
+        thread.thread_of = Some(owner.id.clone());
+        let (system, identity) = render_with_identity(&store, &thread.as_owner());
+        let snap = adopt(&store, &thread, "s-thread", system, identity, String::new()).expect("adopt");
+        assert!(profile_update(&store, &snap, &thread.as_owner(), false).is_none());
+
+        let list = serde_json::json!([{"id": "deploy", "name": "Deploy", "description": "Ship releases"}]);
+        store.kv_set("skills", &list.to_string()).expect("save skills");
+        owner.skills = vec!["deploy".into()];
+        store.save_bot(&owner).expect("save owner with skill");
+
+        let (update, _) =
+            profile_update(&store, &snap, &thread.as_owner(), false).expect("thread hears parent's new skill");
+        let update = update.expect("skill update");
+        assert!(update.contains("- Deploy: Ship releases"), "{update}");
+        assert!(render(&store, &thread.as_owner()).contains("- Deploy: Ship releases"));
+    }
+
+    #[test]
+    fn a_skill_saved_while_opening_a_session_is_still_announced_after_adopt() {
+        let store = store();
+        let mut owner = cfg("Fixer", "Fix bugs");
+        store.save_bot(&owner).expect("save owner");
+
+        // Rendered before `session/new` (no skills yet); another thread saves a skill before `adopt` runs.
+        let (system, identity) = render_with_identity(&store, &owner);
+        assert!(!system.contains("Deploy"));
+        let list = serde_json::json!([{"id": "deploy", "name": "Deploy", "description": "Ship releases"}]);
+        store.kv_set("skills", &list.to_string()).expect("save skills");
+        owner.skills = vec!["deploy".into()];
+        store.save_bot(&owner).expect("save owner with skill");
+
+        let snap = adopt(&store, &owner, "s-new", system, identity, String::new()).expect("adopt");
+        let (update, _) = profile_update(&store, &snap, &owner, false).expect("new skill must still be announced");
+        let update = update.expect("skill update");
+        assert!(update.contains("- Deploy: Ship releases"), "{update}");
     }
 }

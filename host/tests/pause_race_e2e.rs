@@ -764,3 +764,68 @@ async fn a_stale_pause_notice_does_not_cancel_a_turn_a_later_resume_started() {
     );
     assert!(prompt_blob(&host).contains("HOLD:kept"), "the message a later resume started never reached the agent");
 }
+
+/// A steer already handed to the running turn when pause closes admission must not send
+/// `_session/steering`. The message stays queued and goes out on resume.
+#[tokio::test]
+async fn a_steer_paused_before_it_is_sent_stays_queued_until_resume() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    let queued = "after the pause";
+
+    host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
+    wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
+    host.call("send", json!({"botId": bot, "text": queued, "clientNonce": "queued"})).await;
+    wait_for("the second message to queue behind the turn", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, queued).as_deref() == Some("queued")
+    })
+    .await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entry_id = history["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["kind"] == "user" && entry["data"]["text"] == queued)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    gates.arm("before_steer_write");
+    host.call("steer", json!({"botId": bot, "entryId": entry_id})).await;
+    gates.entered("before_steer_write").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_steer_write");
+
+    // The turn ends only after the steer task answers (`turn_ended` holds it), so this wait is
+    // after the write was sent or skipped.
+    wait_for("the pause to stop the turn", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|e| e["kind"] == "notice" && e["data"]["text"] == "Stopped."))
+    })
+    .await;
+
+    let steered = host.log(&bot, "steering.jsonl");
+    assert!(
+        steered.iter().all(|line| !line.to_string().contains(queued)),
+        "pause had closed admission and the steer still reached the agent: {steered:?}"
+    );
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(
+        user_status(&history, queued).as_deref(),
+        Some("queued"),
+        "the paused steer marked the message sent: {history}"
+    );
+
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    wait_for("the queued message to go out after resume", async || prompt_blob(&host).contains(queued)).await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(user_status(&history, queued).as_deref(), Some("sent"), "{history}");
+}

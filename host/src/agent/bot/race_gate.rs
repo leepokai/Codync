@@ -24,6 +24,9 @@
 //!   yet taken the paused or not-paused branch.
 //! - `after_pause_changed` — a pause or resume notice has finished its effects. A test counts one
 //!   entry per notice so it can look at the turn only after the whole backlog has been applied.
+//! - `before_steer_write` — a spawned `_session/steering` write has not been sent. A pause can
+//!   close admission in that gap. The wait is before any admission ticket, so the pause does not
+//!   sit behind the write.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

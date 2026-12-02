@@ -572,6 +572,7 @@ for line in sys.stdin:
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, between Codync's own lines (the message's id before them, a thread's note after).
         text = params["prompt"][0]["text"]
+        log("steering.jsonl", {"text": text})
         words = [line for line in text.splitlines() if line and not line.startswith("[Codync:")]
         if ASKED in text:
             threading.Thread(target=answer_asked, args=(params["sessionId"], words[-1]), daemon=True).start()

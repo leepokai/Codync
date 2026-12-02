@@ -56,6 +56,11 @@ impl Actor {
         let Some(Admitted { item: Queued::User { lane, text, .. }, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
+        // Pause closes admission before this actor reads the notice. A steer already waiting must not join the
+        // turn pause is about to cancel, and must not stop that turn: the message stays queued for resume.
+        if self.paused() {
+            return;
+        }
         if own && self.hand_to_agent(entry_id, &text) {
             return;
         }
@@ -77,6 +82,7 @@ impl Actor {
             return false;
         };
         let (acp, hub, bot) = (conn.acp.clone(), self.hub.clone(), self.cfg.id.clone());
+        let owner = self.cfg.owner().to_owned();
         // What the user wrote to a thread says so, as when it starts a turn of its own.
         let threaded = self.cfg.is_thread()
             && !self.cfg.plain
@@ -90,8 +96,20 @@ impl Actor {
         crate::chat::work::ask::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         tokio::spawn(async move {
-            let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
-            let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
+            // A test pauses in this gap, after the steer is queued and before the write. The ticket is taken
+            // only once that wait is over, so a pause here is not held behind a write that will not be sent.
+            super::race_gate::wait("before_steer_write").await;
+            let outcome = {
+                let epoch = hub.pause.epoch(&owner);
+                let admission = hub.pause.admit_prompt(&owner, epoch);
+                if admission.is_none() || hub.pause.blocked(&owner) {
+                    Err(anyhow!("the bot was paused before the steer was sent"))
+                } else {
+                    let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
+                    drop(admission);
+                    answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")))
+                }
+            };
             // Refused only once the bot was deleted meanwhile: no one is left to tell.
             let _ = hub.send_cmd(&bot, Cmd::Steered { entry_id, outcome });
         });

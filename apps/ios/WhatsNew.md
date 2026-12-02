@@ -6,7 +6,7 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.1
+## 2.57.2
 ### zh-Hant
 - bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。

@@ -7,7 +7,7 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.1
+## 2.57.2
 ### zh-Hant
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 連接器有自己的頁面，按「連線」才連。

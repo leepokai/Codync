@@ -101,6 +101,46 @@ async fn a_chat_revokes_a_skill_seen_before_stop_when_its_agent_returns_end_turn
 }
 
 #[tokio::test]
+async fn a_reopened_claude_user_thread_revokes_a_skill_from_a_profile_update() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "claude report-compaction track-skills").await;
+    host.call("startThread", json!({"botId": bot, "text": TITLE})).await;
+    let opened = result(&host, &bot, TITLE, "Thread Ship it:").await;
+    let first = prompt(&host, &bot, TITLE).await;
+    let session = &first["session"];
+    let overlay = host.workspace(&bot).join(format!("fixture-skills-{}", session.as_str().unwrap()));
+
+    enable_skill(&host, &bot).await;
+    tell(&host, &bot, &opened, "read the release steps").await;
+    let done = result(&host, &bot, TITLE, "Thread read the release steps:").await;
+    assert!(std::fs::read_to_string(&overlay).unwrap().contains(SKILL));
+    host.restart(|_| {}).await;
+    tell(&host, &bot, &done, "keep the release skill").await;
+    let done = result(&host, &bot, TITLE, "Thread keep the release skill:").await;
+    let kept = prompt(&host, &bot, "keep the release skill").await;
+    assert_eq!(&kept["session"], session);
+    assert!(!text(&kept).contains("<agent_profile_update>"), "the thread already heard this skill");
+    disable_skills(&host, &bot).await;
+    host.restart(|_| {}).await;
+
+    tell(&host, &bot, &done, "continue after restart").await;
+    let revoked = result(&host, &bot, TITLE, "Thread continue after restart:").await;
+    let resumed = prompt(&host, &bot, "continue after restart").await;
+    assert_eq!(&resumed["session"], session);
+    assert!(
+        host.log(&bot, "claude_sessions.jsonl")
+            .iter()
+            .any(|e| { e["method"] == "session/load" && &e["session"] == session && e["pid"] == resumed["pid"] })
+    );
+    assert!(text(&resumed).contains("\nSkills: none.\n"), "the resumed thread must revoke its earlier profile update");
+    assert!(std::fs::read_to_string(overlay).unwrap().lines().any(|line| line == "Skills: none."));
+    tell(&host, &bot, &revoked, "check after revocation").await;
+    result(&host, &bot, TITLE, "Thread check after revocation:").await;
+    let checked = prompt(&host, &bot, "check after revocation").await;
+    assert!(!text(&checked).contains("<agent_profile_update>"), "the revocation was already delivered");
+}
+
+#[tokio::test]
 async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "standard report-compaction track-skills").await;
@@ -124,7 +164,7 @@ async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
     assert_eq!(outcome, json!({"session": session, "stopReason": "end_turn", "cancelReceived": false}));
     let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
     assert_eq!(&dropped["session"], session);
-    assert!(dropped["dropped"].as_str().unwrap().contains("\nSkills: none.\n"), "{dropped}");
+    assert!(dropped["dropped"].as_str().unwrap().lines().any(|line| line == "Skills: none."), "{dropped}");
     let overlay = host.workspace(&bot).join(format!("fixture-skills-{}", session.as_str().unwrap()));
     assert!(!overlay.exists(), "compaction discarded the revocation");
 
@@ -165,7 +205,7 @@ async fn a_standard_chat_repeats_a_confirmed_revocation_after_later_compaction()
     let compacted = prompt(&host, &bot, "summarize after revocation COMPACT_AGAIN").await;
     assert!(!text(&compacted).contains("<agent_profile_update>"), "the revocation was already confirmed");
     let [dropped]: [Value; 1] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
-    assert!(dropped["dropped"].as_str().unwrap().contains("\nSkills: none.\n"), "{dropped}");
+    assert!(dropped["dropped"].as_str().unwrap().lines().any(|line| line == "Skills: none."), "{dropped}");
 
     host.reply(&bot, "continue after summarizing").await;
     let retried = prompt(&host, &bot, "continue after summarizing").await;

@@ -301,6 +301,7 @@ mod tests {
         // The saving thread itself sees the skill on its next message (both in-session and when reopened).
         let (update, _) = crate::chat::context::profile_update(&hub.store, &thread_snap, &thread_cfg.as_owner(), false)
             .expect("updated");
+        let update = update.expect("skill update");
         assert!(update.contains(&format!("- {first_name}: Deploy steps.")), "{update}");
         let reopened = crate::chat::context::render(&hub.store, &thread_cfg.as_owner());
         assert!(reopened.contains(&format!("- {first_name}: Deploy steps.")), "{reopened}");

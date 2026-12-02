@@ -156,7 +156,10 @@ fn delete_parked(hub: &Hub, id: &str) {
 }
 
 fn finish_parked_deletion(hub: &Hub, id: &str, unparked: Result<(), UnparkError>) {
-    let deleted = unparked.map_err(UnparkError::category).and_then(|()| hub.delete_bot(id).map_err(|_| "delete"));
+    let deleted = unparked
+        .map_err(UnparkError::category)
+        .and_then(|()| hub.delete_bot(id).map_err(|_| "delete"))
+        .and_then(|()| hub.store.finish_expired_thread(id).map_err(|_| "storage"));
     if let Err(category) = deleted {
         tracing::warn!(thread = id, category, "couldn't remove an old thread");
     }
@@ -177,10 +180,8 @@ fn delete_old(hub: &Hub) -> bool {
 
 fn delete_old_with(hub: &Hub, decode: impl Fn(&str) -> serde_json::Result<Task>) -> bool {
     let days = keep_days(&hub.store);
-    if days == 0 {
-        return false;
-    }
-    let before = now_ms() - i64::from(days) * DAY_MS;
+    // Keeping forever starts no new deletions, but an already expired transcript may still need removing.
+    let before = if days == 0 { i64::MIN } else { now_ms() - i64::from(days) * DAY_MS };
     let expired = {
         let _g = tasks::lock(hub);
         hub.store.drop_archived_before(before, decode)
@@ -428,6 +429,38 @@ mod tests {
         assert_eq!(told(), [json!({"type": "threadKeepDays", "days": 30})]);
         prune(&hub);
         assert!(told().is_empty(), "nothing deleted, nothing said");
+    }
+
+    #[tokio::test]
+    async fn prune_retries_an_expired_transcript_after_its_deletion_fails() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER reject_transcript_delete BEFORE DELETE ON entries
+                     WHEN OLD.bot_id = 'thread-old' BEGIN SELECT RAISE(ABORT, 'transient failure'); END;",
+                )?;
+                Ok(())
+            })
+            .expect("inject a transcript deletion failure");
+        prune(&hub);
+        assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 1);
+
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch("DROP TRIGGER reject_transcript_delete")?;
+                Ok(())
+            })
+            .expect("allow deletion");
+        hub.store.kv_delete(KEEP_DAYS).expect("keep future threads forever");
+        prune(&hub);
+        assert!(hub.store.history(THREAD, i64::MAX, 10).expect("read").is_empty(), "the next prune retries deletion");
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        let rev = hub.store.current_rev();
+        prune(&hub);
+        assert_eq!(hub.store.current_rev(), rev, "the completed deletion is not repeated");
     }
 
     #[tokio::test]

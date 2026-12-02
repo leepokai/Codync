@@ -17,7 +17,8 @@ pub(super) const TABLES: &str = "CREATE TABLE IF NOT EXISTS thread_archive(
      CREATE TABLE IF NOT EXISTS parked_threads(
         id TEXT PRIMARY KEY, bot TEXT NOT NULL, config TEXT NOT NULL, session_id TEXT,
         read_rev INTEGER NOT NULL DEFAULT 0);
-     CREATE INDEX IF NOT EXISTS parked_threads_bot ON parked_threads(bot);";
+     CREATE INDEX IF NOT EXISTS parked_threads_bot ON parked_threads(bot);
+     CREATE TABLE IF NOT EXISTS expired_thread_deletions(thread TEXT PRIMARY KEY NOT NULL);";
 
 /// One archived task: its bot and the task as JSON.
 pub struct Archived {
@@ -253,14 +254,23 @@ impl Store {
                 continue;
             }
             let thread = tx.savepoint()?;
-            let result = unpark(&thread, &id).map(|_| ());
-            if result.is_ok() {
-                thread.commit()?;
-            } else {
-                thread.finish()?;
-                kept_threads.insert(id.clone());
+            match unpark(&thread, &id) {
+                Ok(_) => {
+                    thread.execute("INSERT OR IGNORE INTO expired_thread_deletions(thread) VALUES(?1)", [&id])?;
+                    thread.commit()?;
+                }
+                Err(error) => {
+                    thread.finish()?;
+                    kept_threads.insert(id.clone());
+                    threads.push((id, Err(error)));
+                }
             }
-            threads.push((id, result));
+        }
+        {
+            let mut pending = tx.prepare("SELECT thread FROM expired_thread_deletions ORDER BY thread")?;
+            for id in pending.query_map([], |row| row.get::<_, String>(0))? {
+                threads.push((id?, Ok(())));
+            }
         }
         let tasks = {
             let mut st = tx.prepare("DELETE FROM thread_archive WHERE rowid = ?1")?;
@@ -275,6 +285,11 @@ impl Store {
         };
         tx.commit()?;
         Ok(ExpiredArchive { tasks, threads })
+    }
+
+    pub(crate) fn finish_expired_thread(&self, id: &str) -> Result<()> {
+        self.db.locked().execute("DELETE FROM expired_thread_deletions WHERE thread = ?1", [id])?;
+        Ok(())
     }
 
     /// Takes all of `bot`'s tasks out of the archive.

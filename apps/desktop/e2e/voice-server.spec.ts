@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { api, attach, openVoiceSettings, pick } from './sandbox.ts'
+import { api, attach, openVoiceSettings, pick, setPref } from './sandbox.ts'
 
 const prefs = ['callEngine', 'callMode.openai', 'callMode.gemini', 'callServer.openai']
 type Status = { providers: { provider: string; configured: boolean; server?: string }[] }
@@ -19,12 +19,10 @@ test("the OpenAI engine's Server row saves an address on the computer, and Speec
   const address = `http://127.0.0.1:${(compatible.address() as AddressInfo).port}`
   try {
     expect(await server(page)).toBe('')
-    await page.evaluate(() => {
-      localStorage.setItem('callEngine', JSON.stringify('openai'))
-      localStorage.setItem('callMode.openai', JSON.stringify('realtime'))
-      localStorage.setItem('callMode.gemini', JSON.stringify('realtime'))
-    })
-    await page.reload()
+    // Set as another window would: the page hears them, without a reload (seconds of a CI runner's budget).
+    await setPref(page, 'callEngine', 'openai')
+    await setPref(page, 'callMode.openai', 'realtime')
+    await setPref(page, 'callMode.gemini', 'realtime')
     await openVoiceSettings(page)
     const field = page.getByRole('textbox', { name: 'Server' })
     await expect(field).toHaveAttribute('placeholder', 'api.openai.com')

@@ -1561,7 +1561,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     // the report's turn.
     host.call("stop", json!({"botId": bot})).await;
     let heard = relayed_for(&host, &bot, "Notes").await;
-    assert!(heard.contains("<memory_update>") && heard.contains("- Works at night"), "{heard}");
+    assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
@@ -3239,6 +3239,41 @@ async fn a_standard_task_closes_the_failed_load_and_keeps_background_work() {
 #[tokio::test]
 async fn a_standard_task_restarts_its_agent_after_a_load_bookkeeping_error_without_close() {
     retry_task_after_reopen_bookkeeping_error(Reopen::Load, ReopenClose::Unsupported).await;
+}
+
+#[tokio::test]
+async fn a_claude_chat_retries_its_session_after_a_reopen_memory_write_fails() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "claude strict-reopen with-close").await;
+    host.reply(&bot, "open the chat").await;
+    let [first]: [Value; 1] = host.log(&bot, "prompts.jsonl").try_into().unwrap();
+    let session = &first["session"];
+    host.restart(|_| {}).await;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_reopen_memory BEFORE INSERT ON kv WHEN NEW.k GLOB 'memory.opening.*'
+         BEGIN SELECT RAISE(ABORT, 'fixture refused the reopen memory write'); END;",
+    )
+    .unwrap();
+    host.call("send", json!({"botId": bot, "text": "try the reopened chat"})).await;
+    entry(&host, &bot, "the reopen memory error", |e| {
+        e["data"]["text"].as_str().is_some_and(|text| text.contains("fixture refused the reopen memory write"))
+    })
+    .await;
+    db.execute_batch("DROP TRIGGER reject_reopen_memory").unwrap();
+
+    host.reply(&bot, "retry the chat after the write failure").await;
+    let prompts = host.log(&bot, "prompts.jsonl");
+    assert_eq!(&prompts.last().unwrap()["session"], session, "retry must preserve the original conversation");
+    let events: Vec<_> = host
+        .log(&bot, "claude_sessions.jsonl")
+        .into_iter()
+        .filter(|e| &e["session"] == session && e["method"] != "session/new")
+        .collect();
+    let methods: Vec<_> = events.iter().map(|e| e["method"].as_str().unwrap()).collect();
+    assert_eq!(methods, ["session/load", "session/close", "session/load"]);
+    assert!(events.iter().all(|e| e["rejected"] != true && e["pid"] == events[0]["pid"]));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

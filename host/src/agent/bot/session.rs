@@ -4,7 +4,7 @@ use super::fast_mode::Listing;
 use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
-use crate::analytics::Retired;
+use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
 use crate::store::run_session_key;
 use anyhow::{Context, Result, anyhow, bail};
@@ -355,21 +355,23 @@ impl Actor {
                         res
                     };
                     watch_servers(conn).await;
+                    if instructions == Instructions::ClaudeMeta
+                        && let Some(s) = snapshot
+                    {
+                        if as_bot {
+                            context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        }
+                        if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
+                            analytics::memory_notice(&self.hub, memory::Notice::Held);
+                        }
+                        self.applied_system.insert(sid.clone(), s.system);
+                    }
                     conn.unprepared_reopen = None;
                     conn.loaded.insert(sid.clone(), Instant::now());
                     conn.renamed.insert(sid.clone(), renamed);
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
                         self.on_session_wide(update);
-                    }
-                    if instructions == Instructions::ClaudeMeta
-                        && let Some(s) = snapshot
-                    {
-                        if as_bot {
-                            context::mark_announced(&self.hub.store, self.cfg.owner(), &s, s.system_identity.clone())?;
-                        }
-                        memory::opened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
-                        self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);
                     return Ok(());

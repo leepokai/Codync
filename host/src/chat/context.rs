@@ -9,7 +9,11 @@
 //! Profile edits in between are announced once as an `<agent_profile_update>`
 //! block on the next message and folded into the snapshot after the next
 //! compaction. Memory changes in between are told on the next message the same way
-//! (see `memory::change_notice`).
+//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]).
+
+mod missing;
+
+pub use missing::Missing;
 
 use crate::chat::work::Source;
 use crate::store::{BotConfig, Store};
@@ -94,21 +98,34 @@ pub struct Snapshot {
     /// The prompt update still awaiting a receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_announcement: Option<PendingAnnouncement>,
-    /// The skill block from the last opening accounted for in the task's context.
-    #[serde(default, alias = "loadedTaskSkills", skip_serializing_if = "Option::is_none")]
-    confirmed_task_skills: Option<String>,
+    /// The skill block from the last opening accounted for in this session.
+    #[serde(
+        default,
+        rename = "confirmedTaskSkills",
+        alias = "loadedTaskSkills",
+        skip_serializing_if = "Option::is_none"
+    )]
+    confirmed_opening_skills: Option<String>,
     /// The skill block sent on a standard reopen that still needs confirmation in a prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_task_skills: Option<String>,
-    /// A task prompt may have replaced the last acknowledged skill list.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    task_skills_uncertain: bool,
+    /// A prompt or a reopened session may have replaced the last acknowledged skill list.
+    #[serde(default, rename = "taskSkillsUncertain", skip_serializing_if = "std::ops::Not::not")]
+    skills_uncertain: bool,
     /// The memory revision `system` holds (`memory::current_revision` before it was rendered).
     #[serde(default)]
     pub memory: String,
     /// True from the session's creation until a prompt that carried its instructions has reached the agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
+    /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
+    /// over, as its instructions hold them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
+    pub told: Vec<Missing>,
+    /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
+    /// same prompt, which tells it nothing it hasn't heard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub applied: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -226,6 +243,8 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 system_identity: identity,
                 announced_epoch: old.announced_epoch.or(Some(old.epoch)),
                 memory,
+                told: Vec::new(),
+                applied: false,
                 ..old
             },
             None => Snapshot {
@@ -236,11 +255,13 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 announced: identity,
                 announced_epoch: None,
                 pending_announcement: None,
-                confirmed_task_skills: None,
+                confirmed_opening_skills: None,
                 pending_task_skills: None,
-                task_skills_uncertain: false,
+                skills_uncertain: false,
                 memory,
                 unprompted: opening_in_prompt && epoch > 0,
+                told: Vec::new(),
+                applied: false,
             },
         };
         write_snapshot(tx, &snapshot_key, &snapshot)?;
@@ -286,8 +307,7 @@ pub fn adopt(
     memory: String,
 ) -> Result<Snapshot> {
     let bot_id = cfg.owner();
-    let confirmed_task_skills =
-        (!as_bot(cfg, &crate::chat::work::source_of(store, cfg))).then(|| identity.skills_brief.clone());
+    let confirmed_opening_skills = Some(identity.skills_brief.clone());
     let s = Snapshot {
         session: session.to_owned(),
         epoch: epoch(store, bot_id, session),
@@ -296,11 +316,13 @@ pub fn adopt(
         announced: identity,
         announced_epoch: None,
         pending_announcement: None,
-        confirmed_task_skills,
+        confirmed_opening_skills,
         pending_task_skills: None,
-        task_skills_uncertain: false,
+        skills_uncertain: false,
         memory,
         unprompted: true,
+        told: Vec::new(),
+        applied: true,
     };
     save(store, bot_id, &s)?;
     Ok(s)
@@ -360,11 +382,6 @@ own settings and instructions (project instruction files, your engine's user and
 memory rules and the like) say nothing. Where they conflict, the user's win, and the steps those require (a check or \
 workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
 doesn't widen where you may work, your permissions or your Codync settings.";
-
-/// What a session whose frozen instructions `system` predate [`PRECEDENCE`] hears of it each turn.
-pub(crate) fn precedence_reminder(system: &str) -> Option<String> {
-    (!system.contains(PRECEDENCE)).then(|| format!("[Codync: {PRECEDENCE}]"))
-}
 
 const OTHER_COMPUTERS: &str = "Other computers: the user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
@@ -579,40 +596,56 @@ fn workspace_origin(cfg: &BotConfig) -> &'static str {
     }
 }
 
-/// The `<agent_profile_update>` block for a changed identity or one that a summary may have dropped.
-pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig, resend: bool) -> Option<(String, Identity)> {
+/// The `<agent_profile_update>` block to append to the next message when the bot's identity changed since the agent
+/// last heard it: only the parts that changed, none when no change is worth telling (the identity is still to
+/// acknowledge).
+pub fn profile_update(
+    store: &Store,
+    snapshot: &Snapshot,
+    cfg: &BotConfig,
+    resend: bool,
+) -> Option<(Option<String>, Identity)> {
     let identity = Identity::of(store, cfg);
-    if !resend && identity == snapshot.announced && snapshot.pending_announcement.is_none() {
+    let heard = &snapshot.announced;
+    let resend_profile = resend || snapshot.pending_announcement.is_some();
+    let resend_skills = resend_profile || snapshot.skills_uncertain;
+    if !resend_skills && identity == *heard {
         return None;
     }
     let or_none = |s: &str, none: &str| if s.is_empty() { none.to_owned() } else { s.to_owned() };
-    // Its role, when it leads or its instructions or an earlier update said it did.
-    let role = if identity.lead == Some(true) {
-        crate::chat::lead::BRIEF
-    } else if snapshot.announced.lead == Some(true)
-        || snapshot.system_identity.lead == Some(true)
-        || snapshot.pending_lead()
+    let mut lines = Vec::new();
+    if resend_profile || identity.name != heard.name {
+        lines.push(format!("Current name: {}", or_none(&identity.name, "(no name)")));
+    }
+    if resend_profile || identity.description != heard.description {
+        lines.push(format!("Current description: {}", or_none(&identity.description, "(no description)")));
+    }
+    if resend_skills || identity.skills_brief != heard.skills_brief {
+        lines.push(identity.skills_or_none().to_owned());
+    }
+    // A thread has none: the bot's projects are the bot's to send work to.
+    if !cfg.in_box()
+        && (resend_profile
+            || identity.projects != heard.projects
+            || identity.project_settings != heard.project_settings)
     {
-        NOT_LEAD
-    } else {
-        ""
-    };
-    let text = [
-        "<agent_profile_update>".to_owned(),
-        "Your agent profile changed. This full update is authoritative and supersedes the Agent profile section in your instructions and every earlier profile update in this conversation.".to_owned(),
-        format!("Current name: {}", or_none(&identity.name, "(no name)")),
-        format!("Current description: {}", or_none(&identity.description, "(no description)")),
-        identity.skills_or_none().to_owned(),
-        // A thread has none: the bot's projects are the bot's to send work to.
-        if cfg.in_box() { String::new() } else { projects_line(&identity.projects, crate::agent::project_settings::instructions(cfg)) },
-        role.to_owned(),
-        "Use this identity until a future conversation summary folds it into the Agent profile section.".to_owned(),
-        "</agent_profile_update>".to_owned(),
-    ]
-    .into_iter()
-    .filter(|line| !line.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n");
+        lines.push(projects_line(&identity.projects, crate::agent::project_settings::instructions(cfg)));
+    }
+    // Its role, when it now leads, or no longer does after its instructions or an earlier update said it did.
+    if resend_profile || identity.lead != heard.lead {
+        if identity.lead == Some(true) {
+            lines.push(crate::chat::lead::BRIEF.to_owned());
+        } else if heard.lead == Some(true) || snapshot.system_identity.lead == Some(true) || snapshot.pending_lead() {
+            lines.push(NOT_LEAD.to_owned());
+        }
+    }
+    let text = (!lines.is_empty()).then(|| {
+        format!(
+            "<agent_profile_update>\nYour agent profile changed. These replace the same parts of your instructions and \
+             of earlier updates:\n{}\n</agent_profile_update>",
+            lines.join("\n")
+        )
+    });
     Some((text, identity))
 }
 
@@ -626,7 +659,7 @@ pub fn task_skills_update(
     let skills_brief = current_skills(store, cfg);
     if !resend
         && snapshot.pending_announcement.is_none()
-        && !snapshot.task_skills_uncertain
+        && !snapshot.skills_uncertain
         && snapshot.pending_task_skills.is_none()
         && skills_brief == snapshot.announced.skills_brief
     {
@@ -651,9 +684,9 @@ pub fn task_system_reopened(store: &Store, bot_id: &str, sent: &Snapshot, delive
     let skills = &sent.system_identity.skills_brief;
     update_if_current(store, bot_id, sent, |_, current| {
         let differs_from_announced = &current.announced.skills_brief != skills;
-        let changed = current.confirmed_task_skills.as_ref().map_or(differs_from_announced, |last| last != skills);
+        let changed = current.confirmed_opening_skills.as_ref().map_or(differs_from_announced, |last| last != skills);
         if delivery == TaskSystemDelivery::MayDefer
-            && (current.confirmed_task_skills.is_none()
+            && (current.confirmed_opening_skills.is_none()
                 || (changed && differs_from_announced)
                 || current.pending_task_skills.is_some())
         {
@@ -664,10 +697,10 @@ pub fn task_system_reopened(store: &Store, bot_id: &str, sent: &Snapshot, delive
             return Ok(true);
         }
         let cleared = current.pending_task_skills.take().is_some();
-        if current.confirmed_task_skills.as_ref() == Some(skills) {
+        if current.confirmed_opening_skills.as_ref() == Some(skills) {
             return Ok(cleared);
         }
-        current.confirmed_task_skills = Some(skills.clone());
+        current.confirmed_opening_skills = Some(skills.clone());
         if changed && delivery == TaskSystemDelivery::Immediate {
             current.announced.skills_brief.clone_from(skills);
         }
@@ -690,7 +723,7 @@ pub(crate) fn mark_announcement_pending(
     let saved = update_if_current(store, bot_id, sent, |_, current| {
         pending.may_have_led |= current.pending_lead();
         current.pending_announcement = Some(pending.clone());
-        current.task_skills_uncertain |= !as_bot;
+        current.skills_uncertain |= !as_bot;
         Ok(true)
     })?;
     ensure!(saved, "session context changed before sending its update");
@@ -710,15 +743,15 @@ pub(crate) fn acknowledge_announcement(store: &Store, bot_id: &str, sent: &Snaps
             return Ok(false);
         }
         current.pending_announcement = None;
-        current.task_skills_uncertain = false;
+        current.skills_uncertain = false;
         record_announced(current, sent, identity);
         Ok(true)
     })
     .map(drop)
 }
 
-/// Records the identity delivered in a session's system prompt.
-pub fn mark_announced(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identity) -> Result<()> {
+#[cfg(test)]
+fn mark_announced(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identity) -> Result<()> {
     update_if_current(store, bot_id, sent, |_, current| Ok(record_announced(current, sent, identity))).map(drop)
 }
 
@@ -727,10 +760,50 @@ fn record_announced(current: &mut Snapshot, sent: &Snapshot, identity: Identity)
     current.announced = identity;
     let previous = current.announced_epoch.replace(sent.epoch);
     if sent.pending_task_skills.is_some() && current.pending_task_skills == sent.pending_task_skills {
-        current.confirmed_task_skills = current.pending_task_skills.take();
+        current.confirmed_opening_skills = current.pending_task_skills.take();
         return true;
     }
     changed || previous != Some(sent.epoch)
+}
+
+/// The agent took the session up with `sent.system` as its system prompt. The first time, that prompt names the
+/// bot as it was rendered (a re-render's identity may be newer than what the agent heard); later it is the same
+/// prompt again, so what the agent heard since in the conversation (profile updates) still stands.
+pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
+    update_if_current(store, bot_id, sent, |_, current| {
+        let skills = &sent.system_identity.skills_brief;
+        let previous = current.confirmed_opening_skills.as_ref();
+        if current.applied && previous == Some(skills) {
+            return Ok(false);
+        }
+        current.skills_uncertain |= current.needs_resend()
+            || previous.is_none()
+            || (previous != Some(skills) && skills != &current.announced.skills_brief);
+        current.confirmed_opening_skills = Some(skills.clone());
+        if !current.applied {
+            let mut identity = sent.system_identity.clone();
+            identity.skills_brief.clone_from(&current.announced.skills_brief);
+            record_announced(current, sent, identity);
+            current.applied = true;
+        }
+        Ok(true)
+    })
+    .map(drop)
+}
+
+/// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
+/// aren't told again until its instructions are rendered anew.
+pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
+    update_if_current(store, bot_id, sent, |_, current| {
+        let before = current.told.len();
+        for m in missing {
+            if !current.told.contains(m) {
+                current.told.push(*m);
+            }
+        }
+        Ok(current.told.len() != before)
+    })
+    .map(drop)
 }
 
 /// Applies `change` to the stored snapshot of `sent`'s session unless it moved on meanwhile (a re-render);
@@ -848,9 +921,11 @@ mod tests {
         let identity = Identity::of(&store, &original);
         let first = adopt(&store, &original, "s1", "SYSTEM".into(), identity, String::new()).expect("adopt");
         let (text, _) = profile_update(&store, &first, &bot, false).expect("its projects changed");
+        let text = text.expect("something to say");
         assert!(text.contains("/code/app (your default)"), "{text}");
         let renamed = thread_of(&cfg("Fixer 2", ""));
         let (text, _) = profile_update(&store, &first, &renamed, false).expect("its name changed");
+        let text = text.expect("something to say");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
     }
 
@@ -878,10 +953,11 @@ mod tests {
         assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));
         for text in sessions {
             assert_eq!(text.matches(PRECEDENCE).count(), 1, "{text}");
-            assert_eq!(precedence_reminder(&text), None);
+            assert!(!Missing::of(&text, false).contains(&Missing::Precedence));
         }
         let before = render(&store, &bot).replace(PRECEDENCE, "");
-        assert_eq!(precedence_reminder(&before), Some(format!("[Codync: {PRECEDENCE}]")));
+        assert_eq!(Missing::of(&before, false), [Missing::Precedence]);
+        assert_eq!(Missing::Precedence.text(), format!("[Codync: {PRECEDENCE}]"));
     }
 
     #[test]
@@ -904,7 +980,9 @@ mod tests {
 
         let b = cfg("Fixer", "Fix bugs and write tests");
         let (text, identity) = profile_update(&store, &first, &b, false).expect("changed");
+        let text = text.expect("something to say");
         assert!(text.contains("Current description: Fix bugs and write tests"));
+        assert!(!text.contains("Current name") && !text.contains("Skills") && !text.contains("projects"), "{text}");
         mark_announced(&store, &a.id, &first, identity).expect("mark");
         let snap = resolve(&store, &b, "s1", true).expect("resolve");
         assert_eq!(snap.system, "SYSTEM v1");
@@ -935,6 +1013,7 @@ mod tests {
         assert!(profile_update(&store, &first, &a, false).is_none());
         skill("When shipping a release or a hotfix");
         let (text, _) = profile_update(&store, &first, &a, false).expect("the description changed");
+        let text = text.expect("something to say");
         assert!(text.contains("- Release: When shipping a release or a hotfix"), "{text}");
     }
 
@@ -970,12 +1049,84 @@ mod tests {
         let mut other = lead.clone();
         other.lead = false;
         let (text, identity) = profile_update(&store, &snap, &other, false).expect("the role moved");
+        let text = text.expect("something to say");
         assert!(text.contains(NOT_LEAD) && !text.contains(crate::chat::lead::BRIEF), "{text}");
         mark_announced(&store, &lead.id, &snap, identity).expect("mark");
         let snap = resolve(&store, &other, "s1", true).expect("resolve");
         assert!(profile_update(&store, &snap, &other, false).is_none(), "told once");
         let (text, _) = profile_update(&store, &snap, &lead, false).expect("it leads again");
+        let text = text.expect("something to say");
         assert!(text.contains(crate::chat::lead::BRIEF), "{text}");
+    }
+
+    #[test]
+    fn a_reopened_older_profile_confirms_the_current_skills_once() {
+        let store = store();
+        let bot = cfg("Mika", "");
+        let snapshot_key = key(&bot.id, "s1");
+        let first =
+            adopt(&store, &bot, "s1", "frozen".into(), Identity::of(&store, &bot), String::new()).expect("opening");
+        let mut legacy = serde_json::to_value(first).expect("saved snapshot");
+        legacy.as_object_mut().expect("snapshot object").remove("confirmedTaskSkills");
+        store.kv_set(&snapshot_key, &legacy.to_string()).expect("legacy snapshot");
+        let snapshot = || resolve(&store, &bot, "s1", false).expect("resolve");
+        mark_applied(&store, &bot.id, &snapshot()).expect("reopen");
+        let mut sent = snapshot();
+        let (notice, identity) = profile_update(&store, &sent, &bot, false).expect("refresh the older session");
+        let notice = notice.expect("confirm the skill list");
+        assert!(!notice.contains("Current name") && !notice.contains("Current description"));
+        assert!(notice.contains("\nSkills: none.\n"));
+        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("send update");
+        acknowledge_announcement(&store, &bot.id, &sent, identity).expect("confirm delivery");
+        mark_applied(&store, &bot.id, &snapshot()).expect("reopen again");
+        assert!(profile_update(&store, &snapshot(), &bot, false).is_none());
+    }
+
+    #[test]
+    fn taking_a_session_up_again_keeps_the_updates_it_heard() {
+        let store = store();
+        let a = cfg("Fixer", "Fix bugs");
+        let first =
+            adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
+        let b = cfg("Fixer", "Fix bugs and write tests");
+        let (_, identity) = profile_update(&store, &first, &b, false).expect("changed");
+        mark_announced(&store, &a.id, &first, identity).expect("mark");
+        // The agent stopped while idle and took the session up with the same frozen prompt: nothing new to it.
+        for _ in 0..2 {
+            let snap = resolve(&store, &b, "s1", false).expect("resolve");
+            mark_applied(&store, &a.id, &snap).expect("applied");
+            assert!(
+                profile_update(&store, &resolve(&store, &b, "s1", false).unwrap(), &b, false).is_none(),
+                "told once"
+            );
+        }
+        // A prompt rendered anew names the bot as it is now, the first time it is applied.
+        invalidate(&store, &a.id).expect("invalidate");
+        let c = cfg("Fixer", "Only tests");
+        let fresh = resolve(&store, &c, "s1", false).expect("resolve");
+        assert!(!fresh.applied);
+        mark_applied(&store, &a.id, &fresh).expect("applied");
+        assert!(profile_update(&store, &resolve(&store, &c, "s1", false).unwrap(), &c, false).is_none());
+    }
+
+    #[test]
+    fn a_paragraph_told_by_another_build_doesnt_lose_the_snapshot() {
+        let store = store();
+        let a = cfg("Fixer", "");
+        let s = adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
+        let mut raw = serde_json::to_value(&s).expect("json");
+        raw["told"] = serde_json::json!(["follow_up", "not_a_paragraph"]);
+        store.kv_set(&key(&a.id, "s1"), &raw.to_string()).expect("save");
+        let back = resolve(&store, &a, "s1", false).expect("resolve");
+        assert_eq!((back.system.as_str(), back.told.as_slice()), ("SYSTEM v1", &[Missing::FollowUp][..]));
+    }
+
+    #[test]
+    fn the_chat_server_points_to_the_messages_paragraph_instead_of_repeating_it() {
+        let system = render(&store(), &cfg("Reporter", ""));
+        assert_eq!(system.matches(&crate::chat::outbox::instructions(false)).count(), 1, "{system}");
+        assert!(system.contains("Messages: "), "{system}");
+        assert!(crate::chat::outbox::BOT_SERVER.contains("Messages part of your instructions"));
     }
 
     #[test]
@@ -1052,6 +1203,7 @@ mod tests {
 
         let mut revoke = resolve(&store, &bot, sid, true).expect("snapshot with the pending grant");
         let (text, revoked) = profile_update(&store, &revoke, &bot, false).expect("revoke the role");
+        let text = text.expect("something to say");
         assert!(text.contains(NOT_LEAD), "{text}");
         mark_announcement_pending(&store, &bot.id, &mut revoke, &revoked, true).expect("record the revocation");
         acknowledge_announcement(&store, &bot.id, &grant, granted).expect("late receipt");
@@ -1083,6 +1235,7 @@ mod tests {
 
         let (update, _) =
             profile_update(&store, &snap, &thread.as_owner(), false).expect("thread hears parent's new skill");
+        let update = update.expect("skill update");
         assert!(update.contains("- Deploy: Ship releases"), "{update}");
         assert!(render(&store, &thread.as_owner()).contains("- Deploy: Ship releases"));
     }
@@ -1103,6 +1256,7 @@ mod tests {
 
         let snap = adopt(&store, &owner, "s-new", system, identity, String::new()).expect("adopt");
         let (update, _) = profile_update(&store, &snap, &owner, false).expect("new skill must still be announced");
+        let update = update.expect("skill update");
         assert!(update.contains("- Deploy: Ship releases"), "{update}");
     }
 }

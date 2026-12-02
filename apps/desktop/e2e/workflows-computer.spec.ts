@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, standIn } from './sandbox.ts'
+import { standIn } from './app-model.ts'
+import { api, attach } from './sandbox.ts'
 
 test('the Workflows page lists each computer\'s workflows beside the canvas, like the Threads list', async () => {
   const { browser, page } = await attach()

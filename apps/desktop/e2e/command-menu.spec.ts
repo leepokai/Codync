@@ -3,7 +3,8 @@ import { api, attach } from './sandbox.ts'
 
 test('typing / lists the bot\'s commands, and the keyboard moves, picks and hides', async () => {
   const { browser, page } = await attach()
-  const run = Date.now().toString(36)
+  // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query (`/fa`).
+  const run = String(Date.now())
   const name = `Command Bot ${run}`
   const { skill } = await api<{ skill: { id: string } }>(page, 'installSkill', { name: `Menu Skill ${run}`, description: 'Checks the list', instructions: 'Say hi.' })
   let botId: string | undefined

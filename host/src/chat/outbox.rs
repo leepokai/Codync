@@ -14,7 +14,7 @@ use tokio::sync::oneshot;
 /// The tool that shares a file with the user.
 pub const SEND_FILE: &str = "send_file";
 
-/// How to talk to the user: part of every bot's instructions (`context`), and the `chat` server's.
+/// How to talk to the user: part of every bot's instructions (`context`).
 pub const INSTRUCTIONS: &str = "In your chat with the user, the user sees only what you send with send_message; \
 text you write as your reply never reaches them. Send a message whenever you have something worth telling them: \
 short and plain, one thought per message, in the user's language. Lead with the result, then what needs the user. \
@@ -34,8 +34,13 @@ the user will read as a whole or come back to (a report, plan or comparison), wr
 its HTML and publish_artifact(path, artifact: its id). list_artifacts shows the bot's artifacts and where each one's \
 HTML is.";
 
-/// The `chat` server's instructions, a thread's (`thread`) or the bot's ([`INSTRUCTIONS`]), plus how to ask the
-/// user to choose.
+/// What the `chat` server tells a bot's own sessions: every one of them holds the bot's instructions, whose Messages
+/// paragraph is [`instructions`]`(false)` word for word (`context::render_bot`), so it isn't said twice.
+pub const BOT_SERVER: &str =
+    "Codync's chat tools: when and how to use them is in the Messages part of your instructions.";
+
+/// The rules of talking in a chat, a thread's (`thread`) or the bot's ([`INSTRUCTIONS`]), plus how to ask the user
+/// to choose: a thread's `chat` server's instructions, and the Messages paragraph of the bot's own.
 pub fn instructions(thread: bool) -> String {
     let own = if thread { THREAD_INSTRUCTIONS } else { INSTRUCTIONS };
     format!("{own} {}", crate::chat::decision::INSTRUCTIONS)

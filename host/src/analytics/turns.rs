@@ -46,12 +46,17 @@ pub struct TurnEnd<'a> {
     /// ended since (a Stop, a run past its limit). Told only of a thread's turn.
     pub work: &'static str,
     pub ms: i64,
+    /// What the host added to the prompt around the message, in bytes (its profile, notices, reminders).
+    pub context_bytes: usize,
+    /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
+    /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
+    pub reminders: usize,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
 /// rule held it to and, for a thread's turn, where its task came from; never its text or the error's.
 pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
-    let TurnEnd { outcome, stop_reason, failure, source, work, ms } = turn;
+    let TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
     // ACP's stop reasons plus ours; anything else an adapter invents is just `other`.
@@ -70,7 +75,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::FollowUp => "follow_up",
         TurnSource::Watchdog => "watchdog",
     };
-    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000});
+    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
     let access = hub.ceilings.access(&bot.id);
     if access.is_ceiling() {
         p["ceiling"] = access.word().into();
@@ -165,6 +170,11 @@ fn obj(v: Value) -> serde_json::Map<String, Value> {
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
     let p = on_login_profile(json!({"agent": agent}), login_profile);
     capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `memory_notice`: what a session's next message said of a memory change (`chat::memory::Notice`).
+pub fn memory_notice(hub: &Hub, outcome: crate::chat::memory::Notice) {
+    capture(hub, Event::MemoryNotice, serde_json::Map::from_iter([("outcome".into(), json!(outcome))]));
 }
 
 /// `p` with `loginProfile: true` when a login profile is involved, as the sign-in events mark it (`observe`).
@@ -387,6 +397,8 @@ mod tests {
             source: TurnSource::Routine,
             work: "routine",
             ms: 0,
+            context_bytes: 0,
+            reminders: 0,
         };
         for cfg in [&own, &thread] {
             turn_finished(&hub, cfg, turn);

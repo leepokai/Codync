@@ -24,19 +24,21 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
 - 權限只剩 agent 的模式，在模型面板右下角選。
 - 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
+- 確認對話框的按鈕改為並排。
 ### en-US
 - Fallbacks: marked, Switch back, resend.
 - Group by status replaces Sort.
-- Agent settings: live, grouped, filterable.
+- Agent settings: live, grouped.
 - Bot threads hide status.
 - Threads: usage ring, Try again, … menu.
 - Near limits: tasks say why; Slow down.
-- Effort slider haptics; Android ≤12 artifact fix.
+- Effort haptics; Android ≤12 artifact fix.
 - Smaller dots, new loader, cross-computer bot drag.
 - Removed extensions lose Added.
-- Connectors: own page, Connect, runtime needs.
+- Connectors: own page, Connect.
 - Permissions: one menu, model panel.
 - Skills show as tags; / works mid-text.
+- Dialog buttons side by side.
 
 ## 2.56.0
 ### zh-Hant

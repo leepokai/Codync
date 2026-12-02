@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref, toolCallAgent } from './sandbox.ts'
+import { api, attach, frames, setPref, toolCallAgent } from './sandbox.ts'
 
 // A scripted agent whose turn runs a search, a fetch and an edit and stays on them until it is stopped.
 const busyAgent = toolCallAgent([
@@ -32,6 +32,7 @@ const orb = (canvas: Locator) =>
 async function animates(canvas: Locator) {
   const first = (await orb(canvas)).print
   for (let i = 0; i < 10; i++) {
+    // eslint-disable-next-line no-restricted-syntax -- samples the canvas over a second: whether it changes at all is the answer.
     await canvas.page().waitForTimeout(100)
     if ((await orb(canvas)).print !== first) return true
   }
@@ -111,7 +112,8 @@ test('thinking orbs are halftone discs that animate, and hold still with Reduce 
 
     // Reduce Motion: every orb holds its still pose.
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.waitForTimeout(100)
+    // Two frames: the media change has reached the styles and the orbs' next draw.
+    await frames(page, 2)
     expect(await animates(indicator.locator(ORB).first())).toBe(false)
     expect(await animates(rowOrb)).toBe(false)
     expect(await animates(waitRow.locator(ORB))).toBe(false)

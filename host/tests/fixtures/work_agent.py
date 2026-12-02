@@ -188,7 +188,7 @@ def task_id(title):
 
 def relayed(text):
     """What the chat says of the reports in `text`: each task's report, or why it didn't finish."""
-    reports = text.split("\n\n[Codync: these are reports", 1)[0].removeprefix("[Codync: your task ")
+    reports = text.split("\n\n[Codync: task reports, not the user", 1)[0].removeprefix("[Codync: your task ")
     parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
     # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
     heads = [re.sub(r'^("[^"]*") \([^)]*\)', r"\1", head) for head, _, _ in parts]

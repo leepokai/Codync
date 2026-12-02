@@ -1,4 +1,4 @@
-import type { AgentMode } from './approvals'
+import type { AgentMode } from './agent-mode'
 
 /** A model's own setting (effort, fast…) and the values the agent accepts. */
 export interface ModelOption {

@@ -90,7 +90,7 @@ async fn stop(host: &Host, bot: &str, id: &Value, port: u16) {
 async fn agent_bot(host: &Host, port: u16) -> String {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell_server_agent.py");
     let command = format!("{} {port}", common::python_agent(&script));
-    let bot = json!({"name": "Builder", "backend": "custom", "command": command, "connectors": [], "permission": "auto", "notify": false});
+    let bot = json!({"name": "Builder", "backend": "custom", "command": command, "connectors": [], "mode": "approveAll", "notify": false});
     host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
 }
 
@@ -157,7 +157,7 @@ async fn a_server_outlives_the_agent_of_a_routine_run() {
 #[tokio::test]
 async fn a_client_stops_restarts_reads_and_removes_a_server() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     let started = start(&host, &bot, &server_command(port), "web").await;
     let id = started["id"].clone();
@@ -183,7 +183,7 @@ async fn a_client_stops_restarts_reads_and_removes_a_server() {
 #[tokio::test]
 async fn a_bot_only_reaches_its_own_servers() {
     let host = Host::start().await;
-    let (owner, other) = (host.bot("Owner", "auto").await, host.bot("Other", "auto").await);
+    let (owner, other) = (host.bot("Owner", "approveAll").await, host.bot("Other", "approveAll").await);
     let port = free_port();
     let started = start(&host, &owner, &server_command(port), "web").await;
     let id = started["id"].clone();
@@ -198,7 +198,7 @@ async fn a_bot_only_reaches_its_own_servers() {
 #[tokio::test]
 async fn the_same_command_is_one_server_and_a_bot_runs_at_most_five() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     let first = start(&host, &bot, &server_command(port), "web").await;
     let again = start(&host, &bot, &server_command(port), "web").await;
@@ -237,7 +237,7 @@ async fn the_same_command_is_one_server_and_a_bot_runs_at_most_five() {
 #[tokio::test]
 async fn a_failed_start_says_why_and_a_bot_can_read_it() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let failing = if cfg!(windows) { "echo no such script & exit 3" } else { "echo no such script; exit 3" };
     let answer = start(&host, &bot, failing, "docs").await;
     assert_eq!(answer["status"], "failed", "{answer}");
@@ -254,7 +254,7 @@ async fn a_failed_start_says_why_and_a_bot_can_read_it() {
 #[tokio::test]
 async fn a_host_restart_brings_back_what_was_running_only() {
     let mut host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let (kept, stopped) = (free_port(), free_port());
     let first = start(&host, &bot, &server_command(kept), "kept").await;
     let second = start(&host, &bot, &server_command(stopped), "stopped").await;
@@ -275,7 +275,7 @@ async fn a_host_restart_brings_back_what_was_running_only() {
 #[tokio::test]
 async fn a_crashed_host_doesnt_leave_its_server_holding_the_port() {
     let mut host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     // A line for each run, to tell the next one from what the crash left. On Windows a job ends with its host.
     let command =
@@ -308,7 +308,7 @@ fn from_an_earlier_boot(home: &Path) {
 #[tokio::test]
 async fn after_a_computer_restart_a_server_stays_stopped_until_someone_starts_it() {
     let mut host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     let started = start(&host, &bot, &server_command(port), "web").await;
 
@@ -350,7 +350,7 @@ async fn start_and_hang_up(host: &Host, body: &Value) {
 #[tokio::test]
 async fn a_start_whose_request_goes_away_still_settles() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     let arguments = json!({"command": server_command(port), "name": "web"});
     let body = json!({"botId": bot, "name": "start_dev_server", "arguments": arguments});
@@ -370,7 +370,7 @@ async fn a_start_whose_request_goes_away_still_settles() {
 #[tokio::test]
 async fn deleting_a_bot_ends_its_servers() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     start(&host, &bot, &server_command(port), "web").await;
     assert!(serves(port));
@@ -381,7 +381,7 @@ async fn deleting_a_bot_ends_its_servers() {
 #[tokio::test]
 async fn a_log_that_cant_be_read_fails_reading_it_not_a_start() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let port = free_port();
     let command = server_command(port);
     let started = start(&host, &bot, &command, "web").await;
@@ -425,7 +425,7 @@ fn active(list: &[Value]) -> usize {
 #[tokio::test]
 async fn parallel_starts_make_one_server_of_one_command_and_keep_the_limit() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let body = |command: String| json!({"botId": bot, "name": "start_dev_server", "arguments": {"command": command}});
 
     let same = server_command(free_port());
@@ -447,7 +447,7 @@ async fn parallel_starts_make_one_server_of_one_command_and_keep_the_limit() {
 #[tokio::test]
 async fn parallel_restarts_keep_the_limit() {
     let host = Host::start().await;
-    let bot = host.bot("Builder", "auto").await;
+    let bot = host.bot("Builder", "approveAll").await;
     let mut stopped = Vec::new();
     for name in ["a", "b"] {
         let port = free_port();

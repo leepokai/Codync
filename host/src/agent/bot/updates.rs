@@ -177,7 +177,7 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
-        if self.hub.ceilings.approves_by_itself(&self.cfg)
+        if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
             let _ = request.choose(Some(option)).await;
@@ -212,8 +212,8 @@ impl Actor {
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
-    /// shows a card for it, so it gets what a turn would answer without asking, where the bot approves by itself
-    /// (`Ceilings::approves_by_itself`), for one of this bot's own sessions, unless the user stopped its last turn.
+    /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
+    /// one of this bot's own sessions, unless the user stopped its last turn.
     /// Anything else is declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
         let Some(conn) = &self.conn else { return };

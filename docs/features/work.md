@@ -488,14 +488,14 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 
 A thread's permission request becomes a card in **its bot's chat**, with `data.thread = {id, title}` (the thread bot's id,
 its task's title), `data.task` (the task's id) and the bot as `data.author`, so `respondPermission` reaches the
-thread's actor and a client can link the card to the task. The approval setting (`permission`, `mode`) is the bot's as it is
+thread's actor and a client can link the card to the task. The approval setting (the bot's `mode`) is the bot's as it is
 now (`tasks::approval_of`, applied with computer use and Manage the team by `work::follow`): as the bot's row reads when
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
 runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
 an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
-stopped for it); what still asks follows the new `permission` at once. Exceptions, on purpose: a thread the user
+stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
 keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) keeps the
 bot's mode as is, which that agent runs in its stand-in where it lacks it (`Modes::stand_in`: never freer than the
@@ -660,7 +660,7 @@ alone start one too, named by the first file; an id that was never uploaded star
 
 `setup` is what the thread runs with in place of the bot's own (`tasks::Setup`, kept on the task and applied to its
 thread bot's config, `Setup::over`): `cwd` (a full path to a folder that exists), `model` (`{id, options}`: a model
-with its own settings, `id` null for the agent's default), `approval` (`{permission, mode}`) and `loginProfile` (one
+with its own settings, `id` null for the agent's default), `approval` (`{mode}`) and `loginProfile` (one
 of the agent's login profiles, `""` its default login; left out, the bot's, or the default login of another
 `backend`; a step of the bot's chain on that login leaves the thread's; anything else is refused as `unknown login
 profile`; `hello.threadLogins: true` on a host that takes it). What it leaves out is the bot's; the bot's setup never changes, and its memory stays the bot's wherever the thread works. It is checked as a
@@ -1007,7 +1007,7 @@ only recalled, never listed.
 - `hello.threadFolders: true`: a thread without a bot that names no `cwd` gets [a folder of its own](#threads-without-a-bot).
 - `hello.threadKeepDays` (0: never), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
   `olderThreads {botId?, before?}` → `{threads: [task + botId], more}`: [older threads](#older-threads).
-- `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {permission, mode}}}` →
+- `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {mode}}}` →
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
   `setup.place` (`here` | `worktree`, `hello.threadPlace: true`) is where it works in a git repository, over the
   bot's [worktree mode](#worktrees); an older host ignores it.

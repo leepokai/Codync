@@ -131,7 +131,7 @@ async fn wire_shape_matches_the_snapshot() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -151,7 +151,7 @@ async fn wire_shape_matches_the_snapshot() {
         .call(
             "createBot",
             json!({"name": "Lead", "backend": "custom", "command": common::python_agent(&lead), "connectors": [],
-                "permission": "auto", "manageTeam": true}),
+                "mode": "approveAll", "manageTeam": true}),
         )
         .await["bot"]["id"]
         .as_str()

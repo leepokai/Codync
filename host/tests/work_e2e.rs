@@ -485,7 +485,7 @@ async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
 async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot})).await;
     host.reply(&bot, "ADD Run the suite|PERMISSION then NEST").await;
 
     let card = wait("the thread's card in the chat", async || {
@@ -535,7 +535,7 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
 async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_both_report() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot})).await;
     host.reply(&bot, "ADD Asks|PERMISSION:asks").await;
     task(&host, &bot, "Asks", "working").await;
     host.reply(&bot, "ADD Next|HOLD:next").await;
@@ -590,7 +590,7 @@ async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)
 async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
-    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default", "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default"})).await;
     let card = async || {
         history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
     };
@@ -2684,7 +2684,7 @@ async fn a_thread_the_user_starts_works_where_its_setup_says() {
     let start = |setup: Value| host.refused("startThread", json!({"botId": bot, "text": "x", "setup": setup}));
     assert_eq!(start(json!({"cwd": "elsewhere"})).await, "a thread's folder is a full path");
     assert!(start(json!({"cwd": host.workspace(&bot).join("missing")})).await.contains("does not exist"));
-    assert!(start(json!({"approval": {"permission": "yolo", "mode": null}})).await.contains("a thread's setup"));
+    assert!(start(json!({"approval": {"mode": 5}})).await.contains("a thread's setup"));
 
     // Its login is one of its agent's: one this computer doesn't have, or another agent's, starts nothing; `""` is the
     // agent's default login.

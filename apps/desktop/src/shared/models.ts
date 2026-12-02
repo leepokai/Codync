@@ -31,10 +31,8 @@ export interface Bot {
   cwd: string
   /** The bot's own folder, which the host made and keeps versions of, rather than a project the user chose. */
   managedWorkspace: boolean
-  /** `ask` or `auto`: whether Codync asks about what the agent asks, or approves it. */
-  permission: string
-  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode under
-   *  any id. Null keeps the agent's default. */
+  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, `auto` for its Auto mode under any
+   *  id, or for an agent without modes Codync's `ask` / `approveAll`. Null keeps the agent's default. */
   mode: string | null
   model?: string | null
   /** The model's own settings (effort, fast…): agent option id → value. */
@@ -166,7 +164,6 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     loginProfile: raw.loginProfile ?? null,
     cwd: raw.cwd ?? '',
     managedWorkspace: raw.managedWorkspace ?? false,
-    permission: raw.permission ?? 'ask',
     mode: raw.mode ?? null,
     model: raw.model ?? null,
     modelOptions: raw.modelOptions ?? {},
@@ -1008,7 +1005,6 @@ export interface BotDraft {
   /** Null for the login the computer already has: sent as is, so the host clears it. */
   loginProfile?: string | null
   cwd: string
-  permission: string
   /** Null for the agent's default: sent as is, so the host clears it. */
   mode?: string | null
   model?: string | null
@@ -1059,7 +1055,6 @@ export function draftOf(bot: Bot): BotDraft {
     command: bot.command ?? null,
     loginProfile: bot.loginProfile ?? null,
     cwd: bot.managedWorkspace ? '' : bot.cwd,
-    permission: bot.permission,
     mode: bot.mode,
     model: bot.model ?? null,
     modelOptions: bot.modelOptions,

@@ -24,5 +24,5 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const tag = Math.random().toString(36).slice(2, 6)
   output.bot = bot(`Orb working ${tag}`, `python3 -X utf8 -u '${STEER_AGENT}' steer 120`)
-  output.waiting = bot(`Orb waiting ${tag}`, `python3 -X utf8 -u '${FAKE_AGENT}'`, { permission: 'ask' })
+  output.waiting = bot(`Orb waiting ${tag}`, `python3 -X utf8 -u '${FAKE_AGENT}'`, { mode: 'ask' })
 }

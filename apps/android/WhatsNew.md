@@ -10,31 +10,30 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.57.0
 ### zh-Hant
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
-- 「依狀態排序」改成「依狀態分組」：Bots 與 Threads 依「需要你、未讀、正在工作」等標題分組並顯示數量。
-- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等），設定裡依種類分組收合、可篩選。
-- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
-- Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
-- 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
-- bot 設定新增「接近用量上限時放慢」，預設關閉；讀不到或已重置不再誤卡。
-- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- 「依狀態分組」取代「依狀態排序」，標題附數量。
+- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
+- Thread 右上角：用量圓環、「再試一次」和「…」選單。
+- 接近用量上限而等待的工作會寫原因，附「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，預設關閉。
+- 「推理強度」滑桿看得見了，有觸感回饋。
 - Android 12 以下打開 artifact 不再閃退。
-- Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入和執行中的工作流程改用 Codync 點陣圖示。
-- 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
+- 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入。
 - 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
+- 權限只剩 agent 的模式，在模型面板右下角選。
 ### en-US
-- Fallbacks: marked, Switch back, resend at reset.
-- Group by status replaces Sort by status.
-- Project agent settings: live links, grouped, filterable.
-- Bot threads hide status (Threads filter).
+- Fallbacks: marked, Switch back, resend.
+- Group by status replaces Sort.
+- Project agent settings: live, grouped, filterable.
+- Bot threads hide status (filterable).
 - Threads: usage ring, Try again, … menu.
-- Tasks near a limit say why.
-- New setting: Slow down near limit.
-- Effort slider track and haptics.
-- Android ≤12 artifact fix; updates keep bots running.
-- Smaller tab dots, new loader, bot drag across computers.
+- Near a limit: tasks say why; Slow down setting.
+- Effort slider haptics; Android ≤12 artifact fix.
+- Smaller dots, new loader, cross-computer bot drag.
 - Removed extensions lose Added.
-- Connectors: missing runtime marked; can't stop a chat.
+- Connectors: missing runtime marked, chat goes on.
+- Permissions: one mode menu in the model panel.
 
 ## 2.56.0
 ### zh-Hant

@@ -22,12 +22,15 @@ assert deploy.probe_path("^/v1/computers/${ID}/grants/${ID}$") == "/v1/computers
 assert deploy.probe_path(r"^\/\.well-known\/oauth-protected-resource(?:\/mcp)?$") == "/.well-known/oauth-protected-resource"
 assert deploy.probe_path(r"^\/(?:mcp|\.well-known\/oauth-[a-z-]+(?:\/mcp)?)$") == "/mcp"
 assert deploy.probe_path(r"^\/v1\/relay\/device\/([^/]+)$") == "/v1/relay/device/probe"
-assert deploy.probe_path(r"^\/v1\/(\d{3})\/x$") is None  # a pattern it can't fill is reported unprobed
+assert deploy.probe_path(r"^\/v1\/(\d{3})\/x$") is None  # a pattern it can't fill: the deploy refuses
 
 P = deploy.Probe
-judge = lambda p, status: deploy.judge(p, status, {}, b"")  # noqa: E731
+judge = lambda p, status, body=b"": deploy.judge(p, status, {}, body)  # noqa: E731
+no_route = b'{"error":{"code":"notFound","message":"no such route"}}'
 assert judge(P("GET", "/n", new=True), 401) is None
-assert "missing" in judge(P("GET", "/n", new=True), 404)
+assert "missing" in judge(P("GET", "/n", new=True), 404, no_route)
+# A new route whose handler answers 404 for the placeholder id is there: only the router's own 404 means missing.
+assert judge(P("POST", "/v1/hooks/probe/probe", new=True), 404, b'{"error":{"code":"notFound","message":"notFound"}}') is None
 assert judge(P("GET", "/n", new=True), 502) == "502"
 assert judge(P("GET", "/o", before=401), 401) is None
 assert judge(P("GET", "/o", before=404), 404) is None  # a handler's own 404 for an unknown id stays as it was
@@ -36,10 +39,10 @@ assert judge(P("GET", "/o", before=401), 500) == "500, was 401"
 assert judge(P("GET", "/o", before=503), 503) is None
 assert judge(P("GET", "/o", before=401), 0) == "no answer"
 
-health = deploy.fixed_probes("relay")[0]
+health = P("GET", "/health", check=deploy.health)
 assert deploy.judge(health, 200, {}, b'{"ok": true}') is None
 assert deploy.judge(health, 200, {}, b'{"ok":false}')
-discord = deploy.fixed_probes("discord")[0]
+discord = P("GET", "/", check=deploy.discord_authorize)
 assert deploy.judge(discord, 302, {"Location": "https://discord.com/oauth2/authorize?x=1"}, b"") is None
 assert deploy.judge(discord, 302, {"Location": "https://evil.example/"}, b"")
 
@@ -48,4 +51,6 @@ assert deploy.LIVE_SHA.search(deploy.MESSAGE.format(sha="a" * 40))[1] == "a" * 4
 # Every status maps to its exit code, and an unexpected error to what production went through.
 assert {deploy.STATUS_EXIT[s] for s in deploy.UNEXPECTED.values()} == {1, 2, 4}
 assert deploy.STATUS_EXIT["rolled_back"] == 3 and deploy.STATUS_EXIT["planned"] == 0
+# The router's message the new-route check reads is the one cloud/src/index.ts answers with.
+assert 'new ApiError("notFound", "' + deploy.NO_ROUTE.decode() + '")' in index
 print("ok")

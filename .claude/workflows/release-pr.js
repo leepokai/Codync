@@ -98,8 +98,10 @@ const DEPLOY_RESULT = {
     sha: { type: 'string', description: 'the commit it deployed or would deploy' },
     version: { type: 'string', description: 'the Worker version id now live' },
     previous_version: { type: 'string', description: 'the version live before, the rollback target' },
-    migrations: { type: 'string', description: 'which migrations were (or would be) applied, or none' },
+    migrations_pending: { type: 'array', items: { type: 'string' }, description: 'the migrations production lacked before the run' },
+    migrations_applied: { type: 'array', items: { type: 'string' }, description: 'the migrations this run applied' },
     restore_point: { type: 'string' },
+    production: { type: 'string', description: 'what production went through, as the script says it' },
     diff: { type: 'string', description: 'git diff --stat of the target between the live deploy and sha' },
     routes: { type: 'object', description: 'cloud: the routes sha adds and removes' },
     check: { type: 'string', description: 'what each probe answered before and after' },
@@ -199,6 +201,8 @@ const deployRun = async (label, cmd, sha) => {
   const ok = run && DEPLOY_EXIT[run.result?.status] === run.exit_code && (!sha || run.result.sha === sha)
   return ok ? run : { exit_code: null, result: { status: 'unknown', detail: run ? `the report does not add up: exit ${run.exit_code}, status ${run.result?.status}, sha ${run.result?.sha}` : 'it did not report' }, diagnosis: run?.diagnosis ?? '' }
 }
+// A deploy that didn't end deployed or not_changed, with what production went through as the script says it.
+const deployFailure = (target, run) => `${target}/ did not deploy: ${run.result.status}: ${run.result.detail}. Production: ${run.result.production ?? `unknown whether the script changed it: check \`npx wrangler deployments status\` in ${target}/`}. ${run.diagnosis}`
 const cloudCmd = (sha, dryRun) => `python3 tools/release-deploy.py cloud --pr ${pr} --sha ${sha} --dir ${worktree}${dryRun ? ' --dry-run' : ''}`
 
 phase('Gate')
@@ -255,7 +259,7 @@ log(`#${pr}: gate passed on ${gate.head}`)
 if (!input.merge) {
   const cloudPlan = facts.cloud_changed ? await deployRun('plan:cloud', cloudCmd(gate.head, true), gate.head) : undefined
   const planNote = !cloudPlan ? ''
-    : cloudPlan.exit_code === 0 ? ` Merging first deploys main's cloud as planned in cloud_plan (migrations, the cloud/ diff from the live deploy, new routes).`
+    : cloudPlan.exit_code === 0 ? ` Merging first deploys main's cloud as planned in cloud_plan (migrations_pending, the cloud/ diff from the live deploy, new routes).`
     : ` The cloud deploy it would make is not ready: ${cloudPlan.result.detail}. Say so; the merge run will stop there until it is settled.`
   return end({ outcome: 'ready', pr, version, gate, fixes, cloud_plan: cloudPlan, next: `Report to the user that release PR #${pr} passed CI and Greptile on ${gate.head} and is waiting for them.${planNote} Merge only when they explicitly say to: then ${rerunWith({ merge: true, allowMinAppRaise: input.allowMinAppRaise })}.` })
 }
@@ -277,15 +281,9 @@ status ready only when 1 and 2 hold and main lacks nothing; otherwise needs_main
   const deployed = await deployRun('deploy:cloud', cloudCmd(gate.head, false), gate.head)
   const r = deployed.result
   if (deployed.exit_code !== 0) {
-    const state = {
-      1: 'Production was not touched',
-      2: `Main's live Worker is unchanged${r.migrations && r.migrations !== 'none' ? `; the migrations it applied stay (additive; restore point ${r.restore_point})` : ''}`,
-      3: `The new version failed its checks and was rolled back: ${r.previous_version} is live again and passes them`,
-      4: `URGENT: main's cloud may be broken now (the rollback to ${r.previous_version} or its checks failed); fix it before anything else`,
-    }[deployed.exit_code] ?? 'Whether the script changed production is unknown: check `npx wrangler deployments status` in cloud/'
-    return end({ outcome: deployed.exit_code === 1 ? 'stopped' : 'ask', pr, gate, fixes, cloud, deployed, why: `${r.status}: ${r.detail}`, next: `Nothing merged, so no host shipped. ${state}. ${deployed.diagnosis} Once main's cloud deploy is settled, ${rerun}.` })
+    return end({ outcome: deployed.exit_code === 1 ? 'stopped' : 'ask', pr, gate, fixes, cloud, deployed, why: `${r.status}: ${r.detail}`, next: `Nothing merged, so no host shipped. ${deployFailure('cloud', deployed)} Once main's cloud deploy is settled, ${rerun}.` })
   }
-  cloudDeploy = `deployed ${r.version} (previous ${r.previous_version}; migrations ${r.migrations}) from ${r.sha} before the merge: ${r.check}`
+  cloudDeploy = `deployed ${r.version} (previous ${r.previous_version}; migrations ${r.migrations_applied?.join(', ') || 'none'}) from ${r.sha} before the merge: ${r.check}`
 }
 const merged = await agent(`Merge release PR #${pr}, which passed its gate on ${gate.head}: \`gh pr merge ${pr} --repo ${REPO} --merge --match-head-commit ${gate.head}\`, a merge commit, never squash or rebase (the crate mirrors only fast-forward). Do nothing else. If it fails: status merge_failed with why. Otherwise status merged with merge_commit (\`gh pr view ${pr} --repo ${REPO} --json mergeCommit\`).`,
   { label: 'merge', phase: 'Release', schema: MERGED })
@@ -316,7 +314,7 @@ for (const target of DEPLOYS) {
   if (run.exit_code !== 0) {
     return end({
       outcome: 'merged_incomplete', pr, version, facts, gate, fixes, cloud: cloudDeploy, merge: merged, deploys,
-      next: `#${pr} is merged into main, but ${target}/ did not deploy: ${r.status}: ${r.detail}. ${run.diagnosis} ${run.exit_code === 4 ? `URGENT: ${target} may be broken in production; fix it first. ` : ''}It is deployed by hand now (\`${cmd}\` once fixed): the next release diffs from this merge and will not see it. Then do what is left: ${[...DEPLOYS.slice(DEPLOYS.indexOf(target) + 1).map((t) => 'deploy ' + t + '/'), ...steps].join(' / ')}`,
+      next: `#${pr} is merged into main, but ${deployFailure(target, run)} It is deployed by hand now (\`${cmd}\` once fixed): the next release diffs from this merge and will not see it. Then do what is left: ${[...DEPLOYS.slice(DEPLOYS.indexOf(target) + 1).map((t) => 'deploy ' + t + '/'), ...steps].join(' / ')}`,
     })
   }
 }

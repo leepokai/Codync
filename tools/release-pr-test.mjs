@@ -1,11 +1,8 @@
 // Self-check for the release-pr workflow's routing, with canned agent results, and for tools/release-deploy.py run
-// for real against fake gh, npm and wrangler and a fake production: node tools/release-pr-test.mjs
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { execFile, execFileSync } from 'node:child_process'
-import http from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { promisify } from 'node:util'
+// through it for real against fake gh, npm and wrangler and a fake production: node tools/release-pr-test.mjs
+import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { ENV, harness } from './release-deploy-fixture.mjs'
 
 const src = readFileSync(new URL('../.claude/workflows/release-pr.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
@@ -48,9 +45,9 @@ const fixed = { applied: ['fixed clippy'], rerun: [], refuted: [], needs_maintai
 const merged = { status: 'merged', merge_commit: sha('m'), detail: '' }
 const followed = { status: 'done', detail: '' }
 // What the agent running tools/release-deploy.py reports: its exit code and its JSON result line.
-const script = (status, exit, extra = {}) => ({ exit_code: exit, result: { status, sha: sha('a'), detail: status, ...extra }, diagnosis: exit ? 'read the log' : '' })
+const script = (status, exit, extra = {}) => ({ exit_code: exit, result: { status, sha: sha('a'), detail: status, production: 'prod:' + status, ...extra }, diagnosis: exit ? 'read the log' : '' })
 const base = { inspect: facts, prepare: prepared, merge: merged, 'follow-up': followed, 'deploy:relay': script('deployed', 0), 'deploy:discord': script('not_changed', 0) }
-const deployedCloud = script('deployed', 0, { version: 'v-new', previous_version: 'v-old', migrations: '0002_x.sql', check: 'new GET /v1/x 404->401' })
+const deployedCloud = script('deployed', 0, { version: 'v-new', previous_version: 'v-old', migrations_applied: ['0002_x.sql'], check: 'new GET /v1/x 404->401' })
 const cloudReady = { status: 'ready', main_needs: [], detail: '' }
 const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; return f }
 
@@ -144,10 +141,10 @@ for (const status of ['timed_out', 'failed']) {
   const held = await run({ ...withCloud, 'prereq:cloud': { ...cloudReady, status: 'needs_maintainer', detail: 'secret BAR' } })
   check(held.r.outcome === 'ask' && !held.calls.includes('merge') && !held.calls.includes('deploy:cloud'), 'a cloud prerequisite only the maintainer can make asks before deploying or merging')
   for (const [answer, outcome, said] of [
-    [script('refused', 1), 'stopped', /not touched/],
-    [script('failed', 2, { migrations: '0002_x.sql', restore_point: 'bm-1' }), 'ask', /unchanged; the migrations it applied stay .*bm-1/],
-    [script('rolled_back', 3, { previous_version: 'v-old' }), 'ask', /rolled back: v-old is live again/],
-    [script('rollback_failed', 4), 'ask', /URGENT/],
+    [script('refused', 1), 'stopped', /Production: prod:refused/],
+    [script('failed', 2), 'ask', /Production: prod:failed/],
+    [script('rolled_back', 3), 'ask', /Production: prod:rolled_back/],
+    [script('rollback_failed', 4), 'ask', /Production: prod:rollback_failed/],
     [script('deployed', 2), 'ask', /unknown/],
     [script('deployed', 0, { sha: sha('e') }), 'ask', /unknown/],
     [null, 'ask', /unknown/],
@@ -195,9 +192,9 @@ for (const status of ['timed_out', 'failed']) {
   check(plainCall.r.outcome === 'ready' && !['cloud', 'merge', 'follow-up'].some((c) => plainCall.calls.includes(c)), 'a plain "pr to main" with no args stops at the green gate: ' + plainCall.calls)
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed] }, { merge: false })
   check(r.outcome === 'ready' && r.pr === 600 && !calls.includes('merge') && !calls.includes('follow-up'), 'without merge: true it stops once the gate passes: ' + calls)
-  const plan = capture(script('planned', 0, { migrations: '0002_x.sql' }))
+  const plan = capture(script('planned', 0, { migrations_pending: ['0002_x.sql'] }))
   const cloudRun = await run({ ...base, 'plan:cloud': plan, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] }, { merge: false })
-  check(cloudRun.r.outcome === 'ready' && cloudRun.calls.at(-1) === 'plan:cloud' && !cloudRun.calls.some((c) => /^(prereq|deploy):/.test(c)) && plan.prompt.includes(' --dry-run`') && cloudRun.r.cloud_plan.result.migrations === '0002_x.sql', 'without merge: true the cloud deploy is only planned (dry run): ' + cloudRun.calls)
+  check(cloudRun.r.outcome === 'ready' && cloudRun.calls.at(-1) === 'plan:cloud' && !cloudRun.calls.some((c) => /^(prereq|deploy):/.test(c)) && plan.prompt.includes(' --dry-run`') && cloudRun.r.cloud_plan.result.migrations_pending.join() === '0002_x.sql', 'without merge: true the cloud deploy is only planned (dry run): ' + cloudRun.calls)
   const blocked = await run({ ...base, 'plan:cloud': script('refused', 1, { detail: 'head moved' }), inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] }, { merge: false })
   check(blocked.r.outcome === 'ready' && /not ready: head moved/.test(blocked.r.next), 'a plan that would refuse is reported with the ready PR')
   const own = { number: 650, head: 'release/2.52.1', cross_repository: false }
@@ -229,117 +226,16 @@ for (const status of ['timed_out', 'failed']) {
   for (const [answer, why] of [[null, 'no report'], [script('rolled_back', 3), 'a rolled-back Worker'], [script('failed', 2), 'a failed Worker'], [script('rollback_failed', 4), 'a broken Worker']]) {
     const bad = await run({ ...base, 'deploy:relay': answer, 'gate:': [ready] })
     check(bad.r.outcome === 'merged_incomplete' && !bad.calls.includes('deploy:discord') && !bad.calls.includes('follow-up') && /relay\/ did not deploy/.test(bad.r.next) && /deploy discord\//.test(bad.r.next) && /git merge --no-edit origin\/release\/2\.52\.1/.test(bad.r.next), 'a follow-up after ' + why + ' stops the release there and names what is left')
-    check(answer?.exit_code !== 4 || /URGENT/.test(bad.r.next), 'a broken Worker is urgent')
+    check(bad.r.next.includes('Production: ' + (answer?.result.production ?? 'unknown')), 'what production went through is the script\'s word: ' + bad.r.next)
   }
 }
 
-// tools/release-deploy.py for real, as the workflow's prompt tells its agent to run it, from a release worktree whose
-// origin is a local bare repository, with gh, npm and npx (wrangler) faked on PATH and production a local server.
-const FAKE = `#!/usr/bin/env node
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
-const file = process.env.FAKE_STATE
-const st = JSON.parse(readFileSync(file, 'utf8'))
-const tool = basename(process.argv[1])
-let a = process.argv.slice(2)
-st.calls.push([tool, ...a].join(' '))
-const out = (v) => { writeFileSync(file, JSON.stringify(st)); process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v)); process.exit(0) }
-const fail = (msg) => { writeFileSync(file, JSON.stringify(st)); process.stderr.write(msg + '\\n'); process.exit(1) }
-if (tool === 'gh') {
-  if (a[0] === 'pr') out({ headRefOid: st.head, mergeable: 'MERGEABLE', statusCheckRollup: [{ __typename: 'CheckRun', name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }] })
-  if (a.includes('--slurp')) out([[{ user: { login: 'greptile-apps[bot]' }, body: '<!-- greptile_confidence_score:' + st.score + ' -->\\nLast reviewed commit: [x](https://github.com/leepokai/codync/commit/' + st.head + ')' }]])
-  out('[]')
-}
-if (tool === 'npm' && a[0] === 'ci') out('')
-if (tool === 'npm' && a[0] === 'run') {
-  if (st.failDeploy) fail('deploy failed: 10021')
-  const id = 'v' + ++st.n
-  st.live = id
-  st.messages[id] = a[a.indexOf('--message') + 1]
-  out('Uploaded ' + id)
-}
-if (tool === 'npx') {
-  a = a.slice(a.indexOf('wrangler') + 1)
-  if (st.signedOut) fail('You are not authenticated')
-  const cmd = a.slice(0, 2).join(' ')
-  if (cmd === 'deployments status') out({ versions: [{ version_id: st.live, percentage: 100 }] })
-  if (cmd === 'versions view') out({ annotations: { 'workers/message': st.messages[a[2]] ?? '' } })
-  if (cmd === 'd1 execute') out('⛅️ wrangler\\n' + JSON.stringify([{ results: st.applied.map((name) => ({ name })) }]))
-  if (cmd === 'd1 time-travel') out({ bookmark: 'bm-1' })
-  if (cmd === 'd1 migrations') { st.applied = readdirSync(join(process.cwd(), 'migrations')); out('applied') }
-  if (a[0] === 'rollback') { if (st.failRollback) fail('rollback failed'); st.live = a[1]; out('rolled back') }
-}
-fail('fake: unexpected ' + tool + ' ' + a.join(' '))
-`
-const exec = promisify(execFile)
-// Run from a git hook, GIT_DIR and friends point at the repository being committed: the fixtures must never see them.
-const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
-const scratch = mkdtempSync(join(tmpdir(), 'release-deploy-'))
-const bin = join(scratch, 'bin')
-mkdirSync(bin)
-writeFileSync(join(bin, 'fake.mjs'), FAKE)
-chmodSync(join(bin, 'fake.mjs'), 0o755)
-for (const tool of ['gh', 'npm', 'npx']) symlinkSync(join(bin, 'fake.mjs'), join(bin, tool))
-let current = null
-// Production: v-old has no /v1/new-thing; a version in broken answers 500 to everything.
-const server = http.createServer((req, res) => {
-  const st = JSON.parse(readFileSync(current, 'utf8'))
-  const send = (code, body = '', headers = {}) => { res.writeHead(code, headers); res.end(body) }
-  if (st.broken.includes(st.live)) return send(500)
-  if (req.url === '/v1/health' || req.url === '/health') return send(200, '{"ok":true}')
-  if (req.url === '/') return send(302, '', { Location: 'https://discord.com/oauth2/authorize?client_id=1' })
-  if (req.url === '/v1/new-thing') return send(st.live === 'v-old' ? 404 : 401)
-  send(401)
-})
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-const ORIGIN = `http://127.0.0.1:${server.address().port}`
-const tools = new URL('.', import.meta.url).pathname
-
-let fixtures = 0
-// A release branch adding a route, a migration and a relay/ change; merged into main when asked.
-const fixture = ({ merged = false } = {}, state = {}) => {
-  const dir = join(scratch, 'f' + ++fixtures)
-  const w = join(dir, 'w')
-  const g = (...a) => execFileSync('git', a, { cwd: w, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  const put = (path, text) => { mkdirSync(join(w, path, '..'), { recursive: true }); writeFileSync(join(w, path), text) }
-  mkdirSync(w, { recursive: true })
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(dir, 'origin.git')], { env: ENV })
-  g('init', '-q', '-b', 'main')
-  g('remote', 'add', 'origin', join(dir, 'origin.git'))
-  g('config', 'user.email', 'test@example.com')
-  g('config', 'user.name', 'test')
-  put('cloud/src/index.ts', 'const routes = [\n  ["GET", /^\\/v1\\/health$/, api.health],\n  ["GET", /^\\/v1\\/me$/, api.me],\n];\n')
-  put('cloud/migrations/0001_init.sql', 'create table a (x);\n')
-  put('relay/index.ts', 'one\n')
-  put('discord/index.ts', 'one\n')
-  for (const t of ['release-deploy.py', 'pr-gate.py']) { mkdirSync(join(w, 'tools'), { recursive: true }); copyFileSync(join(tools, t), join(w, 'tools', t)) }
-  g('add', '-A'); g('commit', '-qm', 'main'); g('push', '-q', 'origin', 'main')
-  g('checkout', '-qb', 'release/2.52.1')
-  put('cloud/src/index.ts', 'const routes = [\n  ["GET", /^\\/v1\\/health$/, api.health],\n  ["GET", /^\\/v1\\/me$/, api.me],\n  ["POST", /^\\/v1\\/new-thing$/, api.x],\n];\n')
-  put('cloud/migrations/0002_x.sql', 'create table b (y);\n')
-  put('relay/index.ts', 'two\n')
-  g('add', '-A'); g('commit', '-qm', 'release'); g('push', '-q', 'origin', 'HEAD')
-  const head = g('rev-parse', 'HEAD')
-  let merge
-  if (merged) {
-    g('checkout', '-q', 'main'); g('merge', '-q', '--no-ff', '-m', 'Merge release', 'release/2.52.1'); g('push', '-q', 'origin', 'main')
-    merge = g('rev-parse', 'HEAD')
-  }
-  const file = join(dir, 'state.json')
-  writeFileSync(file, JSON.stringify({ head, score: 5, live: 'v-old', n: 0, messages: {}, applied: ['0001_init.sql'], calls: [], broken: [], ...state }))
-  current = file
-  const read = () => JSON.parse(readFileSync(file, 'utf8'))
-  const set = (change) => writeFileSync(file, JSON.stringify({ ...read(), ...change }))
-  // The agent's part: run the command the prompt names, report the exit code and the last stdout line.
-  const runner = async (prompt) => {
-    const cmd = prompt.match(/run exactly this once, as it is: `([^`]+)`/)[1]
-    const env = { ...ENV, PATH: `${bin}:${process.env.PATH}`, FAKE_STATE: file }
-    const p = await exec('/bin/sh', ['-c', `${cmd} --origin ${ORIGIN} --settle 0`], { cwd: w, env }).catch((e) => e)
-    const lines = p.stdout.trim().split('\n')
-    return { exit_code: p.code ?? 0, result: JSON.parse(lines.at(-1)), diagnosis: p.code ? p.stderr.slice(-200) : '' }
-  }
-  const answers = { ...base, inspect: { ...facts, cloud_changed: true }, prepare: { ...prepared, worktree: w }, 'gate:': [{ ...ready, head }], 'prereq:cloud': cloudReady, 'plan:cloud': runner, 'deploy:cloud': runner }
-  return { w, head, merge, read, set, runner, answers }
+// tools/release-deploy.py for real, against fake gh, npm and wrangler and a fake production (tools/release-deploy-fixture.mjs).
+const { fixture: makeFixture, close } = await harness()
+const fixture = (opts, state) => {
+  const f = makeFixture(opts, state)
+  f.answers = { ...base, inspect: { ...facts, cloud_changed: true }, prepare: { ...prepared, worktree: f.w }, 'gate:': [{ ...ready, head: f.head }], 'prereq:cloud': cloudReady, 'plan:cloud': f.runner, 'deploy:cloud': f.runner }
+  return f
 }
 const did = (st, what) => st.calls.some((c) => c.includes(what))
 
@@ -354,7 +250,7 @@ const did = (st, what) => st.calls.some((c) => c.includes(what))
   check(!did(st, 'actions/runs/') || !st.calls.some((c) => c.includes('/approve')), 'the gate recheck approves nothing')
   const again = await run({ ...f.answers }, { merge: false })
   const plan = again.r.cloud_plan?.result
-  check(plan?.status === 'planned' && plan.basis === f.head && plan.diff === 'no change' && plan.migrations === 'none', 'a deploy names its commit, so the next plan diffs from what is live: ' + JSON.stringify(plan))
+  check(plan?.status === 'planned' && plan.basis === f.head && plan.diff === 'no change' && !plan.migrations_pending.length, 'a deploy names its commit, so the next plan diffs from what is live: ' + JSON.stringify(plan))
 }
 {
   const f = fixture()
@@ -362,28 +258,41 @@ const did = (st, what) => st.calls.some((c) => c.includes(what))
   const plan = r.cloud_plan?.result
   const st = f.read()
   check(r.outcome === 'ready' && plan?.status === 'planned' && r.cloud_plan.exit_code === 0 && !calls.includes('merge'), 'a dry run plans and the PR waits: ' + JSON.stringify(plan))
-  check(plan.migrations === '0002_x.sql' && plan.migrations_from === 'production D1' && plan.routes.new.join() === 'POST ^\\/v1\\/new-thing$' && plan.basis === 'origin/main' && /cloud\/src\/index\.ts/.test(plan.diff), 'the plan lists the migrations, the new route and the diff from what is live')
+  check(plan.migrations_pending.join() === '0002_x.sql' && plan.migrations_from === 'production D1' && plan.routes.new.join() === 'POST ^\\/v1\\/new-thing$' && plan.basis === 'origin/main' && /cloud\/src\/index\.ts/.test(plan.diff), 'the plan lists the migrations, the new route and the diff from what is live')
   const branch = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: f.w, env: ENV, encoding: 'utf8' }).trim()
   check(st.live === 'v-old' && branch === 'release/2.52.1' && !['npm run', 'd1 migrations', 'time-travel', 'rollback'].some((c) => did(st, c)), 'a dry run changes nothing: ' + branch + ' ' + st.calls.filter((c) => !c.startsWith('gh')).join(' | '))
   f.set({ signedOut: true })
   const offline = (await run(f.answers, { merge: false })).r.cloud_plan?.result
-  check(offline?.status === 'planned' && offline.previous_version === null && offline.migrations === '0002_x.sql' && /^git: /.test(offline.migrations_from), 'without a wrangler login the plan comes from git alone')
+  check(offline?.status === 'planned' && offline.previous_version === null && offline.migrations_pending.join() === '0002_x.sql' && /^git: /.test(offline.migrations_from), 'without a wrangler login the plan comes from git alone')
   const refused = await run(f.answers)
   check(refused.r.outcome === 'stopped' && refused.r.deployed.exit_code === 1 && !refused.calls.includes('merge') && /signed in\?\): You are not authenticated/.test(refused.r.deployed.result.detail), 'a real run without a wrangler login refuses before anything')
 }
-for (const [state, exit, status, live, why] of [
-  [{ failDeploy: true }, 2, 'failed', 'v-old', /unchanged; the migrations it applied stay .*bm-1/],
-  [{ broken: ['v1'] }, 3, 'rolled_back', 'v-old', /v-old is live again/],
-  [{ broken: ['v1'], failRollback: true }, 4, 'rollback_failed', 'v1', /URGENT/],
-  [{ head: 'c'.repeat(40) }, 1, 'refused', 'v-old', /not touched/],
-  [{ score: 3 }, 1, 'refused', 'v-old', /not touched/],
+for (const [opts, state, exit, status, live, why] of [
+  [{}, { failDeploy: true }, 2, 'failed', 'v-old', /unchanged \(v-old\); migrations 0002_x\.sql stay applied .*bm-1/],
+  [{}, { broken: ['v1'] }, 3, 'rolled_back', 'v-old', /v-old is live again/],
+  [{}, { newRoute: 'missing' }, 3, 'rolled_back', 'v-old', /new-thing: 404: the new route is missing/],
+  [{}, { broken: ['v1'], failRollback: true }, 4, 'rollback_failed', 'v1', /URGENT/],
+  [{}, { head: 'c'.repeat(40) }, 1, 'refused', 'v-old', /Production: untouched/],
+  [{}, { score: 3 }, 1, 'refused', 'v-old', /Production: untouched/],
+  [{ mainMoves: true }, {}, 1, 'refused', 'v-old', /changes cloud\/: merge main into the release branch/],
+  [{ dirty: true }, {}, 1, 'refused', 'v-old', /cloud\/ has uncommitted changes/],
 ]) {
-  const f = fixture({}, state)
+  const f = fixture(opts, state)
   const { r, calls } = await run(f.answers)
   const st = f.read()
   const ok = r.deployed?.exit_code === exit && r.deployed.result.status === status && st.live === live
-  check(ok && !calls.includes('merge') && why.test(r.next), `${JSON.stringify(state)}: the script exits ${exit} (${status}), ${live} is live and nothing merges: ${r.deployed?.exit_code} ${r.deployed?.result.detail} / ${r.next}`)
-  if (exit === 1) check(!did(st, 'npm run') && !did(st, 'd1 migrations apply'), 'a refused deploy touches nothing')
+  const what = JSON.stringify({ ...opts, ...state })
+  check(ok && !calls.includes('merge') && why.test(r.next), `${what}: the script exits ${exit} (${status}), ${live} is live and nothing merges: ${r.deployed?.exit_code} ${r.deployed?.result.detail} / ${r.next}`)
+  if (exit === 1) check(!did(st, 'npm run') && !did(st, 'd1 migrations apply'), what + ': a refused deploy touches nothing')
+}
+{
+  const f = fixture({}, { newRoute: 'handler404' })
+  const { r } = await run(f.answers)
+  check(r.outcome === 'released' && f.read().live === 'v1', 'a new route whose handler answers 404 itself is there, not missing: ' + (r.why ?? r.cloud))
+  for (const args of ['cloud --pr 600', 'cloud --pr 600 --sha abc', 'relay']) {
+    const p = await f.sh('python3 tools/release-deploy.py ' + args)
+    check(p.code === 64 && !p.stdout, `bad arguments (${args}) exit 64 before anything: ${p.code}`)
+  }
 }
 {
   const f = fixture({ merged: true })
@@ -395,8 +304,7 @@ for (const [state, exit, status, live, why] of [
   const bad = await run({ ...answers, 'deploy:relay': async (p) => { f.set({ live: 'v1', n: 1 }); return f.runner(p) } })
   check(bad.r.outcome === 'merged_incomplete' && bad.r.deploys[0].result === 'rolled_back' && f.read().live === 'v1' && /relay\/ did not deploy/.test(bad.r.next), 'a Worker that breaks its check is rolled back and the release stops there')
 }
-server.close()
-rmSync(scratch, { recursive: true, force: true })
+close()
 
 if (failures) process.exit(1)
 console.log('release-pr: all checks passed')

@@ -49,6 +49,7 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         crate::chat::side::handle(hub, cfg, e);
         return Ok(());
     }
+    report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).
@@ -70,4 +71,16 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on.
+fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
+    if e.data["from"] == "host" {
+        return;
+    }
+    let enabled = if cfg.is_group() { crate::chat::group::members_skills(hub, cfg) } else { cfg.skills.clone() };
+    let text = e.data["text"].as_str().unwrap_or_default();
+    if let Some((place, skills)) = crate::market::asked_skills(&enabled, text, crate::market::Words::of(&e.data)) {
+        crate::analytics::skill_command_sent(hub, place, skills);
+    }
 }

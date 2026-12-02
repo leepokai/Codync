@@ -18,9 +18,10 @@ const run = async (args, answers) => {
     return typeof a === 'function' ? a(prompt, opts) : a
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
-  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; return answers.afterChange }
+  const passed = {}
+  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; passed[name] = a; return answers.afterChange }
   const r = await body(args, agent, parallel, () => {}, () => {}, workflow)
-  return { results: r.results, outcome: r.results.map((x) => x.outcome).join(','), calls, prompts, ran: (p) => calls.some((c) => c.startsWith(p)) }
+  return { results: r.results, outcome: r.results.map((x) => x.outcome).join(','), calls, prompts, passed, ran: (p) => calls.some((c) => c.startsWith(p)) }
 }
 
 let failures = 0
@@ -43,6 +44,7 @@ let ships = 0
 let x = await run('pr 1', { ...pr, 'fix:gate:': { applied: ['f'], skipped: [], tests: 'ok' },
   'ship:': () => (++ships === 1 ? { status: 'not_ready', commit: 'c1', findings: ['f'], detail: '' } : merged) })
 check(x.outcome === 'merged' && x.ran('fix:gate:'), `bug-fix PR merges after a gate fix: ${x.outcome}`)
+check(x.passed['after-change'].atLeast === 'standard' && !x.passed['after-change'].tier, `other people's changes get at least the standard tier: ${x.passed['after-change'].atLeast}`)
 check(x.prompts['ship:pr#1:2'].includes('--match-head-commit') && x.prompts['ship:pr#1:2'].includes('c1'), 'round 2 pins the merge and accepts our push')
 check(!x.ran('fix:pr#1'), 'a sound PR gets no fix pass before after-change')
 
@@ -116,11 +118,14 @@ for (const [what, report, extra] of [
   ['no e2e checks', { ...ac, e2e: { checks: [] } }, {}],
   ['every check not_run', { ...ac, e2e: { checks: [{ result: 'not_run' }] } }, {}],
   ['after-change died', null, {}],
+  ['a reviewer timed out', { ...ac, unfinished: ['review:correctness'] }, {}],
   ['fix pass died with confirmed findings', { ...ac, review: { confirmed: [{}] }, fix: { refactors: [] } }, {}],
 ]) {
   x = await run('pr 8', { ...pr, afterChange: report, ...extra })
   check(x.outcome === 'unfinished' && !x.ran('ship:'), `${what} → unfinished: ${x.outcome}`)
 }
+x = await run({ items: 'pr 21', e2e: 'full' }, pr)
+check(x.passed['after-change'].atLeast === 'full', `full e2e asks after-change for the full tier: ${x.passed['after-change'].atLeast}`)
 x = await run('pr 20', { ...pr, 'confirm:': { ...real, nothing_to_walk: true }, afterChange: { ...ac, e2e: { checks: [{ result: 'not_run' }] } } })
 check(x.outcome === 'merged', `a tools-only fix with nothing to walk merges: ${x.outcome}`)
 x = await run('pr 21', { ...pr, afterChange: { ...ac, review: { confirmed: [{ summary: 'bug' }] }, fix: { applied: [], skipped: [{ item: 'bug', why: 'later' }] } } })

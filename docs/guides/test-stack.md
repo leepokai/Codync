@@ -138,12 +138,12 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 | Tool | In every `after-change` e2e | Why |
 | --- | --- | --- |
-| Playwright | The whole suite: `npm run e2e` | Each spec takes under a second, and each worktree has its own sandbox, so worktrees run it in parallel without waiting on each other. It is the regression net for host and shared-component changes, which reach every client. |
-| Maestro | Only the flows tagged `smoke` plus the tags of the areas the change touches: `--include-tags smoke,<area>,…` | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
+| Playwright | The specs [the plan](after-change-tiers.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) in the full tier, and in the standard tier for a shared component, an e2e helper or a path no spec maps to | The whole suite takes most of an after-change run (62% of its time in Nov 2026); a change's own specs catch its regressions, and the full tier and the nightly CI run stay the net for host and shared-component changes, which reach every client. |
+| Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `--include-tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
 | Maestro, whole suite | Not run anywhere for now | Decided on 2026-11-03 (see [Decisions](#decisions)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
-Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. The agent picks the area tags from the diff; a change it can't map to an area runs `smoke` only and says so in its report.
+Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/after-change/plan.mjs` picks the area tags from the diff ([how](after-change-tiers.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
 
 ## Writing and changing tests
 
@@ -155,7 +155,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 
 ## Decisions
 
-- **2026-11-03: no full Maestro suite for now.** Every `after-change` runs the whole Playwright suite but only the `smoke` and changed-area Maestro flows; no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
+- **2026-11-03: no full Maestro suite for now.** Every `after-change` runs only the `smoke` and changed-area Maestro flows (and, since 2026-12-03, only the picked Playwright specs below the full tier: [after-change tiers](after-change-tiers.md)); no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
 
 ## Why these tools
 

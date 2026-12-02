@@ -27,7 +27,11 @@ const run = async (answers, extra = {}) => {
     seen[key] = (seen[key] ?? 0) + 1
     return a[seen[key] - 1] ?? null
   }
-  const workflow = async () => (Object.hasOwn(answers, 'after-change') ? answers['after-change'] : afterChange)
+  const workflow = async (name, a) => {
+    // The plan script picks a release's gate-fix tier from its diff: nothing forces or raises it.
+    if (a.tier || a.atLeast || a.e2e) calls.push('after-change:tier-forced')
+    return Object.hasOwn(answers, 'after-change') ? answers['after-change'] : afterChange
+  }
   const r = await body(args, agent, async () => [], () => {}, () => {}, workflow)
   return { r, calls }
 }
@@ -58,14 +62,14 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
 {
   const merge = capture(merged)
   const { r, calls } = await run({ ...base, merge, 'gate:': [notReady, { ...ready, head: sha('c') }], 'fix:': [fixed] })
-  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,fix:1,gate:2,merge,deploy:relay,deploy:discord,follow-up', 'a fixed failure merges after the next round: ' + calls)
+  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,fix:1,gate:2,merge,deploy:relay,deploy:discord,follow-up', 'a fixed failure merges after the next round, with the tier left to the plan: ' + calls)
   check(/gh pr merge 600 /.test(merge.prompt) && merge.prompt.includes('--match-head-commit ' + sha('c')), 'the merge pins the PR and the head the last gate passed')
 }
 {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], rerun: ['run 1'] }] })
   check(r.outcome === 'released' && gates(calls) === 2, 'a rerun alone takes another round')
 }
-for (const [report, why] of [[null, 'did not finish'], [{ e2e: { checks: [] } }, 'ran no e2e check'], [{ e2e: { checks: [{ result: 'fail' }] } }, 'failed an e2e check']]) {
+for (const [report, why] of [[null, 'did not finish'], [{ e2e: { checks: [{ result: 'pass' }] }, unfinished: ['fix'] }, 'left fix unfinished'], [{ e2e: { checks: [] } }, 'ran no e2e check'], [{ e2e: { checks: [{ result: 'fail' }] } }, 'failed an e2e check']]) {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-change': report })
   check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose after-change ' + why + ' stop before the next round')
 }

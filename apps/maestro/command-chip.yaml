@@ -1,0 +1,50 @@
+# A skill picked from the / list sits in the box as one chip, with the field empty; Backspace takes it out; words typed
+# after it go out as `/<skill id> words`, and the sent bubble leads with the same chip. Backspace at the start of words
+# keeping them (the caret can't be placed there from here) is in the unit tests (SlashCommandsTests). Run as
+# side-question.yaml says, with the composer tag.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: command-chip.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: command-chip.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Ask .*"
+- inputText: "/"
+- tapOn: ${output.skill.name}
+# The chip (its label is the command), and no placeholder: the field is empty.
+- assertVisible: "/${output.skill.id}"
+- assertNotVisible: "Ask .*"
+- takeScreenshot: command-chip
+- eraseText: 1
+- assertNotVisible: "/${output.skill.id}"
+- assertVisible: "Ask .*"
+- inputText: "/"
+- tapOn: ${output.skill.name}
+- inputText: "merge these"
+- tapOn: "Send"
+- runScript:
+    file: command-chip.js
+    env:
+      VERIFY: "true"
+- assertVisible: "/${output.skill.id}"
+- assertVisible: ".*merge these.*"
+- takeScreenshot: command-chip-bubble

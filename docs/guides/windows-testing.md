@@ -36,7 +36,7 @@ Windows architectures without requiring Mac signing secrets or running Linux pac
   (`stop … by force` only when a normal stop hangs; `query ip of …` works). `utmctl` fails with
   OSStatus -10004. Pressing UTM's Run button through accessibility crashed UTM once; if UTM is in a
   bad state, quit it and reopen it in the background with `open -g -a UTM`. After stopping, end
-  leftover sessions with `pkill -f "ssh codync-win"`.
+  leftover sessions with `pkill -f "[s]sh codync-win"` (the bracket keeps the pattern from matching the shell running it).
 - **Shell**: `ssh codync-win` (PowerShell). The `~/.ssh/config` alias points at `192.168.64.4` with
   the key `~/.ssh/codync_windows_vm`. SSH is up a minute or two after start:
   `until ssh -o ConnectTimeout=5 -o BatchMode=yes codync-win 'echo up'; do sleep 10; done`.

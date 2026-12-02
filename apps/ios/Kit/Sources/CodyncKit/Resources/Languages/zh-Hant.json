@@ -637,7 +637,6 @@
   "Command": "命令",
   "Config": "配置",
   "Runs": "執行方式",
-  "Add connector": "新增聯結器",
   "Hosted by {name}": "由 {name} 託管",
   "On {name} ({kind})": "在 {name} 上（{kind}）",
   "Setup": "設定",
@@ -2447,7 +2446,7 @@
   "Terminal": "終端機",
   "New terminal": "新終端機",
   "No agent here takes login profiles yet.": "這裡還沒有支援登入設定檔的代理。",
-  "Opens the agent\u2019s setup.": "開啟代理的設定。",
+  "Opens the agent’s setup.": "開啟代理的設定。",
   "{count} besides the default one": "預設之外還有 {count} 個",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "每個代理使用 {name} 上已有的登入，或它自己的登入設定檔：另一個帳號或 API 金鑰。",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "這個代理可用的其他帳號或 API 金鑰。機器人在設定的「代理」中選擇。",
@@ -2684,5 +2683,7 @@
   "Enter lists the files": "Enter 列出檔案",
   "Enter or → opens a group, ← closes it, type to filter": "Enter 或 → 展開群組，← 收合，輸入即可篩選",
   "Needs {runtime}": "需要 {runtime}",
-  "Runs with {runtime}, which isn't installed on {name}.": "需要用 {runtime} 執行，但 {name} 上沒有安裝。"
+  "Runs with {runtime}, which isn't installed on {name}.": "需要用 {runtime} 執行，但 {name} 上沒有安裝。",
+  "Disconnect {name}?": "中斷與 {name} 的連線？",
+  "A bot can use it once you turn it on in the bot's settings.": "在機器人的設定裡開啟後，機器人就能使用。"
 }

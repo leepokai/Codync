@@ -70,7 +70,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - run: npm ci
+      # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
+      - run: npm ci || npm ci
       - uses: actions/download-artifact@v4
         with:
           name: desktop-e2e-host

@@ -1,0 +1,66 @@
+name: sccache eval
+
+# Temporary: compares Swatinem/rust-cache (restored from dev, as PRs use it), sccache on the GitHub Actions cache,
+# and both, on the builds CI runs: the host tests' build (clippy + test binaries) on Ubuntu and Windows, the desktop
+# e2e host (dev-app profile) on macOS. Each run edits a host source file, so codync-host compiles again as in a
+# real PR. Run once to fill sccache, re-run to measure it warm. Removed before merging.
+on:
+  pull_request:
+    paths: [".github/workflows/sccache-eval.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-26]
+        mode: [rust-cache, sccache, both]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCCACHE_GHA_ENABLED: ${{ matrix.mode != 'rust-cache' && 'true' || '' }}
+      RUSTC_WRAPPER: ${{ matrix.mode != 'rust-cache' && 'sccache' || '' }}
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.mode != 'sccache'
+        with:
+          workspaces: host
+          shared-key: ${{ runner.os == 'macOS' && 'desktop-e2e-host' || 'host-test' }}
+          save-if: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        if: matrix.mode != 'rust-cache'
+      - name: Change codync-host, as a PR does
+        run: echo "// eval run $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> host/src/compat.rs
+      - name: clippy
+        if: runner.os != 'macOS'
+        working-directory: host
+        run: |
+          start=$SECONDS
+          cargo clippy --workspace --all-targets -- -D warnings
+          echo "EVAL clippy $((SECONDS - start))s"
+      - name: test build
+        if: runner.os != 'macOS'
+        working-directory: host
+        run: |
+          start=$SECONDS
+          cargo test --workspace --no-run
+          echo "EVAL test-build $((SECONDS - start))s"
+      - name: desktop e2e host build
+        if: runner.os == 'macOS'
+        run: |
+          start=$SECONDS
+          node apps/desktop/tools/native-host.mjs dev
+          echo "EVAL dev-app-build $((SECONDS - start))s"
+      - name: sccache stats
+        if: matrix.mode != 'rust-cache'
+        run: sccache --show-stats

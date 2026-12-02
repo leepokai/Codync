@@ -37,8 +37,12 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    format!("{memory}\n\n{}", files::index(store, cfg))
+    format!("{memory}\n\n{}\n{UPDATES}", files::index(store, cfg))
 }
+
+/// How a session hears of memory changed elsewhere after its opening (`change_notice`).
+const UPDATES: &str = "When a message says memory was updated, the files it names changed since this was written: \
+read them if they matter now.";
 
 /// After memory changed in `bot`'s own layer, or in the shared one (`None`): the apps fetch it again, and every
 /// session of a bot that sees the layer hears it on its next message (see [`change_notice`]). The opening itself
@@ -115,28 +119,89 @@ fn put_backs(store: &Store, key: &str) -> Vec<String> {
     store.kv_get(key).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
+/// The most files a notice names; more are counted.
+const NAMED_MAX: usize = 5;
+
+/// What a memory notice came to (`memory_notice`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// Files changed since the session last heard: it was told which.
+    Sent,
+    /// The revision moved but no file the session sees changed (another bot's own layer, a switch of the shared
+    /// layer): nothing was said.
+    Unchanged,
+}
+
+impl Notice {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::Unchanged => "unchanged",
+        }
+    }
+}
+
+/// What a session's next message carries of memory (`change_notice`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Due {
+    /// The `<memory_update>` block, when there is something to say.
+    pub text: Option<String>,
+    /// The revision to acknowledge once the message reached the agent.
+    pub revision: String,
+    /// When the revision moved: whether memory had news for the session.
+    pub notice: Option<Notice>,
+}
+
 /// Before the session's next message: its changes that were put back, and, when memory changed since the session
-/// last heard, the whole memory as it is now. The revision is the one to acknowledge once delivered.
-pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<(String, String)> {
+/// last heard, one line naming the files that changed. Never their content: the bot reads the files when it
+/// matters, and a compaction renders the whole memory into its instructions again.
+pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Due> {
     let revision = current_revision(store, &cfg.id);
-    let changed =
-        !revision.is_empty() && store.kv_get(&announced_key(&cfg.id, session)).unwrap_or_default() != revision;
+    let heard = store.kv_get(&announced_key(&cfg.id, session)).unwrap_or_default();
+    let moved = !revision.is_empty() && heard != revision;
     let key = put_back_key(&cfg.id, session);
-    let put_back = put_backs(store, &key);
-    if !changed && put_back.is_empty() {
+    let mut parts = put_backs(store, &key);
+    if !moved && parts.is_empty() {
         return None;
     }
-    if !put_back.is_empty() {
+    if !parts.is_empty() {
         let _ = store.kv_delete(&key);
     }
-    let mut parts = put_back;
-    if changed {
-        parts.push(format!(
-            "Your memory changed. This is all of it now and replaces any earlier memory in this conversation.\n{}",
-            opening(store, cfg)
-        ));
+    let changed = if moved { changed_since(store, cfg, &heard) } else { Vec::new() };
+    let notice = moved.then_some(if changed.is_empty() { Notice::Unchanged } else { Notice::Sent });
+    if !changed.is_empty() {
+        parts.push(hint(&changed));
     }
-    Some((format!("<memory_update>\n{}\n</memory_update>", parts.join("\n\n")), revision))
+    let text = (!parts.is_empty()).then(|| format!("<memory_update>\n{}\n</memory_update>", parts.join("\n")));
+    Some(Due { text, revision, notice })
+}
+
+/// The files of the layers `cfg` sees that changed after revision `heard` (all of them when it heard none), as the
+/// notice names them: `shared MEMORY.md`, `your travel.md`.
+fn changed_since(store: &Store, cfg: &BotConfig, heard: &str) -> Vec<String> {
+    let after: i64 = heard.parse().unwrap_or(0);
+    let mut names = Vec::new();
+    for layer in files::layers(cfg) {
+        let whose = if layer.is_some() { "your" } else { "shared" };
+        match store.memory_read(|c| codync_mem::files::layer(c, layer.as_deref())) {
+            Ok(files) => names.extend(files.iter().filter(|f| f.rev > after).map(|f| {
+                let gone = if f.deleted { " (deleted)" } else { "" };
+                format!("{whose} {}{gone}", f.name)
+            })),
+            Err(error) => tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't list memory changes"),
+        }
+    }
+    names
+}
+
+/// The one line a memory change is told as.
+fn hint(changed: &[String]) -> String {
+    let named = changed.iter().take(NAMED_MAX).cloned().collect::<Vec<_>>().join(", ");
+    let more = match changed.len().saturating_sub(NAMED_MAX) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("Memory updated: {named}{more}. Read the file if it matters now.")
 }
 
 /// The session heard memory up to `revision`, from a notice.
@@ -148,6 +213,16 @@ pub fn mark_announced(store: &Store, bot: &str, session: &str, revision: &str) -
 pub fn opened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
     store.kv_set(&opening_key(bot, session), revision)?;
     mark_announced(store, bot, session, revision)
+}
+
+/// A session the agent took up again (after it was stopped while idle) holds memory at `revision` in its
+/// instructions, and still holds every notice it heard since in its conversation: what it heard never goes back.
+/// Only a compaction can drop those notices (`compacted`).
+pub fn reopened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
+    store.kv_set(&opening_key(bot, session), revision)?;
+    let heard = store.kv_get(&announced_key(bot, session)).unwrap_or_default();
+    let rev = |r: &str| r.parse::<i64>().unwrap_or(0);
+    if heard.is_empty() || rev(revision) > rev(&heard) { mark_announced(store, bot, session, revision) } else { Ok(()) }
 }
 
 /// The agent summarized its context, so the notices it got since its opening may be gone: it is left knowing what
@@ -178,48 +253,128 @@ pub fn current_revision(store: &Store, bot: &str) -> String {
 mod tests {
     use super::*;
 
+    fn store() -> Store {
+        Store::open(&std::env::temp_dir().join(format!("codync-memory-{}.db", uuid::Uuid::new_v4()))).unwrap()
+    }
+
+    fn bot(id: &str) -> BotConfig {
+        serde_json::from_value(serde_json::json!({"id": id, "name": "Fixer", "backend": "claude", "cwd": "/tmp"}))
+            .unwrap()
+    }
+
+    /// A file of `layer` recorded as a scan records it, and the revision moved as `changed` moves it.
+    fn write(store: &Store, cfg: &BotConfig, layer: Option<&str>, name: &str, content: &str) {
+        use codync_mem::files::{Author, Cause, Change, record};
+        let change = Change {
+            bot: layer,
+            name,
+            content: Some(content),
+            author: Author::User,
+            author_bot: None,
+            cause: Cause::Edit,
+            message: None,
+            mtime: 0,
+            size: content.len() as u64,
+        };
+        store.memory_write(|c, now, rev| record(c, &change, now, rev)).unwrap();
+        moved(store, cfg);
+    }
+
+    /// The revision moves with nothing the bot sees changed (another bot's own memory, say).
+    fn moved(store: &Store, cfg: &BotConfig) {
+        store.kv_set(&revision_key(&cfg.id), &store.memory_rev().to_string()).unwrap();
+    }
+
+    fn deliver(store: &Store, cfg: &BotConfig, session: &str) -> Option<Due> {
+        let due = change_notice(store, cfg, session)?;
+        mark_announced(store, &cfg.id, session, &due.revision).unwrap();
+        Some(due)
+    }
+
     #[test]
-    fn a_session_hears_each_change_once_and_again_after_a_compaction() {
-        let store =
-            Store::open(&std::env::temp_dir().join(format!("codync-memory-{}.db", uuid::Uuid::new_v4()))).unwrap();
-        let cfg: BotConfig = serde_json::from_value(serde_json::json!({
-            "id": "5f0c7a52-0000-4000-8000-000000000002", "name": "Fixer", "backend": "claude", "cwd": "/tmp",
-        }))
-        .unwrap();
-        let changes = |revision: &str| store.kv_set(&revision_key(&cfg.id), revision).unwrap();
+    fn a_session_hears_each_change_once_as_one_line_and_again_after_a_compaction() {
+        let store = store();
+        let cfg = bot("5f0c7a52-0000-4000-8000-000000000002");
         opened(&store, &cfg.id, "s1", "").unwrap();
         assert!(change_notice(&store, &cfg, "s1").is_none());
 
-        changes("7");
-        let (notice, revision) = change_notice(&store, &cfg, "s1").expect("a change");
-        assert!(notice.starts_with("<memory_update>"), "{notice}");
-        mark_announced(&store, &cfg.id, "s1", &revision).unwrap();
+        write(&store, &cfg, Some(&cfg.id), "MEMORY.md", "- Plays the piano\n");
+        let due = deliver(&store, &cfg, "s1").expect("a change");
+        let text = due.text.expect("news");
+        assert_eq!(due.notice, Some(Notice::Sent));
+        assert_eq!(
+            text,
+            "<memory_update>\nMemory updated: your MEMORY.md. Read the file if it matters now.\n</memory_update>"
+        );
+        assert!(!text.contains("piano"), "a hint, not the content");
         assert!(change_notice(&store, &cfg, "s1").is_none(), "told once");
         compacted(&store, &cfg.id, "s1").unwrap();
-        assert!(change_notice(&store, &cfg, "s1").is_some(), "the summary may have dropped the notice");
+        assert!(change_notice(&store, &cfg, "s1").is_some_and(|d| d.text.is_some()), "the summary may have dropped it");
 
         // What the session wrote itself, with nothing else new, needs no notice; unless it missed something before.
-        opened(&store, &cfg.id, "s1", "7").unwrap();
-        changes("8");
-        heard_own_write(&store, &cfg.id, "s1", "7").unwrap();
+        let at = current_revision(&store, &cfg.id);
+        opened(&store, &cfg.id, "s1", &at).unwrap();
+        write(&store, &cfg, Some(&cfg.id), "travel.md", "Tokyo in May\n");
+        heard_own_write(&store, &cfg.id, "s1", &at).unwrap();
         assert!(change_notice(&store, &cfg, "s1").is_none());
-        changes("9");
-        changes("10");
-        heard_own_write(&store, &cfg.id, "s1", "9").unwrap();
+    }
+
+    #[test]
+    fn a_revision_that_moved_with_no_file_changed_says_nothing() {
+        let store = store();
+        let cfg = bot("5f0c7a52-0000-4000-8000-000000000004");
+        write(&store, &cfg, Some(&cfg.id), "MEMORY.md", "- Likes tea\n");
+        opened(&store, &cfg.id, "s1", &current_revision(&store, &cfg.id)).unwrap();
+        // Another bot's own memory changed: the revision every bot keeps moved, nothing this one sees did.
+        write(&store, &cfg, Some("someone-else"), "MEMORY.md", "- Other\n");
+        let due = deliver(&store, &cfg, "s1").expect("the revision moved");
+        assert_eq!((due.text, due.notice), (None, Some(Notice::Unchanged)));
+        assert!(change_notice(&store, &cfg, "s1").is_none(), "and it is acknowledged");
+        // A write that recorded no version (a file's new times, a dream that found nothing) moves it too.
+        store.memory_write(|_, _, _| Ok(())).unwrap();
+        moved(&store, &cfg);
+        assert!(deliver(&store, &cfg, "s1").is_some_and(|d| d.text.is_none()));
+    }
+
+    #[test]
+    fn a_session_taken_up_again_doesnt_hear_what_it_already_heard() {
+        // The audited bug: a Claude session whose prompt was frozen before memory had a revision got the whole
+        // memory again each time its agent was stopped while idle and took it up again.
+        let store = store();
+        let cfg = bot("5f0c7a52-0000-4000-8000-000000000005");
+        opened(&store, &cfg.id, "s1", "").unwrap();
+        write(&store, &cfg, Some(&cfg.id), "MEMORY.md", "- Likes tea\n");
+        assert!(deliver(&store, &cfg, "s1").is_some_and(|d| d.text.is_some()));
+        for _ in 0..3 {
+            reopened(&store, &cfg.id, "s1", "").unwrap();
+            assert!(change_notice(&store, &cfg, "s1").is_none(), "its conversation still holds the notice");
+        }
+        // A compaction may have dropped it: then it is told again.
+        compacted(&store, &cfg.id, "s1").unwrap();
         assert!(change_notice(&store, &cfg, "s1").is_some());
+        // A prompt rendered anew holds memory as it is now.
+        reopened(&store, &cfg.id, "s1", &current_revision(&store, &cfg.id)).unwrap();
+        assert!(change_notice(&store, &cfg, "s1").is_none());
+    }
+
+    #[test]
+    fn many_changes_are_counted_past_a_few_names() {
+        let changed: Vec<String> = (0..7).map(|n| format!("shared n{n}.md")).collect();
+        assert_eq!(
+            hint(&changed),
+            "Memory updated: shared n0.md, shared n1.md, shared n2.md, shared n3.md, shared n4.md and 2 more. Read the file if it matters now."
+        );
     }
 
     #[test]
     fn a_put_back_is_told_to_the_session_that_made_the_change() {
-        let store =
-            Store::open(&std::env::temp_dir().join(format!("codync-memory-{}.db", uuid::Uuid::new_v4()))).unwrap();
-        let cfg: BotConfig = serde_json::from_value(serde_json::json!({
-            "id": "5f0c7a52-0000-4000-8000-000000000003", "name": "Fixer", "backend": "claude", "cwd": "/tmp",
-        }))
-        .unwrap();
+        let store = store();
+        let cfg = bot("5f0c7a52-0000-4000-8000-000000000003");
         put_back(&store, &cfg.id, "routine", "MEMORY.md", "only the user may take a line out");
         assert!(change_notice(&store, &cfg, "chat").is_none(), "another session didn't make it");
-        let (notice, _) = change_notice(&store, &cfg, "routine").expect("the routine's session hears it");
+        let due = change_notice(&store, &cfg, "routine").expect("the routine's session hears it");
+        assert_eq!(due.notice, None, "memory itself didn't change");
+        let notice = due.text.expect("the reason");
         assert!(notice.contains("Your change to MEMORY.md was put back"), "{notice}");
         assert!(change_notice(&store, &cfg, "routine").is_none(), "told once");
     }

@@ -63,8 +63,10 @@ use: the engine's own wake-ups, timers, loops, sleeps and cron. Without that lin
 Claude Code has a wake-up tool of its own, and a bot asked to check back in a minute used it instead of
 `follow_up`: it works only while the agent's process lives (it stops when idle, and with the host), and the user
 sees no line and can't cancel it. A session whose instructions were written before follow-ups existed is told the
-same line on each turn of its own chat instead, until its instructions are rendered again (`agent/bot/turn.rs`);
-so is one whose instructions predate the line about its own tasks (the reminder looks for that line).
+same line once in its own chat instead, recorded until its instructions are rendered again (`agent/bot/turn.rs`,
+`snapshot.told`); so is one whose instructions predate the line about its own tasks (the reminder looks for that
+line). The rules live in that line and the `follow_up` tool's description only; the `routines` server's own
+instructions just say that coming back once is `follow_up`.
 
 ## Limits
 

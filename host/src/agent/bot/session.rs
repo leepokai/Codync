@@ -341,9 +341,10 @@ impl Actor {
                         self.on_session_wide(update);
                     }
                     if let Some(s) = snapshot {
-                        // Its system prompt now names the bot and holds memory as rendered.
-                        context::mark_announced(&self.hub.store, self.cfg.owner(), &s, s.system_identity.clone())?;
-                        memory::opened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
+                        // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
+                        // what it heard since: neither goes back to what that prompt says.
+                        context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
                         self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);

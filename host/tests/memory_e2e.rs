@@ -320,7 +320,8 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>") && prompts[1].contains("Plays the piano"), "{}", prompts[1]);
+    assert!(prompts[1].starts_with("<memory_update>\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
     assert!(!prompts[2].contains("<memory_update>"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 

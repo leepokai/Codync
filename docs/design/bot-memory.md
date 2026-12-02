@@ -335,9 +335,11 @@ It stays byte-identical until compaction or a new session.
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
     them.
-- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message.
-  That covers edits on the computer, dreaming, and what other sessions or bots wrote; a change of the bot's that
-  was put back rides along with why.
+- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message:
+  one line naming the files that changed, never their content, which the bot reads when it matters (the whole
+  memory again cost ~540 tokens a change, and was mostly unchanged). That covers edits on the computer, dreaming,
+  and what other sessions or bots wrote; a change of the bot's that was put back rides along with why. A revision
+  that moved with no file the session sees changed says nothing.
   - Nothing is sent for what this session learned itself, because the bot already heard it.
 - **Ledger.** It records two numbers per session: the memory revision the opening contains, and the revision deltas
   have delivered up to.

@@ -13,7 +13,7 @@ export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 
   Partial<Pick<Bot, 'kind' | 'members' | 'permission' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
 
 const bots: SeedBot[] = [
-  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', permission: 'ask', status: 'needsInput', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
+  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', permission: 'ask', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
   {
     id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
@@ -21,9 +21,9 @@ const bots: SeedBot[] = [
     projectSettings: {
       project: CWD, state: 'ask',
       files: [
-        { path: 'CLAUDE.md', agent: 'claude', status: 'linked' },
-        { path: '.claude/skills/release', agent: 'claude', status: 'linked' },
-        { path: '.mcp.json', agent: 'claude', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
+        { path: 'CLAUDE.md', name: 'CLAUDE.md', agent: 'claude', category: 'instructions', status: 'linked' },
+        { path: '.claude/skills/release', name: 'release', agent: 'claude', category: 'skills', status: 'linked' },
+        { path: '.mcp.json', name: '.mcp.json', agent: 'claude', category: 'mcp', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
       ],
     },
   },

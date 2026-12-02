@@ -1,10 +1,12 @@
 //! Project agent settings in the chat (`docs/features/project-agent-settings.md`): the bot's `projectSettings` as the
 //! host sends it, the bot form's switch (`←/→`/space on its field) and the chat's offer (`p` uses them, `n` not now,
 //! while an offer is open in the selected chat). Both answer at once with `setProjectSettings`, not on the form's save.
+//! The files show grouped by agent, then category (`project_groups`).
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::project_groups::Category;
 use super::{After, App, Bot, Entry, Kind};
 
 /// The bot's default project and how its agent config reaches the chat.
@@ -34,8 +36,15 @@ pub enum Answer {
 pub struct ProjectFile {
     /// Relative to the project.
     pub path: String,
+    /// What it is called inside its category (`animate` for `.claude/skills/animate`), which the filter matches too;
+    /// an older host sends none. The terminal shows the path, so the line itself is the full path.
+    #[serde(default)]
+    pub name: Option<String>,
     /// The agent's id (`claude`, `codex`…).
     pub agent: String,
+    /// What kind of config it is; an older host sends none.
+    #[serde(default)]
+    pub category: Category,
     pub status: FileStatus,
     /// Where it is linked in the bot's folder, when not by its own name (layered).
     #[serde(default)]
@@ -240,6 +249,10 @@ mod tests {
         assert!(request.ends_with(r#"{"botId":"b","on":false}"#), "{request}");
         assert_eq!(app.bots["b"].project_settings.as_ref().map(|s| s.state), Some(Answer::Off), "shown at once");
         assert!(!f.dirty(), "not part of the form's save");
+        assert!(app.form_key(f, KeyEvent::from(KeyCode::Enter)).is_none(), "Enter doesn't save");
+        assert!(matches!(app.overlays.last(), Some(Overlay::ProjectFiles(s)) if s.bot_id == "b"), "it lists the files");
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("Esc goes back to the form") };
 
         app.bots.get_mut("b").expect("the bot").project_settings = None;
         assert!(!app.field_shown(&f, Field::ProjectSettings), "null: no field");

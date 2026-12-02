@@ -30,6 +30,16 @@ class RosterMoveTest {
         assertEquals(listOf("pin2", "pin", "a", "b", "c"), moved(sectioned, "pin", 1))
     }
 
+    @Test fun groupedByStatusABotMovesOnlyAmongItsGroupAndTheOrderKeptIsTheUsersOwn() {
+        // Shown: b (working), then a, c (idle). Moving a down passes c, its group's next, and leaves b's place alone (desktop `keepPlaces`).
+        val bots = listOf(Bot("a"), Bot("b", status = "working"), Bot("c"))
+        assertEquals(listOf("c", "b", "a"), moved(bots, "a", 1, group = ::rosterStatus))
+        assertNull(moved(bots, "b", 1, group = ::rosterStatus))
+        assertNull(moved(bots, "a", -1, group = ::rosterStatus))
+        // Off, it swaps with its neighbor as before.
+        assertEquals(listOf("b", "a", "c"), moved(bots, "a", 1))
+    }
+
     @Test fun theLeadIsPlacedAndMovedLikeAnyBot() {
         val bots = listOf(Bot("pin", pinned = true, lastAt = 9), Bot("a", position = 1, lastAt = 5), Bot("lead", lead = true, position = 3, lastAt = 1))
         val sorted = roster(bots)

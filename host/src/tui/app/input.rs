@@ -27,7 +27,9 @@ impl App {
             sheet.files.extend(paths);
             return;
         }
-        if let Some(ed) = self.top_editor() {
+        if let Some(Overlay::ProjectFiles(sheet)) = self.overlays.last_mut() {
+            sheet.paste(&s);
+        } else if let Some(ed) = self.top_editor() {
             ed.insert(&s);
         } else if !self.paste_find(&s)
             && let Some(key) = self.selected.clone()
@@ -219,7 +221,7 @@ impl App {
                 let i = (c as usize) - ('1' as usize);
                 // Only a card the bot waits on, or the picked one: a choice card left open by an idle bot keeps its
                 // F-keys, so 1–9 still jump to a bot.
-                let waits = self.bot().is_some_and(|b| b.status == Status::NeedsInput);
+                let waits = self.bot().is_some_and(|b| b.status == Status::NeedsYou);
                 let pending = self
                     .pending()
                     .filter(|e| !roster_page && (waits || self.pick.as_ref() == Some(&e.id)))
@@ -338,6 +340,12 @@ impl App {
                 self.focus = Focus::Trace;
             }
             KeyCode::Char('f') => self.open_workflows(),
+            // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
+            KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
+                if let Some(id) = self.selected.clone() {
+                    self.switch_back(&id, None);
+                }
+            }
             KeyCode::Char('b') => self.compact = !self.compact,
             KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
             KeyCode::Char('M') => self.open_memory(),
@@ -355,12 +363,16 @@ impl App {
             KeyCode::Char('N') => self.open_network(),
             KeyCode::Char('s') => {
                 if let Some(b) = self.bot() {
-                    if matches!(b.status, Status::Working | Status::NeedsInput) {
+                    if matches!(b.status, Status::Working | Status::NeedsYou) {
                         let id = b.id.clone();
                         self.call("stop", json!({"botId": id}), After::Nothing);
                         self.flash("Stopping…");
                     } else {
-                        self.flash("Not working right now");
+                        // A turn waiting for a limit to reset is the one to stop.
+                        let id = b.id.clone();
+                        if !self.cancel_resend(&id) {
+                            self.flash("Not working right now");
+                        }
                     }
                 }
             }

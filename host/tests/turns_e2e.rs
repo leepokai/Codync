@@ -253,7 +253,7 @@ async fn a_turn_ends_when_its_agent_exits_leaving_a_process_holding_its_output()
     })
     .await;
     let sync = common::snapshot(&host.base, &host.token).await;
-    assert_eq!(common::bot(&sync, &bot)["status"], "error");
+    assert_eq!(common::bot(&sync, &bot)["status"], "failed");
 }
 
 #[tokio::test]

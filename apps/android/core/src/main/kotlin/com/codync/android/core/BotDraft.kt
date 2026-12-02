@@ -66,14 +66,13 @@ data class BotDraft(
     val isValid: Boolean get() = name.isNotBlank()
     fun toggleNotifications(): BotDraft = copy(notify = !(notify ?: true))
     /** On [login] (an agent on one of its logins): a fallback on that login goes (each login is in the chain once), and
-     *  another agent's model starts over. */
+     *  another agent's model starts over; the picked mode stays, which an agent that lacks it runs in its freest mode no
+     *  freer than that (the host's stand-in). */
     fun withAgent(login: Login): BotDraft = when {
         login == this.login -> this
         login.backend == backend -> copy(loginProfile = login.loginProfile, fallbacks = fallbacks?.filter { it.login != login })
         else -> copy(backend = login.backend, loginProfile = login.loginProfile, model = null, modelOptions = emptyMap(),
-            fallbacks = fallbacks?.filter { it.login != login },
-            // A picked mode becomes the new agent's Auto mode (or, without one, asking).
-            mode = mode?.let { AgentMode.AUTO })
+            fallbacks = fallbacks?.filter { it.login != login })
     }
     /** Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
      *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]); off: none. */

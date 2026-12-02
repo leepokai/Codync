@@ -246,7 +246,7 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
         // not from a box.
         hub.spawn_bot_with(thread.clone(), crate::agent::bot::startup_flag(hub, thread));
     }
-    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsInput);
+    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 

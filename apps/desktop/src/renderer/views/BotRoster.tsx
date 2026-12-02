@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { runningAgent } from '@shared/fallbacks'
 import { isGroup, type Bot } from '@shared/models'
+import type { BotStatusGroup } from '@shared/work'
 import { moveInOrder } from '../lib/computer-roster'
 import { MERGED } from '../lib/merged-roster'
 import { pointerDrag, type Point } from '../lib/pointer-drag'
@@ -28,6 +29,8 @@ interface BotDrag {
   item: RosterItem
   scope: string
   keys: string[]
+  /** With Group by status on, the status group of each of `keys` when the drag began. */
+  groups?: ReadonlyMap<string, BotStatusGroup | null>
   /** The pointer is over a row it can't join: another computer's (`bot_drag_refused` when dropped there). */
   refused?: boolean
 }
@@ -103,7 +106,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
   }
 
   const liftRow = (item: RosterItem, scope: string, siblings: RosterItem[], from: Point) => {
-    setBotDrag({ item, scope, keys: siblings.map((s) => refKey(s.ref)) })
+    setBotDrag({ item, scope, keys: siblings.map((s) => refKey(s.ref)), groups: roster.statusGroups(siblings) })
     startLift({ item }, rowElement(item), from)
   }
 
@@ -165,7 +168,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (current.refused !== refused) drag.current = { ...current, refused }
     if (refused) return
     // A row still sliding out of the way would be hit again where it was.
-    if (sameRef(item.ref, current.item.ref) || !sameRosterGroup(item.bot, current.item.bot) || row.getAnimations().length) return
+    if (sameRef(item.ref, current.item.ref) || !sameRosterGroup(item.bot, current.item.bot, roster.statusOf) || row.getAnimations().length) return
     setBotDrag({ ...current, refused, keys: moveInOrder(current.keys, refKey(current.item.ref), key) })
   }
 
@@ -183,7 +186,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (!current) return endDrag()
     cancelAnimationFrame(edgeScroll.current)
     if (current.refused) analytics.track({ event: 'bot_drag_refused', grouped: roster.grouped })
-    roster.reorder(current.scope, current.keys)
+    roster.reorder(current.scope, current.keys, current.groups)
     const row = rowElement(current.item)
     for (const animation of row?.getAnimations() ?? []) animation.finish()
     settleInto(row)
@@ -222,7 +225,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
         onClick={() => app.select(item.ref)}
         onContext={(x, y) => onContext(item.bot, item.store, x, y)}
         lifted={held && lift !== null}
-        drag={roster.byStatus ? undefined : pointerDrag({ start: (from) => liftRow(item, scope, siblings, from), over: dragOver, drop, cancel: endDrag })}
+        drag={pointerDrag({ start: (from) => liftRow(item, scope, siblings, from), over: dragOver, drop, cancel: endDrag })}
       >
         <RosterBotRow item={item} agent={agent} />
       </RosterRow>
@@ -234,7 +237,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const index = roster.sections.findIndex((s) => s.computer.id === computer.id)
     const notice = store.mismatch ? <StoreContext.Provider value={store}><UpdateNeededCard /></StoreContext.Provider> : null
     const pins = canOpenWorkflows(store) ? <WorkflowPins store={store} onOpen={(id) => openWorkflows(computer.id, id)} /> : null
-    const rows = <SectionRoster computerId={computer.id} items={ordered(computer.id, items)}
+    const rows = <SectionRoster computerId={computer.id} items={ordered(computer.id, items)} statusOf={roster.statusOf}
       folded={roster.folded} order={roster.sectionOrders[computer.id] ?? []}
       save={(names) => roster.orderSections(computer.id, names)} toggle={roster.toggleFold}
       onContext={(name, x, y) => onSectionContext(name, store, x, y)} row={(item) => row(item, computer.id, items)} />
@@ -261,7 +264,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
   })
   // With Group by computer off, every computer's bots are one list: rows move across computers, same-named sections are one.
   const all = roster.merged
-  const merged = all ? <SectionRoster computerId={MERGED} items={ordered(MERGED, all)}
+  const merged = all ? <SectionRoster computerId={MERGED} items={ordered(MERGED, all)} statusOf={roster.statusOf}
     folded={roster.folded} order={roster.sectionOrders[MERGED] ?? []}
     save={(names) => roster.orderSections(MERGED, names)} toggle={roster.toggleFold}
     onContext={(name, x, y) => {

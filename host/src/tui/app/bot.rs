@@ -84,6 +84,8 @@ pub struct Bot {
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
     pub step_login_profile: Option<String>,
+    /// On a fallback, its own login rests no more: the next message goes back to it (`agentStep.headBack`).
+    pub head_back: bool,
     /// Agents of its chain resting now.
     pub resting: Vec<Rest>,
     /// What it keeps running.
@@ -144,6 +146,9 @@ pub struct Rest {
     pub login_profile: Option<String>,
     pub until: i64,
     pub reason: Reason,
+    /// A model family ("fable", "opus") resting on that login only; none: the whole login rests.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// A status as the wire names it; none for one this terminal doesn't know.
@@ -151,8 +156,9 @@ fn status(v: &Value) -> Option<Status> {
     match v.as_str()? {
         "idle" => Some(Status::Idle),
         "working" => Some(Status::Working),
-        "needsInput" => Some(Status::NeedsInput),
-        "error" => Some(Status::Error),
+        // `needsInput` and `error`: a host before 2.57.0.
+        "needsYou" | "needsInput" => Some(Status::NeedsYou),
+        "failed" | "error" => Some(Status::Failed),
         _ => None,
     }
 }
@@ -317,6 +323,7 @@ impl Bot {
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
+            head_back: v["agentStep"]["headBack"] == true,
             resting: serde_json::from_value(v["resting"].clone()).unwrap_or_default(),
             dev_servers: serde_json::from_value(v["devServers"].clone()).unwrap_or_default(),
             connectors: strs(&v["connectors"]),
@@ -372,14 +379,22 @@ impl Bot {
         u8::from(!self.pinned)
     }
 
-    /// The rest of agent `agent` on `login_profile`, while it lasts at `now`.
+    /// The rest of agent `agent` on `login_profile`, while it lasts at `now`; a rest of one of its models only isn't
+    /// the login's.
     pub fn rests(&self, agent: &str, login_profile: Option<&str>, now: i64) -> Option<&Rest> {
-        self.resting.iter().find(|r| r.agent == agent && r.login_profile.as_deref() == login_profile && r.until > now)
+        self.resting.iter().find(|r| {
+            r.agent == agent && r.login_profile.as_deref() == login_profile && r.model.is_none() && r.until > now
+        })
+    }
+
+    /// It runs on a fallback step now (`agentStep`): `b` switches back to its own login.
+    pub fn on_fallback(&self) -> bool {
+        self.agent_step.is_some()
     }
 
     /// A turn is running: working, or waiting on the user.
     pub fn busy(&self) -> bool {
-        matches!(self.status, Status::Working | Status::NeedsInput)
+        matches!(self.status, Status::Working | Status::NeedsYou)
     }
 
     /// Whether the running turn talks in this chat.
@@ -410,8 +425,8 @@ impl Bot {
 
     fn mark_of(&self, status: Status) -> Mark {
         match status {
-            Status::NeedsInput => Mark::Need,
-            Status::Error => Mark::Error,
+            Status::NeedsYou => Mark::Need,
+            Status::Failed => Mark::Error,
             Status::Working => Mark::Work,
             Status::Idle if self.unread > 0 => Mark::Unread,
             Status::Idle => Mark::Idle,
@@ -426,4 +441,18 @@ fn chat_dot(v: &Value) -> Option<Dot> {
     }
     let count = |key: &str| v[key].as_i64().unwrap_or(0);
     Dot::of_chat(Badge { unread: count("unread"), waiting: count("waiting") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_status_reads_in_todays_words_and_a_host_before_2_57_0s() {
+        let read = |word: &str| status(&json!(word));
+        assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
+        assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
+        assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
 }

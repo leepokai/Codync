@@ -21,7 +21,7 @@ test('closed, the island hides, peeks under the pointer and stays thin while bot
   assert.equal(islandMode(summary([bot('a', 'idle')]), state()), 'hidden')
   assert.equal(islandMode(summary([bot('a', 'idle')]), state({ peek: true })), 'peek')
   assert.equal(islandMode(summary([bot('a', 'working')]), state()), 'compact')
-  assert.equal(islandMode(summary([bot('a', 'needsInput')]), state()), 'compact')
+  assert.equal(islandMode(summary([bot('a', 'needsYou')]), state()), 'compact')
 })
 
 test('open, it shows what needs you first, then the bots', () => {
@@ -34,7 +34,7 @@ test('open, it shows what needs you first, then the bots', () => {
 })
 
 test('an approval opens the island until it is put off, and opening shows it again', () => {
-  const s = summary([bot('a', 'needsInput')], [card('e1')])
+  const s = summary([bot('a', 'needsYou')], [card('e1')])
   assert.equal(islandMode(s, state()), 'approval')
   assert.equal(islandMode(s, state({ deferred: new Set(['e1']) })), 'compact')
   assert.equal(islandMode(s, state({ open: true, deferred: new Set(['e1']) })), 'approval')
@@ -44,8 +44,8 @@ test('an approval opens the island until it is put off, and opening shows it aga
 })
 
 test('a bot that stops working is done, or failed when it ended in an error', () => {
-  const before = new Map<string, string>([['a', 'working'], ['b', 'idle'], ['c', 'needsInput'], ['d', 'working']])
-  const after = [bot('a', 'idle'), bot('b', 'idle'), bot('c', 'error'), bot('d', 'working'), bot('e', 'idle')]
+  const before = new Map<string, string>([['a', 'working'], ['b', 'idle'], ['c', 'needsYou'], ['d', 'working']])
+  const after = [bot('a', 'idle'), bot('b', 'idle'), bot('c', 'failed'), bot('d', 'working'), bot('e', 'idle')]
   assert.deepEqual(transitions(before, after), [{ kind: 'finished', ref: 'a' }, { kind: 'failed', ref: 'c' }])
 })
 
@@ -63,7 +63,7 @@ test('a bot whose chat is idle while an item works counts as working, and its it
 })
 
 test('the big slot goes to the bot that needs you, the rest to the side', () => {
-  const bots = [bot('a', 'idle'), bot('b', 'working'), bot('c', 'needsInput'), bot('d', 'idle'), bot('e', 'working')]
+  const bots = [bot('a', 'idle'), bot('b', 'working'), bot('c', 'needsYou'), bot('d', 'idle'), bot('e', 'working')]
   assert.equal(focusOf(bots)?.ref, 'c')
   assert.deepEqual(othersOf(bots, focusOf(bots), 3).map((b) => b.ref), ['b', 'e', 'a'])
   assert.equal(focusOf([]), null)

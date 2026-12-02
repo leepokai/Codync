@@ -340,18 +340,20 @@ export function SearchField({
   )
 }
 
-/** A row that expands to show more: the replacement for `DisclosureGroup`. */
-export function Disclosure({ expanded, onToggle, label, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; children: ReactNode }) {
+/** A row that expands to show more, folding open and shut (`Reveal`): the replacement for `DisclosureGroup`. An
+ * `accessory` sits at the row's end, before the chevron. */
+export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
     <VStack gap={8}>
       <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
         {label}
         <Spacer min={8} />
+        {accessory}
         <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       </button>
-      {expanded ? children : null}
+      <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
     </VStack>
   )
 }

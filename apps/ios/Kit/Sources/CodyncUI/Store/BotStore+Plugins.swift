@@ -10,6 +10,17 @@ extension BotStore {
         if let s = try? await s { installedSkills = s }
     }
 
+    /// Whether the catalog connector `registryName` is installed: rows read Added from what's installed now, not
+    /// the `installed` flag on a catalog page loaded earlier, so a removal shows at once.
+    func hasConnector(registryName: String) -> Bool {
+        installedConnectors.contains { $0.registryName == registryName }
+    }
+
+    /// Whether the catalog skill is installed (rows read Added from what's installed now, like connectors).
+    func hasSkill(_ skill: MarketSkill) -> Bool {
+        installedSkills.contains { $0.id == skill.installedSkillId }
+    }
+
     public func marketConnectors(search: String, cursor: String? = nil) async throws -> (items: [MarketConnector], next: String?) {
         try await ready().marketConnectors(search: search, cursor: cursor)
     }

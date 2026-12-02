@@ -47,6 +47,7 @@ pub enum After {
     },
     Analytics,
     AutoOrder,
+    AutoResend,
     ThreadKeep,
     CredentialsReset,
     History(String),
@@ -84,8 +85,8 @@ pub enum After {
 pub enum Status {
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 /// What a bot's row shows, highest priority first.

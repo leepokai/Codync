@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
+use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
 use super::super::l10n::tr;
 use super::super::md::{truncate, width as w};
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
@@ -60,11 +60,16 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             _ => "",
         };
         let paused = if b.paused { format!(" · {}", tr("Paused")) } else { String::new() };
+        // On a fallback, the agent it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
+        let agent = super::fallbacks::chat_step_title(app, &b).unwrap_or_else(|| b.backend.clone());
         let cwd = truncate(
             &b.folder(&app.home),
-            usize::from(room).saturating_sub(w(&b.backend) + w(mode) + w(fast) + w(&paused) + 6),
+            usize::from(room).saturating_sub(w(&agent) + w(mode) + w(fast) + w(&paused) + 6),
         );
-        put(buf, x, r.y, room, &format!("{} · {cwd} · {mode}{fast}{paused}", b.backend), t.secondary);
+        put(buf, x, r.y, room, &format!("{agent} · {cwd} · {mode}{fast}{paused}"), t.secondary);
+    } else if let Some(title) = super::fallbacks::chat_step_title(app, &b) {
+        let paused = if b.paused { format!(" · {}", tr("Paused")) } else { String::new() };
+        put(buf, x, r.y, room, &truncate(&format!("{title}{paused}"), usize::from(room)), t.secondary);
     }
     let mut top = r.y + 1;
     if !narrow {
@@ -157,23 +162,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         }
     }
     // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
-    let here = b.works_here();
-    let chip = if typing {
-        match b.status {
-            Status::Working if here && b.group => "goes in after this reply",
-            Status::Working if here => "sends after this turn",
-            Status::NeedsInput if here => "sends after the approval",
-            _ => "",
-        }
-    } else if app.pick.is_some() {
-        if draft.text.is_empty() { "" } else { "↵ replies to it · esc cancels" }
-    } else if matches!(b.status, Status::Working | Status::NeedsInput) {
-        "s stops"
-    } else {
-        "i to type · r reply"
-    };
-    if (draft.text.is_empty() || !typing) && used + w(chip) + 6 <= usize::from(r.width) {
-        rput(buf, r.right() - 1, comp_top + 1, chip, t.dim);
+    let chip = chip(app, &b, typing, draft.text.is_empty());
+    if (draft.text.is_empty() || !typing) && used + w(&chip) + 6 <= usize::from(r.width) {
+        rput(buf, r.right() - 1, comp_top + 1, &chip, t.dim);
     }
     if typing {
         let cy = comp_top + 1 + u(cursor.1.saturating_sub(first));
@@ -245,6 +236,33 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         command_menu(buf, body, app);
     }
     find_bar(buf, body, app);
+}
+
+/// The keys on the composer's right: what a message does while a turn runs, else what the chat's keys do; `b` only
+/// while it runs on a fallback, `s` on a turn waiting for a limit to reset.
+fn chip(app: &App, b: &Bot, typing: bool, empty: bool) -> String {
+    // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
+    let here = b.works_here();
+    let keys = if typing {
+        match b.status {
+            Status::Working if here && b.group => "goes in after this reply",
+            Status::Working if here => "sends after this turn",
+            Status::NeedsYou if here => "sends after the approval",
+            _ => "",
+        }
+    } else if app.pick.is_some() {
+        if empty { "" } else { "↵ replies to it · esc cancels" }
+    } else if b.busy() {
+        "s stops"
+    } else if app.pending_resend(&b.id).is_some() {
+        "i to type · s cancels the resend"
+    } else {
+        "i to type · r reply"
+    };
+    if typing || app.pick.is_some() || !b.on_fallback() {
+        return keys.to_owned();
+    }
+    format!("{keys} · {}", tr("b switches back"))
 }
 
 /// Each match of the find in the message text drawn: (line, column, width). Also keeps the count and the shown match
@@ -419,6 +437,30 @@ mod tests {
             f.query = Editor::with("  ");
         }
         assert!(find_hits(&mut app, &built).is_empty(), "spaces alone find nothing");
+    }
+
+    #[tokio::test]
+    async fn the_composer_hints_b_on_a_fallback_and_s_on_a_waiting_resend() {
+        use crate::tui::app::{Msg, test_app};
+        use serde_json::json;
+        let mut app = test_app();
+        let bot = |app: &mut App, more: serde_json::Value| {
+            let mut v = json!({"id": "a", "name": "A", "backend": "claude"});
+            v.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": v})));
+            app.bots["a"].clone()
+        };
+        let own = bot(&mut app, json!({}));
+        assert_eq!(chip(&app, &own, false, true), "i to type · r reply");
+        let on = bot(&mut app, json!({"agentStep": {"step": 1, "agent": "codex"}}));
+        assert_eq!(chip(&app, &on, false, true), "i to type · r reply · b switches back");
+        let busy = bot(&mut app, json!({"agentStep": {"step": 1, "agent": "codex"}, "status": "working"}));
+        assert_eq!(chip(&app, &busy, false, true), "s stops · b switches back");
+        assert_eq!(chip(&app, &busy, true, true), "sends after this turn", "typing: what the message does");
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "n", "botId": "a", "seq": 1, "kind": "notice",
+            "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
+        let waits = bot(&mut app, json!({}));
+        assert_eq!(chip(&app, &waits, false, true), "i to type · s cancels the resend");
     }
 
     #[test]

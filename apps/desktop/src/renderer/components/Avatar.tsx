@@ -9,7 +9,7 @@ import { AgentIcon, agentTint } from './AgentIcon'
 import { LeadAgentBadge } from './LeadAgentBadge'
 import { CustomIcon } from './CustomIcon'
 
-export type Mood = 'idle' | 'working' | 'needsInput' | 'failed'
+export type Mood = 'idle' | 'working' | 'needsYou' | 'failed'
 
 /** The eight Grok Bot character silhouettes, in a w×h box. */
 export function characterPath(kind: string, w: number, h: number) {
@@ -209,7 +209,7 @@ export function drawCharacter(
     const z = Math.sqrt(Math.max(0.2, 1 - u * u - v * v))
     const nl = Math.hypot(u, v, z)
     let shade = 0.3 + 0.7 * Math.max(0, (u * lx + v * ly + z * lz) / (nl * ll))
-    if (mood === 'needsInput') {
+    if (mood === 'needsYou') {
       const ripple = 0.5 + 0.5 * Math.sin(Math.hypot(u, v) * 9 - t * 5)
       shade *= 0.6 + 0.4 * ripple
     }
@@ -231,7 +231,7 @@ export function drawCharacter(
 export function moodOf(bot: Bot, animated = true): Mood {
   if (!animated) return 'idle'
   const status = outsideStatus(bot)
-  return status === 'needsInput' ? 'needsInput' : status === 'working' ? 'working' : 'idle'
+  return status === 'needsYou' ? 'needsYou' : status === 'working' ? 'working' : 'idle'
 }
 
 export function BotAvatar({ bot, size = 40, animated = true }: { bot: Bot; size?: number; animated?: boolean }) {
@@ -306,7 +306,7 @@ export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }:
         </span>
       ) : null}
       {bot.lead ? <LeadAgentBadge size={Math.max(12, size * 0.34)} /> : null}
-      {outsideStatus(bot) === 'needsInput' ? (
+      {outsideStatus(bot) === 'needsYou' ? (
         <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>

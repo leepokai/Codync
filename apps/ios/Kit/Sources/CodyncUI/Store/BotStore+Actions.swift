@@ -84,8 +84,31 @@ extension BotStore {
         guard bots[botId]?.lead == true else { return }
         perform { try await $0.callStarted(botId, call: call) }
     }
-    /// The bot's own agent again, off the fallback it runs on.
-    public func switchBack(_ botId: String) { perform(replay: true) { try await $0.switchBack(botId) } }
+    /// The head of the chain again, off the fallback it runs on: the bot's own agent, or with `taskId` that thread's.
+    public func switchBack(_ botId: String, taskId: String? = nil) {
+        perform(replay: true) { try await $0.switchBack(botId, taskId: taskId) }
+    }
+
+    /// The scheduled resend (`Resend`) of `botId`'s chat doesn't go.
+    public func cancelResend(_ botId: String) { perform(replay: true) { try await $0.cancelResend(botId) } }
+
+    /// Whether a bot chat's message box picks with `setChatModel` (else it saves the bot); false before hello.
+    public var picksChatModel: Bool { hello?.chatModel == true }
+
+    /// The bot chat's message box pick (`setChatModel`); its answer is the bot as it is now. Not replayed: the next
+    /// pick sends its own.
+    public func setChatModel(_ botId: String, pick: ThreadPick) async throws {
+        let bot = try await withLink { try await $0.setChatModel(botId: botId, pick: pick) }
+        _ = putHostBot(bot)
+    }
+
+    /// Whether a thread the user picked an agent for can follow its bot again here; false before hello.
+    public var followsBot: Bool { hello?.threadFollow == true }
+
+    /// `botId`'s task `taskId` runs on its bot's agent, login and model again; sync brings its row with it.
+    public func followBot(_ botId: String, taskId: String) {
+        perform(replay: true) { try await $0.followBot(botId: botId, taskId: taskId) }
+    }
 
     // MARK: dev servers
 
@@ -376,6 +399,17 @@ extension BotStore {
         let before = hello?.botThreadStatus
         hello?.botThreadStatus = on
         Task { await attempt(replay: true, undo: { self.hello?.botThreadStatus = before }) { try await $0.setBotThreadStatus(on) } }
+    }
+
+    /// Whether a message every agent was out of usage for goes out again on its own once a limit resets: its switch
+    /// (on by default); nil where the computer has none (an older host) or before its hello.
+    public var autoResend: Bool? { hello.flatMap { $0.autoResend } }
+
+    /// *Resend when the limit resets*, kept by the computer for every device; a refusal puts back what it had.
+    public func setAutoResend(_ on: Bool) {
+        let before = hello?.autoResend
+        hello?.autoResend = on
+        Task { await attempt(replay: true, undo: { self.hello?.autoResend = before }) { try await $0.setAutoResend(on) } }
     }
 
     /// How many days after a thread last finished this computer deletes it, 0 never; the older threads listed start

@@ -8,7 +8,11 @@ import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, t
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
 
-export type BotStatus = 'idle' | 'working' | 'needsInput' | 'error'
+export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
+
+/** A bot's status in today's words: a host before 2.57.0 says `needsInput` and `error`. */
+export const botStatus = (raw: unknown): string =>
+  raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
@@ -203,7 +207,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     autoName: raw.autoName ?? false,
     createdAt,
     rev: raw.rev ?? 0,
-    status: raw.status ?? 'idle',
+    status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
     workingChat: raw.workingChat ?? null,
@@ -227,6 +231,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
   }
 }
 
+/** A model with its own settings, as a model panel picks it (null: the agent's default). */
+export interface ModelPick { id: string | null; options: Record<string, string> }
+
 /** One step of a bot's fallback chain: another agent and the model to use on it. */
 export interface Fallback {
   backend: string
@@ -241,7 +248,6 @@ export interface Fallback {
 /** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · notStarting · modelMissing · modeMissing */
 export type FallbackReason = string
 
-/** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 /** One of an agent's own `/` commands (ACP `available_commands_update`). */
 export interface AgentCommand {
   /** What follows the `/`. */
@@ -251,12 +257,17 @@ export interface AgentCommand {
   hint?: string
 }
 
+/** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 export interface AgentStep {
   step: number
   agent: string
   /** The login profile the step runs on; absent for the computer's own login. */
   loginProfile?: string | null
   model: string | null
+  /** The model's settings on the step; absent from an older host. */
+  modelOptions?: Record<string, string>
+  /** The bot's own login rests no more: its next message goes back to it. Absent from an older host. */
+  headBack?: boolean
   since: number
   reason: FallbackReason | null
 }
@@ -268,11 +279,13 @@ export interface Resting {
   loginProfile?: string | null
   until: number
   reason: FallbackReason
+  /** A model family ("fable", "opus") that rests on that login alone (a model's own limit); absent when the whole login rests. */
+  model?: string
 }
 
 export const isGroup = (b: Bot) => b.kind === 'group'
-export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsInput'
-export const needsInput = (b: Bot) => b.status === 'needsInput'
+export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsYou'
+export const needsYou = (b: Bot) => b.status === 'needsYou'
 /** Working right now in this chat (its own, or a group it's in). */
 export const isWorkingIn = (b: Bot, chat: string) => isWorking(b) && (b.workingChat ?? b.id) === chat
 /** Where the bot works, as a list shows it: its default project's name, else its own folder, or (an older host) its
@@ -297,8 +310,13 @@ export interface ProjectSettings {
  * be made); a newer host may send another, shown without a status. */
 export interface ProjectSettingsFile {
   path: string
+  /** Its name within its category: a folder's entry by its own name (`animate` for `.claude/skills/animate`), a file by
+   * its path. None from a host before it. */
+  name?: string
   /** The agent that reads it (`claude`, `codex`…). */
   agent: string
+  /** What it is for; none from a host before it, and a newer host may send another (both shown as Files). */
+  category?: 'instructions' | 'settings' | 'mcp' | 'skills' | 'agents' | 'commands' | 'rules' | (string & {})
   status: 'linked' | 'layered' | 'kept' | 'untrusted' | 'failed' | (string & {})
   at?: string
   /** `.mcp.json`'s servers, each with the name the session gets it under. */
@@ -460,6 +478,20 @@ export interface AgentSwitch {
   toName?: string
 }
 
+/** A turn that waits for a limit to reset: when it goes out again, and whether it went or the user called it off. */
+export interface Resend {
+  at: number
+  state: 'pending' | 'sent' | 'cancelled'
+}
+
+/** The model that reached its own limit and the one that carries on, by name ("Fable", "Opus"). */
+export interface ModelFallback {
+  agent: string
+  from: string
+  to: string
+  resetsAt?: number
+}
+
 /** A choice card's (`request_decision`) lifecycle, as the host writes it in `status`. */
 export type DecisionStatus = 'pending' | 'answered' | 'expired'
 
@@ -471,6 +503,10 @@ export interface EntryData {
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
   handoff?: HandoffCard
   agentSwitch?: AgentSwitch
+  /** notice: every agent of the chain rests, so the turn goes out again once the first resets (`cancelResend`). */
+  resend?: Resend
+  /** notice: one model of the login reached its own limit, and the next model of that agent carries on. */
+  modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
   /** notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once. */
@@ -835,6 +871,13 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
+  /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
+   *  Absent from older hosts. */
+  autoResend?: boolean
+  /** A bot chat's message box picks the bot's own agent, login and model with `setChatModel`. */
+  chatModel?: boolean
+  /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
+  threadFollow?: boolean
 }
 
 export interface PairingInfo {

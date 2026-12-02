@@ -136,6 +136,8 @@ export type HostEvent =
   | { type: 'hopReview'; enabled: boolean }
   /** *Show bot threads' status* was switched (from any device): its `hello` says it from now on. */
   | { type: 'botThreadStatus'; enabled: boolean }
+  /** *Resend when the limit resets* was switched (from any device): its `hello` says it from now on. */
+  | { type: 'autoResend'; enabled: boolean }
   /** The computer's choice of when old threads are deleted changed (from any device): its `hello` says it from now on. */
   | { type: 'threadKeepDays'; days: number }
   /** This computer's network changed (members, roles, presence, offered bots) or cloud assistants were switched. */
@@ -217,6 +219,7 @@ export function parseEvent(line: string): HostEvent | null {
       return typeof raw.name === 'string' ? { type, name: raw.name } : null
     case 'autoOrder':
     case 'botThreadStatus':
+    case 'autoResend':
       return typeof raw.enabled === 'boolean' ? { type, enabled: raw.enabled } : null
     case 'hopReview':
       return typeof raw.enabled === 'boolean' ? { type, enabled: raw.enabled } : null

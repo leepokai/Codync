@@ -73,15 +73,26 @@ export function stepTextSize(size: number, up: boolean) {
   return (up ? TEXT_SIZES.find((s) => s > size) : [...TEXT_SIZES].reverse().find((s) => s < size)) ?? size
 }
 
+/** Threads' Sort by status became a grouping (2.57.0): a window that had it on starts grouped by status, once. */
+export function moveThreadsByStatus(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage) {
+  try {
+    if (storage.getItem('threadsByStatus') === 'true') storage.setItem('threadsGroup', JSON.stringify('status'))
+    storage.removeItem('threadsByStatus')
+    // eslint-disable-next-line no-restricted-syntax -- storage this window can't write (as `pref` reads it): the choice stays as it was
+  } catch {}
+}
+
+moveThreadsByStatus()
+
 export const prefs = {
   textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE),
-  /** How the Bots list and the Threads list are laid out: under their computer's heading, and by status. */
+  /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
   botsByComputer: pref('botsByComputer', true),
   botsByStatus: pref('botsByStatus', false),
-  /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, or not at all. */
+  /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, by computer, by status,
+   * or not at all. */
   threadsGroup: pref<ThreadGrouping>('threadsGroup', 'folder'),
   /** How the Threads list orders the rows of each group, beside how it groups them. */
-  threadsByStatus: pref('threadsByStatus', false),
   threadsByActivity: pref('threadsByActivity', false),
   /** The list beside the rail (the bots, the threads) is folded away. */
   listHidden: pref('listHidden', false),

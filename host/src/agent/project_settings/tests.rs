@@ -96,8 +96,10 @@ fn a_new_project_with_config_is_offered_and_the_answer_closes_the_offer() {
     assert_eq!(answered["projectSettings"]["state"], "on");
     assert_eq!(
         answered["projectSettings"]["files"][0],
-        json!({"path": "CLAUDE.md", "agent": "claude", "status": "linked"})
+        json!({"path": "CLAUDE.md", "name": "CLAUDE.md", "agent": "claude", "category": "instructions", "status": "linked"})
     );
+    let skill = answered["projectSettings"]["files"].as_array().unwrap().iter().find(|f| f["category"] == "skills");
+    assert_eq!(skill.map(|f| (&f["path"], &f["name"])), Some((&json!(".claude/skills/review"), &json!("review"))));
     assert_eq!(notices(&w, "t2-a")[0]["projectSettingsAnswer"], "on");
     // A project without agent config isn't offered.
     let plain = bot(&w, "t2-b", Some("plain"));
@@ -113,7 +115,8 @@ fn the_bots_own_claude_md_comes_first_and_the_projects_loads_under_it() {
     let bot = set(&w.hub, "t3-a", true, Via::Settings).unwrap();
     assert_eq!(
         bot["projectSettings"]["files"][0],
-        json!({"path": "CLAUDE.md", "agent": "claude", "status": "layered", "at": ".claude/CLAUDE.md"})
+        json!({"path": "CLAUDE.md", "name": "CLAUDE.md", "agent": "claude", "category": "instructions",
+            "status": "layered", "at": ".claude/CLAUDE.md"})
     );
     assert_eq!(std::fs::read_to_string(w.dir.join("t3-a/CLAUDE.md")).unwrap(), "mine");
     assert_eq!(std::fs::read_to_string(w.dir.join("t3-a/.claude/CLAUDE.md")).unwrap(), "project");

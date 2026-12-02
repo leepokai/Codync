@@ -340,7 +340,7 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   another. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
   [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
-- `on_other_agent` carries a bot's mode to another agent, whose ids are its own: a picked one becomes Auto.
+- `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).
 
@@ -362,7 +362,9 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
-  folder's own and which need Codex's trust; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
+  folder's own and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
+  `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
 

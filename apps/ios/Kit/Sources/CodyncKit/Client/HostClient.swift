@@ -31,6 +31,8 @@ public enum HostEvent: Sendable {
     case hopReview(Bool)
     /// *Show bot threads' status* was switched (from any device): its `hello` says it from now on.
     case botThreadStatus(Bool)
+    /// *Resend when the limit resets* was switched (from any device): its `hello` says it from now on.
+    case autoResend(Bool)
     /// How long the computer keeps ended threads changed (from any device): its `hello` says it from now on.
     case threadKeepDays(Int)
     case resync
@@ -193,6 +195,9 @@ public struct HostClient: Sendable {
         case "botThreadStatus":
             struct StatusWrap: Decodable { var enabled: Bool }
             return (try? d.decode(StatusWrap.self, from: data)).map { .botThreadStatus($0.enabled) }
+        case "autoResend":
+            struct ResendWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(ResendWrap.self, from: data)).map { .autoResend($0.enabled) }
         case "threadKeepDays":
             struct KeepWrap: Decodable { var days: Int }
             return (try? d.decode(KeepWrap.self, from: data)).map { .threadKeepDays($0.days) }
@@ -351,6 +356,12 @@ public extension HostClient {
 
     /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
     /// next turn, its bot's setup stays.
+    /// `botId`'s task `taskId` drops the agent, login and model picked for it and runs on its bot's again.
+    func followBot(botId: String, taskId: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var follow = true }
+        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId))
+    }
+
     func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
         struct Req: Encodable {
             var botId: String

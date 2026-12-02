@@ -358,3 +358,8 @@ button.member-row:hover {
 .shared-folders-body {
   padding: 4px 20px 20px;
 }
+
+/* Project agent settings: a group's files sit under its title. */
+.project-file-row {
+  padding-left: 12px;
+}

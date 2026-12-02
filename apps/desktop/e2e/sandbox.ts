@@ -243,6 +243,25 @@ export async function addAccount(page: Page, agent: Agent, made: (id: string) =>
 }
 
 /**
+ * [`addAccount`], then signed in from its row as the user would (the stand-in's sign-in waits for Enter) and named
+ * `label`: a signed-in login profile of the stand-in `agent`, whatever its default login reads. Returns its id.
+ */
+export async function signedInAccount(page: Page, agent: Agent, label: string, made: (id: string) => void) {
+  const id = await addAccount(page, agent, made)
+  const card = page.locator(`[data-agent="${agent.id}"]`)
+  await card.locator('.login-profile', { hasText: 'New login profile' }).getByRole('button', { name: 'Rename login profile' }).click()
+  await page.getByRole('textbox', { name: 'Login profile name' }).fill(label)
+  await page.getByRole('textbox', { name: 'Login profile name' }).press('Enter')
+  const row = card.locator('.login-profile', { hasText: label })
+  await row.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('.setup-terminal-surface')).toContainText('press Enter to sign in')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(row).toContainText('Signed in')
+  return id
+}
+
+/**
  * Removes a login profile a test made, once nothing holds it: a sign-in sheet still open is left first (its Back ends
  * the sign-in's terminal), and the host refuses while an agent on it or its sign-in still runs ("Try again once it's
  * done"), so it is asked until it agrees. Left behind, the profile would fail the next run's `addAccount`.

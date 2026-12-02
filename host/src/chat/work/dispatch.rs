@@ -51,6 +51,9 @@ pub enum Wait {
     /// It would start now, but the agent is near its usage limit and the bot slows down there (`slowNearLimit`). Its
     /// row names the agent ([`guarded_agent`], `wait.agent`).
     Usage,
+    /// Every agent of its thread's chain is out of usage: its turn goes out again at `at` (ms), when the first one's
+    /// limit resets (`fallback::resend`).
+    LimitReset { at: i64 },
 }
 
 /// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
@@ -167,7 +170,7 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
 /// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked (its status still says it
 /// works).
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    over != Some(id) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsInput)
+    over != Some(id) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
 }
 
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
@@ -858,7 +861,7 @@ mod tests {
         let planned = tasks::change(&hub, "b1", |tasks| plan(&hub, &read, tasks, None)).expect("planned");
         let modes: Vec<_> =
             planned.start.iter().map(|(thread, _)| (thread.backend.as_str(), thread.mode.as_deref())).collect();
-        assert_eq!(modes, [("codex", Some("auto")), ("claude", Some("bypassPermissions"))]);
+        assert_eq!(modes, [("codex", Some("bypassPermissions")), ("claude", Some("bypassPermissions"))]);
         let saved = |thread: &BotConfig| hub.store.bot(&thread.id).expect("read").expect("saved").config.mode;
         assert!(planned.start.iter().all(|(thread, _)| saved(thread) == thread.mode), "saved as it starts");
     }
@@ -886,7 +889,7 @@ mod tests {
         let mut box_: Vec<Task> =
             (0..5).map(|n| on(&format!("thread-{n}"), task(&format!("w{n}"), Status::Working, n))).collect();
         box_.push(task("next", Status::Waiting, 9));
-        hub.set_runtime("thread-2", |rt| rt.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-2", |rt| rt.status = BotStatus::NeedsYou);
         let p = super::capacity(&hub, &cfg, &box_, None);
         assert_eq!((p.free, p.running), (0, 5), "every seat is taken, the asking thread's too");
         assert_eq!(stand(&box_, p, ThreadState::Gone), [("next".to_owned(), Standing::Wait(Wait::Next))]);

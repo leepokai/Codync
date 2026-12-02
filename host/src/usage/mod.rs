@@ -325,6 +325,11 @@ pub async fn poll(hub: Arc<Hub>) {
     loop {
         read_all(&hub).await;
         crate::chat::work::plan_ring::resend_moved(&hub, hub.usage.locked());
+        // A usage limit's rest ends when the reading says it resets (one begun without a reset time guessed an hour).
+        let retimed = crate::agent::fallback::rest::retime(&hub.store, &hub.usage.locked(), crate::store::now_ms());
+        for login in retimed {
+            crate::agent::fallback::tell_bots(&hub, &login);
+        }
         let next = tokio::time::Instant::now() + POLL_EVERY;
         // An agent that just became wanted (a new bot's, one the user turned on) reads right away.
         while tokio::time::timeout_at(next, hub.usage_wake.notified()).await.is_ok() {

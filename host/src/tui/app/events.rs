@@ -97,6 +97,7 @@ impl App {
             }
             Some("autoOrder") => self.auto_order = v["enabled"].as_bool(),
             Some("hopReview") => self.hop_review = v["enabled"].as_bool(),
+            Some("autoResend") => self.auto_resend = v["enabled"].as_bool(),
             Some("threadKeepDays") => {
                 self.thread_keep_days = super::thread_keep::days(&v["days"]);
                 self.relist_older();
@@ -190,11 +191,11 @@ impl App {
         if !new.notify || watching || old.away().is_some() || new.away().is_some() {
             return;
         }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
+        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
             self.toast(format!("{} needs you", new.name), true);
         } else if old.status == Status::Working && new.status == Status::Idle {
             self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Error && new.status == Status::Error {
+        } else if old.status != Status::Failed && new.status == Status::Failed {
             self.toast(format!("{} hit an error", new.name), true);
         }
     }
@@ -310,6 +311,7 @@ impl App {
                 self.analytics_hello(&v);
                 self.auto_order = v["autoOrder"].as_bool();
                 self.hop_review = v["hopReview"].as_bool();
+                self.auto_resend = v["autoResend"].as_bool();
                 self.thread_keep_days = super::thread_keep::days(&v["threadKeepDays"]);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 self.credentials_reset = v["credentialsReset"].as_bool().unwrap_or(false);
@@ -327,6 +329,7 @@ impl App {
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),
             After::HopReview => self.hop_review_set(&v),
+            After::AutoResend => self.auto_resend_set(&v),
             After::ThreadKeep => self.thread_keep_set(&v),
             After::CredentialsReset => {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();

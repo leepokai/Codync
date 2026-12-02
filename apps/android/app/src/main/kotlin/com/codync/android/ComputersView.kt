@@ -138,7 +138,7 @@ private class ComputerActions(val extensions: () -> Unit, val workflows: () -> U
 /**
  * The paired computer as the rows of its card: its connection and whether it's in the account, then
  * Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke), how long it keeps
- * threads, whether it sends push alerts here
+ * threads, whether a turn every agent rests for goes out again once one resets, whether it sends push alerts here
  * (saved with the computer, so another account's computer keeps its own), how it's reached, the Codync it runs
  * (and its update) and, for a stale pairing, Remove (iOS `ComputerRows`).
  */
@@ -154,6 +154,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
             RowLabel("MCP access", "key", chevron = true, modifier = Modifier.plainButton(action = actions.mcp))
         }
         threadKeepDays(state.hello)?.let { days -> row { DeleteOldThreadsRow(days, store::setThreadKeepDays) } }
+        autoResend(state.hello)?.let { on -> row { AutoResendRow(on, store::setAutoResend) } }
     }
     if (state.connection !is LinkState.Ready && state.offersWorkflows) row { WorkflowsComputerRow(state, online = false, action = {}) }
     if (BuildConfig.PUSH_CONFIGURED) row {
@@ -296,6 +297,19 @@ private const val NETWORK_ICON = "codync.network"
             }
         }
         Text(tr("Counts from when a thread last finished. Its chat and its own folder are deleted with it."), Modifier.padding(start = 38.dp),
+            style = Type.footnote, color = Palette.secondary)
+    }
+}
+
+/** *Resend when the limit resets* (iOS `AutoResendRow`): a turn every agent of a bot rests for goes out again by itself once
+ *  the first one resets, as its notice says; off, it tries the agent that recovers first. On by default. */
+@Composable private fun AutoResendRow(on: Boolean, change: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CodyncSwitch(on, change, Modifier.fillMaxWidth()) {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("arrow.clockwise", size = 20.dp, tint = Palette.text) }
+            Text(tr("Resend when the limit resets"), Modifier.weight(1f), style = Type.body, color = Palette.text)
+        }
+        Text(tr("When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first."), Modifier.padding(start = 38.dp),
             style = Type.footnote, color = Palette.secondary)
     }
 }

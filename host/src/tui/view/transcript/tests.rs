@@ -278,3 +278,47 @@ async fn a_calls_conversation_takes_what_the_host_sent_beyond_the_loaded_chat() 
     );
     assert_eq!(call_lines(&app, &bot, &line), ["voice → bot: check git", "Mika: Clean."]);
 }
+
+#[tokio::test]
+async fn a_turn_waiting_for_a_limit_says_when_it_resends_and_how_to_cancel() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    let at = super::super::time::now_ms() + 3_600_000;
+    let notice = |state: &str| {
+        json!({"type":"entry", "entry":{"id":"n", "botId":"a", "seq":1, "kind":"notice", "turn":1,
+            "data":{"text":"No agent in this bot's list could answer.", "style":"error",
+                    "resend":{"at": at, "state": state}}}})
+    };
+    let shown = |app: &App| {
+        let chat = build_chat(app, &app.bots["a"], 200);
+        chat.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+    };
+    app.on_msg(Msg::Event(notice("pending")));
+    let when = when_future(at);
+    assert!(shown(&app).contains(&format!("could answer. · Will resend at {when} · s cancels")), "{}", shown(&app));
+    app.on_msg(Msg::Event(notice("cancelled")));
+    assert!(shown(&app).contains("· Resend cancelled") && !shown(&app).contains("s cancels"));
+    app.on_msg(Msg::Event(notice("sent")));
+    assert!(shown(&app).contains(&format!("· Resent at {when}")), "{}", shown(&app));
+}
+
+#[test]
+fn a_models_own_limit_reads_which_model_carries_on() {
+    use serde_json::json;
+    let entry = |switch: serde_json::Value| Entry {
+        id: "m".into(),
+        seq: 1,
+        turn: 1,
+        kind: Kind::Notice,
+        created_at: 0,
+        data: json!({"text": "Fable reached its weekly limit; Opus carries on (resets in 2 d).", "modelFallback": switch}),
+    };
+    let line = model_fallback_line(&entry(json!({"agent": "claude", "from": "Fable", "to": "Opus"})));
+    assert_eq!(line.as_deref(), Some("Fable reached its weekly limit; Opus carries on"));
+    let at = super::super::time::now_ms() + 86_400_000;
+    let line = model_fallback_line(&entry(json!({"agent": "claude", "from": "Fable", "to": "Opus", "resetsAt": at})));
+    let when = when_future(at);
+    assert_eq!(line, Some(format!("Fable reached its weekly limit; Opus carries on · Usage resets {when}")));
+    assert!(model_fallback_line(&entry(serde_json::Value::Null)).is_none());
+}

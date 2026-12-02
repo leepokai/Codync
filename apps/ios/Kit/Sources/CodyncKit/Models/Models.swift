@@ -421,6 +421,15 @@ public struct Hello: Codable, Sendable {
     public var threadKeepDays: Int?
     /// The apps given MCP access can be listed and revoked here (`mcpClients`, `mcpClientRevoke`). Missing on older hosts.
     public var mcpAccess: Bool?
+    /// A bot chat's message box picks its agent, login and model with `setChatModel`. Missing on older hosts: it saves
+    /// the bot (`updateBot`).
+    public var chatModel: Bool?
+    /// A thread the user picked an agent for can follow its bot again (`setThreadModel` with `follow`). Missing on
+    /// older hosts.
+    public var threadFollow: Bool?
+    /// A message every agent was out of usage for goes out again on its own once a limit resets (`setAutoResend`, on
+    /// by default). Missing on older hosts, which have no switch.
+    public var autoResend: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {

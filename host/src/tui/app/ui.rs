@@ -8,7 +8,7 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, BotChatSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, KofiSheet, Mark, WhatsNew};
+use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -63,6 +63,8 @@ pub enum Action {
     AboutAnalytics,
     AutoOrder,
     HopReview,
+    /// "Resend when the limit resets" (`setAutoResend`).
+    AutoResend,
     /// "Delete old threads" set to these days (0: keep forever).
     ThreadKeep(u32),
     ComputerName,
@@ -74,7 +76,7 @@ pub enum Action {
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 29] = [
+pub const ACTIONS: [(&str, &str, Action); 30] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -85,6 +87,7 @@ pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
     ("Let another bot review a stopped chain.", "", Action::HopReview),
+    ("Resend when the limit resets", "", Action::AutoResend),
     // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
     ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),
     ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
@@ -426,6 +429,8 @@ pub enum Overlay {
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),
+    /// The files of a bot's Project agent settings, over its form.
+    ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
     Usage(usize),

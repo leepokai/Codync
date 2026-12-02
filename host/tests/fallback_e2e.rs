@@ -195,14 +195,18 @@ async fn a_step_that_refuses_the_switch_moves_on_to_the_next() {
 }
 
 #[tokio::test]
-async fn the_bots_own_agent_without_its_mode_fails_the_turn() {
+async fn the_bots_own_agent_without_its_mode_runs_its_stand_in_never_a_freer_one() {
     let host = Host::start().await;
     let fallbacks = json!([{"backend": "codex", "command": moded("standin plan")}]);
     let bot = moded_bot(&host, "plan", "primary read-only agent", fallbacks, &[]).await;
-    let failed = wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
-    let text = failed["data"]["text"].as_str().unwrap();
-    assert!(text.contains("doesn't have plan, the mode this bot works in"), "{text}");
-    assert!(!prompted(&host, &bot, "primary") && !prompted(&host, &bot, "standin"), "the chain doesn't move on");
+    let notice = wait_for(&host, &bot, "stand-in notice", |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.contains("doesn't have plan, the mode this bot works in"))
+    })
+    .await;
+    let text = notice["data"]["text"].as_str().unwrap();
+    assert!(text.contains("runs this bot as"), "{text}");
+    wait_for(&host, &bot, "its own agent in read-only", |e| e["data"]["text"] == "primary mode read-only").await;
+    assert!(!prompted(&host, &bot, "standin"), "the chain doesn't move on");
 }
 
 #[tokio::test]

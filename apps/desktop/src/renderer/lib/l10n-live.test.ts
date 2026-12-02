@@ -30,7 +30,7 @@ test('static labels stay English data and translate when shown, not when the mod
 
 test('the Agent card names the fallback banner in the saved language', () => {
   lang = 'zh'
-  assert.equal(trNow('Using Codex until Claude Code resets at 3:00 PM'), '正在使用 Codex，等 Claude Code 在 3:00 PM 重置后切回')
+  assert.equal(trNow('Using Codex: Claude Code reached its usage limit, resets 3:00 PM'), '正在用 Codex：Claude Code 已达用量上限，3:00 PM 重置')
   assert.equal(trNow('Using Codex while Claude Code is signed out'), '正在使用 Codex，Claude Code 已退出登录')
   assert.equal(trNow("Using Codex while Claude Code can't answer"), '正在使用 Codex，Claude Code 暂时无法回答')
   lang = 'de'

@@ -85,6 +85,16 @@ import com.codync.android.design.*
         style = Type.footnote.semibold, color = Palette.secondary)
 }
 
+/** A Group by status heading over the bots in no section (desktop `StatusLabel`): the group's name and how many bots it has. */
+@Composable internal fun StatusLabel(line: RosterLine.Status, modifier: Modifier = Modifier) {
+    val title = tr(line.group.title(bots = true))
+    Row(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${line.count}", style = Type.footnote, color = Palette.tertiary)
+    }
+}
+
 /**
  * The row's "Move to section" submenu: each other section there is (by the name the user gave it, never translated), a new one,
  * and none when the bot is in one; [move] puts the bot in a section (null: out of its own).

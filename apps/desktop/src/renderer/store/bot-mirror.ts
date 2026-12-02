@@ -223,6 +223,18 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** *Resend when the limit resets* as this computer has it; undefined before hello or on older hosts. */
+  get autoResend() {
+    return this.hello?.autoResend
+  }
+
+  /** *Resend when the limit resets* as the computer has it: switched here, or its `autoResend` event (another device). */
+  showAutoResend(on: boolean) {
+    if (!this.hello || this.hello.autoResend === on) return
+    this.hello = { ...this.hello, autoResend: on }
+    this.changed()
+  }
+
   /** When old threads are deleted as the computer has it: chosen here, or its `threadKeepDays` event (another device). */
   showThreadKeepDays(days: number) {
     if (!this.hello || this.hello.threadKeepDays === days) return

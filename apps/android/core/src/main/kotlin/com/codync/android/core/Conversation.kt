@@ -229,6 +229,8 @@ sealed interface MirrorEvent {
     data class HopReview(val enabled: Boolean) : MirrorEvent
     /** *Show bot threads' status* was switched (from any device): live only, its `hello` says it from now on. */
     data class BotThreadStatus(val enabled: Boolean) : MirrorEvent
+    /** *Resend when the limit resets* was switched (from any device): live only, its `hello` says it from now on. */
+    data class AutoResend(val enabled: Boolean) : MirrorEvent
     /** How many days after a thread last finished the computer deletes it (0: never) changed (from any device): live only, its `hello` says it from now on. */
     data class ThreadKeepDays(val days: Int) : MirrorEvent
     /** A workflow changed. Live only, no `rev`, so it never moves the sync cursor. */
@@ -268,6 +270,7 @@ sealed interface MirrorEvent {
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
             "hopReview" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::HopReview) ?: Ignored
             "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored
+            "autoResend" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoResend) ?: Ignored
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored
             // A workflow event this app cannot read is ignored. It has no rev, so sync does not rewind.
             "workflow" -> runCatching { workflowEvent(value) }.getOrDefault(Ignored)

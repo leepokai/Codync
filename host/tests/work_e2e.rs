@@ -66,6 +66,14 @@ async fn task(host: &Host, bot: &str, title: &str, status: &str) -> Value {
     .await
 }
 
+/// `bot`'s task `title` once `found` picks its row.
+async fn wait_for_row(host: &Host, bot: &str, title: &str, found: impl Fn(&Value) -> bool) -> Value {
+    wait(&format!("{title}'s row"), async || {
+        work(host, bot).await.into_iter().find(|i| i["title"] == title && found(i))
+    })
+    .await
+}
+
 fn id(task: &Value) -> &str {
     task["id"].as_str().unwrap()
 }
@@ -1867,6 +1875,8 @@ async fn a_threads_offer_to_add_a_fallback_is_in_the_chat_and_new_fallbacks_reac
     let bot = bot_with(&host, 2).await;
     host.reply(&bot, "hello").await;
     let limited = flag(&host, &bot, "thread-limit");
+    // Without Resend when the limit resets, a limit ends the task (with it on, it waits: see the next test).
+    host.call("setAutoResend", json!({"enabled": false})).await;
 
     host.reply(&bot, "ADD Big|anything").await;
     let failed = task(&host, &bot, "Big", "failed").await;
@@ -1887,6 +1897,46 @@ async fn a_threads_offer_to_add_a_fallback_is_in_the_chat_and_new_fallbacks_reac
     flag(&host, &bot, "thread-limit");
     release(&host, &bot, "slow");
     assert_eq!(task(&host, &bot, "Slow", "done").await["result"], "standin answered");
+}
+
+#[tokio::test]
+async fn a_thread_every_agent_rests_for_waits_for_the_reset_until_the_user_cancels_it() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "hello").await;
+    flag(&host, &bot, "thread-limit");
+
+    host.reply(&bot, "ADD Big|anything").await;
+    // Its only agent reached its limit: the task waits for it to reset, its notice says when, with Cancel.
+    let waiting = wait_for_row(&host, &bot, "Big", |t| t["wait"]["kind"] == "limitReset").await;
+    assert!(waiting["wait"]["at"].as_i64().is_some_and(|at| at > 0), "{waiting}");
+    let kept = transcript(&host, &bot, &waiting).await;
+    let notice = kept.iter().find(|e| e["data"]["resend"]["state"] == "pending").cloned();
+    let notice = notice.unwrap_or_else(|| panic!("a resend notice: {kept:?}"));
+    assert_eq!(notice["data"]["resend"]["at"], waiting["wait"]["at"]);
+
+    host.call("cancelResend", json!({"botId": bot, "taskId": id(&waiting)})).await;
+    task(&host, &bot, "Big", "stopped").await;
+    let kept = transcript(&host, &bot, &waiting).await;
+    assert!(kept.iter().any(|e| e["data"]["resend"]["state"] == "cancelled"), "{kept:?}");
+}
+
+#[tokio::test]
+async fn stopping_a_thread_that_waits_for_a_reset_lets_its_resend_go() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "hello").await;
+    flag(&host, &bot, "thread-limit");
+    host.reply(&bot, "ADD Big|anything").await;
+    let waiting = wait_for_row(&host, &bot, "Big", |t| t["wait"]["kind"] == "limitReset").await;
+
+    // The plain Stop, not the notice's Cancel: the turn never goes out again, and the row no longer waits.
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&waiting)})).await;
+    let stopped = task(&host, &bot, "Big", "stopped").await;
+    assert!(stopped["wait"].is_null(), "{stopped}");
+    let kept = transcript(&host, &bot, &waiting).await;
+    assert!(kept.iter().any(|e| e["data"]["resend"]["state"] == "cancelled"), "{kept:?}");
+    assert!(!kept.iter().any(|e| e["data"]["resend"]["state"] == "pending"), "{kept:?}");
 }
 
 #[tokio::test]

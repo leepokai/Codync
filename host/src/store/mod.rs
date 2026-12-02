@@ -76,6 +76,16 @@ impl Store {
         Ok(())
     }
 
+    /// `k`'s value read as JSON; none when it's missing or doesn't read as `T`.
+    pub fn kv_get_json<T: serde::de::DeserializeOwned>(&self, k: &str) -> Option<T> {
+        serde_json::from_str(&self.kv_get(k)?).ok()
+    }
+
+    /// Keeps `value` under `k` as JSON.
+    pub fn kv_set_json(&self, k: &str, value: &impl serde::Serialize) -> Result<()> {
+        self.kv_set(k, &serde_json::to_string(value)?)
+    }
+
     pub fn kv_delete(&self, k: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM kv WHERE k = ?1", [k])?;
         Ok(())

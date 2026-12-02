@@ -131,7 +131,7 @@ async fn a_choice_card_answers_the_bot_and_becomes_the_users_message() {
     // It needs the user, as an approval card does, and its text stands in for it where no card is shown.
     let roster = common::snapshot(&host.base, &host.token).await;
     let listed = roster["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap();
-    assert_eq!(listed["status"], "needsInput", "{listed}");
+    assert_eq!(listed["status"], "needsYou", "{listed}");
     assert!(card["data"]["text"].as_str().unwrap().starts_with("Ship now or wait?"));
 
     // A press that names no option changes nothing; a real one is the bot's answer and the user's message.
@@ -199,7 +199,7 @@ async fn actual_chat_mcp_waits_more_than_thirty_seconds_for_the_choice() {
     host.call("send", json!({"botId":bot,"text":"ASK Delayed?|Now|Later"})).await;
     let card = host.card(&bot).await;
     tokio::time::sleep(Duration::from_secs(31)).await;
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     let result = host.call("respondDecision", json!({"entryId":card["id"],"option":"Later"})).await;
     assert_eq!(result["choice"], "Later");
     let done = host.wait_for(&bot, "agent", |e| e["data"]["final"] == true).await;
@@ -377,7 +377,7 @@ async fn answering_a_choice_keeps_an_unanswered_permission_in_needs_input() {
     let card = host.card(&bot).await;
     let permission = host.wait_for(&bot, "permission", |e| e["data"]["status"] == "pending").await;
     host.call("respondDecision", json!({"entryId":card["id"],"option":"Right"})).await;
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     host.call("respondPermission", json!({"entryId":permission["id"],"optionId":"allow"})).await;
     host.status(&bot, "idle").await;
     assert_eq!(host.prompts().len(), 1);
@@ -390,7 +390,7 @@ async fn a_card_outlives_its_270_second_call_and_a_later_press_becomes_the_next_
     host.call("send", json!({"botId":bot,"text":"ASK_HOLD Which?|Left|Right"})).await;
     let card = host.card(&bot).await;
     let started = std::time::Instant::now();
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     // The call returns without an answer at its deadline; the card stays pending.
     common::eventually("the full choice deadline", Duration::from_secs(290), async || {
         common::snapshot(&host.base, &host.token).await["bots"]

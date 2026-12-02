@@ -468,6 +468,7 @@ impl Actor {
             return false;
         }
         self.after_turn(done);
+        self.forget_tried();
         self.versions.after(&self.hub);
         // The bot's own edits to its memory files, checked and shown in the chat it made them from.
         memory::turns::scan_after_turn(self.hub.clone(), &self.cfg);
@@ -644,9 +645,9 @@ impl Actor {
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
             r.status = if needs.is_some() {
-                BotStatus::NeedsInput
+                BotStatus::NeedsYou
             } else if failed {
-                BotStatus::Error
+                BotStatus::Failed
             } else {
                 BotStatus::Idle
             };

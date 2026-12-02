@@ -2,6 +2,8 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
+#![expect(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
+
 #[path = "work_e2e/skill_delivery.rs"]
 mod skill_delivery;
 #[path = "work_e2e/startup_skills.rs"]

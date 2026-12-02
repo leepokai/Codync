@@ -200,7 +200,7 @@ What stays different for cloud assistants:
   and migration above; `client` added to `POST /internal/assistant` and `assistant.call` (§7.9, both languages of
   the relay reference); new tools `whoami`, `check_inbox` (fan-out, `waitSecs` ≤ 8, `cursor`), `set_name`;
   `read_replies` marked deprecated; `GET`/`PATCH`/`DELETE /v1/assistants` for the apps; `assistants` in
-  `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` after the release).
+  `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` from the release PR's gated head right before the merge into `main`, which `release-pr` does: [releasing cloud changes](../guides/environments-and-deployment.md#releasing-cloud-changes)).
 - **Host API**: `networkView` gains `assistants` (address, label, domain, last call, unread) and the grouped
   `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` stays, replacing one
   network's rows (the network rule editors use it); `setAssistants` stays as an alias until cleanup.

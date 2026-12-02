@@ -196,9 +196,19 @@ pub enum ToolCaller {
     Session,
 }
 
+/// How a Codync tool call ended (`assistant_tool`'s `outcome`).
+#[derive(Clone, Copy)]
+pub enum ToolOutcome {
+    Ok,
+    Failed,
+    /// Refused because the Codync cloud didn't name the assistant app: the cloud runs older code than this host
+    /// (issue #741, a host release that reached computers before its cloud was deployed).
+    OldCloud,
+}
+
 /// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
-/// and `ok` or `failed`. Tracks `read_replies` against `check_inbox` for its removal.
-pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
+/// and how it ended. Tracks `read_replies` against `check_inbox` for its removal.
+pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOutcome) {
     let known =
         crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
     let caller = match caller {
@@ -208,7 +218,15 @@ pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
     let p = Map::from_iter([
         ("tool".into(), (if known { tool } else { "unknown" }).into()),
         ("caller".into(), caller.into()),
-        ("outcome".into(), (if ok { "ok" } else { "failed" }).into()),
+        (
+            "outcome".into(),
+            match outcome {
+                ToolOutcome::Ok => "ok",
+                ToolOutcome::Failed => "failed",
+                ToolOutcome::OldCloud => "old_cloud",
+            }
+            .into(),
+        ),
     ]);
     capture(hub, Event::AssistantTool, p);
 }

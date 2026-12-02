@@ -43,6 +43,7 @@ const merged = { status: 'merged', merge_commit: sha('m'), detail: '' }
 const deploys = [{ target: 'relay', changed: true, result: 'deployed' }, { target: 'discord', changed: false, result: 'not_changed' }]
 const followed = { status: 'done', deploys, detail: '' }
 const base = { inspect: facts, prepare: prepared, merge: merged, 'follow-up': followed }
+const deployedCloud = { status: 'deployed', version: 'v-new', previous_version: 'v-old', check: 'new route 401', detail: '' }
 const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; return f }
 
 {
@@ -122,19 +123,30 @@ for (const status of ['timed_out', 'failed']) {
 }
 {
   const followUp = capture(followed)
+  const cloudDeploy = capture(deployedCloud)
   const cloud = { status: 'ready', main_needs: ['secret FOO (can create)'], detail: '' }
-  const { r, calls } = await run({ ...base, 'follow-up': followUp, cloud, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] })
-  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,cloud,merge,follow-up', 'cloud/ is checked before the merge: ' + calls)
-  check(followUp.prompt.indexOf('deploy:main') < followUp.prompt.indexOf('back into dev') && followUp.prompt.includes('secret FOO'), 'main\'s cloud deploys before the merge back into dev')
+  const { r, calls } = await run({ ...base, 'follow-up': followUp, cloud, 'cloud deploy': cloudDeploy, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] })
+  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,cloud,cloud deploy,merge,follow-up', 'cloud/ is checked and main\'s cloud deployed before the merge: ' + calls)
+  const d = cloudDeploy.prompt
+  check(d.includes('deploy:main') && d.includes('secret FOO') && !followUp.prompt.includes('deploy:main'), 'main\'s cloud deploys in its own step, not after the merge')
+  check(d.includes('git checkout --detach ' + sha('a')) && d.includes('git merge-tree --write-tree origin/main HEAD'), 'main\'s cloud deploys from the gated head, as the merge will leave cloud/')
+  check(/note the live version/.test(d) && /wrangler rollback <the noted version>/.test(d), 'a broken cloud deploy rolls back to the version noted before it')
+  check(typeof r.cloud === 'string' && r.cloud.includes(deployedCloud.version) && r.cloud.includes(deployedCloud.previous_version), 'the released result carries the cloud deploy')
   const fetched = followUp.prompt.indexOf('git fetch origin')
-  check(fetched >= 0 && fetched < followUp.prompt.indexOf('checkout --detach origin/main') && followUp.prompt.includes('--is-ancestor'), 'main\'s cloud deploys from the merged main, fetched after the merge')
+  check(fetched >= 0 && fetched < followUp.prompt.indexOf('checkout --detach origin/main') && followUp.prompt.includes('--is-ancestor'), 'the follow-up works from the merged main, fetched after the merge')
   const cleanupStep = followUp.prompt.slice(followUp.prompt.indexOf('Cleanup:'))
   check(!/pull --rebase --autostash/.test(followUp.prompt) && /pull --ff-only origin dev/.test(cleanupStep), 'cleanup never autostashes the shared checkout')
   const noSha = capture(followed)
-  await run({ ...base, merge: { ...merged, merge_commit: undefined }, 'follow-up': noSha, inspect: { ...facts, cloud_changed: true }, cloud, 'gate:': [ready] })
+  await run({ ...base, merge: { ...merged, merge_commit: undefined }, 'follow-up': noSha, inspect: { ...facts, cloud_changed: true }, cloud, 'cloud deploy': deployedCloud, 'gate:': [ready] })
   check(noSha.prompt.includes('--is-ancestor $(gh pr view 600 '), 'a merge without its sha still gets a runnable ancestor check')
   const held = await run({ ...base, cloud: { ...cloud, status: 'needs_maintainer', detail: 'secret BAR' }, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] })
-  check(held.r.outcome === 'ask' && !held.calls.includes('merge'), 'a cloud prerequisite only the maintainer can make asks before merging')
+  check(held.r.outcome === 'ask' && !held.calls.includes('merge') && !held.calls.includes('cloud deploy'), 'a cloud prerequisite only the maintainer can make asks before deploying or merging')
+  for (const answer of [{ ...deployedCloud, status: 'failed' }, { ...deployedCloud, status: 'rolled_back' }, null]) {
+    const stuck = await run({ ...base, cloud, 'cloud deploy': answer, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] })
+    check(stuck.r.outcome === 'ask' && !stuck.calls.includes('merge') && /rerun with \{merge: true\}/.test(stuck.r.next), 'a cloud deploy that ' + (answer?.status ?? 'did not return') + ' asks without merging')
+  }
+  const unmerged = await run({ ...base, cloud, 'cloud deploy': deployedCloud, merge: { status: 'merge_failed', detail: 'main moved' }, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] })
+  check(unmerged.r.outcome === 'stopped' && unmerged.r.cloud.includes(deployedCloud.previous_version) && /already runs the gated head/.test(unmerged.r.next) && /wrangler rollback/.test(unmerged.r.next), 'a failed merge after the cloud deploy says main\'s cloud already runs the release')
 }
 {
   const contributor = { number: 700, head: 'fix/google-play-links-main', cross_repository: false }
@@ -194,15 +206,13 @@ for (const status of ['timed_out', 'failed']) {
 
 {
   const followUp = capture(followed)
-  const { r } = await run({ ...base, merge: { ...merged, merge_commit: sha('d') }, 'follow-up': followUp, inspect: { ...facts, cloud_changed: true }, cloud: { status: 'ready', main_needs: [], detail: '' }, 'gate:': [ready] })
+  const { r } = await run({ ...base, merge: { ...merged, merge_commit: sha('d') }, 'follow-up': followUp, inspect: { ...facts, cloud_changed: true }, cloud: { status: 'ready', main_needs: [], detail: '' }, 'cloud deploy': deployedCloud, 'gate:': [ready] })
   const p = followUp.prompt
   const workers = p.indexOf('Deploy each Worker')
   const w = p.slice(workers, p.indexOf('Bring the release branch back'))
-  const cloud = p.slice(p.indexOf('cloud/ changed'), workers)
-  check(r.outcome === 'released' && workers > p.indexOf('deploy:main') && workers < p.indexOf('back into dev'), 'the Workers deploy after the cloud and before the merge back into dev')
+  check(r.outcome === 'released' && workers >= 0 && workers < p.indexOf('back into dev'), 'the Workers deploy before the merge back into dev')
   check(/relay\/, discord\//.test(w) && w.includes('git diff --quiet ' + sha('d') + '^1 ' + sha('d') + ' -- <dir>') && w.includes('`npm ci`') && w.includes('`npm run deploy`'), 'each Worker deploys only when the merge changed it')
   check(/exiting 0 means not_changed/.test(w) && /1 means changed/.test(w) && /any other exit .* failed/.test(w), 'a git diff that errors fails the Worker instead of skipping it')
-  check(/note the live version/.test(cloud) && /wrangler rollback <the noted version>/.test(cloud), 'a broken cloud deploy rolls back to the version noted before it')
   check(w.includes('push.codync.dev/health') && w.includes('discord.codync.dev/') && /wrangler rollback/.test(w) && /stops here/.test(w), 'each Worker checks its real path and rolls back a broken version')
   for (const [rows, why] of [[undefined, 'no rows'], [[deploys[0]], 'a Worker missing'], [[deploys[0], { target: 'discord', changed: true, result: 'rolled_back' }], 'a rolled-back Worker'], [[deploys[0], { target: 'discord', changed: true, result: 'failed' }], 'a failed Worker']]) {
     const bad = await run({ ...base, 'follow-up': { ...followed, deploys: rows }, 'gate:': [ready] })

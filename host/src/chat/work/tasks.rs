@@ -5,7 +5,7 @@ use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
-use crate::store::{BotConfig, Permission, Store, now_ms};
+use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -174,10 +174,9 @@ impl Model {
     }
 }
 
-/// How its requests are approved (`BotConfig::permission`, `mode`).
+/// How its requests are approved: the agent's mode (`BotConfig::mode`).
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct Approval {
-    pub permission: Permission,
     /// None: the agent's default mode.
     pub mode: Option<String>,
 }
@@ -220,7 +219,6 @@ impl Setup {
             cfg.model_options.clone_from(&model.options);
         }
         if let Some(approval) = &self.approval {
-            cfg.permission = approval.permission;
             cfg.mode.clone_from(&approval.mode);
         }
         if self.workflow.is_some() {
@@ -242,12 +240,12 @@ impl Setup {
 }
 
 /// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
-/// with approvals of its own (a task that went on there after it has none), else as its bot is (`permission`, and its
-/// mode on the agent the thread runs on). Every thread follows its bot's Approvals, set before it started or since
+/// with approvals of its own (a task that went on there after it has none), else as its bot is (its mode, on the
+/// agent the thread runs on). Every thread follows its bot's mode, set before it started or since
 /// (`work::bot_changed`).
 pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
     let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
-    own.unwrap_or_else(|| Approval { permission: cfg.permission, mode: cfg.mode.clone() })
+    own.unwrap_or_else(|| Approval { mode: cfg.mode.clone() })
 }
 
 /// One piece of work in a bot's box.
@@ -1035,14 +1033,13 @@ mod tests {
     #[test]
     fn a_threads_setup_changes_only_what_it_names() {
         let bot: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/bot",
-            "model": "m1", "modelOptions": {"effort": "low"}, "permission": "auto", "createdAt": 0}))
+            "model": "m1", "modelOptions": {"effort": "low"}, "mode": "bypassPermissions", "createdAt": 0}))
         .expect("a bot");
-        let setup: Setup = serde_json::from_value(json!({"model": {"id": null}, "approval": {"permission": "ask",
-            "mode": "plan"}}))
-        .expect("a setup");
+        let setup: Setup =
+            serde_json::from_value(json!({"model": {"id": null}, "approval": {"mode": "plan"}})).expect("a setup");
         let run = setup.over(&bot);
         assert_eq!((run.cwd.as_str(), run.model, run.model_options.len()), ("/bot", None, 0));
-        assert_eq!((run.permission, run.mode.as_deref()), (Permission::Ask, Some("plan")));
+        assert_eq!(run.mode.as_deref(), Some("plan"));
         assert!(Setup::default().is_bots() && !setup.is_bots());
         let on =
             |login: &str| Setup { login_profile: Some(login.to_owned()), ..Setup::default() }.over(&bot).login_profile;
@@ -1077,7 +1074,7 @@ mod tests {
                 "createdAt": id.len(), "thread": thread, "setup": setup}))
             .expect("a task")
         };
-        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
+        let own = json!({"approval": {"mode": "plan"}});
         let tasks = [
             task("t1", "t1", json!({})),
             task("t2", "t2", own),
@@ -1086,9 +1083,9 @@ mod tests {
             task("t3", "t3", json!({"backend": "codex"})),
         ];
         let of = |id: &str, backend: &str| approval_of(&bot, &tasks, &thread(id, backend));
-        let bypass = Approval { permission: Permission::Ask, mode: Some("bypassPermissions".into()) };
+        let bypass = Approval { mode: Some("bypassPermissions".into()) };
         assert_eq!(of("t1", "claude"), bypass, "a thread of the bot's own work");
-        assert_eq!(of("t2", "claude"), Approval { permission: Permission::Auto, mode: Some("plan".into()) });
+        assert_eq!(of("t2", "claude"), Approval { mode: Some("plan".into()) });
         // The mode carries as is: Codex runs Bypass Permissions as its stand-in, Full access.
         assert_eq!(of("t3", "codex").mode.as_deref(), Some("bypassPermissions"));
         assert_eq!(of("gone", "claude"), bypass, "a thread whose task left the box");

@@ -54,14 +54,16 @@ On the existing `chat` helper (`dev_servers/tools.rs`): a new MCP server would a
 
 ## Approval and safety
 
-- **Under Ask, a start waits on an approval card** with the command and folder (`chat::manage::approve`, as `update_bot`).
-  Under Auto it runs, like the agent's own commands, unless a network rule holds the bot to a
-  [ceiling](codync-network.md#ceilings-auto-and-ask): a turn under one can't start a server at all, and what the
-  agent goes on with after that turn asks like Ask. A server first started under Auto had no card, so it gets one when
-  the bot, now under Ask, starts it again (`Saved::approved`).
-- **The command runs outside any sandbox the agent has** (Codex has one). A sandboxed agent under Auto therefore has a
-  way out of it through this tool. The card under Ask is the control; decided 2026-11-05 to match the agent's own
-  commands under Auto.
+- **A start waits on an approval card** with the command and folder (`chat::own_action::approve`, as `update_bot`), unless
+  the bot's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically: `modes::asks_nothing`);
+  Auto, Accept edits, Manual, Plan and Read-only all get the card. A network rule that holds the bot to a
+  [ceiling](codync-network.md#ceilings-auto-and-ask) stops a turn under it from starting a server at all, and what the
+  agent goes on with after that turn gets a card whatever the mode. A server first started without a card gets one
+  when the bot, now in a mode that asks, starts it again (`Saved::approved`). `own_action_approval` (`action:
+  dev_server`) reports how each start went.
+- **The command runs outside any sandbox the agent has** (Codex has one). A sandboxed agent in a mode that asks
+  nothing therefore has a way out of it through this tool, as with its own commands in that mode; in every other
+  mode the card is the control.
 - **Clients never send a command.** They name a server (`devServerStop`, `devServerRestart`, `devServerRemove`,
   `devServerLogs`), so a phone can only re-run what a bot started. The bot tools stay loopback-only (`chatCall` is in
   `LOCAL_ONLY`), and a bot reaches only its own servers.

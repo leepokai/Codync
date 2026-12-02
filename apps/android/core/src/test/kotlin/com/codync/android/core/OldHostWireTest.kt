@@ -33,6 +33,11 @@ class OldHostWireTest {
             // A message to the chat, and any other call, goes as it is.
             assertEquals("send" to json("""{"botId":"b","text":"hi"}"""), sent("send", """{"botId":"b","text":"hi"}"""))
             assertEquals("routines" to json("""{"botId":"b"}"""), sent("routines", """{"botId":"b"}"""))
+            // Hosts before 2.57.0 (goes when MIN_HOST reaches 2.57.0): a thread's setup carries the permission they require.
+            assertEquals("startThread" to json("""{"text":"x","setup":{"approval":{"mode":"approveAll","permission":"auto"}}}"""),
+                sent("startThread", """{"text":"x","setup":{"approval":{"mode":"approveAll"}}}"""))
+            assertEquals("startThread" to json("""{"text":"x","setup":{"approval":{"mode":"plan","permission":"ask"}}}"""),
+                sent("startThread", """{"text":"x","setup":{"approval":{"mode":"plan"}}}"""))
         }
     }
 

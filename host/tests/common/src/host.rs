@@ -95,9 +95,8 @@ impl Host {
         body["error"].as_str().unwrap_or_default().to_owned()
     }
 
-    pub async fn bot(&self, name: &str, permission: &str) -> String {
-        let bot =
-            json!({"name": name, "backend": "custom", "command": "unused", "connectors": [], "permission": permission});
+    pub async fn bot(&self, name: &str, mode: &str) -> String {
+        let bot = json!({"name": name, "backend": "custom", "command": "unused", "connectors": [], "mode": mode});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 

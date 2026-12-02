@@ -92,7 +92,7 @@ impl Host {
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "permission": "ask", "notify": false,
+                    "name": name, "backend": "custom", "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
@@ -364,7 +364,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
     list_modes(&laptop, "Lead", &["bypassPermissions", "default"]);
-    desk.call("updateBot", json!({"id": reviewer, "permission": "auto"})).await;
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
     let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
     let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
 
@@ -431,7 +431,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
 async fn a_computer_no_rule_matches_works_under_auto() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default", "auto"]);
-    desk.call("updateBot", json!({"id": reviewer, "permission": "auto"})).await;
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
     let view = desk.call("setNetworkRules", json!({"rules": []})).await;
     assert_eq!(view["networks"][0]["defaultAccess"], "auto");
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION review"})).await;

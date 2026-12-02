@@ -23,6 +23,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「依狀態排序」改成「依狀態分組」：Bots 列表裡不在任何區段的 bot 會分在「需要你」、「未讀」、「正在工作」、「閒置」標題下並顯示數量，各組內保持你自己的順序，也可以在同一組內拖曳排序；釘選和自訂區段裡的 bot 不受影響。Threads 的篩選選單也多了「依狀態分組」，與依資料夾、bot、電腦分組四選一，會把 thread 分成需要你、未讀、正在工作、等待中和完成。
 - 在「擴充功能」的「已安裝」裡移除連接器或技能後，回到列表它就不再顯示已加入的勾勾。
 - 連接器的某種執行方式需要電腦上沒有的程式（例如 Docker）時，會標示「需要 docker」且不能用這種方式加入，GitHub 則預設用託管的方式。已加入的連接器在電腦上起不來時，聊天會說明原因並照常進行，不再整輪卡住。
+- 權限只剩一個設定：agent 自己的模式（例如 Claude Code 的「Bypass permissions」、Codex 的「Full access」），在模型面板右下角選，輸入框和 bot 設定的 agent 區段都是同一個地方；原本 bot 設定裡另一個「權限」列拿掉了。Bypass 類模式下，啟動開發伺服器、改 bot 設定這些 Codync 自己的動作不再跳核准卡片；其他模式（Auto、Plan、手動等）照樣跳卡片。沒有模式的 agent 一樣能選「問我」或「自動核准」。
 
 ### en-US
 - When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
@@ -40,6 +41,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Sort by status is now Group by status: in Bots, the bots in no section sit under Needs you, Unread, Working and Idle, each with a count and in your own order, and you can drag them within their group; pinned bots and your own sections stay as they are. Threads gets Group by status too, beside grouping by folder, bot or computer, sorting threads into Needs you, Unread, Working, Waiting and Done.
 - After you remove a connector or skill in Extensions > Installed, its catalog row no longer shows the Added check.
 - A way to run a connector that needs something your computer lacks (like Docker) now shows Needs docker and can't be added; GitHub opens on Hosted. A connector that can't start no longer stops the chat: it says why and goes on without it.
+- Permissions are one setting now: the agent's own mode (Claude Code's Bypass permissions, Codex's Full access…), picked at the bottom right of the model panel, the same place in the message box and in a bot's settings; the separate Permissions row in bot settings is gone. In a bypass-type mode, Codync's own actions such as starting a dev server or changing a bot no longer ask on an approval card; every other mode (Auto, Plan, Manual…) still does. Agents without modes still offer Ask me or Approve automatically.
 
 ## 2.56.0
 ### zh-Hant

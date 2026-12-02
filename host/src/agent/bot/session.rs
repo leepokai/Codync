@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
-const PI_CALL_TIMEOUT: u64 = crate::chat::manage::APPROVAL_TIMEOUT.as_secs() + 60;
+const PI_CALL_TIMEOUT: u64 = crate::chat::own_action::APPROVAL_TIMEOUT.as_secs() + 60;
 
 impl Actor {
     /// Renames the servers `agent`'s own config already names (`codync_agent::mcp_names`).

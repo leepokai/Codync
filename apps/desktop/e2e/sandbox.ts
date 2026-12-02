@@ -146,7 +146,7 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
     name, backend, command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
   })
-  await api(page, 'updateBot', { id: bot.id, permission: 'ask' })
+  await api(page, 'updateBot', { id: bot.id, mode: 'ask' })
   return bot
 }
 

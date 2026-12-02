@@ -97,8 +97,8 @@ onFlowComplete:
 # the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
-# Approvals are a bot's: none without one.
-- assertNotVisible: "Approvals"
+# Without a bot the thread's own mode: the permission control.
+- assertVisible: "Permissions"
 - runFlow: subflows/model-panel-close.yaml
 - tapOn: "Choose a bot"
 - tapOn: ${output.bot.name}

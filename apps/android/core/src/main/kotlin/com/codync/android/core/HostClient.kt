@@ -27,8 +27,7 @@ data class Bot(
     val loginProfile: String? = null,
     val cwd: String = "",
     val managedWorkspace: Boolean = false,
-    val permission: String = "ask",
-    /** The agent mode it works in ([AgentMode]); null for the agent's default. */
+    /** The agent mode it works in ([AgentMode], its permissions); null for the agent's default. */
     val mode: String? = null,
     val model: String? = null,
     /** The model's own settings (effort, fast…): agent option id → value. */

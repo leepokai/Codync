@@ -38,7 +38,7 @@ async fn a_permission_asked_after_the_turn_gets_the_bots_automatic_answer() {
     let early = answer_after(&host, &bot, "write the notes EARLY", 1).await;
     assert_eq!(early["result"]["outcome"]["outcome"], "cancelled", "{early}");
 
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     let approved = answer_after(&host, &bot, "write the notes", 2).await;
     assert_eq!(approved["result"]["outcome"], json!({"outcome": "selected", "optionId": "yes"}), "{approved}");
 

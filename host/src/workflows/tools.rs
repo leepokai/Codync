@@ -4,7 +4,7 @@ use super::model::Graph;
 use super::service::Workflows;
 use super::store;
 use crate::agent::bot::Cmd;
-use crate::chat::manage::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL};
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};

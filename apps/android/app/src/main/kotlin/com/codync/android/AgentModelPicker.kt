@@ -30,6 +30,7 @@ import com.codync.android.core.readyLogins
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
 import com.codync.android.core.Login
+import com.codync.android.core.ModeChoice
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.listValue
 import com.codync.android.core.loginSeats
@@ -48,15 +49,16 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
 
 /**
  * Models come from the selected computer's agent, never a bundled list (iOS `AgentModelPicker`).
- * The selected model's settings follow it; Fast mode is its own row while the agent offers it. Without [setFast] (a
- * fallback's model), the bot's own session and Fast mode don't apply, so neither shows. The agent is picked as one of its
+ * The selected model's settings follow it; Fast mode is its own row while the agent offers it, and the permission control
+ * ([ModeMenu], the bot's [mode]) sits at the bottom right where [setMode] is given. Without [setFast] (a fallback's model),
+ * the bot's own session and Fast mode don't apply, so neither shows. The agent is picked as one of its
  * logins ([agents]); with [store], the list ends on "Add login profile…" for an agent that has login profiles. The
  * [suggested] logins (a fallback's: the bot's own agent's other ones) come first, labelled Suggested, with an ⓘ saying why.
  */
 @Composable internal fun AgentModelPicker(state: AppState, load: ModelLoad, backend: String, selection: String?,
     options: Map<String, String>, fastMode: Boolean, bot: Bot?, choose: (String?, Map<String, String>) -> Unit, setFast: ((Boolean) -> Unit)?,
     agents: List<LoginSeat> = emptyList(), chooseAgent: ((Login) -> Unit)? = null,
-    onReload: () -> Unit = {}, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
+    mode: String? = null, setMode: ((String) -> Unit)? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
     agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile)
     val catalog = models.catalog
@@ -80,7 +82,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
         if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
         else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
     }
-    val summary = (listOf(agentName, modelName) + levels + if (fastMode) listOf("Fast") else emptyList()).joinToString(" · ")
+    val permissions = setMode?.let { ModeChoice.choices(mode, catalog).second.shownLabel() }
+    val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
@@ -102,7 +105,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                     if (stage == PickerStage.Models && chooseAgent != null) IconButton("Back", "chevron.left") { open(PickerStage.Agents) }
                     Box(Modifier.weight(1f)) { PlainTextField(query, { query = it }, prompt = if (stage == PickerStage.Agents) "Search agents" else "Search models", singleLine = true) }
                     if (stage == PickerStage.Agents && agents.any { it.login in suggested }) IconButton("Why another login?", "info.circle") { aboutSuggested = true }
-                    if (models.loading) Spinner(12.dp) else IconButton(if (models.failure == null) "Refresh model list" else "Retry model list", "arrow.clockwise") { models.retry++; onReload() }
+                    if (models.loading) Spinner(12.dp) else IconButton(if (models.failure == null) "Refresh model list" else "Retry model list", "arrow.clockwise") { models.retry++ }
                 }
                 val rows = if (stage == PickerStage.Agents) agents.sortedByDescending { it.login in suggested }.map { seat ->
                     Choice(seat.name, seat.login == current, suggested = seat.login in suggested) {
@@ -152,10 +155,9 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
             }
             selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
             models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            if (setFast != null) {
-                if (catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
-                Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
-            }
+            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
+            if (setMode != null) ModeMenu(mode, catalog, setMode)
+            if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }
     if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }

@@ -55,7 +55,7 @@ impl Host {
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "permission": "ask", "notify": false,
+                    "name": name, "backend": "custom", "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )

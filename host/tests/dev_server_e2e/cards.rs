@@ -1,4 +1,5 @@
-//! Starts under Ask, which wait on an approval card.
+//! Starts in a mode that may ask (anything but Bypass permissions, Full access, YOLO or Approve automatically),
+//! which wait on an approval card.
 
 use super::*;
 
@@ -53,7 +54,7 @@ async fn cards(host: &Host, bot: &str) -> usize {
 async fn under_ask_a_start_waits_for_its_card() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
 
     let denied = free_port();
     let reply = through_card(&host, &bot, &server_command(denied), "deny", |_| {}).await;
@@ -85,12 +86,12 @@ async fn under_ask_a_start_waits_for_its_card() {
 async fn a_server_nobody_allowed_gets_its_card_once_the_bot_is_under_ask() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     let port = free_port();
     let command = server_command(port);
     let started = start(&host, &bot, &command, "web").await;
     stop(&host, &bot, &started["id"], port).await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
 
     let reply = through_card(&host, &bot, &command, "deny", |_| {}).await;
     assert!(reply.starts_with("Refused: "), "{reply}");
@@ -117,7 +118,7 @@ async fn pending_cards(host: &Host, bot: &str) -> Vec<Value> {
 async fn an_allow_that_finds_the_server_ended_brings_it_back() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
     let port = free_port();
     let arguments = json!({"command": server_command(port), "name": "web"});
     let text = format!("CHAT_TWICE start_dev_server {arguments}");

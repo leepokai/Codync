@@ -120,7 +120,6 @@ impl Hub {
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
-                || cfg.permission != before.permission
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {
@@ -225,14 +224,13 @@ impl Hub {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::hub;
-    use crate::store::Permission;
 
     #[tokio::test]
-    async fn enabling_a_skill_cannot_restore_automatic_approval() {
+    async fn enabling_a_skill_preserves_a_later_mode_change() {
         let hub = hub();
         let cfg: BotConfig = serde_json::from_value(json!({
             "id": "a", "name": "A", "backend": "custom", "command": "unused",
-            "cwd": std::env::temp_dir(), "permission": "auto", "mode": "auto",
+            "cwd": std::env::temp_dir(), "mode": "auto",
         }))
         .unwrap();
         hub.store.save_bot(&cfg).unwrap();
@@ -240,9 +238,9 @@ mod tests {
 
         hub.enable_skills("a", &["release".into()]).unwrap();
         let delayed = inbox.try_recv().ok();
-        let updated = hub.update_bot(&json!({"id": "a", "permission": "ask", "mode": "read-only"})).unwrap();
+        let updated = hub.update_bot(&json!({"id": "a", "mode": "read-only"})).unwrap();
         let Ok(Cmd::Reconfigure(manual)) = inbox.try_recv() else {
-            panic!("the actor must receive the user's approval setting");
+            panic!("the actor must receive the user's mode change");
         };
 
         // Apply the skill notification after the user's update, as in the race.
@@ -250,7 +248,7 @@ mod tests {
             Some(Cmd::Reconfigure(stale)) => stale,
             _ => manual,
         };
-        assert_eq!((live.permission, live.mode.as_deref()), (Permission::Ask, Some("read-only")));
+        assert_eq!(live.mode.as_deref(), Some("read-only"));
         assert_eq!(updated["skills"], json!(["release"]));
     }
 }

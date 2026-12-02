@@ -6,14 +6,14 @@ import SwiftUI
 /// the agent and model picker, whose rows are the installed agents' logins (a resting one says when it resets). A pick
 /// of an agent, login or model goes to the host a moment after it's made (`setChatModel`, `hello.chatModel`): it
 /// becomes the bot's own, the agent it ran on first among its fallbacks. An older host saves the bot instead, as its
-/// Settings would. Approvals and Fast mode are the bot's own agent's, so a fallback's panel leaves them out. The chip,
+/// Settings would. Its permissions (the mode) and Fast mode are the bot's own agent's, so a fallback's panel leaves them out. The chip,
 /// not its sheet, keeps the draft and the save, so closing the sheet right after a pick still saves it (a typed model
 /// ID isn't saved per keystroke: each save starts a new agent session).
 struct ModelChip: View {
     let bot: Bot
     @Environment(BotStore.self) private var model
     @State private var open = false
-    /// The bot's settings: approvals and Fast mode (and on an older host, its agent and model).
+    /// The bot's settings: its mode and Fast mode (and on an older host, its agent and model).
     @State private var draft: BotDraft
     /// What the chat runs on, as picked here (`setChatModel`).
     @State private var pick: ThreadPick
@@ -91,7 +91,7 @@ struct ModelChip: View {
 }
 
 /// The chat's agent, login and model: the desktop's model panel. On a fallback it opens on that step, under a status
-/// row with Switch back; approvals and Fast mode stay the bot's own agent's, so only its own agent's panel has them.
+/// row with Switch back; the permission control and Fast mode stay the bot's own agent's, so only its own agent's panel has them.
 private struct ModelSheet: View {
     let bot: Bot
     @Binding var draft: BotDraft
@@ -105,13 +105,13 @@ private struct ModelSheet: View {
             ModelPanel(backend: pick.login.backend, loginProfile: pick.login.loginProfile, model: $pick.model.id,
                        options: $pick.model.options,
                        fast: own ? Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }) : nil,
-                       bot: bot, approvals: own ? $draft : nil,
+                       bot: bot, mode: own ? $draft.mode : nil,
                        seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
                        notes: notes(pick.login), status: status, resting: bot.resting)
         } else {
             // An older host: the panel saves the bot's own agent and model.
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
-                       fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, approvals: $draft,
+                       fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, mode: $draft.mode,
                        seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
                        notes: notes(draft.login), resting: bot.resting)
         }

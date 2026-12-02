@@ -121,7 +121,7 @@ async fn a_step_run_on_its_own_is_picked_up_after_a_restart() {
         .call(
             "createBot",
             json!({"name": "Solo", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask", "connectors": []}),
+                "cwd": host.home.to_string_lossy(), "connectors": []}),
         )
         .await["bot"]["id"]
         .as_str()

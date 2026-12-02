@@ -7,9 +7,10 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.0
+## 2.57.1
 ### zh-Hant
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
+- 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
 - 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
@@ -22,18 +23,22 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 移除的連接器或技能不再顯示已加入。
 - 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
 - 權限只剩 agent 的模式，在模型面板右下角選。
+- 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
+- 確認對話框的按鈕改為並排。
 ### en-US
 - Fallbacks: marked, Switch back, resend.
 - Group by status replaces Sort.
-- Project agent settings: live, grouped, filterable.
-- Bot threads hide status (filterable).
+- Agent settings: live, grouped.
+- Bot threads hide status.
 - Threads: usage ring, Try again, … menu.
-- Near a limit: tasks say why; Slow down setting.
-- Effort slider haptics; Android ≤12 artifact fix.
+- Near limits: tasks say why; Slow down.
+- Effort haptics; Android ≤12 artifact fix.
 - Smaller dots, new loader, cross-computer bot drag.
 - Removed extensions lose Added.
-- Connectors: missing runtime marked, chat goes on.
-- Permissions: one mode menu in the model panel.
+- Connectors: own page, Connect.
+- Permissions: one menu, model panel.
+- Skills show as tags; / works mid-text.
+- Dialog buttons side by side.
 
 ## 2.56.0
 ### zh-Hant

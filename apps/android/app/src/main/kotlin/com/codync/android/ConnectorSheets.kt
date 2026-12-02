@@ -19,104 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.InstalledConnector
-import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
-import com.codync.android.core.fill
 import com.codync.android.design.*
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-/**
- * Adds a registry connector (iOS `InstallConnectorSheet`): where it runs, its keys, then its sign-in. `addsAtOnce`: opened
- * by an Add, so a connector with nothing to fill in installs at once; opened to look at it, nothing installs until Add.
- */
-@Composable internal fun InstallConnectorSheet(item: MarketConnector, state: AppState, store: AppStore, requestId: String? = null,
-    addsAtOnce: Boolean = true, done: () -> Unit = {}) {
-    val dismiss = LocalDismissModal.current
-    val scope = rememberCoroutineScope()
-    var optionId by remember(item.name) { mutableStateOf(item.options.firstOrNull()?.id.orEmpty()) }
-    var values by remember(item.name) { mutableStateOf(emptyMap<String, String>()) }
-    var installed by remember(item.name) { mutableStateOf<InstalledConnector?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var signingIn by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val option = item.options.firstOrNull { it.id == optionId } ?: item.options.firstOrNull()
-    fun install() {
-        val choice = option ?: return
-        if (saving) return
-        saving = true; error = null
-        scope.launch {
-            try {
-                // The host keeps the connector a try saved unless new values or another way to run it come in.
-                val connector = store.installConnector(item, choice, values).also { installed = it; values = emptyMap() }
-                if (connector.needsSignIn) {
-                    // The store finishes a chat's request itself once the sign-in comes back.
-                    signingIn = true
-                    if (!store.signInConnector(connector.id, requestId)) throw IOException("Sign-in wasn't confirmed. Try Add again to sign in.")
-                } else if (requestId != null) store.finishConnectionRequest(requestId, connectorId = connector.id)
-                if (requestId == null) store.verifyConnector(connector.id)
-                done(); dismiss()
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message ?: "Couldn't add this connector." }
-            finally { saving = false; signingIn = false }
-        }
-    }
-    // Opened by an Add with nothing to fill in: it adds itself.
-    LaunchedEffect(item.name) { if (addsAtOnce && item.options.size == 1 && item.options[0].inputs.isEmpty() && item.options[0].missing == null) install() }
-    // After a try that failed, Add with nothing typed tries the connector it saved again.
-    // A way to run it that needs a runtime this computer hasn't got can't be added, retried or not.
-    val runtime = option?.missing
-    val ready = runtime == null && (option?.complete(values) == true || (installed != null && values.values.all { it.isEmpty() }))
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader("Add connector") {
-            if (saving) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
-            else IconButton("Add", "plus", enabled = ready) { install() }
-        }
-        CardForm(Modifier.weight(1f)) {
-            CardSection {
-                row {
-                    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(item.title, style = Type.title3.semibold, color = Palette.text)
-                        item.description?.let { Text(it, style = Type.body, color = Palette.secondary) }
-                        item.website?.let { WebLink(it, it, Type.footnote) }
-                    }
-                }
-            }
-            if (item.options.size > 1) CardSection("Runs") {
-                row {
-                    val hosted = tr("Hosted by {name}")
-                    val onComputer = tr("On {name} ({kind})")
-                    val needs = tr("Needs {runtime}")
-                    ChoiceList(optionId, item.options.map {
-                        Triple(it.id, if (it.kind == "remote") hosted.replace("{name}", item.title)
-                            else fill(onComputer, "name" to state.hostName, "kind" to it.kind), it.missing?.let { r -> fill(needs, "runtime" to r) })
-                    },
-                        { optionId = it; values = emptyMap() })
-                }
-            }
-            if (option != null) CardSection("Setup", tr("Keys are saved on {name} only.").replace("{name}", state.hostName)) {
-                if (runtime != null) row {
-                    Text(fill(tr("Runs with {runtime}, which isn't installed on {name}."), "runtime" to runtime, "name" to state.hostName),
-                        style = Type.body, color = Palette.secondary)
-                } else {
-                    if (option.inputs.isEmpty()) row {
-                        Text(if (option.kind == "remote") tr("No keys needed here. If {name} wants you to sign in, its sign-in page opens next.").replace("{name}", item.title) else tr("No setup needed."),
-                            style = Type.body, color = Palette.secondary)
-                    }
-                    for (input in option.inputs) row {
-                        NotedInput(values[input.name].orEmpty(), { values = values + (input.name to it) },
-                            if (input.secret) input.name else input.defaultValue ?: input.placeholder ?: input.name,
-                            input.description?.let { it + if (input.required) "" else tr(" (optional)") }, secret = input.secret)
-                    }
-                }
-            }
-            if (signingIn) CardSection { row { Waiting(tr("Finish signing in to {name} in the browser…").replace("{name}", item.title)) } }
-            error?.let { CardSection { row { ErrorRow(it) } } }
-        }
-    }
-}
 
 /** A spinner with what it waits for. */
 @Composable internal fun Waiting(text: String) {

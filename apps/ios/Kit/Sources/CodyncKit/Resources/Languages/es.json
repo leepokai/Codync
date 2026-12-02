@@ -637,7 +637,6 @@
   "Command": "Comando",
   "Config": "Configuración",
   "Runs": "Ejecuciones",
-  "Add connector": "Añadir conector",
   "Hosted by {name}": "Alojado por {name}",
   "On {name} ({kind})": "En {name} ({kind})",
   "Setup": "Configuración",
@@ -2458,7 +2457,7 @@
   "Terminal": "Terminal",
   "New terminal": "Nueva terminal",
   "No agent here takes login profiles yet.": "Aún no hay ningún agente aquí que admita perfiles de inicio de sesión.",
-  "Opens the agent\u2019s setup.": "Abre la configuración del agente.",
+  "Opens the agent’s setup.": "Abre la configuración del agente.",
   "{count} besides the default one": "{count} además del predeterminado",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "Cada agente usa el inicio de sesión que ya tiene {name}, o un perfil propio: otra cuenta o una clave de API.",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "Otras cuentas o claves de API con las que puede funcionar este agente. Un bot elige una en Agente, en sus ajustes.",
@@ -2690,5 +2689,7 @@
   "Enter lists the files": "Enter muestra los archivos",
   "Enter or → opens a group, ← closes it, type to filter": "Enter o → abre un grupo, ← lo cierra, escribe para filtrar",
   "Needs {runtime}": "Necesita {runtime}",
-  "Runs with {runtime}, which isn't installed on {name}.": "Se ejecuta con {runtime}, que no está instalado en {name}."
+  "Runs with {runtime}, which isn't installed on {name}.": "Se ejecuta con {runtime}, que no está instalado en {name}.",
+  "Disconnect {name}?": "¿Desconectar {name}?",
+  "A bot can use it once you turn it on in the bot's settings.": "Un bot puede usarlo cuando lo activas en sus ajustes."
 }

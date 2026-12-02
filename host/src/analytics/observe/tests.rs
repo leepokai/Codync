@@ -208,7 +208,7 @@ fn a_failed_connector_install_has_its_own_event_and_category() {
     };
     assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
     assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
-    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    // Connect again that rebuilt an install left with its `{name}` parts unfilled says so.
     let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
     assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
     assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));

@@ -71,7 +71,6 @@
   "Linked into each new worktree, so installed packages don't have to be installed again.": "Collegata in ogni nuovo worktree, così i pacchetti installati non vanno reinstallati.",
   "N reject + say why": "N rifiuta + spiega perché",
   "Add account": "Aggiungi account",
-  "Add connector": "Aggiungi connettore",
   "Add fallback": "Aggiungi agente di riserva",
   "Add files": "Aggiungi file",
   "Add it in Codync on that computer: Computers & devices, then Voice chat.": "Aggiungila in Codync su quel computer: Computer e dispositivi, poi Chat vocale.",
@@ -2458,7 +2457,7 @@
   "Terminal": "Terminale",
   "New terminal": "Nuovo terminale",
   "No agent here takes login profiles yet.": "Nessun agente qui accetta ancora profili di accesso.",
-  "Opens the agent\u2019s setup.": "Apre la configurazione dell’agente.",
+  "Opens the agent’s setup.": "Apre la configurazione dell’agente.",
   "{count} besides the default one": "{count} oltre a quello predefinito",
   "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.": "Ogni agente usa l’accesso che {name} ha già, o un profilo di accesso suo: un altro account o una chiave API.",
   "Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.": "Altri account o chiavi API con cui questo agente può funzionare. Un bot ne sceglie uno in Agente, nelle sue impostazioni.",
@@ -2690,5 +2689,7 @@
   "Enter lists the files": "Invio elenca i file",
   "Enter or → opens a group, ← closes it, type to filter": "Invio o → apre un gruppo, ← lo chiude, digita per filtrare",
   "Needs {runtime}": "Richiede {runtime}",
-  "Runs with {runtime}, which isn't installed on {name}.": "Si avvia con {runtime}, che non è installato su {name}."
+  "Runs with {runtime}, which isn't installed on {name}.": "Si avvia con {runtime}, che non è installato su {name}.",
+  "Disconnect {name}?": "Disconnettere {name}?",
+  "A bot can use it once you turn it on in the bot's settings.": "Un bot può usarlo dopo che lo attivi nelle sue impostazioni."
 }

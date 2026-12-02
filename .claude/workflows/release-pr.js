@@ -238,11 +238,12 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   }
   // The fixes are our own code change: reviewed and walked end to end before the next round commits and merges them.
   if (fixed.applied.length) {
-    const report = await workflow('after-change', { change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree, e2e: 'minimal' })
+    const report = await workflow('after-change', { change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
     fixed.afterChange = report
     const checks = report?.e2e?.checks ?? []
     // As review-issue-pr's afterChangeGap: a change with nothing to walk still reports one not_run check.
     const gap = !report ? 'did not finish'
+      : report.unfinished?.length ? `left ${report.unfinished.join(', ')} unfinished`
       : !checks.length ? 'ran no e2e check'
       : checks.some((c) => c.result === 'fail') ? 'failed an e2e check'
       : report.review?.confirmed?.length && !report.fix?.applied ? 'left its confirmed findings unfixed'

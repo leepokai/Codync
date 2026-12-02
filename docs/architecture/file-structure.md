@@ -65,7 +65,7 @@ Codync/
 ├── relay/                     # Separate APNs push Worker; src/ and test/
 ├── discord/                   # Discord GitHub-role Worker (discord.codync.dev)
 ├── docs/                      # Architecture, features, design, guides, reference, upstream agent bugs, plans, investigations, archive
-├── tools/                     # Release, App Store and Google Play submission (store_release.py: what both share), font scripts, xcodebuild.sh (shared compile cache), install-dev.sh (Codync Dev on this Mac, the iPhone and the Mac mini)
+├── tools/                     # Release, App Store and Google Play submission (store_release.py: what both share), font scripts, xcodebuild.sh (shared compile cache), install-dev.sh (Codync Dev on this Mac, the iPhone and the Mac mini), after-change/ (the after-change tier plan), stop-port.mjs (stop by port, never `pkill -f`), hooks/ (Claude Code hooks: bash-guard.mjs)
 ├── packaging/                 # Distribution templates
 ├── marketing/app-store-screenshots/ # App Store screenshot editor (bun dev; Export bundle → out/)
 ├── web/                       # Website (Next.js static export)

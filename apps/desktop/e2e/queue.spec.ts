@@ -26,7 +26,7 @@ test('a long queue scrolls, with its oldest message in reach', async () => {
     const queued = page.locator('.queued-row')
     await expect(queued).toHaveCount(40)
 
-    await expect(page.locator('.composer textarea')).toBeInViewport()
+    await expect(page.locator('.composer .composer-input')).toBeInViewport()
     const list = page.locator('.queued-list')
     const box = await list.boundingBox()
     expect(box!.y).toBeGreaterThan(0)

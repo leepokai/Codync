@@ -131,41 +131,58 @@
   flex: 1;
   min-width: 0;
   position: relative;
-  /* The field measures its own height from a hidden copy that is as tall as the whole draft. The
-     field tops out at eight lines and scrolls the rest, but the copy does not, so a very large
-     paste made it thousands of pixels deep, hanging out of the box and far below the chat. The
-     chat view is `overflow: hidden`, which still makes it a scroll container, so that spill counted
-     toward its scrollHeight and let the keyboard scroll the view: a PageUp with the caret in the
-     field chained out of it and threw the whole conversation, composer and all, to the top of the
-     window. Clipping here keeps the spill inside the field's own box, so the copy can no longer
-     make anything outside it scroll. The `/` and `@` menus are siblings in `.composer-surface`, not
-     children of this field, so they are never clipped. */
+  /* The field tops out at eight lines and scrolls the rest inside itself. The chat view is
+     `overflow: hidden`, which still makes it a scroll container: anything spilling out of the field
+     counted toward its scrollHeight and let a PageUp in the field throw the whole conversation to
+     the top of the window (#620). Clipping here keeps any spill inside the field's own box. The `/`
+     and `@` menus are siblings in `.composer-surface`, not children of this field, so they are never
+     clipped. */
   overflow: clip;
 }
-.composer-box textarea,
-.composer-measure {
-  flex: 1;
-  min-width: 0;
+.composer-input {
+  --line: calc(round(up, calc(var(--conversation) * 1.25), 1px));
+  display: block;
+  width: 100%;
+  min-height: calc(var(--line) + 10px);
+  max-height: calc(var(--line) * 8 + 10px);
+  overflow-y: auto;
   font-size: var(--conversation);
-  line-height: calc(round(up, calc(var(--conversation) * 1.25), 1px));
+  line-height: var(--line);
   padding: 5px 0;
   color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  outline: none;
   user-select: text;
   cursor: text;
 }
-.composer-box textarea {
-  display: block;
-  width: 100%;
-  height: calc(round(up, calc(var(--conversation) * 1.25), 1px) + 10px);
-  transition: height var(--layout);
-}
-.composer-measure {
-  position: absolute;
-  inset: 0 0 auto;
-  visibility: hidden;
+.composer-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--tertiary);
   pointer-events: none;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
+}
+/* A picked skill: one token in the text, a quiet fill of the ink like the other chips, its name a step bolder. */
+.skill-chip {
+  /* Inline, so its fill and padding never make the line taller than the text around it. */
+  display: inline;
+  padding: 2px 5px;
+  margin: 0 1px;
+  border-radius: var(--radius-xs);
+  background: var(--field);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+  user-select: all;
+}
+.skill-chip-icon {
+  /* As tall as the letters, the symbol centred in it, so the chip keeps the line's height. */
+  display: inline-flex;
+  align-items: center;
+  height: 1em;
+  vertical-align: -0.12em;
+  margin-right: 3px;
+  color: var(--secondary);
 }
 .composer-reveal {
   display: grid;

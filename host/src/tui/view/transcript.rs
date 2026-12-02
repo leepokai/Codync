@@ -99,7 +99,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         // Busy in a group it's in.
         let place = app.author_name(Some(group));
         gap(&mut out);
-        let line = if b.status == Status::NeedsInput {
+        let line = if b.status == Status::NeedsYou {
             Span::styled(format!(" ◆ Needs you in {place} · ! opens it"), t.amber)
         } else {
             Span::styled(format!(" {} Working in {place}", spin(app)), t.secondary)
@@ -324,6 +324,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · o shows the call", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
                 format!("{} · A adds a fallback", e.notice_text())
+            } else if let Some(hint) = super::project_settings::offer_hint(b, e) {
+                format!("{}{hint}", e.notice_text())
             } else if e.retries() {
                 format!("{} · F tries again", e.notice_text())
             } else if e.continues() {

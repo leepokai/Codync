@@ -4,9 +4,13 @@ import android.content.Context
 import androidx.core.content.edit
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
+import com.codync.android.core.MergedBot
+import com.codync.android.core.mergedRoster
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.highestDot
+import com.codync.android.core.StatusGroup
 import com.codync.android.core.ThreadGrouping
+import com.codync.android.core.statusGroup
 import java.text.Collator
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -29,14 +33,25 @@ internal sealed interface RosterLine {
     data object Label : RosterLine {
         override val key: String get() = "label:bots"
     }
+
+    /** With Group by status on, the heading over a status group of the bots in no section, and how many it has. */
+    data class Status(val group: StatusGroup, val count: Int) : RosterLine {
+        override val key: String get() = "status:${group.name}"
+    }
 }
+
+/** The status group a bot is grouped by with Group by status on (desktop `rosterStatus`): none for a pinned bot or one in
+ *  a section, which stay where the user put them. */
+internal fun rosterStatus(bot: Bot): StatusGroup? = if (bot.pinned || bot.section != null) null else bot.statusGroup
 
 /**
  * The sorted [roster] as it shows: the pinned bots, then each section by name (its header, then its
  * bots in roster order unless it's [folded]), then bots without a section, under [RosterLine.Label]
- * when there are sections. A pinned bot shows only on top.
+ * when there are sections. A pinned bot shows only on top. Grouped [byStatus], the bots without a section show under a
+ * heading per [StatusGroup] (empty ones left out), each group in roster order.
  */
-internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<String> = emptyList(), moving: Boolean = false): List<RosterLine> = buildList {
+internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<String> = emptyList(), moving: Boolean = false,
+    byStatus: Boolean = false): List<RosterLine> = buildList {
     val (pinned, unpinned) = roster.partition { it.pinned }
     val sections = unpinned.groupBy(Bot::section)
     pinned.forEach { add(RosterLine.Row(it)) }
@@ -45,7 +60,13 @@ internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<Str
     for (name in names) {
         if (name.isEmpty()) {
             if (custom.isNotEmpty()) add(RosterLine.Label)
-            if (!moving) sections[null].orEmpty().forEach { add(RosterLine.Row(it)) }
+            if (moving) continue
+            val rest = sections[null].orEmpty()
+            if (!byStatus) rest.forEach { add(RosterLine.Row(it)) }
+            else for ((group, bots) in rest.groupBy(Bot::statusGroup).toSortedMap()) {
+                add(RosterLine.Status(group, bots.size))
+                bots.forEach { add(RosterLine.Row(it)) }
+            }
         } else {
             val bots = sections.getValue(name)
             val header = RosterLine.Header(name, bots.size, bots.highestDot { it.dot }, moving || name in folded)
@@ -129,7 +150,8 @@ internal object FoldedSections {
     fun save(context: Context, names: Set<String>) { rosterPrefs(context).edit { putStringSet(KEY, names) } }
 }
 
-/** How the Bots list lays out on this device (the desktop's `botsByComputer`, `botsByStatus` prefs, same defaults). */
+/** How the Bots list lays out on this device (the desktop's `botsByComputer`, `botsByStatus` prefs, same defaults): `botsByStatus`, once
+ *  Sort by status, is Group by status. */
 internal object BotListLayout {
     fun byComputer(context: Context): Boolean = rosterPrefs(context).getBoolean("botsByComputer", true)
     fun setByComputer(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("botsByComputer", on) }
@@ -137,13 +159,39 @@ internal object BotListLayout {
     fun setByStatus(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("botsByStatus", on) }
 }
 
-/** How the Threads list lays out on this device and which of its groups are folded (desktop `threadsGroup` and its sorts, same defaults). */
+/**
+ * [shown]'s bots (each computer's in its host's order) as one list in [saved]'s interleaving: the Bots list with Group by
+ * computer off, which the Threads tab follows.
+ */
+internal class MergedList(shown: List<AppState>, saved: List<String>) {
+    val items = mergedRoster(shown.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }, saved)
+    val bots get() = items.map(MergedBot::bot)
+    // The rows hold the bots themselves, so a bot finds its computer by identity (another computer's bot may share its id).
+    private val owners = java.util.IdentityHashMap<Bot, MergedBot>().apply { items.forEach { put(it.bot, it) } }
+
+    fun owner(bot: Bot): MergedBot? = owners[bot]
+}
+
+/** How [account]'s computers' bots interleave with Group by computer off (`MergedBot.key`s, `mergedRoster`; desktop `mergedBotOrder`). */
+internal object MergedBotOrder {
+    private fun key(account: String) = "mergedBotOrder:$account"
+    fun load(context: Context, account: String): List<String> = SectionOrders.load(context, key(account))
+    fun save(context: Context, account: String, keys: List<String>) = SectionOrders.save(context, key(account), keys)
+}
+
+/** How the Threads list lays out on this device and which of its groups are folded (desktop `threadsGroup` and its sort, same defaults). */
 internal object ThreadsLayout {
     fun grouping(context: Context): ThreadGrouping =
         ThreadGrouping.entries.firstOrNull { it.name == rosterPrefs(context).getString("threadsGroup", null) } ?: ThreadGrouping.Folder
+
+    /** Sort by status became a grouping (2.57.0): a phone that had it on starts grouped by status, once. Run at app start. */
+    fun moveByStatus(context: Context) {
+        val prefs = rosterPrefs(context)
+        if (!prefs.contains("threadsByStatus")) return
+        val sorted = prefs.getBoolean("threadsByStatus", false)
+        prefs.edit { remove("threadsByStatus"); if (sorted) putString("threadsGroup", ThreadGrouping.Status.name) }
+    }
     fun setGrouping(context: Context, grouping: ThreadGrouping) = rosterPrefs(context).edit { putString("threadsGroup", grouping.name) }
-    fun byStatus(context: Context): Boolean = rosterPrefs(context).getBoolean("threadsByStatus", false)
-    fun setByStatus(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("threadsByStatus", on) }
     fun byActivity(context: Context): Boolean = rosterPrefs(context).getBoolean("threadsByActivity", false)
     fun setByActivity(context: Context, on: Boolean) = rosterPrefs(context).edit { putBoolean("threadsByActivity", on) }
     fun folded(context: Context): Set<String> = rosterPrefs(context).getStringSet("foldedThreadSections", null).orEmpty().toSet()

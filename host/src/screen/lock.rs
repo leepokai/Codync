@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(hub.screen.claim(me("thread"), false, |_| true).unwrap(), Claim::Fresh);
         // A turn that starts waiting on the user gives it back too, and takes it again at its next call.
         hub.set_runtime("thread", |r| r.status = BotStatus::Working);
-        hub.set_runtime("thread", |r| r.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(hub.screen.claim(me("chat"), false, |_| true).unwrap(), Claim::Fresh);
         assert_eq!(hub.screen.claim(me("thread"), false, |_| true).unwrap(), Claim::Busy("Bot chat".into()));
         std::fs::remove_dir_all(&dir).unwrap();

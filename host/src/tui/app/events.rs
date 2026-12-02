@@ -189,11 +189,11 @@ impl App {
         if !new.notify || watching || old.away().is_some() || new.away().is_some() {
             return;
         }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
+        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
             self.toast(format!("{} needs you", new.name), true);
         } else if old.status == Status::Working && new.status == Status::Idle {
             self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Error && new.status == Status::Error {
+        } else if old.status != Status::Failed && new.status == Status::Failed {
             self.toast(format!("{} hit an error", new.name), true);
         }
     }
@@ -228,6 +228,10 @@ impl App {
         }
         if let After::UsageOrder(to) = after {
             self.usage_order_answered(to, r);
+            return;
+        }
+        if let After::ProjectSettings { bot, before } = after {
+            self.project_settings_answered(&bot, before, r);
             return;
         }
         if matches!(after, After::Pairing | After::Cloud | After::PairingRequests | After::PairingDecided) {
@@ -283,6 +287,7 @@ impl App {
             | After::Network(_)
             | After::Mcp(_)
             | After::UsageOrder(_)
+            | After::ProjectSettings { .. }
             | After::Sent(_)
             | After::Connection(_, _)
             | After::Pairing

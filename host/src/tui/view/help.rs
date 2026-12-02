@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 87] = [
+const HELP: [(&str, &str, &str); 88] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -29,6 +29,7 @@ const HELP: [(&str, &str, &str); 87] = [
     ("CHAT", "n", "reject"),
     ("CHAT", "N", "reject and say why"),
     ("CHAT", "1…9", "pick an approval option"),
+    ("CHAT", "p  n", "use the project's agent settings / not now (while offered)"),
     ("CHAT", "s", "stop the bot"),
     ("CHAT", "S", "send the next queued message now"),
     ("CHAT", "D", "take back the last queued message"),

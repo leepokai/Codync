@@ -78,6 +78,9 @@ pub struct WorkTask {
     /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
     /// until it says (and for an agent that never does), and from an older host.
     pub context: Option<(u64, u64)>,
+    /// How much of its plan the account its thread runs on has used, in the window its header shows (`work[].plan`);
+    /// none without a reading of that plan, and from an older host.
+    pub plan: Option<crate::usage::Ring>,
     /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
     pub dot: Option<Dot>,
     /// Who started it (`origin`): only a thread the user started is seen or unseen.
@@ -139,6 +142,7 @@ impl WorkTask {
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
+            plan: serde_json::from_value(v["plan"].clone()).ok(),
             dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),

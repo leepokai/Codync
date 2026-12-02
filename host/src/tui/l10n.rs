@@ -2,8 +2,11 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+#[cfg(not(test))]
+use std::sync::Mutex;
 
+#[cfg(not(test))]
 use crate::LockExt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -131,7 +134,17 @@ static IT: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
         .expect("it.json is a string map")
 });
 
+/// The saved choice, read once. Tests never touch it: they each set their own language (`TEST_LANGUAGE`).
+#[cfg(not(test))]
 static PREFERENCE: LazyLock<Mutex<AppLanguage>> = LazyLock::new(|| Mutex::new(read_preference()));
+
+#[cfg(not(test))]
+const FILE: &str = "tui-language";
+
+#[cfg(not(test))]
+fn read_preference() -> AppLanguage {
+    super::choice::read(FILE).map_or(AppLanguage::System, |text| AppLanguage::parse(text.trim()))
+}
 
 #[cfg(test)]
 thread_local! {
@@ -143,6 +156,8 @@ thread_local! {
 /// The language chosen: the saved choice.
 #[cfg(not(test))]
 fn preference() -> AppLanguage {
+    // Copied out, the lock released at once: a second lock of `PREFERENCE` while one is held
+    // freezes the terminal, and the palette asks for the language on every row.
     *PREFERENCE.locked()
 }
 
@@ -152,10 +167,20 @@ fn preference() -> AppLanguage {
     TEST_LANGUAGE.get()
 }
 
-const FILE: &str = "tui-language";
+/// Chooses `next` and keeps it for the next run; returns the choice it replaces.
+#[cfg(not(test))]
+fn set_preference(next: AppLanguage) -> AppLanguage {
+    let previous = std::mem::replace(&mut *PREFERENCE.locked(), next);
+    if let Err(error) = super::choice::write(FILE, next.stored()) {
+        tracing::warn!(%error, "couldn't save the terminal language");
+    }
+    previous
+}
 
-fn read_preference() -> AppLanguage {
-    super::choice::read(FILE).map_or(AppLanguage::System, |text| AppLanguage::parse(text.trim()))
+/// In a test, sets that test's own language only, and saves nothing.
+#[cfg(test)]
+fn set_preference(next: AppLanguage) -> AppLanguage {
+    TEST_LANGUAGE.replace(next)
 }
 
 fn system_locale() -> Option<String> {
@@ -453,8 +478,6 @@ fn translate_with<'a>(text: &'a str, table: &HashMap<String, String>) -> Cow<'a,
 
 /// The choice shown beside the palette row.
 pub(in crate::tui) fn language_title() -> Cow<'static, str> {
-    // Copy the choice out first. A second lock of `PREFERENCE` while this one is held freezes
-    // the terminal, and the palette asks for this title on every row.
     match preference() {
         AppLanguage::Zh => Cow::Borrowed("简体中文"),
         AppLanguage::ZhHant => Cow::Borrowed("繁體中文"),
@@ -473,22 +496,14 @@ pub(in crate::tui) fn language_title() -> Cow<'static, str> {
 
 /// Cycle all supported languages and keep the choice for the next run.
 pub(in crate::tui) fn cycle_language() -> Cow<'static, str> {
-    let next = {
-        let mut preference = PREFERENCE.locked();
-        let next = preference.next();
-        *preference = next;
-        next
-    };
-    if let Err(error) = super::choice::write(FILE, next.stored()) {
-        tracing::warn!(%error, "couldn't save the terminal language");
-    }
+    set_preference(preference().next());
     language_title()
 }
 
 /// Sets the language for the test running on this thread only; returns the previous one's identifier to put back.
 #[cfg(test)]
 pub(in crate::tui) fn set_language(identifier: &str) -> &'static str {
-    TEST_LANGUAGE.replace(AppLanguage::parse(identifier)).stored()
+    set_preference(AppLanguage::parse(identifier)).stored()
 }
 
 #[cfg(test)]

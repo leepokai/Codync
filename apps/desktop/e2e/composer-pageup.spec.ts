@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, echoBot, frames, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /**
  * Where the two scrollers are, read from the box nearest `scope`.
@@ -44,17 +44,14 @@ const caretToEnd = (page: Page, scope = '') => page.evaluate((selector) => {
   getSelection()!.collapseToEnd()
 }, scope)
 
-/** One frame of the page's rendering. */
-const frame = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
-
 /**
  * Waits until the box and both scrollers hold still for several frames in a row, so a reading is the settled layout
  * (the box slides up as it grows) and a key's effect, a scroll that chains out of the box included, has landed.
  */
 const settled = async (page: Page, scope = '') => {
   let last = (await read(page, scope))!
-  for (let still = 0, frames = 0; still < 6 && frames < 400; frames++) {
-    await frame(page)
+  for (let still = 0, waited = 0; still < 6 && waited < 400; waited++) {
+    await frames(page)
     const now = (await read(page, scope))!
     const same = now.dockTop === last.dockTop && now.viewRoom === last.viewRoom && now.viewTop === last.viewTop && now.fieldTop === last.fieldTop
     still = same ? still + 1 : 0

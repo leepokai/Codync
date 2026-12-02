@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { ACCESSIBILITY_SKIP, api, appPid, attach, echoBot, systemEventsAllowed } from './sandbox.ts'
+import { api, attach, echoBot } from './sandbox.ts'
+import { ACCESSIBILITY_SKIP, appPid, systemEventsAllowed } from './system-events.ts'
 
 // ⌘F and ⌘G are menu accelerators, which keys sent over the DevTools protocol never reach: the specs pick the
 // menu items through System Events instead (macOS). Every unpackaged sandbox app is a process named "Electron",

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
-import { ACCESSIBILITY_SKIP, appPid, attach, sandbox, systemEventsAllowed } from './sandbox.ts'
+import { attach, sandbox } from './sandbox.ts'
+import { ACCESSIBILITY_SKIP, appPid, systemEventsAllowed } from './system-events.ts'
 
 test('the sandbox app renders and runs against its own host', async () => {
   const { browser, page } = await attach()

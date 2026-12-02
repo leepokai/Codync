@@ -32,7 +32,7 @@ const noFetch = 'Views and components hold no I/O: put the call in a store (src/
 // A fixed sleep in an e2e spec waits for a state on time alone: long enough on this Mac, too short on a loaded CI runner.
 const fixedSleep = {
   selector: "CallExpression[callee.property.name='waitForTimeout']",
-  message: "Wait for the condition, not a time: expect(locator).toHave…, expect.poll, expect(…).toPass, or an element's getAnimations() finished (docs/guides/test-stack.md#flaky-specs). Only a check that something does NOT happen within a time, or a duration the app itself needs, sleeps: disable the line with a \"-- reason\".",
+  message: "Wait for the condition, not a time: expect(locator).toHave…, expect.poll, expect(…).toPass, or animationsDone(locator) / frames(page, n) from e2e/sandbox.ts (docs/guides/test-stack.md#flaky-specs). Only a check that something does NOT happen within a time, or a duration the app itself needs, sleeps: disable the line with a \"-- reason\".",
 }
 
 export default defineConfig([

@@ -63,27 +63,24 @@ export function freezeHost() {
   return () => process.kill(pid, 'SIGCONT')
 }
 
-/** The process ID of the app `browser` is attached to (its main process). */
-export async function appPid(browser: Browser) {
-  const session = await browser.newBrowserCDPSession()
-  const { processInfo } = await session.send('SystemInfo.getProcessInfo')
-  await session.detach()
-  const main = processInfo.find((p) => p.type === 'browser')
-  if (!main) throw new Error('The attached app reported no main process.')
-  return main.id
-}
-
-/** Attaches to the sandbox app's main window over the DevTools protocol. */
-export async function attach(): Promise<{ browser: Browser; page: Page }> {
+/** Connects to the sandbox app over the DevTools protocol and finds its main window, as it is: nothing set, nothing loaded. */
+export async function connect(options: { timeout?: number } = {}): Promise<{ browser: Browser; page: Page }> {
   const { cdp } = sandbox()
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => {
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdp}`, options).catch(() => {
     throw new Error(`The sandbox app isn't listening on ${cdp}: start it with \`npm run dev -- --cdp\`.`)
   })
   const page = browser
     .contexts()
     .flatMap((context) => context.pages())
     .find((p) => !p.url().startsWith('devtools://'))
-  if (!page) throw new Error('The sandbox app has no window open.')
+  if (page) return { browser, page }
+  await browser.close()
+  throw new Error('The sandbox app has no window open.')
+}
+
+/** Attaches to the sandbox app's main window, ready for a spec. */
+export async function attach(): Promise<{ browser: Browser; page: Page }> {
+  const { browser, page } = await connect()
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
   // A sandbox in no account (started without a Clerk test account, as in CI) would open on the welcome: it goes on
@@ -107,26 +104,6 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
 
 /** What a spec opens and closes again itself: still open when the next one attaches, an earlier spec stopped midway. */
 const LEFT_OPEN = ['[role="menu"]', '[role="dialog"]', '[role="alertdialog"]', '.model-picker', '.market-screen-header', '.setup-terminal-surface'].join(', ')
-
-/**
- * Whether this process may drive other apps through System Events (macOS Accessibility, granted per app in System
- * Settings › Privacy & Security › Accessibility). Without it `osascript` fails with -1719 / -25211 ("not allowed
- * assistive access"), so a spec that needs it skips with `ACCESSIBILITY_SKIP` instead of failing. Any other error is real.
- */
-export function systemEventsAllowed(): boolean {
-  if (process.platform !== 'darwin') return false
-  try {
-    // A process's windows are what the specs read, and what Accessibility guards (a process's name needs no grant).
-    execFileSync('osascript', ['-e', 'tell application "System Events" to get count of windows of first process'], { encoding: 'utf8', stdio: 'pipe' })
-    return true
-  } catch (error) {
-    const said = `${(error as { stderr?: string }).stderr ?? ''} ${(error as Error).message}`
-    if (/-1719|-25211|assistive access/i.test(said)) return false
-    throw error
-  }
-}
-
-export const ACCESSIBILITY_SKIP = 'needs macOS Accessibility (System Events) for the process running Playwright: grant it in System Settings › Privacy & Security › Accessibility'
 
 /** Sets a `pref` in the running window, which hears it as if another window had written it. */
 export async function setPref(page: Page, key: string, value: unknown) {
@@ -346,72 +323,20 @@ export function api<T>(page: Page, method: string, body: unknown): Promise<T> {
   }, [method, body] as const) as Promise<T>
 }
 
-type Store = { computer: { id: string }; hostName: string; rev: number; bots: Map<string, { id: string; name: string; lead?: boolean }> }
-type App = { computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void }
-export const other = 'e2e-other-computer'
-
-/** Gives the page `window.e2eApp()`: the app model, from the React context provider that holds it. */
-async function exposeApp(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { e2eApp?: () => unknown }
-    w.e2eApp ??= () => {
-      const root = document.querySelector('#root') as unknown as Record<string, { child: unknown }>
-      type Fiber = { memoizedProps?: { value?: { stores?: unknown; computers?: unknown } }; child?: Fiber; sibling?: Fiber }
-      const queue = [Object.entries(root).find(([k]) => k.startsWith('__reactContainer'))?.[1] as Fiber | undefined]
-      while (queue.length) {
-        const fiber = queue.shift()
-        const value = fiber?.memoizedProps?.value
-        if (value && value.stores instanceof Map && Array.isArray(value.computers)) return value
-        for (let f = fiber?.child; f; f = f.sibling) queue.push(f)
-      }
-      return undefined
-    }
-  })
+/** Waits `count` frames of the page's rendering: what a style or media change needs to reach the screen. */
+export async function frames(page: Page, count = 1) {
+  await page.evaluate((count) => new Promise<void>((done) => {
+    const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
+    next(count)
+  }), count)
 }
 
-/** The bots (and groups) this computer's host has, once the app has caught up with the host's events. */
-export async function localBots(page: Page) {
-  await exposeApp(page)
-  const { rev } = await api<{ rev: number }>(page, 'hello', {})
-  // A sandbox just started may not show its own computer yet: until it does, nothing has been read (-1).
-  const read = () => page.evaluate(() => {
-    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
-    return app?.local ? { rev: app.local.rev, bots: [...app.local.bots.values()].map(({ id, name, lead }) => ({ id, name, lead: Boolean(lead) })) } : { rev: -1, bots: [] }
-  })
-  await expect.poll(async () => (await read()).rev, { timeout: 60_000 }).toBeGreaterThanOrEqual(rev)
-  return (await read()).bots
-}
-
-/** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
-export async function standIn(page: Page, on: boolean) {
-  await exposeApp(page)
-  await page.evaluate(([on, other]) => {
-    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
-    if (!app?.local) throw new Error('No app model with a local computer.')
-    const local = app.local
-    if (on) {
-      const computer = { ...(app.computers.find((c) => c.id === local.computer.id) ?? local.computer), id: other, name: 'Other Mac' }
-      // Its methods run on the real store, whose private fields a proxy lacks.
-      const bound = (t: Store, p: string | symbol) => { const v = Reflect.get(t, p, t) as unknown; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v }
-      const shown = { ...local.computer, id: other, name: 'Other Mac' }
-      // Its workflows: this one's, and one more that waits for an approval (one array per list this one has).
-      const waiting = { id: 'e2e-waiting', title: 'Waiting e2e', revision: 1, enabled: true, updatedAt: 0, running: 'approval' }
-      let real: unknown[] = []
-      let listed: unknown[] = []
-      const workflows = (t: Store) => {
-        const now = Reflect.get(t, 'workflows', t) as unknown[]
-        if (now !== real) { real = now; listed = [...now, waiting] }
-        return listed
-      }
-      const store = new Proxy(local, { get: (t, p) => (p === 'computer' ? shown : p === 'hostName' ? 'Other Mac' : p === 'workflows' ? workflows(t) : bound(t, p)) })
-      app.computers = [...app.computers, computer]
-      app.stores.set(other, store)
-    } else {
-      app.computers = app.computers.filter((c) => c.id !== other)
-      app.stores.delete(other)
-    }
-    app.changed()
-  }, [on, other] as const)
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside). */
+export async function animationsDone(locator: Locator) {
+  await locator.evaluateAll((all) => Promise.all(all
+    .flatMap((el) => el.getAnimations({ subtree: true }))
+    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+    .map((a) => a.finished)))
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's

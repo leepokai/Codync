@@ -1,5 +1,5 @@
-import { test, expect, chromium } from '@playwright/test'
-import { attach, sandbox } from './sandbox.ts'
+import { test, expect } from '@playwright/test'
+import { attach, connect } from './sandbox.ts'
 
 /**
  * Whether the window shows the app; a crashed page doesn't answer. It only connects and looks, each step bounded, so
@@ -7,11 +7,11 @@ import { attach, sandbox } from './sandbox.ts'
  * page takes to load again (on CI, longer than the whole wait).
  */
 async function showsTheApp(): Promise<boolean> {
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${sandbox().cdp}`, { timeout: 5_000 }).catch(() => null)
-  if (!browser) return false
+  const connected = await connect({ timeout: 5_000 }).catch(() => null)
+  if (!connected) return false
+  const { browser, page } = connected
   try {
-    const page = browser.contexts().flatMap((context) => context.pages()).find((p) => !p.url().startsWith('devtools://'))
-    return page ? await page.locator('.nav-rail').waitFor({ timeout: 2_000 }).then(() => true, () => false) : false
+    return await page.locator('.nav-rail').waitFor({ timeout: 2_000 }).then(() => true, () => false)
   } finally {
     await browser.close()
   }

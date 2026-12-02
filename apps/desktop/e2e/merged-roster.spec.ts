@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, standIn, steerBot, withPrefs } from './sandbox.ts'
+import { standIn } from './app-model.ts'
+import { animationsDone, api, attach, openPage, steerBot, withPrefs } from './sandbox.ts'
 
 /** The roster rows' titles ("<bot> · <computer>"), top to bottom. */
 const rows = (page: Page) => page.locator('[data-roster-row]').evaluateAll((all) => all.map((row) => row.getAttribute('title') ?? ''))
@@ -11,9 +12,7 @@ const rows = (page: Page) => page.locator('[data-roster-row]').evaluateAll((all)
  */
 async function select(page: Page, label: string) {
   const row = page.locator(`[data-roster-row][title="${label}"]`)
-  await page.evaluate(() => Promise.all(document.getAnimations()
-    .filter((a) => ((a.effect as KeyframeEffect | null)?.target as Element | null)?.closest('[data-roster-row]'))
-    .map((a) => a.finished)))
+  await animationsDone(page.locator('[data-roster-row]'))
   await row.click()
   await expect(row).toHaveAttribute('aria-current', 'true')
 }

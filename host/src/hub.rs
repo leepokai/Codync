@@ -10,7 +10,7 @@ use crate::service;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -69,7 +69,7 @@ pub struct Runtime {
 }
 
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     /// The agent's id for it.
@@ -83,7 +83,7 @@ pub struct BackgroundTask {
     pub started_at: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     Shell,

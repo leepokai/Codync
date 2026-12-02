@@ -745,12 +745,12 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
         let recheck = worktree::recheck(tasks);
         // A request lived in the last process (its notices already say it was interrupted): it is never replayed.
         tasks.retain(|i| i.status.ended() || !matches!(i.source, Source::Request { .. }));
-        // A thread's actor resumes the turn the last process cut off; when it won't, nothing of the thread runs.
-        let (resumed, cut_off): (Vec<String>, Vec<String>) = tasks
-            .iter()
-            .filter(|i| i.status == Status::Working)
-            .filter_map(|i| i.thread.clone())
-            .partition(|thread| crate::agent::bot::resumable(&hub.store, thread));
+        // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
+        // the background, which the task waits on); when it won't, nothing of the thread runs.
+        let (resumed, cut_off): (Vec<String>, Vec<String>) =
+            tasks.iter().filter(|i| i.status == Status::Working).filter_map(|i| i.thread.clone()).partition(|thread| {
+                crate::agent::bot::resumable(&hub.store, thread) || crate::agent::shim::left_running(&hub.store, thread)
+            });
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off

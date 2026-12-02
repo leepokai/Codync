@@ -36,7 +36,7 @@ Everyday tests use the fake agents, which only answer the way we expect. Every a
 2. A change touches how the host talks to an agent: ACP methods, sessions, turns.
 3. Before a release.
 
-Each check ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`).
+Each check runs its host with `CODYNC_AGENT_SHIMS=off`, so its agents stay its children ([agent shim](../architecture/agent-shim.md)), and ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`).
 
 ## Upstream agents
 

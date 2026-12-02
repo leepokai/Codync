@@ -1151,7 +1151,8 @@ At host start (`work::restore`): tasks ended over 7 days ago leave the box for t
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
 works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
-turn its agent kept working on through the restart, with no resume prompt ([agents that outlive a host
+turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
+running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
 a report the second time. An ended task's undelivered report is sent again: to the bot, or, for a routine's run,
 as its message in the chat (posted once, by its entry id) and its saved outcome. A run the box no longer holds is

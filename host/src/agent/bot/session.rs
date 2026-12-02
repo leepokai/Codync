@@ -226,10 +226,14 @@ impl Actor {
         }
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
-        if std::mem::take(&mut self.restart_before_turn)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some())
-        {
-            self.kill_agent().await;
+        let stale = std::mem::take(&mut self.restart_before_turn);
+        let adopted = std::mem::take(&mut self.restart_when_free);
+        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+                self.restart_when_free = true;
+            } else {
+                self.kill_agent().await;
+            }
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;

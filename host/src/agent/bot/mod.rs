@@ -162,6 +162,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         exit_tail: None,
         agent_error: None,
         restart_before_turn: false,
+        restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
@@ -406,6 +407,9 @@ struct Actor {
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     restart_before_turn: bool,
+    /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
+    /// work in the background then, which a restart would end; the turn after checks again.
+    restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     restart_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
@@ -485,6 +489,8 @@ impl Actor {
             self.resume_interrupted(Lane::main(&self.cfg.id), &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
+        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
+            self.take_idle(kept).await;
         } else if let Some(kept) = &kept {
             self.drop_kept(kept, Unkept::NotResumed).await;
         }

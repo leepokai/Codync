@@ -31,15 +31,63 @@ async fn a_resume_setup_deadline_during_model_selection_closes_its_session() {
 }
 
 #[tokio::test]
+async fn a_resume_setup_deadline_during_mode_selection_closes_its_session() {
+    resume_setup_failure("mode").await;
+}
+
+#[tokio::test]
 async fn a_rejected_routine_model_closes_its_session_and_keeps_the_agent() {
     resume_setup_failure("close-ack").await;
+}
+
+#[tokio::test]
+async fn a_reopened_chat_closes_on_mode_timeout_and_sets_the_mode_once_on_retry() {
+    let mut host = Host::start().await;
+    let name = "chat-mode-retry";
+    let bot = host.stable_bot(name).await;
+    let folder = common::folder(&host.home, name);
+    std::fs::write(folder.join("fixture-modes"), "").unwrap();
+    host.call("updateBot", json!({"id":bot,"mode":"default"})).await;
+    host.send(&bot, "BEFORE_REOPEN").await;
+    let first = host.wait_event(name, "finished", "BEFORE_REOPEN").await;
+    let session = first["session"].as_str().unwrap();
+    tokio::time::timeout(Duration::from_secs(25), async {
+        while finals(&entries(&host, &bot).await) == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::write(folder.join("resume-setup-fault"), format!("{session}\nmode\n")).unwrap();
+    host.restart().await;
+    host.send(&bot, "MODE_TIMES_OUT").await;
+    let waiting = host.wait_event(name, "mode_waiting", "default").await;
+    let closed = host.wait_event(name, "closed", "").await;
+    assert_eq!(closed["session"], session);
+    assert_eq!(closed["pid"], waiting["pid"]);
+    assert_eq!(closed["held"], json!([]));
+
+    std::fs::write(folder.join("accept-mode"), "").unwrap();
+    host.send(&bot, "AFTER_MODE_TIMEOUT").await;
+    let reply = host.wait_event(name, "finished", "AFTER_MODE_TIMEOUT").await;
+    assert_eq!(reply["session"], session);
+    assert_eq!(reply["pid"], closed["pid"]);
+    let events = host.agent_events(name);
+    assert_eq!(events.iter().filter(|e| e["event"] == "mode_selected" && e["text"] == "default").count(), 1);
+    assert!(!events.iter().any(|e| e["event"] == "started" && e["text"].as_str().unwrap().contains("MODE_TIMES_OUT")));
 }
 
 async fn resume_setup_failure(stage: &str) {
     let mut host = Host::start().await;
     let name = "resume-deadline";
     let bot = host.chat_run_bot(name).await;
-    host.call("updateBot", json!({"id":bot,"model":"fixture"})).await;
+    if stage == "mode" {
+        std::fs::write(common::folder(&host.home, name).join("fixture-modes"), "")
+            .expect("enable approval modes in the routine fixture");
+        host.call("updateBot", json!({"id":bot,"mode":"default"})).await;
+    } else {
+        host.call("updateBot", json!({"id":bot,"model":"fixture"})).await;
+    }
     host.send(&bot, "MAIN_BEFORE_RESUME").await;
     let chat = host.wait_event(name, "finished", "MAIN_BEFORE_RESUME").await;
     let id = host.save(&bot, "resume-deadline", "BLOCK[resume-deadline]", json!([{"type":"webhook"}]), 4).await;
@@ -55,10 +103,14 @@ async fn resume_setup_failure(stage: &str) {
     let resumed = host.wait_event(name, "resume_accepted", "").await;
     assert_eq!(resumed["session"], session);
     assert_eq!(resumed["held"], json!([session]));
-    let model_event = if stage == "model" { "model_waiting" } else { "model_refused" };
-    let model = host.wait_event(name, model_event, "fixture").await;
-    assert_eq!(model["session"], session);
-    assert_eq!(model["pid"], resumed["pid"]);
+    let (event, value) = match stage {
+        "mode" => ("mode_waiting", "default"),
+        "model" => ("model_waiting", "fixture"),
+        _ => ("model_refused", "fixture"),
+    };
+    let setting = host.wait_event(name, event, value).await;
+    assert_eq!(setting["session"], session);
+    assert_eq!(setting["pid"], resumed["pid"]);
     let failed = host.wait_status(&bot, &id, "failed").await;
     let elapsed = recovery.elapsed();
     let retired = stage == "close";
@@ -70,9 +122,10 @@ async fn resume_setup_failure(stage: &str) {
     assert_eq!(close["held"], if retired { json!([session]) } else { json!([]) });
     assert_eq!(failed["id"], running["id"]);
     let detail = failed["detail"].as_str().expect("the failed routine has a detail");
-    let expected = if stage == "model" { "routine session setup timed out" } else { "Fixture rejected the model" };
+    let setup_deadline = matches!(stage, "model" | "mode");
+    let expected = if setup_deadline { "routine session setup timed out" } else { "Fixture rejected the model" };
     assert!(detail.contains(expected), "{failed}");
-    assert_eq!(failed["retryAt"].is_number(), stage != "model", "only a setup timeout should suppress retry: {failed}");
+    assert_eq!(failed["retryAt"].is_number(), !setup_deadline, "only a setup timeout should suppress retry: {failed}");
     assert!(elapsed < Duration::from_secs(15), "{elapsed:?}: {failed}");
 
     host.send(&bot, "MAIN_AFTER_RESUME_DEADLINE").await;

@@ -366,10 +366,12 @@ impl Actor {
                         }
                         self.applied_system.insert(sid.clone(), s.system);
                     }
+                    self.note_options(&sid, &res, Listing::Session);
+                    self.sync_mode(&sid).await?;
+                    let conn = self.conn.as_mut().context("agent not running")?;
                     conn.unprepared_reopen = None;
                     conn.loaded.insert(sid.clone(), Instant::now());
                     conn.renamed.insert(sid.clone(), renamed);
-                    self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
                         self.on_session_wide(update);
                     }
@@ -439,18 +441,20 @@ impl Actor {
         if opens {
             conn.opening = true;
         }
-        let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
+        let preparing_reopen = matches!(conn.unprepared_reopen, Some(UnpreparedReopen::Close(_)));
+        let timeout = if preparing_reopen { REOPEN_SETUP_REQUEST_TIMEOUT } else { SESSION_TIMEOUT };
+        let answered = tokio::time::timeout(timeout, conn.acp.request(method, params)).await;
         if opens {
             conn.opening = false;
         }
         if let Ok(result) = answered {
             return result;
         }
-        // A pending resume is retired by ensure_turn_session outside the routine deadline.
-        if !conn.opening {
+        // An unfinished reopen closes its session before considering whether the agent can stop.
+        if !conn.opening && !preparing_reopen {
             self.kill_agent().await;
         }
-        let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());
+        let message = format!("the agent didn't answer {method} within {}s", timeout.as_secs());
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
@@ -500,6 +504,9 @@ async fn watch_servers(conn: &mut Conn) {
 
 /// How long opening a session (`session/new`, `session/load`, `session/resume`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
+
+/// Bounds approval setup on a reopened session even when the turn has no routine deadline.
+const REOPEN_SETUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
 /// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for

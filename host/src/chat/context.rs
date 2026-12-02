@@ -240,6 +240,8 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
             Some(old) => Snapshot {
                 epoch: epoch.max(old.epoch),
                 system,
+                skills_uncertain: old.skills_uncertain
+                    || (opening_in_prompt && epoch > old.epoch && identity.skills_brief.is_empty()),
                 system_identity: identity,
                 announced_epoch: old.announced_epoch.or(Some(old.epoch)),
                 memory,

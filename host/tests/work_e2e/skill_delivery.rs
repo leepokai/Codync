@@ -256,6 +256,33 @@ async fn a_retried_first_prompt_revokes_a_skill_added_to_its_opening() {
 }
 
 #[tokio::test]
+async fn a_first_message_chat_clears_its_last_skill_after_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    let first = "open with B and COMPACT_AGAIN";
+    host.reply(&bot, first).await;
+    let opening = prompt(&host, &bot, first).await;
+    assert!(text(&opening).contains(SKILL));
+    entry(&host, &bot, "the compaction notice", |e| e["data"]["compaction"].is_object()).await;
+
+    disable_skills(&host, &bot).await;
+    let resume = "continue with no skills";
+    host.reply(&bot, resume).await;
+    let refreshed = prompt(&host, &bot, resume).await;
+    assert_eq!(refreshed["session"], opening["session"]);
+    assert!(text(&refreshed).contains("Your context was summarized"));
+    assert!(!text(&refreshed).contains(SKILL));
+    assert_eq!(text(&refreshed).lines().filter(|line| *line == "Skills: none.").count(), 1);
+
+    let next = "continue after the refresh";
+    host.reply(&bot, next).await;
+    let later = prompt(&host, &bot, next).await;
+    assert_eq!(later["session"], opening["session"]);
+    assert!(!text(&later).contains("Skills: none."));
+}
+
+#[tokio::test]
 async fn a_compacted_task_clears_its_last_disabled_skill() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;

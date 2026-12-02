@@ -26,11 +26,18 @@ pub enum Stage {
 /// A local connector whose command isn't on this computer, which would stop some agents' whole turn (Antigravity):
 /// `bot`'s session leaves it out, and its chat is told why.
 pub fn left_out(hub: &Hub, bot: &str, connector: &Connector) -> bool {
-    let missing = connector.command.as_deref().is_some_and(runtime::missing);
+    let missing = connector.command.as_deref().is_some_and(|c| runtime::missing(c) && !on_own_path(connector, c));
     if missing {
         tell(hub, bot, connector, Stage::Missing, None);
     }
     missing
+}
+
+/// A bare `command` of a connector that sets its own `PATH` may be found there: `codync-host mcp local` starts it with
+/// that `PATH`, and serves no tools if it isn't there either, so it's left to that.
+fn on_own_path(connector: &Connector, command: &str) -> bool {
+    let bare = !(command.contains('/') || (cfg!(windows) && command.contains('\\')));
+    bare && connector.env.keys().any(|k| if cfg!(windows) { k.eq_ignore_ascii_case("PATH") } else { k == "PATH" })
 }
 
 /// `connectorFailed`: `codync-host mcp local` couldn't start connector `id` for `bot`.
@@ -101,6 +108,9 @@ mod tests {
 
         assert!(left_out(&hub, &bot, &gone) && left_out(&hub, &bot, &gone), "out of every session");
         assert!(!left_out(&hub, &bot, &here), "a command that's here stays");
+        let mut own_path = connector("own-path", "codync-no-such-runner");
+        own_path.env.insert("PATH".into(), path(dir.clone()));
+        assert!(!left_out(&hub, &bot, &own_path), "its own PATH is the proxy's to search");
         let told = notices(&hub, &bot);
         assert_eq!(told.len(), 1, "once a while: {told:?}");
         assert!(told[0].contains(&format!("runs with {gone_path}")), "{told:?}");

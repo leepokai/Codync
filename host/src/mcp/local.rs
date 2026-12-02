@@ -10,6 +10,10 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
+/// How long the host may take to give the command and keys: it first checks the registry for a newer version (15 s)
+/// and reads each saved 1Password value (up to 20 s each).
+const RUNTIME_WAIT: Duration = Duration::from_mins(3);
+
 /// Runs connector `connector` for `bot`'s chat on stdio until the agent closes it.
 pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> Result<()> {
     let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await.unwrap_or_default();
@@ -36,7 +40,7 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
 /// The connector's command, started with its keys; why not when it can't be.
 async fn start(connector: &str, token: &str, port: u16) -> Result<tokio::process::Child, (Stage, String)> {
     let credentials = |e: &dyn std::fmt::Display| (Stage::Credentials, format!("its keys couldn't be read: {e}"));
-    let res = super::host_call(port, token, "connectorRuntime", &json!({"id": connector}), Duration::from_secs(10))
+    let res = super::host_call(port, token, "connectorRuntime", &json!({"id": connector}), RUNTIME_WAIT)
         .await
         .map_err(|e| credentials(&e))?;
     if !res.status().is_success() {

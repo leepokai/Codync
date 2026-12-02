@@ -284,10 +284,11 @@ pub async fn install_connector(store: &crate::store::Store, name: &str, option: 
 
 /// Refuses `option` of `server` when the runtime it needs isn't on this computer.
 fn runnable(server: &Value, option: &str) -> Result<()> {
-    if let Some(runtime) =
-        install_options(server).iter().find(|o| o["id"] == option).and_then(|o| o["missing"].as_str())
-    {
-        bail!("This way of running it needs {runtime}, which isn't installed on this computer");
+    // The package itself, not the offered list: a later package of a kind already offered isn't listed.
+    let Some(index) = option.strip_prefix("package:").and_then(|i| i.parse::<usize>().ok()) else { return Ok(()) };
+    let needs = package_runtime(&server["packages"][index]).map(Runtime::command);
+    if let Some(command) = needs.filter(|c| runtime::missing(c)) {
+        bail!("This way of running it needs {command}, which isn't installed on this computer");
     }
     Ok(())
 }
@@ -526,6 +527,15 @@ mod tests {
         };
         assert!(refused.to_string().contains("needs docker"), "{refused}");
         runnable(&server, "remote:0").expect("hosted runs anywhere");
+        // A second package of a kind already offered isn't listed, and is refused all the same.
+        let mut two = server.clone();
+        let first = two["packages"][0].clone();
+        two["packages"].as_array_mut().expect("packages").push(first);
+        let hidden = {
+            let _path = codync_agent::backends::TestSearchPath::set(empty.clone());
+            runnable(&two, "package:1")
+        };
+        assert!(hidden.is_err(), "an unlisted package needs its runtime too");
         std::fs::remove_dir_all(&empty).unwrap();
     }
 

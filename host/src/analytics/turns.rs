@@ -198,6 +198,8 @@ pub enum Carried {
     Model,
     /// A session it had before: what happened since it left.
     CatchUp,
+    /// A new session after the user rewound the chat: the conversation up to that point, told as its own.
+    Rewind,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).

@@ -30,6 +30,7 @@ import androidx.annotation.DrawableRes
     "arrow.up.left.and.arrow.down.right" -> R.drawable.sf_arrow_up_left_and_arrow_down_right
     "arrow.up.right" -> R.drawable.sf_arrow_up_right
     "arrow.up.to.line" -> R.drawable.sf_arrow_up_to_line
+    "arrow.uturn.backward" -> R.drawable.sf_arrow_uturn_backward
     "arrowshape.turn.up.left" -> R.drawable.sf_arrowshape_turn_up_left
     "battery.100percent" -> R.drawable.sf_battery_100percent
     "battery.75percent" -> R.drawable.sf_battery_75percent

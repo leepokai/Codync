@@ -33,6 +33,7 @@ mod launch;
 mod lifecycle;
 mod modes;
 mod queue;
+mod rewind;
 mod session;
 mod sign_in;
 mod steer;
@@ -49,6 +50,7 @@ pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
+pub use rewind::point as rewind_point;
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
@@ -168,6 +170,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         idle_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
+        rewinding: None,
     };
     let task = tokio::spawn(actor.run(rx, interrupted, kept));
     BotHandle { tx, task }
@@ -420,6 +423,8 @@ struct Actor {
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
     prompt_id: Option<i64>,
+    /// A rewind waiting for the running turn to end (`rewind`).
+    rewinding: Option<rewind::Pending>,
 }
 
 struct RoutineCompletion {

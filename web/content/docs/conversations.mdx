@@ -173,8 +173,21 @@ To clean up on its own, each computer has **Delete old threads** (in the desktop
 - **Desktop and iPhone:** while the bot works and the box is empty, the send button turns into **Stop**.
 - **Desktop menu bar or tray menu:** the bot's submenu has **Stop**. It also stops the bot's [work](#work), the waiting tasks included.
 - **Terminal UI:** press Esc to leave typing, then `s`.
+- **Esc twice (desktop and terminal UI):** press Esc twice quickly while the bot works, in its chat or in a task's thread. A single Esc keeps doing what it did (closing a menu, a quote or the message box); in a thread, Esc twice stops the task without asking.
 
 Stop ends the running turn and drops the messages still queued for it, which then read **Not sent — stopped**. The chat shows "Stopped." and no notification is sent. The bot's [work](#work) keeps going: it has its own **Stop**, in the bot's **Details**. Only **Stop** in the desktop menu and stopping the bot from a [voice call](/docs/voice) stop it too. A task the bot added in the turn you stopped is dropped.
+
+## Rewinding the chat
+
+You can take the chat back to one of your own messages, as if what came after it never happened, and try again from there.
+
+- **Desktop:** hover your message and click **Rewind to here** (the curved arrow beside Reply), or right-click it.
+- **iPhone and Android:** touch and hold your message, then **Rewind to here**.
+- **Terminal UI:** press `v` to pick a message, move to yours, then `z`.
+
+Codync asks first. The message and everything after it leave the chat on every device, and its text comes back to your message box to edit and send again. The bot continues from there in a fresh conversation that is told the chat up to that point. If the bot was working, it stops first. When the bot works in its own folder and Codync saved that folder's version when your message's turn started, the dialog also offers **Rewind with folder**, which brings the folder back to how it was then. The folder as it was before the rewind is saved as a version too, so nothing is lost. In the terminal UI, Enter rewinds the chat only and `f` rewinds the folder too.
+
+What already left the chat stays: messages to other bots, tasks and routines started since, artifacts and files, and changes in your project folders. Tasks that are running keep running and still report to the chat. You can rewind a bot's own chat and the threads of its tasks that you can write to; group chats and read-only threads can't be rewound. It needs Codync 2.57.1 on the computer.
 
 ## Replying to a message
 

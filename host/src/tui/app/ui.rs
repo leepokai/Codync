@@ -141,6 +141,11 @@ pub enum ConfirmAct {
     },
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
+    /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
+    Rewind {
+        bot: String,
+        entry: String,
+    },
 }
 
 pub struct Confirm {

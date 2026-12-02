@@ -630,6 +630,17 @@ impl Hub {
         }
     }
 
+    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
+    /// client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let _g = self.emit_lock.locked();
+        let rewound = self.store.rewind_entries(bot, from_seq)?;
+        for e in &rewound {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(rewound)
+    }
+
     /// Changes part of an entry and broadcasts it, reading and writing under the emission lock: an edit made
     /// meanwhile elsewhere (a reaction from another device) isn't written over. `edit` returns `false` to leave the
     /// entry as it is.

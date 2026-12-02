@@ -567,6 +567,24 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 .await??;
             json!({})
         }
+        // Takes the chat back to one of the user's messages (`agent::bot::rewind`); `taskId` for one in a task's
+        // thread. The message's text comes back for the message box.
+        "rewind" | "rewindPoint" => {
+            let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
+            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
+            let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            if thread.is_none() && (crate::store::is_thread_id(bot) || row.config.is_group()) {
+                bail!("only a bot's own chat or a task's thread can be rewound");
+            }
+            let bot = thread.as_deref().unwrap_or(bot);
+            if method == "rewindPoint" {
+                crate::agent::bot::rewind_point(hub, bot, &entry_id)?
+            } else {
+                let (reply, answer) = tokio::sync::oneshot::channel();
+                hub.send_cmd(bot, Cmd::Rewind { entry_id, folder: b["folder"] == true, reply })?;
+                answer.await.map_err(|_| anyhow!("the bot stopped before it rewound"))??
+            }
+        }
         "newSession" => {
             hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession)?;
             json!({})

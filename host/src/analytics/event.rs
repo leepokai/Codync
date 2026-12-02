@@ -106,6 +106,9 @@ pub enum Event {
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
     SessionReset,
+    /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
+    /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
+    ChatRewound,
     PermissionAnswered,
     DecisionAsked,
     DecisionAnswered,
@@ -421,6 +424,7 @@ impl Event {
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::SessionReset => "session_reset",
+            Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",

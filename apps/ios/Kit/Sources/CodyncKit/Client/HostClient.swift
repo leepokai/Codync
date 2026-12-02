@@ -553,6 +553,21 @@ public extension HostClient {
         let _: Empty = try await call("stop", ["botId": botId])
     }
 
+    /// Whether a rewind to the user's message `entryId` can take the bot's folder back too (host 2.57.1). `taskId`: the
+    /// bot's task whose thread the message is in.
+    func rewindPoint(botId: String, entryId: String, taskId: String? = nil) async throws -> Bool {
+        struct Res: Decodable { var folder: Bool }
+        let res: Res = try await call("rewindPoint", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+        return res.folder
+    }
+
+    /// Takes the chat back to the user's message `entryId` (host 2.57.1): it and what followed leave every client
+    /// through sync; the message's text comes back for the message box. `folder`: the bot's folder goes back too.
+    func rewind(botId: String, entryId: String, taskId: String? = nil, folder: Bool) async throws -> Rewound {
+        struct Body: Encodable { var botId: String; var entryId: String; var taskId: String?; var folder: Bool }
+        return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
+    }
+
     /// The bot's agent starts over with a fresh context; the chat stays.
     func newSession(_ botId: String) async throws {
         let _: Empty = try await call("newSession", ["botId": botId])

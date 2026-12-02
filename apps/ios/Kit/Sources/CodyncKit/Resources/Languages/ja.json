@@ -2680,5 +2680,22 @@
   "Needs {runtime}": "{runtime} が必要",
   "Runs with {runtime}, which isn't installed on {name}.": "{runtime} で実行しますが、{name} にインストールされていません。",
   "Disconnect {name}?": "{name} の接続を解除しますか?",
-  "A bot can use it once you turn it on in the bot's settings.": "ボットの設定でオンにすると、ボットが使えるようになります。"
+  "A bot can use it once you turn it on in the bot's settings.": "ボットの設定でオンにすると、ボットが使えるようになります。",
+  "Rewind to this message?": "このメッセージまで巻き戻しますか？",
+  "This message and everything after it leave the chat, and its text comes back to your message box.": "このメッセージとそれ以降のすべてがチャットから取り除かれ、本文はメッセージ欄に戻ります。",
+  "Messages to other bots, tasks, routines and files made since stay.": "その後に他のボットへ送ったメッセージ、タスク、ルーティン、作成したファイルは残ります。",
+  "Rewind with folder also brings the bot's folder back to how it was then.": "「フォルダごと巻き戻す」を選ぶと、ボットのフォルダも当時の状態に戻ります。",
+  "Rewind": "巻き戻す",
+  "Rewind with folder": "フォルダごと巻き戻す",
+  "Rewind to here": "ここまで巻き戻す",
+  "The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.": "チャットを巻き戻しました。ボットのフォルダには当時のバージョンがないため、そのままです。",
+  "The chat was rewound, but the bot's folder couldn't go back.": "チャットを巻き戻しましたが、ボットのフォルダは戻せませんでした。",
+  "It and everything after it leave the chat, and its text comes back to your message box. Messages to other bots, tasks, routines and files made since stay.": "このメッセージとそれ以降のすべてがチャットから取り除かれ、本文はメッセージ欄に戻ります。その後に他のボットへ送ったメッセージ、タスク、ルーティン、作成したファイルは残ります。",
+  "↵ the chat · f the chat and the bot's folder · esc cancel": "↵ チャットのみ · f ボットのフォルダも · esc キャンセル",
+  "Rewinding…": "巻き戻し中…",
+  "Rewound the chat and the bot's folder": "チャットとボットのフォルダを巻き戻しました",
+  "Rewound the chat; the folder has no version from then": "チャットを巻き戻しました。フォルダには当時のバージョンがありません",
+  "Rewound the chat; the folder couldn't go back": "チャットを巻き戻しました。フォルダは戻せませんでした",
+  "Rewound": "巻き戻しました",
+  "Only your own messages can be rewound to": "巻き戻せるのは自分のメッセージだけです"
 }

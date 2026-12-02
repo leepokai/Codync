@@ -25,6 +25,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 權限只剩 agent 的模式，在模型面板右下角選。
 - 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
 - 確認對話框的按鈕改為並排。
+- 長按自己的訊息可回溯聊天。
 ### en-US
 - Fallbacks: marked, Switch back, resend.
 - Group by status replaces Sort.
@@ -39,6 +40,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Permissions: one menu, model panel.
 - Skills show as tags; / works mid-text.
 - Dialog buttons side by side.
+- Rewind: long-press your message.
 
 ## 2.56.0
 ### zh-Hant

@@ -231,6 +231,15 @@ impl Actor {
         keep(&self.hub, &self.base.id, &Owed { line: None, change: Some(change), from, session, login, resume: false });
     }
 
+    /// A rewind (`rewind`): the session was let go, so the next message carries a recap of the chat as it stands now,
+    /// told as a rewind, on the agent the bot is on. Not from a session: its summary holds what was taken back.
+    pub(in crate::agent::bot) fn owe_rewind(&mut self) {
+        let login = Some(fallback::login::of(&self.cfg));
+        let from = self.cfg.backend.clone();
+        let owed = Owed { line: None, change: Some(Change::Rewind), from, session: None, login, resume: false };
+        keep(&self.hub, &self.base.id, &owed);
+    }
+
     /// The user's switch stops being pending: handed off with what `carry_in` put on its line once the prompt went
     /// (`told`), or switched when that was nothing, or the user started a new session instead (`told`: false).
     pub(in crate::agent::bot) fn handed_off(&self, told: bool) {

@@ -302,7 +302,9 @@ impl Actor {
             self.set_inflight(true);
         }
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
-        self.versions.before(&self.hub, &self.cfg, text).await;
+        if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
+            self.note_version(&version);
+        }
         // From here what changes in its memory folders is the bot's, however it changed them: a thread's too, as
         // its own turn's, in its own session. A thread only adds to memory, also in a turn the user's message to its
         // thread started: what the user wants forgotten, the bot does in the chat.

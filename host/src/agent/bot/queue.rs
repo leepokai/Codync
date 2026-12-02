@@ -102,6 +102,7 @@ impl Actor {
                 // for it: the user just confirmed it.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
+            Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::SwitchBack => self.switch_back().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
@@ -294,6 +295,8 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
+        self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }

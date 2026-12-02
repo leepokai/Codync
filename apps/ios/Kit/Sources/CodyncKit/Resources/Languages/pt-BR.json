@@ -2680,5 +2680,22 @@
   "Needs {runtime}": "Precisa de {runtime}",
   "Runs with {runtime}, which isn't installed on {name}.": "Executa com {runtime}, que não está instalado em {name}.",
   "Disconnect {name}?": "Desconectar {name}?",
-  "A bot can use it once you turn it on in the bot's settings.": "Um bot pode usá-lo depois que você o ativar nos ajustes dele."
+  "A bot can use it once you turn it on in the bot's settings.": "Um bot pode usá-lo depois que você o ativar nos ajustes dele.",
+  "Rewind to this message?": "Voltar para esta mensagem?",
+  "This message and everything after it leave the chat, and its text comes back to your message box.": "Esta mensagem e tudo o que vem depois saem do chat, e o texto dela volta para a sua caixa de mensagem.",
+  "Messages to other bots, tasks, routines and files made since stay.": "As mensagens enviadas desde então para outros bots, as tarefas, as rotinas e os arquivos criados continuam.",
+  "Rewind with folder also brings the bot's folder back to how it was then.": "“Voltar com a pasta” também devolve a pasta do bot ao estado daquele momento.",
+  "Rewind": "Voltar",
+  "Rewind with folder": "Voltar com a pasta",
+  "Rewind to here": "Voltar até aqui",
+  "The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.": "O chat voltou. A pasta do bot não tem uma versão daquele momento, então ficou como está.",
+  "The chat was rewound, but the bot's folder couldn't go back.": "O chat voltou, mas a pasta do bot não pôde voltar.",
+  "It and everything after it leave the chat, and its text comes back to your message box. Messages to other bots, tasks, routines and files made since stay.": "Esta mensagem e tudo o que vem depois saem do chat, e o texto dela volta para a sua caixa de mensagem. As mensagens enviadas desde então para outros bots, as tarefas, as rotinas e os arquivos criados continuam.",
+  "↵ the chat · f the chat and the bot's folder · esc cancel": "↵ o chat · f o chat e a pasta do bot · esc cancelar",
+  "Rewinding…": "Voltando…",
+  "Rewound the chat and the bot's folder": "Chat e pasta do bot voltaram",
+  "Rewound the chat; the folder has no version from then": "Chat voltou; a pasta não tem versão daquele momento",
+  "Rewound the chat; the folder couldn't go back": "Chat voltou; a pasta não pôde voltar",
+  "Rewound": "Voltou",
+  "Only your own messages can be rewound to": "Só é possível voltar para as suas próprias mensagens"
 }

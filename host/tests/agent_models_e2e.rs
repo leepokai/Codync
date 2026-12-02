@@ -1,11 +1,6 @@
 //! `agentModels` routes each request through the selected `loginProfile`'s environment instead of
 //! sharing or collapsing onto the machine's default login.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -13,20 +8,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 fn write_devin_shim(bin: &Path) {
-    std::fs::create_dir_all(bin).unwrap();
+    std::fs::create_dir_all(bin).expect("create the test folder");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models_agent.py");
     #[cfg(windows)]
     {
         let cmd = format!("@echo off\r\n{} -X utf8 -u \"{}\" %*\r\n", common::python(), fixture.display());
-        std::fs::write(bin.join("devin.cmd"), cmd).unwrap();
+        std::fs::write(bin.join("devin.cmd"), cmd).expect("write the devin shim");
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         let script = format!("#!/bin/sh\nexec {} -X utf8 -u '{}' \"$@\"\n", common::python(), fixture.display());
         let file = bin.join("devin");
-        std::fs::write(&file, script).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&file, script).expect("write the test file");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
     }
 }
 
@@ -35,7 +30,8 @@ async fn devin_host(shim_root: &Path, extra: &[(&str, &OsStr)]) -> Host {
     let bin = shim_root.join("bin");
     write_devin_shim(&bin);
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited))).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited)))
+        .expect("test paths hold no path separator");
     let empty = OsStr::new("");
     let mut env = vec![
         ("PATH", path.as_os_str()),
@@ -56,12 +52,17 @@ fn probe_flags(shim_root: &Path) -> (PathBuf, PathBuf) {
 async fn add_login_profile(host: &Host, kind: &str) -> String {
     host.call("addLoginProfile", json!({"backend": "devin", "kind": kind})).await["loginProfile"]["id"]
         .as_str()
-        .unwrap()
+        .expect("id is a string")
         .to_owned()
 }
 
 fn model_ids(catalog: &Value) -> Vec<String> {
-    catalog["models"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str().map(str::to_owned)).collect()
+    catalog["models"]
+        .as_array()
+        .expect("models is a list")
+        .iter()
+        .filter_map(|m| m["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 #[tokio::test]

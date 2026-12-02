@@ -82,7 +82,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     diffs, naming the path) is noted with the turn it came in; a change no tool call named (a shell command) is
     still the bot's when it turns up during a turn of the bot that ran a tool able to write files (an edit,
     delete, move or command).
-  - Memory writes go in at once whatever the bot's permission: memory isn't an action on the user's computer.
+  - Memory writes go in at once whatever the bot's mode: memory isn't an action on the user's computer.
     Nothing about memory shows in the chat.
 - **What a bot may change** (`codync_mem::files::admit`). What every change brings in passes the checks
   (`codync_mem::files::check_change`): no hidden characters, prompt-carrying links, planted instructions,

@@ -241,7 +241,7 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     let all = [Scope::Threads, Scope::AllThreads];
     // The user's own thread that approves by itself is Full to an app.
-    put_task(&hub, "b1", "free", "thread-f", None, json!({"approval": {"permission": "auto", "mode": null}}));
+    put_task(&hub, "b1", "free", "thread-f", None, json!({"approval": {"mode": "bypassPermissions"}}));
     put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
     let auto = app("a", Level::Auto, &all);
     let free = json!({"botId": "b1", "taskId": "free"});
@@ -253,7 +253,7 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     }
     assert!(call(&hub, &auto, "thread_read", &free).await.is_ok(), "reading is fine");
     // So is one with no approval of its own on a bot that approves by itself.
-    let free_bot = BotConfig { permission: crate::store::Permission::Auto, ..bot_cfg("b2") };
+    let free_bot = BotConfig { mode: Some("bypassPermissions".into()), ..bot_cfg("b2") };
     hub.store.save_bot(&free_bot).unwrap();
     put_task(&hub, "b2", "inherits", "thread-i", None, json!({}));
     let inherits = json!({"botId": "b2", "taskId": "inherits", "how": "stop"});

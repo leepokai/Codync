@@ -75,18 +75,20 @@ export function InstallConnectorSheet({ item, requestId, addsAtOnce = true, done
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (addsAtOnce && item.options.length === 1 && item.options[0].inputs.length === 0) void install()
+    if (addsAtOnce && item.options.length === 1 && item.options[0].inputs.length === 0 && !item.options[0].missing) void install()
   }, [])
 
   const tr = useTr()
   const onHost = (template: string) => tr(template).replaceAll('{name}', store.hostName)
-  const missing = !option || option.inputs.some((i) => i.required && !(values[i.name] ?? i.default ?? ''))
+  const incomplete = !option || option.inputs.some((i) => i.required && !(values[i.name] ?? i.default ?? ''))
+  // A way to run it that needs a runtime this computer hasn't got can't be added, retried or not.
+  const runtime = option?.missing ?? null
   return (
     <SheetPage>
       <ModalHeader
         icon="point.3.connected.trianglepath.dotted"
         title={tr(`Add connector`)}
-        trailing={saving ? <Spinner /> : <IconButton title="Add" icon="plus" disabled={missing && !retrying} onClick={() => void install()} />}
+        trailing={saving ? <Spinner /> : <IconButton title="Add" icon="plus" disabled={runtime !== null || (incomplete && !retrying)} onClick={() => void install()} />}
       />
       <CardForm>
         <CardSection>
@@ -108,20 +110,22 @@ export function InstallConnectorSheet({ item, requestId, addsAtOnce = true, done
                 label: o.kind === 'remote'
                   ? tr('Hosted by {name}').replaceAll('{name}', item.title)
                   : fill(tr('On {name} ({kind})'), { name: store.hostName, kind: o.kind }),
+                detail: o.missing ? fill(tr('Needs {runtime}'), { runtime: o.missing }) : null,
               }))}
             />
           </CardSection>
         ) : null}
         {option ? (
           <CardSection title="Setup" footer={onHost('Keys are saved on {name} only.')}>
-            {option.inputs.length === 0 ? (
+            {runtime !== null ? (
+              <Text tone="secondary">{fill(tr("Runs with {runtime}, which isn't installed on {name}."), { runtime, name: store.hostName })}</Text>
+            ) : option.inputs.length === 0 ? (
               <Text tone="secondary">
                 {option.kind === 'remote'
                   ? tr('No keys needed here. If {name} wants you to sign in, its sign-in page opens next.').replaceAll('{name}', item.title)
                   : tr(`No setup needed.`)}
               </Text>
-            ) : null}
-            {option.inputs.map((input) => (
+            ) : option.inputs.map((input) => (
               <VStack key={input.name} gap={4}>
                 <Field
                   label={input.name}

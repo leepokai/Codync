@@ -77,6 +77,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             json!({"command":c.command,"args":c.args,"env":env})
         }
+        // `codync-host mcp local` couldn't start a connector for a bot's chat: the chat says so.
+        "connectorFailed" => {
+            let stage = serde_json::from_value(b["stage"].clone())
+                .map_err(|_| anyhow!("`stage` is `credentials` or `start`"))?;
+            market::unavailable::failed(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?, stage, str_arg(&b, "error")?)?;
+            json!({})
+        }
         "connectorCall" => {
             market::requests::call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }

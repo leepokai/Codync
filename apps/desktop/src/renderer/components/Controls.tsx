@@ -35,6 +35,7 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 /** Loading indicator: the app's own thinking orb, working, in the quiet ink unless `color` says otherwise. */
 export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- Spinner is the app's one loading mark; its class sizes the orb
     <span className="spinner" role="img" aria-label={useTr()('Loading')}>
       <ThinkingOrb size={size} color={color} />
     </span>
@@ -381,6 +382,7 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
     <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
     </div>

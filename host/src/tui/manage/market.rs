@@ -4,6 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay, fuzzy};
+use super::super::connections::Step;
 use super::super::l10n::{fill, tr};
 use super::{Fields, Input, Market, Reply, Row, Submit, TABS, Tab, ctrl, s};
 
@@ -237,25 +238,17 @@ impl App {
                 let choices = options
                     .iter()
                     .map(|o| {
-                        if o["kind"] == "remote" {
+                        let label = if o["kind"] == "remote" {
                             tr("Hosted by {name}").replace("{name}", &title)
                         } else {
                             fill(&tr("On {name} ({kind})"), &[("name", &host), ("kind", &s(o, "kind"))])
-                        }
+                        };
+                        choice_label(label, o)
                     })
                     .collect();
-                let bare = options.len() == 1 && options[0]["inputs"].as_array().is_none_or(Vec::is_empty);
-                let note = match (bare, options.first().is_some_and(|o| o["kind"] == "remote")) {
-                    (true, true) => {
-                        tr("No keys needed here. If {name} wants you to sign in, its sign-in page opens next.")
-                            .replace("{name}", &title)
-                    }
-                    (true, false) => tr("No setup needed.").into_owned(),
-                    (false, _) => tr("Keys are saved on {name} only.").replace("{name}", &host),
-                };
                 let mut f = Fields {
                     title: tr("Add connector").into_owned(),
-                    note,
+                    note: String::new(),
                     choices,
                     choice: 0,
                     inputs: vec![],
@@ -264,8 +257,7 @@ impl App {
                     saving: false,
                     submit: Submit::Connector(item),
                 };
-                connector_inputs(&mut f);
-                super::super::connections::option_fields(&mut f);
+                connector_inputs(&mut f, &host);
                 self.overlays.push(Overlay::Market(m));
                 self.overlays.push(Overlay::Fields(Box::new(f)));
                 return None;
@@ -281,9 +273,51 @@ impl App {
     }
 }
 
-/// The inputs of a connector's chosen way to run, defaults filled in.
-pub(super) fn connector_inputs(f: &mut Fields) {
+/// The way to run chosen in a connector's form: Add connector's, or a connection request's once its options are in.
+fn chosen_option(f: &Fields) -> Option<&Value> {
+    match &f.submit {
+        Submit::Connector(item) => Some(&item["options"][f.choice]),
+        Submit::Connection(c) if matches!(c.step, Step::Install) => Some(&c.metadata["options"][f.choice]),
+        _ => None,
+    }
+}
+
+/// A way to run's `label` in a form's choices, saying what it needs when this computer hasn't got it.
+pub(in crate::tui) fn choice_label(label: String, option: &Value) -> String {
+    match option["missing"].as_str() {
+        Some(runtime) => format!("{label} · {}", fill(&tr("Needs {runtime}"), &[("runtime", runtime)])),
+        None => label,
+    }
+}
+
+/// Why the chosen way to run can't be added: it needs a runtime this computer (`host`) hasn't got.
+pub(in crate::tui) fn missing_runtime(f: &Fields, host: &str) -> Option<String> {
+    let runtime = chosen_option(f)?["missing"].as_str()?;
+    Some(fill(&tr("Runs with {runtime}, which isn't installed on {name}."), &[("runtime", runtime), ("name", host)]))
+}
+
+/// What a connector's form says above its inputs on computer `host`.
+fn setup_note(item: &Value, host: &str) -> String {
+    let options = item["options"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let bare = options.len() == 1 && options[0]["inputs"].as_array().is_none_or(Vec::is_empty);
+    match (bare, options.first().is_some_and(|o| o["kind"] == "remote")) {
+        (true, true) => tr("No keys needed here. If {name} wants you to sign in, its sign-in page opens next.")
+            .replace("{name}", &s(item, "title")),
+        (true, false) => tr("No setup needed.").into_owned(),
+        (false, _) => tr("Keys are saved on {name} only.").replace("{name}", host),
+    }
+}
+
+/// The inputs of a connector's chosen way to run, defaults filled in, and the note above them; for one that can't
+/// run on `host`, no inputs and why.
+pub(super) fn connector_inputs(f: &mut Fields, host: &str) {
     let Submit::Connector(item) = &f.submit else { return };
+    if let Some(why) = missing_runtime(f, host) {
+        f.note = why;
+        f.inputs = vec![];
+        return;
+    }
+    f.note = setup_note(item, host);
     f.inputs = item["options"][f.choice]["inputs"]
         .as_array()
         .into_iter()
@@ -409,6 +443,34 @@ mod tests {
         app.open_agent("kimi", false);
         let Some(Overlay::Agent(a)) = app.overlays.last() else { panic!("the agent sheet is open") };
         assert!(!a.busy && !app.agent_set_up(a), "a registry agent that never ran waits for Set up");
+    }
+
+    #[tokio::test]
+    async fn a_way_to_run_whose_runtime_isnt_here_says_why_and_wont_add() {
+        let mut app = open();
+        app.host = "Mac".into();
+        let token = json!([{"name": "TOKEN", "secret": true, "required": true}]);
+        let item = json!({"name": "gh", "title": "GitHub", "options": [
+            {"id": "remote:0", "kind": "remote", "inputs": []},
+            {"id": "package:0", "kind": "oci", "inputs": token, "missing": "docker"}]});
+        answer(&mut app, "", None, Ok(json!({"items": [item], "nextCursor": null})));
+        move_to(&mut app, 1);
+        let Some(Overlay::Market(m)) = app.overlays.pop() else { panic!("the marketplace is open") };
+        assert!(app.market_key(m, KeyEvent::from(KeyCode::Enter)).is_none());
+        let Some(Overlay::Fields(f)) = app.overlays.last_mut() else { panic!("its sheet is open") };
+        assert!(f.choices[1].ends_with("Needs docker"), "{:?}", f.choices);
+        let hosted = f.note.clone();
+        f.cursor = 0;
+        app.on_key(KeyEvent::from(KeyCode::Right));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
+        assert_eq!(f.note, "Runs with docker, which isn't installed on Mac.");
+        assert!(f.inputs.is_empty(), "nothing to fill in for a way that can't run");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("↵ keeps it open") };
+        assert!(!f.saving && f.error.as_deref() == Some(f.note.as_str()), "refused here: {:?}", f.error);
+        app.on_key(KeyEvent::from(KeyCode::Right));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
+        assert_eq!(f.note, hosted, "back on Hosted");
     }
 
     #[tokio::test]

@@ -18,6 +18,7 @@ pub mod messages;
 pub mod naming;
 pub mod oneshot;
 pub mod outbox;
+pub mod own_action;
 pub mod profile;
 pub mod prompt;
 pub mod reactions;

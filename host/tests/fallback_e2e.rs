@@ -2,11 +2,6 @@
 //! mid-turn, the fallback carries the same turn on with what it did, the bot goes back on request with a catch-up (a
 //! recap when its session is gone), a new session carries nothing over, and a chain that's used up says so.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -21,7 +16,7 @@ async fn wait_for(host: &Host, bot: &str, what: &str, found: impl Fn(&Value) -> 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(e) = history["entries"].as_array().unwrap().iter().rev().find(|e| found(e)) {
+        if let Some(e) = history["entries"].as_array().expect("entries is a list").iter().rev().find(|e| found(e)) {
             return e.clone();
         }
         assert!(Instant::now() < deadline, "no {what}: {history}");
@@ -32,13 +27,19 @@ async fn wait_for(host: &Host, bot: &str, what: &str, found: impl Fn(&Value) -> 
 /// The last prompt `agent` got in `bot`'s workspace.
 fn last_prompt(host: &Host, bot: &str, agent: &str) -> String {
     let log = host.log(bot, &format!("{agent}.jsonl"));
-    let prompt = log.iter().rfind(|r| r["method"] == "session/prompt").unwrap();
-    prompt["params"]["prompt"][0]["text"].as_str().unwrap().to_owned()
+    let prompt = log.iter().rfind(|r| r["method"] == "session/prompt").expect("the agent got a prompt");
+    prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string").to_owned()
 }
 
 async fn bot_value(host: &Host, bot: &str) -> Value {
     let snapshot = host.snapshot().await;
-    snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).cloned().unwrap()
+    snapshot["bots"]
+        .as_array()
+        .expect("bots is a list")
+        .iter()
+        .find(|b| b["id"] == bot)
+        .cloned()
+        .expect("the bot is in the snapshot")
 }
 
 #[tokio::test]
@@ -46,7 +47,7 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     let host = Host::start().await;
     let bot =
         json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
     let saved = host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await["bot"].clone();
     assert_eq!(saved["selfFallbacks"], true, "a bot may set its own fallbacks unless the user says no");
@@ -111,8 +112,8 @@ async fn a_fallback_without_the_bots_mode_doesnt_take_the_turn() {
     let host = Host::start().await;
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mode_agent.py");
     let bot = json!({"name": "Moded", "backend": "custom", "command": common::python_agent(&script),
-        "connectors": [], "notify": false, "permission": "ask", "mode": "read-only"});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        "connectors": [], "notify": false, "mode": "read-only"});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": agent("standin")}]})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
     std::fs::write(folder.join("limit"), "").unwrap();
@@ -134,12 +135,12 @@ fn moded(args: &str) -> String {
 /// its folder, after its first message.
 async fn moded_bot(host: &Host, mode: &str, primary: &str, fallbacks: Value, blocked: &[&str]) -> String {
     let bot = json!({"name": "Moded", "backend": "custom", "command": moded(primary), "connectors": [],
-        "notify": false, "permission": "ask", "mode": mode});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        "notify": false, "mode": mode});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
     for file in blocked {
-        std::fs::write(folder.join(file), "").unwrap();
+        std::fs::write(folder.join(file), "").expect("write the test file");
     }
     host.call("send", json!({"botId": bot, "text": "Fix the login tests"})).await;
     bot
@@ -214,7 +215,7 @@ async fn a_command_right_after_going_back_leaves_the_catch_up_for_the_next_messa
     let host = Host::start().await;
     let bot =
         json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
@@ -238,7 +239,7 @@ async fn an_agent_back_in_a_new_session_hears_the_conversation_unless_the_user_s
     let host = Host::start().await;
     let bot =
         json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
@@ -276,7 +277,7 @@ async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_ea
     let host = Host::start().await;
     let bot =
         json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": agent("standin")}]})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
     // The bot's agent reports its window while it works through a chat longer than a recap repeats in full, in
@@ -328,7 +329,7 @@ async fn an_agent_without_the_bots_model_is_skipped_until_the_settings_change() 
         "name": "Relay", "backend": "custom", "command": agent("primary"), "model": "missing", "connectors": [],
         "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
     });
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.reply(&bot, "Hello").await;
     host.reply(&bot, "Again").await;
     let new_sessions =
@@ -346,7 +347,7 @@ async fn a_bot_without_fallbacks_offers_to_add_one() {
     let host = Host::start().await;
     let bot =
         json!({"name": "Solo", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     std::fs::write(host.home.join("bots").join(&bot).join("workspace").join("primary.limit"), "").unwrap();
     host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
     let failed = wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
@@ -360,7 +361,7 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     // A harness Codync knows (it gets a sign-in card) that no machine running the tests has installed.
     let bot =
         json!({"name": "Signed", "backend": "kimi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
@@ -380,7 +381,7 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     // Another bot on the same agent skips it while it rests, and asks to sign in too.
     let second = json!({"name": "Second", "backend": "kimi", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": fallbacks});
-    let second = host.call("createBot", second).await["bot"]["id"].as_str().unwrap().to_owned();
+    let second = host.call("createBot", second).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.reply(&second, "Fix the tests").await;
     let line = wait_for(&host, &second, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
     assert_eq!(line["data"]["text"], "Kimi Code is signed out. Codex carried on.");
@@ -391,7 +392,7 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     let chain = json!([{"backend": "kimi", "command": agent("primary")}, fallbacks[0]]);
     let third = json!({"name": "Third", "backend": "custom", "command": agent("limited"), "connectors": [],
         "notify": false, "fallbacks": chain});
-    let third = host.call("createBot", third).await["bot"]["id"].as_str().unwrap().to_owned();
+    let third = host.call("createBot", third).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     std::fs::write(host.home.join("bots").join(&third).join("workspace").join("limited.limit"), "").unwrap();
     host.reply(&third, "Fix the docs").await;
     let card = wait_for(&host, &third, "sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
@@ -400,7 +401,7 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     // A turn of the agent elsewhere means it's signed in (with a command of its own, too): the bot goes back.
     let solo =
         json!({"name": "Solo", "backend": "kimi", "command": agent("helper"), "connectors": [], "notify": false});
-    let solo = host.call("createBot", solo).await["bot"]["id"].as_str().unwrap().to_owned();
+    let solo = host.call("createBot", solo).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.reply(&solo, "Hello").await;
     wait_for(&host, &bot, "the card to complete", |e| e["data"]["connectionRequest"]["status"] == "ready").await;
     std::fs::remove_file(folder.join("primary.signedout")).unwrap();
@@ -417,7 +418,7 @@ async fn a_sign_in_error_inside_a_refusal_hands_the_turn_over() {
     let host = Host::start().await;
     let bot = json!({"name": "Hidden", "backend": "kimi", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     std::fs::write(host.home.join("bots").join(&bot).join("workspace").join("primary.refusal"), SIGNED_OUT_REFUSAL)
         .unwrap();
 
@@ -435,7 +436,7 @@ async fn an_error_inside_a_refusal_holds_the_message_or_says_what_it_is() {
     let host = Host::start().await;
     let bot =
         json!({"name": "Solo", "backend": "kimi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let refusal = host.home.join("bots").join(&bot).join("workspace").join("primary.refusal");
     std::fs::write(&refusal, SIGNED_OUT_REFUSAL).unwrap();
 
@@ -446,7 +447,7 @@ async fn an_error_inside_a_refusal_holds_the_message_or_says_what_it_is() {
     std::fs::remove_file(&refusal).unwrap();
     let helper =
         json!({"name": "Helper", "backend": "kimi", "command": agent("helper"), "connectors": [], "notify": false});
-    let helper = host.call("createBot", helper).await["bot"]["id"].as_str().unwrap().to_owned();
+    let helper = host.call("createBot", helper).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.reply(&helper, "Hello").await;
     let reply = wait_for(&host, &bot, "the held message's reply", |e| e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "primary answered");
@@ -473,7 +474,7 @@ async fn a_process_with_a_replaced_sign_in_starts_again_before_asking_to_sign_in
     let host = Host::start().await;
     let bot =
         json!({"name": "Solo", "backend": "kimi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let folder = host.home.join("bots").join(&bot).join("workspace");
     host.reply(&bot, "Hello").await;
     wait_for(&host, &bot, "first reply", |e| e["data"]["final"] == true).await;
@@ -514,7 +515,7 @@ async fn a_new_process_that_cant_start_signed_out_keeps_the_chats_session() {
     let host = Host::start().await;
     let bot =
         json!({"name": "Solo", "backend": "kimi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let folder = host.home.join("bots").join(&bot).join("workspace");
     host.reply(&bot, "Hello").await;
 
@@ -537,7 +538,7 @@ async fn a_new_process_that_cant_start_signed_out_keeps_the_chats_session() {
 async fn a_turn_pi_ended_in_an_error_moves_on_to_the_next_agent() {
     let host = Host::start().await;
     let bot = json!({"name": "Pi", "backend": "pi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": agent("standin")}]})).await;
     let folder = host.home.join("bots").join(&bot).join("workspace");
     std::fs::write(folder.join("primary.errored"), "").unwrap();
@@ -553,7 +554,7 @@ async fn a_turn_pi_ended_in_an_error_moves_on_to_the_next_agent() {
 async fn a_turn_pi_ended_in_an_error_says_so() {
     let host = Host::start().await;
     let bot = json!({"name": "Pi", "backend": "pi", "command": agent("primary"), "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     let folder = host.home.join("bots").join(&bot).join("workspace");
     std::fs::write(folder.join("primary.errored"), "").unwrap();
 
@@ -673,22 +674,22 @@ mod other_logins {
     async fn gemini_host() -> Host {
         use std::os::unix::fs::PermissionsExt as _;
         let bin = std::env::temp_dir().join(format!("codync-gemini-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&bin).expect("create the test folder");
         let gemini = bin.join("gemini");
-        std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).unwrap();
-        std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).expect("write the test file");
+        std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
         let path =
             std::env::join_paths([bin.as_path(), std::path::Path::new("/usr/bin"), std::path::Path::new("/bin")]);
-        Host::start_with(&[("PATH", path.unwrap().as_os_str())]).await
+        Host::start_with(&[("PATH", path.expect("test paths hold no path separator").as_os_str())]).await
     }
 
     /// A bot on Gemini CLI, moved by the user to a login profile of it after one message.
     async fn on_another_login(host: &Host) -> String {
         let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
-        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
         host.reply(&bot, "Fix the login tests").await;
         let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
-        let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+        let profile = added["loginProfile"]["id"].as_str().expect("id is a string").to_owned();
         let saved = host.call("updateBot", json!({"id": bot, "loginProfile": profile})).await;
         assert_eq!(saved["bot"]["loginProfile"], profile.as_str(), "{saved}");
         bot
@@ -733,23 +734,24 @@ mod other_logins {
     /// Gemini CLI (`setThreadModel`). The bot, its task and that folder.
     async fn a_thread_on_another_login(host: &Host) -> (String, Value, PathBuf) {
         let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
-        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
         let folder = host.home.join("project");
-        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&folder).expect("create the test folder");
         let started =
             host.call("startThread", json!({"botId": bot, "text": "Fix the login tests", "setup": {"cwd": folder}}));
         let id = started.await["taskId"].clone();
         let deadline = Instant::now() + Duration::from_secs(30);
         let task = loop {
             let work = bot_value(host, &bot).await["work"].clone();
-            if let Some(task) = work.as_array().unwrap().iter().find(|t| t["id"] == id && t["status"] == "done") {
+            if let Some(task) = work.as_array().expect("a list").iter().find(|t| t["id"] == id && t["status"] == "done")
+            {
                 break task.clone();
             }
             assert!(Instant::now() < deadline, "the thread never finished: {work}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
         let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
-        let profile = added["loginProfile"]["id"].as_str().unwrap().to_owned();
+        let profile = added["loginProfile"]["id"].as_str().expect("id is a string").to_owned();
         host.call("setLoginProfileKeys", json!({"loginProfile": profile, "vars": {"GEMINI_API_KEY": "key"}})).await;
         let model = json!({"id": null, "options": {}});
         let picked = json!({"botId": bot, "taskId": id, "model": model, "backend": "gemini", "loginProfile": profile});
@@ -763,7 +765,7 @@ mod other_logins {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let entries = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
-            if let Some(e) = entries["entries"].as_array().unwrap().iter().rev().find(|e| found(e)) {
+            if let Some(e) = entries["entries"].as_array().expect("entries is a list").iter().rev().find(|e| found(e)) {
                 return e.clone();
             }
             assert!(Instant::now() < deadline, "no {what}: {entries}");
@@ -782,10 +784,11 @@ mod other_logins {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let log = std::fs::read_to_string(folder.join("primary.jsonl")).unwrap_or_default();
-            let log: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+            let log: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).expect("valid JSON")).collect();
             let asked: Vec<&Value> = log.iter().filter(|r| r["method"] == "session/prompt").collect();
             if asked.len() >= prompts {
-                let text = asked[prompts - 1]["params"]["prompt"][0]["text"].as_str().unwrap().to_owned();
+                let text =
+                    asked[prompts - 1]["params"]["prompt"][0]["text"].as_str().expect("text is a string").to_owned();
                 return (log, text);
             }
             assert!(Instant::now() < deadline, "the agent got {} prompts", asked.len());
@@ -831,12 +834,12 @@ mod other_logins {
 /// its store is set back to before projects, and the host starts again.
 async fn moved_home(host: &mut Host, bot: &str) {
     let project = host.home.join("project");
-    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&project).expect("create the test folder");
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's store");
         let old = "UPDATE bots SET config = json_set(config, '$.cwd', ?2, '$.projects', json('[]')) WHERE id = ?1";
-        db.execute(old, rusqlite::params![bot, project.to_string_lossy()]).unwrap();
-        db.execute("DELETE FROM kv WHERE k = 'projects.migrated'", []).unwrap();
+        db.execute(old, rusqlite::params![bot, project.to_string_lossy()]).expect("write the host's store");
+        db.execute("DELETE FROM kv WHERE k = 'projects.migrated'", []).expect("write the host's store");
     })
     .await;
 }
@@ -892,7 +895,7 @@ async fn a_new_session_after_a_move_to_its_own_folder_carries_nothing() {
 async fn relay_bot(host: &Host) -> String {
     let bot =
         json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
-    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
 }
 
 /// A line of a switch the user made.

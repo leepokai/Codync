@@ -33,8 +33,8 @@ onFlowComplete:
 # The panel opens straight on the agent's models under a navigation bar (Close, the agent as the title's menu, the
 # system Search button on iOS; Android's search button); the agent's default model is one every agent lists.
 - runFlow: subflows/model-panel-shown.yaml
-# A bot's chat sets its approvals here too.
-- assertVisible: "Approvals"
+# A bot's chat sets its permissions (its mode) here too, at the panel's bottom right.
+- assertVisible: "Permissions"
 # A model ID the agent doesn't list: typed in the search field the button opens, picked from the row offered for it,
 # and saved.
 - runFlow:

@@ -33,7 +33,7 @@ impl Fixture {
             let cfg: BotConfig = serde_json::from_value(json!({
                 "id": id, "name": id, "backend": "fixture", "cwd": cwd,
                 "command": codync_agent::shell::python(&agent),
-                "notify": false, "permission": "ask",
+                "notify": false,
                 // They answer requests in their chat, whose queue these tests are about (the box: `work_e2e`).
                 "manageTeam": !(boxed && id == "b"), "maxThreads": 1,
             }))

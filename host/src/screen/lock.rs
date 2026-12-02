@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// turns) still holds the computer.
 const AGENT_HOLD: Duration = Duration::from_secs(20);
 /// How long a computer call waits for another session's turn to give the computer back: less than Codex's MCP tool
-/// timeout (300 s, see `manage::APPROVAL_TIMEOUT`).
+/// timeout (300 s, see `own_action::APPROVAL_TIMEOUT`).
 pub const WAIT: Duration = Duration::from_mins(2);
 /// How often a waiting call, and the watch on a holder, look at the lock again.
 const RECHECK: Duration = Duration::from_secs(2);

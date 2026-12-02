@@ -157,7 +157,8 @@ export default {
         const out = await handler({ req, env, exec, url, raw, now: Date.now() }, m.slice(1));
         return out instanceof Response ? out : Response.json(out);
       }
-      throw new ApiError("notFound");
+      // Its own message tells "no route" from a handler's 404 (tools/release-deploy.py checks new routes by it).
+      throw new ApiError("notFound", "no such route");
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("internal");
       if (!(e instanceof ApiError)) console.error("unhandled", { requestId, error: e instanceof Error ? e.stack : String(e) });

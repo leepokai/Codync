@@ -57,7 +57,8 @@ test("A dialog's text and fields keep it 340 wide; the workflow Script dialog ke
   type Listed = { workflows: { id: string }[] }
   const ids = async () => (await api<Listed>(page, 'workflows', {})).workflows.map((w) => w.id)
   const before = new Set(await ids())
-  const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0
+  // The layout width: the card scales in from 0.98 (`.dialog-card` transform), which a bounding box would catch mid-way.
+  const width = (locator: Locator) => locator.evaluate((el) => (el as HTMLElement).offsetWidth)
   try {
     await page.locator('.nav-rail [data-page="workflows"]').click()
     const list = page.locator('aside.sidebar')

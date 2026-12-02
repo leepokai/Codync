@@ -54,7 +54,7 @@ On the existing `chat` helper (`dev_servers/tools.rs`): a new MCP server would a
 
 ## Approval and safety
 
-- **A start waits on an approval card** with the command and folder (`chat::manage::approve`, as `update_bot`), unless
+- **A start waits on an approval card** with the command and folder (`chat::own_action::approve`, as `update_bot`), unless
   the bot's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically: `modes::asks_nothing`);
   Auto, Accept edits, Manual, Plan and Read-only all get the card. A network rule that holds the bot to a
   [ceiling](codync-network.md#ceilings-auto-and-ask) stops a turn under it from starting a server at all, and what the

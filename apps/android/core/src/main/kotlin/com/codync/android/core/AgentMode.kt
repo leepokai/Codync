@@ -41,12 +41,19 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
         private fun unlisted(id: String, label: String, codync: Boolean) = ModeChoice(id, label, codync = codync, listed = false)
         private val askMe = unlisted(AgentMode.ASK, "Ask me", codync = true)
 
+        /** A mode the list lacks: Codync's own by its name, any other by its id. */
+        private fun unlisted(id: String) = when (id) {
+            AgentMode.ASK -> askMe
+            AgentMode.APPROVE_ALL -> unlisted(id, "Approve automatically", codync = true)
+            else -> unlisted(id, id, codync = false)
+        }
+
         /**
          * The permission choices for a bot's [mode] and the one it shows as: the agent's modes as its model list gives
          * them (for an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on
          * an agent that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none);
-         * one in any other mode the list lacks shows as that mode's id, never as more careful than it is. While the list
-         * loads ([catalog] null), only the current one.
+         * one in Codync's own the list lacks shows as that one, and one in any other as that mode's id, never as more
+         * careful than it is. While the list loads ([catalog] null), only the current one.
          */
         fun choices(mode: String?, catalog: AgentModels?): Pair<List<ModeChoice>, ModeChoice> {
             val modes = catalog?.modes
@@ -54,7 +61,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
                 val current = when (mode) {
                     null -> askMe
                     AgentMode.AUTO -> unlisted(mode, "Auto", codync = true)
-                    else -> unlisted(mode, mode, codync = false)
+                    else -> unlisted(mode)
                 }
                 return listOf(current) to current
             }
@@ -62,7 +69,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
             val asks = mode == null || (mode == AgentMode.AUTO && all.none { it.id == AgentMode.AUTO })
             val found = all.firstOrNull { it.id == mode } ?: all.firstOrNull { asks && it.id == AgentMode.ASK }
             if (found != null) return all to found
-            val shown = if (asks || mode == null) askMe else unlisted(mode, mode, codync = false)
+            val shown = if (asks || mode == null) askMe else unlisted(mode)
             return all + shown to shown
         }
     }

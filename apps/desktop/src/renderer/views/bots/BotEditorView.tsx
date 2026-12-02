@@ -153,7 +153,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   const agent = (
     <ModelPicker key="agent" trigger="row" backend={draft.backend} models={models} seats={seats}
       model={{ id: draft.model ?? null, options: draft.modelOptions ?? {} }} set={(m) => setModel(m.id, m.options)}
-      fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} approval={modes}>
+      fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} modes={modes}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
       {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
       {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}

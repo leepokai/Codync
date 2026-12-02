@@ -1,4 +1,4 @@
-import { modeChoices, modeIcon } from '@shared/approvals'
+import { modeChoices, modeIcon } from '@shared/agent-mode'
 import type { MenuItem } from '../../components/Menu'
 import { useTr } from '../../lib/use-language'
 import type { AgentModelsState } from './agent-models'

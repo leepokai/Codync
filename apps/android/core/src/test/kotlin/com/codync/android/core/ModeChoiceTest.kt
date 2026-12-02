@@ -52,6 +52,9 @@ class ModeChoiceTest {
         val bypass = selected("bypassPermissions", codex)
         assertEquals("bypassPermissions" to false, bypass.label to bypass.listed)
         assertEquals("exclamationmark.shield", bypass.icon)
+        // Codync's own the list lacks: by its name, to translate.
+        val own = selected("approveAll", codex)
+        assertEquals(Triple("Approve automatically", false, true), Triple(own.label, own.listed, own.codync))
     }
 
     @Test fun whileTheListLoadsOnlyTheCurrentOneShows() {

@@ -179,10 +179,11 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
     lines.push(format!("Folder: {folder} (project {project})"));
     // What the bot does before it acts: the agent's mode, then what comes of what still asks.
     let mode = match cfg.mode.as_deref() {
-        None => "the agent's default mode".to_owned(),
+        None | Some(codync_agent::modes::ASK) => "the agent's default mode".to_owned(),
         Some(codync_agent::modes::AUTO) => "the agent's Auto mode (it decides what's safe)".to_owned(),
-        Some(codync_agent::modes::ASK) => "the agent as it works".to_owned(),
-        Some(codync_agent::modes::APPROVE) => "the agent as it works, every request approved automatically".to_owned(),
+        Some(codync_agent::modes::APPROVE) => {
+            "the agent's default mode, every request approved automatically".to_owned()
+        }
         Some(mode) => format!("the agent's {mode} mode"),
     };
     let rest = if codync_agent::modes::asks_nothing(cfg.mode.as_deref()) {
@@ -190,7 +191,7 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
     } else {
         "what it still asks about, and Codync's own actions (dev servers, team changes), come to the user as approval cards"
     };
-    lines.push(format!("Approvals: {mode}; {rest}"));
+    lines.push(format!("Permissions: {mode}; {rest}"));
     if !cfg.connectors.is_empty() {
         lines.push(format!("Connectors: {}", cfg.connectors.join(", ")));
     }
@@ -444,7 +445,7 @@ pub(crate) mod tests {
         ] {
             assert!(gemini.contains(heading), "{heading} is there");
         }
-        let approvals = "Approvals: the agent's Auto mode (it decides what's safe); what it still asks about, and \
+        let approvals = "Permissions: the agent's Auto mode (it decides what's safe); what it still asks about, and \
                          Codync's own actions (dev servers, team changes), come to the user as approval cards";
         for fact in ["Lives in Taipei", "The shop deploys from main", "zh-TW", "github", "Owen", approvals] {
             assert!(gemini.contains(fact), "{fact} reaches the voice");

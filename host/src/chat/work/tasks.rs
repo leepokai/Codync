@@ -241,7 +241,7 @@ impl Setup {
 
 /// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
 /// with approvals of its own (a task that went on there after it has none), else as its bot is (its mode, on the
-/// agent the thread runs on). Every thread follows its bot's Approvals, set before it started or since
+/// agent the thread runs on). Every thread follows its bot's mode, set before it started or since
 /// (`work::bot_changed`).
 pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
     let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());

@@ -90,9 +90,10 @@ cargo add codync-agent --features usage
   `Acp::spawn_shimmed`, leave it with `Acp::detach` and reach it again from the next process with `Acp::attach`. A
   connection that ends without `Detach` stops the agent, so a crashed app never leaves one behind.
 - **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to, the one that
-  stands in on another agent, and the freest one a ceiling allows; for an agent that lists none, `ASK` (`"ask"`) and
-  `APPROVE` (`"approveAll"`) say whether what it asks waits for the user or is approved, and `asks_nothing` tells the
-  modes that never ask (bypass, full access, YOLO, `approveAll`); **`config`** reads and sets Fast mode, a session
+  stands in on another agent, and the freest one a ceiling allows; Codync's own `ASK` (`"ask"`) and `APPROVE`
+  (`"approveAll"`) keep any agent in the mode its session opened in and say whether what it asks waits for the user or
+  is approved (`carries_over` tells these and `AUTO`, which every agent takes), and `asks_nothing` tells the modes that
+  never ask (bypass, full access, YOLO, `approveAll`); **`config`** reads and sets Fast mode, a session
   config option of Claude's and Codex's adapters, with why the agent turned it off.
 - **`shell`** is the one place Unix and Windows differ in how a command line starts (`sh -c`, `cmd /c`): quoting,
   leading `KEY=value` words, and the `PATH` and variables a fresh login would get.

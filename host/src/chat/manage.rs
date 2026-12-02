@@ -1,12 +1,12 @@
 //! Team management, for a bot the user lets manage the team (its settings' "Manage the team"): the `manage` MCP
 //! server's `list_team` shows every bot's setup and routines, `create_bot` adds a bot that manages the team too, and
 //! `update_bot` changes a bot, the manager itself included. Each change waits on an approval card that shows all
-//! of it, unless the bot's mode asks nothing (`Ceilings::approves_by_itself`), where it just happens. Either way a notice in the bot's chat records it. Deleting a bot stays
-//! the user's. A bot's threads manage the team as it does; the team lock (`writes.rs`) writes one change at a time
-//! and refuses one whose card has gone stale.
+//! of it, unless the bot's mode asks nothing (`own_action::approve`), where it just happens. Either way a notice in
+//! the bot's chat records it. Deleting a bot stays the user's. A bot's threads manage the team as it does; the team
+//! lock (`writes.rs`) writes one change at a time and refuses one whose card has gone stale.
 
-use crate::agent::bot::Cmd;
 use crate::chat::naming::MAX_NAME_CHARS;
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, approve};
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
@@ -15,22 +15,15 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
-use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 mod writes;
 pub use writes::Writes;
 
-/// How long a change waits for the user's answer on its approval card: less than Codex's MCP tool timeout (300 s;
-/// codex-acp sets none for Codync's servers), which gives up on a call without telling the server.
-pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(270);
 const MAX_ROUTINES: usize = 20;
 /// Most bots created by bots at once: each manages the team too, so a manager (or a routine it wrote) can't multiply
 /// them without end.
 const MAX_CREATED: usize = 20;
-/// What every client shows of an approval card's details (their `PermissionCard`s cut it there), in UTF-16 units.
-pub const MAX_CARD_DETAIL: usize = 2000;
 
 pub const INSTRUCTIONS: &str = "You manage the user's team of Codync bots. list_team shows every bot's setup and \
 routines, yours and hidden bots included. create_bot adds a bot, which can manage the team too; update_bot changes a \
@@ -213,9 +206,8 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
     // A mode is its agent's: on another agent, the new bot would work in that one's default, which may ask less.
     // Codync's own (Auto, Ask me, Approve automatically) carry over to every agent.
-    let own = [codync_agent::modes::AUTO, codync_agent::modes::ASK, codync_agent::modes::APPROVE];
     if cfg.backend != source.backend
-        && let Some(mode) = source.mode.as_deref().filter(|m| !own.contains(m))
+        && let Some(mode) = source.mode.as_deref().filter(|m| !codync_agent::modes::carries_over(m))
     {
         bail!(
             "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
@@ -230,8 +222,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, &manager.caller, crate::analytics::OwnAction::Team, format!("Create bot {name}"), detail, deadline)
-        .await?;
+    approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let (created, saved) = {
         let (hub, bot) = (hub.clone(), source.id.clone());
@@ -272,7 +263,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let seen = writes::Seen::of(hub, &target);
     let detail = describe(&hub.store, &fields, &lines);
     let title = format!("Change bot {}", target.name);
-    approve(hub, &manager.caller, crate::analytics::OwnAction::Team, title, detail, deadline).await?;
+    approve(hub, &manager.caller, OwnAction::Team, title, detail, deadline).await?;
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
@@ -302,43 +293,6 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
-}
-
-/// Unless the bot approves by itself (`Ceilings::approves_by_itself`), the change waits for the user's Allow on an
-/// approval card in its chat, until `deadline` (the call's whole budget, at most [`APPROVAL_TIMEOUT`] from its start).
-pub(crate) async fn approve(
-    hub: &Hub,
-    source: &BotConfig,
-    action: crate::analytics::OwnAction,
-    title: String,
-    detail: String,
-    deadline: Instant,
-) -> Result<()> {
-    use crate::analytics::Approved;
-    let free = codync_agent::modes::asks_nothing(source.mode.as_deref());
-    let how = match (hub.ceilings.approves_by_itself(source), free) {
-        (true, _) => Approved::Mode,
-        (false, true) => Approved::Ceiling,
-        (false, false) => Approved::Card,
-    };
-    crate::analytics::own_action_approval(hub, action, how, free);
-    if how == Approved::Mode {
-        return Ok(());
-    }
-    if detail.encode_utf16().count() > MAX_CARD_DETAIL {
-        bail!(
-            "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
-             shorten the instructions or routines, or make it in smaller changes"
-        );
-    }
-    let (reply, answer) = oneshot::channel();
-    hub.send_cmd(&source.id, Cmd::Approve { title, detail, reply })?;
-    let why = match tokio::time::timeout_at(deadline, answer).await {
-        Ok(Ok(true)) => return Ok(()),
-        Ok(_) => "the user didn't allow this change; nothing changed",
-        Err(_) => "the user didn't answer the approval card in time; nothing changed",
-    };
-    Err(Refused::error("denied", why.to_owned()))
 }
 
 /// Whether `row` is a bot of the team: not a group, nor a thread (its bot's work, not a member of the team).

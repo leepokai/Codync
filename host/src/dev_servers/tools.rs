@@ -3,6 +3,7 @@
 use super::run::{create, launch, stop};
 use super::{View, check_room, logs, report};
 use crate::analytics::Event;
+use crate::chat::own_action::{self, Approved, OwnAction};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Context, Result, anyhow, bail};
@@ -102,15 +103,13 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     let command = arg(args, "command")?.to_owned();
     let cfg = hub.store.bot(caller)?.filter(|row| !row.deleted).map(|row| row.config).context("unknown bot")?;
     let folder = folder_for(&cfg, args["folder"].as_str()).await?;
-    let on_a_card = !hub.ceilings.approves_by_itself(&cfg);
     let servers = &hub.dev_servers;
     if let Some(id) = servers.same(bot, &folder, &command) {
         // A stopped one comes back, with no second card if someone allowed it; in a mode that asks nothing nobody did.
         if !servers.view(bot, &id)?.status.active() {
             if !servers.approved(&id) {
                 check_room(hub, bot)?;
-                ask(hub, &cfg, &command, &folder).await?;
-                if on_a_card {
+                if ask(hub, &cfg, &command, &folder).await? != Approved::Mode {
                     servers.note_approved(&hub.store, &id);
                 }
             }
@@ -119,7 +118,7 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         return answer(hub, bot, &id, true).await;
     }
     check_room(hub, bot)?;
-    ask(hub, &cfg, &command, &folder).await?;
+    let on_a_card = ask(hub, &cfg, &command, &folder).await? != Approved::Mode;
     let name = args["name"]
         .as_str()
         .map(str::trim)
@@ -138,13 +137,12 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     answer(hub, bot, &id, reused).await
 }
 
-/// Unless the bot's mode asks nothing, waits on the approval card with the command and folder.
-async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<()> {
+/// Unless the bot's mode asks nothing, waits on the approval card with the command and folder. How it was approved.
+async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<Approved> {
     let detail = format!("{command}\n{folder}");
-    let deadline = Instant::now() + crate::chat::manage::APPROVAL_TIMEOUT;
-    let action = crate::analytics::OwnAction::DevServer;
-    let answered =
-        crate::chat::manage::approve(hub, cfg, action, "Start a dev server".to_owned(), detail, deadline).await;
+    let deadline = Instant::now() + own_action::APPROVAL_TIMEOUT;
+    let title = "Start a dev server".to_owned();
+    let answered = own_action::approve(hub, cfg, OwnAction::DevServer, title, detail, deadline).await;
     if answered.is_err() {
         report(hub, Event::DevServerStarted, "outcome", "refused");
     }

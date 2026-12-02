@@ -1,35 +1,37 @@
 //! The bot form's Permissions, in its agent's section: the modes its agent lists (`codync_agent::modes`), its Auto
 //! mode first, which alone say how the bot is approved. For an agent with no modes of its own the host lists Codync's
 //! Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode (or in Auto on an agent without one)
-//! shows as Ask me, and one in a mode the list lacks as that mode's id: never as more careful than it is. While the
-//! list loads, only the bot's own shows.
+//! shows as Ask me, one in Codync's own the list lacks as that one, and one in another mode the list lacks as that
+//! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
+use super::super::l10n::tr;
 use super::{App, Form, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Approval {
+pub struct ModeChoice {
     pub mode: Option<String>,
     /// Translated where it is Codync's own (Ask me, Approve automatically, Auto); an agent's mode name as it is.
     pub label: String,
-    /// What it does: the agent's own words for its mode, untranslated.
+    /// What it does: translated where it is Codync's own, the agent's own words for its mode as they are.
     pub note: Option<String>,
 }
 
-impl Approval {
+impl ModeChoice {
     fn of(mode: &Mode) -> Self {
         let codyncs = mode.id == ASK || mode.id == APPROVE;
-        let label = if codyncs { super::super::l10n::tr(&mode.name).into_owned() } else { mode.name.clone() };
-        Self { mode: Some(mode.id.clone()), label, note: mode.description.clone() }
+        let shown = |text: &str| if codyncs { tr(text).into_owned() } else { text.to_owned() };
+        Self { mode: Some(mode.id.clone()), label: shown(&mode.name), note: mode.description.as_deref().map(shown) }
     }
 
     /// The bot's own mode where the list lacks it: none, or Auto on an agent without one, is the agent's default
-    /// (Ask me); any other is its id.
+    /// (Ask me); Codync's own shows by its name; any other is its id.
     fn unlisted(mode: Option<&str>, loading: bool) -> Self {
         let label = match mode {
-            Some(AUTO) if loading => super::super::l10n::tr("Auto").into_owned(),
-            None | Some(AUTO) => super::super::l10n::tr("Ask me").into_owned(),
+            Some(AUTO) if loading => tr("Auto").into_owned(),
+            None | Some(AUTO | ASK) => tr("Ask me").into_owned(),
+            Some(APPROVE) => tr("Approve automatically").into_owned(),
             Some(id) => id.to_owned(),
         };
         Self { mode: None, label, note: None }
@@ -43,11 +45,11 @@ pub fn parse_modes(v: &serde_json::Value) -> Vec<Mode> {
 
 impl App {
     /// What the form offers for its agent, and which one its setting shows as.
-    pub fn approvals(&self, f: &Form) -> (Vec<Approval>, usize) {
+    pub fn mode_choices(&self, f: &Form) -> (Vec<ModeChoice>, usize) {
         let Some(modes) = self.modes.get(&Self::model_key(&f.backend, f.login_profile.as_deref())) else {
-            return (vec![Approval::unlisted(f.mode.as_deref(), true)], 0);
+            return (vec![ModeChoice::unlisted(f.mode.as_deref(), true)], 0);
         };
-        let mut choices: Vec<Approval> = modes.iter().map(Approval::of).collect();
+        let mut choices: Vec<ModeChoice> = modes.iter().map(ModeChoice::of).collect();
         let at = |id: &str| choices.iter().position(|c| c.mode.as_deref() == Some(id));
         let found = match f.mode.as_deref() {
             Some(id) if at(id).is_some() => at(id),
@@ -55,15 +57,15 @@ impl App {
             Some(_) => None,
         };
         let selected = found.unwrap_or_else(|| {
-            choices.push(Approval::unlisted(f.mode.as_deref(), false));
+            choices.push(ModeChoice::unlisted(f.mode.as_deref(), false));
             choices.len() - 1
         });
         (choices, selected)
     }
 
     /// The choice the form's setting shows as.
-    pub fn approval(&self, f: &Form) -> Approval {
-        let (mut choices, selected) = self.approvals(f);
+    pub fn mode_choice(&self, f: &Form) -> ModeChoice {
+        let (mut choices, selected) = self.mode_choices(f);
         choices.swap_remove(selected)
     }
 
@@ -77,8 +79,8 @@ impl App {
         listed.map_or(id, |m| m.name.as_str())
     }
 
-    pub(super) fn cycle_approval(&self, f: &mut Form, d: isize) {
-        let (choices, selected) = self.approvals(f);
+    pub(super) fn cycle_mode(&self, f: &mut Form, d: isize) {
+        let (choices, selected) = self.mode_choices(f);
         if let Some(mode) = &choices[cycle(selected, d, choices.len())].mode {
             f.mode = Some(mode.clone());
         }
@@ -100,7 +102,7 @@ mod tests {
     }
 
     fn labels(app: &App, f: &Form) -> Vec<String> {
-        app.approvals(f).0.into_iter().map(|c| c.label).collect()
+        app.mode_choices(f).0.into_iter().map(|c| c.label).collect()
     }
 
     #[tokio::test]
@@ -110,13 +112,13 @@ mod tests {
             {"id": "read-only", "name": "Read-only"}, {"id": "agent-full-access", "name": "Full access"}]});
         app.modes.insert(("codex".into(), None), parse_modes(&codex));
         let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": "auto"}));
-        let auto = app.approval(&f);
+        let auto = app.mode_choice(&f);
         assert_eq!((auto.label.as_str(), auto.note.as_deref()), ("Auto review", Some("Only ask for unsafe actions")));
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access"]);
         assert_eq!(app.mode_name("codex", None, "read-only"), "Read-only");
-        app.cycle_approval(&mut f, 1);
+        app.cycle_mode(&mut f, 1);
         assert_eq!(f.mode.as_deref(), Some("read-only"));
-        app.cycle_approval(&mut f, 1);
+        app.cycle_mode(&mut f, 1);
         assert_eq!(f.changes(), json!({"mode": "agent-full-access"}));
 
         // A bot without a mode is the agent's default, and one in a mode the list lacks shows it; neither is offered
@@ -124,8 +126,8 @@ mod tests {
         f.mode = None;
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
         f.mode = Some("bypassPermissions".into());
-        assert_eq!(app.approval(&f).label, "bypassPermissions");
-        app.cycle_approval(&mut f, 1);
+        assert_eq!(app.mode_choice(&f).label, "bypassPermissions");
+        app.cycle_mode(&mut f, 1);
         assert_eq!(f.mode.as_deref(), Some("auto"));
 
         // An agent without modes lists Codync's two; Auto there is Ask me. One whose list hasn't come shows its own.
@@ -134,10 +136,13 @@ mod tests {
         app.modes.insert(("gemini".into(), None), parse_modes(&own));
         let mut f = form(&mut app, &json!({"id": "b", "backend": "gemini", "mode": "auto"}));
         assert_eq!(labels(&app, &f), ["Ask me", "Approve automatically"]);
-        assert_eq!(app.approval(&f).label, "Ask me");
-        app.cycle_approval(&mut f, 1);
+        assert_eq!(app.mode_choice(&f).label, "Ask me");
+        app.cycle_mode(&mut f, 1);
         assert_eq!(f.mode.as_deref(), Some(APPROVE));
         let f = form(&mut app, &json!({"id": "b", "backend": "other", "mode": "auto"}));
         assert_eq!(labels(&app, &f), ["Auto"]);
+        // Codync's own on an agent with modes: by its name, not its id.
+        let f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": APPROVE}));
+        assert_eq!(app.mode_choice(&f).label, "Approve automatically");
     }
 }

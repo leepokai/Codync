@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AUTO_MODE } from '@shared/approvals'
+import { AUTO_MODE } from '@shared/agent-mode'
 import { folderName, type Bot } from '@shared/models'
 import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -201,7 +201,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
             {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
             <ModelPicker
-              backend={backend} model={model} models={models} set={(m) => change({ model: m })} approval={ways} seats={seats}
+              backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
             />
           </> }} />
           {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}

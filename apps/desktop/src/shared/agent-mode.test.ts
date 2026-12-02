@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modeChoices, modeIcon } from './approvals.ts'
+import { modeChoices, modeIcon } from './agent-mode.ts'
 import { withBackend } from './fallbacks.ts'
 import type { BotDraft } from './models.ts'
 
@@ -49,6 +49,8 @@ test('a bot never shows as more careful than it is', () => {
   // A mode the list lacks shows as its id, untranslated, and picking it changes nothing.
   const other = modeChoices('bypassPermissions', codex)
   assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['bypassPermissions', false, false])
+  const own = modeChoices('approveAll', codex)
+  assert.deepEqual([own.selected.label, own.selected.listed, own.selected.codync], ['Approve automatically', false, true])
   assert.equal(other.choices.at(-1), other.selected)
 })
 

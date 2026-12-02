@@ -4,6 +4,7 @@
 //! What is collected and why: docs/features/analytics.md.
 
 use crate::LockExt as _;
+use crate::chat::own_action::{Approved, OwnAction};
 use crate::hub::Hub;
 use crate::store::Store;
 use anyhow::Result;
@@ -80,7 +81,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
-/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+/// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {
     /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
@@ -91,7 +92,7 @@ pub enum ApprovalsStage {
     Switch,
 }
 
-/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+/// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     let stage = match stage {
         ApprovalsStage::Stale => "stale",
@@ -101,28 +102,10 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
-/// One of Codync's own actions a bot asks for, which its mode approves or a card does (`own_action_approval`'s
-/// `action`).
-#[derive(Clone, Copy, Debug)]
-pub enum OwnAction {
-    DevServer,
-    Team,
-}
-
-/// How an [`OwnAction`] was approved (`own_action_approval`'s `how`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Approved {
-    /// The bot's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically): no card.
-    Mode,
-    /// Its mode may ask: a card.
-    Card,
-    /// A network rule's ceiling held a bot whose mode asks nothing: a card.
-    Ceiling,
-}
-
 /// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card
 /// with `free` and no ceiling would be the bug where Bypass permissions still asked for a dev server.
-pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved, free: bool) {
+pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
+    let free = how != Approved::Card;
     let action = match action {
         OwnAction::DevServer => "dev_server",
         OwnAction::Team => "team",

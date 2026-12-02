@@ -1,8 +1,9 @@
 //! The agent's session modes: how it asks before it acts (Claude's Manual / Accept edits / Plan / Auto, Codex's
 //! Read-only / Auto review / Full access…), as its `mode` config option or the older `modes` field lists them.
 //! A bot names the one it wants (`BotConfig::mode`), kept as is on every agent: one that lacks it runs the bot in its
-//! [`Modes::stand_in`], never freer than the mode the user picked. An agent that lists no modes works in its own,
-//! with [`ASK`] or [`APPROVE`] saying what is done with what it asks; [`asks_nothing`] tells the modes that never ask.
+//! [`Modes::stand_in`], never freer than the mode the user picked. Codync's own [`ASK`] and [`APPROVE`] carry over to
+//! every agent ([`carries_over`]): the agent works in the mode its session opened in, and they say what is done with
+//! what it asks; [`asks_nothing`] tells the modes that never ask.
 
 use crate::acp::text;
 use serde::{Deserialize, Serialize};
@@ -12,13 +13,11 @@ use serde_json::{Value, json};
 /// Claude's id: an agent that calls it something else (Codex's `agent`, "Auto review") is listed under it.
 pub const AUTO: &str = "auto";
 
-/// For an agent that lists no modes: it works as it does, and what it asks about waits for the user. Ranked as a
-/// mode that asks before every edit, so another agent stands in for it with one.
+/// Codync's own, on any agent: it works in the mode its session opened in, and what it asks about waits for the user.
 pub const ASK: &str = "ask";
 
-/// For an agent that lists no modes: it works as it does, and what it asks about is approved. Ranked with bypass and
-/// full access, so another agent stands in for it with its freest mode. Not `approve`: that is Goose's mode that asks
-/// before every tool.
+/// Codync's own, on any agent: it works in the mode its session opened in, and what it asks about is approved. Ranked
+/// with bypass and full access ([`asks_nothing`]). Not `approve`: that is Goose's mode that asks before every tool.
 pub const APPROVE: &str = "approveAll";
 
 /// One mode, with the agent's own id and words.
@@ -123,12 +122,13 @@ impl Modes {
     }
 
     /// The mode a bot that wants `wanted` works in here: the agent's own id, [`AUTO`] for its Auto mode under any id
-    /// (without one, see [`Self::without_auto`]), `None` for the mode the session opened in.
+    /// (without one, see [`Self::without_auto`]), the mode the session opened in for `None` or for [`ASK`] /
+    /// [`APPROVE`] where the agent has no mode by that id.
     fn own(&self, wanted: Option<&str>) -> Option<&Mode> {
         let id = match wanted {
-            None => self.opening.as_deref(),
             Some(AUTO) => return self.auto.as_deref().and_then(|id| self.by_id(id)).or_else(|| self.without_auto()),
-            Some(id) => Some(id),
+            Some(id) if !carries_over(id) || self.by_id(id).is_some() => Some(id),
+            _ => self.opening.as_deref(),
         };
         id.and_then(|id| self.by_id(id))
     }
@@ -190,13 +190,12 @@ impl Modes {
 }
 
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
-/// [`AUTO`] for its Auto mode under any id; `None` for the mode the session opened in. Any other agent's id runs in
-/// this agent's stand-in for it.
+/// [`AUTO`] for its Auto mode under any id; `None`, [`ASK`] and [`APPROVE`] for the mode the session opened in. Any
+/// other agent's id runs in this agent's stand-in for it.
 pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> {
-    let lacked = wanted.filter(|id| *id != AUTO);
+    let lacked = wanted.filter(|id| !carries_over(id));
     let Some(modes) = modes else {
-        // An agent without modes works in its own: [`ASK`] and [`APPROVE`] only say what is done with its requests.
-        return if lacked.is_some_and(|id| id != ASK && id != APPROVE) { Switch::Missing } else { Switch::Stay };
+        return if lacked.is_some() { Switch::Missing } else { Switch::Stay };
     };
     match (modes.own(wanted), lacked) {
         (Some(mode), _) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
@@ -229,8 +228,14 @@ fn rank(word: &str) -> Option<u8> {
     }
 }
 
+/// Whether `id` is one of Codync's own modes, which every agent runs a bot in ([`AUTO`], [`ASK`], [`APPROVE`]), so a
+/// bot's choice of it carries over to another agent.
+pub fn carries_over(id: &str) -> bool {
+    matches!(id, AUTO | ASK | APPROVE)
+}
+
 /// Whether a bot in `mode` (its id, as `BotConfig::mode` names it) works without being asked anything: Claude's
-/// Bypass permissions, Codex's Full access, Gemini's YOLO, or [`APPROVE`] on an agent without modes. Every other
+/// Bypass permissions, Codex's Full access, Gemini's YOLO, or [`APPROVE`]. Every other
 /// mode, Auto and the auto-edit ones included, and none, may still ask.
 pub fn asks_nothing(mode: Option<&str>) -> bool {
     mode.and_then(rank) == Some(FREE_RANK)
@@ -473,9 +478,26 @@ mod tests {
         {
             assert!(!asks_nothing(careful), "{careful:?}");
         }
-        // Codync's choices for an agent without modes stand in as their rank says on one with modes.
+    }
+
+    #[test]
+    fn ask_me_and_approve_automatically_keep_any_agents_opening_mode() {
+        let opencode = json!({"modes": {"currentModeId": "build", "availableModes": [{"id": "build", "name": "build"}, {"id": "plan", "name": "plan"}]}});
+        for (session, backend) in [(claude(), "claude"), (goose(), "goose"), (opencode, "opencode")] {
+            let mut modes = Modes::from_session(&session, backend).unwrap();
+            for wanted in [ASK, APPROVE] {
+                assert_eq!(to(&modes, Some(wanted)), None, "{backend} stays in its own for {wanted}");
+            }
+            // Left for another mode, it goes back to the one it opened in.
+            let opening = modes.opening.clone();
+            modes.current = Some("plan".into());
+            let back = to(&modes, Some(APPROVE));
+            assert_eq!(back, opening.filter(|id| id != "plan"), "{backend}");
+        }
         let claude = Modes::from_session(&claude(), "claude").unwrap();
-        assert_eq!(claude.stand_in(ASK).map(|m| m.id.as_str()), Some("default"));
-        assert_eq!(claude.stand_in(APPROVE).map(|m| m.id.as_str()), Some("auto"), "no bypass listed");
+        assert_eq!(claude.under(Some(APPROVE), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+        // An agent with a mode by that id runs it (Kimi's Ask).
+        let manual = json!({"modes": {"currentModeId": "code", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]}});
+        assert_eq!(to(&Modes::from_session(&manual, "kimi").unwrap(), Some(ASK)).as_deref(), Some("ask"));
     }
 }

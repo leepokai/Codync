@@ -1,4 +1,4 @@
-import { AUTO_MODE } from '@shared/approvals'
+import { AUTO_MODE } from '@shared/agent-mode'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
 import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'

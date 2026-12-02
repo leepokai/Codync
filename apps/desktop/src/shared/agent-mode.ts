@@ -31,18 +31,22 @@ export interface ModeChoice {
 const CODYNC_MODES = new Set([ASK_MODE, APPROVE_ALL_MODE])
 const unlisted = (id: string, label: string, codync: boolean): ModeChoice => ({ id, label, note: null, codync, listed: false })
 const askMe = unlisted(ASK_MODE, 'Ask me', true)
+/** A mode the list lacks: Codync's own by its name, any other by its id. */
+const unlistedOf = (id: string): ModeChoice =>
+  id === ASK_MODE ? askMe : id === APPROVE_ALL_MODE ? unlisted(id, 'Approve automatically', true) : unlisted(id, id, false)
 
 /**
  * The permission choices for a bot's `mode` and the one it shows as: the agent's modes as its model list gives them (for
  * an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on an agent
- * that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none); one in any
- * other mode the list lacks shows as that mode's id, never as more careful than it is. While the list loads, only the
+ * that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none); one in
+ * Codync's own the list lacks shows as that one, and one in any other as that mode's id, never as more careful than
+ * it is. While the list loads, only the
  * current one.
  */
 export function modeChoices(mode: string | null, catalog: ModeCatalog | null): { choices: ModeChoice[]; selected: ModeChoice } {
   const modes = catalog?.modes
   if (!modes) {
-    const current = mode === null ? askMe : mode === AUTO_MODE ? unlisted(AUTO_MODE, 'Auto', true) : unlisted(mode, mode, false)
+    const current = mode === null ? askMe : mode === AUTO_MODE ? unlisted(AUTO_MODE, 'Auto', true) : unlistedOf(mode)
     return { choices: [current], selected: current }
   }
   const choices = modes.map((m): ModeChoice => ({ id: m.id, label: m.name, note: m.description ?? null, codync: CODYNC_MODES.has(m.id), listed: true }))
@@ -51,7 +55,7 @@ export function modeChoices(mode: string | null, catalog: ModeCatalog | null): {
   let selected = mode === null ? undefined : find(mode)
   if (!selected && asks) selected = find(ASK_MODE)
   if (!selected) {
-    selected = asks || mode === null ? askMe : unlisted(mode, mode, false)
+    selected = asks || mode === null ? askMe : unlistedOf(mode)
     choices.push(selected)
   }
   return { choices, selected }

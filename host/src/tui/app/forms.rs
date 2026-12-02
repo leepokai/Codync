@@ -259,7 +259,7 @@ impl App {
                         let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
                         f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
-                    Field::Permissions => self.cycle_approval(&mut f, d),
+                    Field::Permissions => self.cycle_mode(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,

@@ -64,7 +64,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       models={running}
       set={(m) => choose(run.login, m)}
       fast={!run.fallback && (own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
-      approval={run.fallback ? undefined : ways}
+      modes={run.fallback ? undefined : ways}
       status={state && fallbackStatus(state, name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
     />

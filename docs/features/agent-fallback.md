@@ -58,11 +58,11 @@ What their issues taught, and the answer here:
   where the step's agent has it (`fallback::effective`). Its mode too ([agent modes](marketplace.md#agent-modes)):
   the picked mode carries as is to every agent (a change of the bot's agent keeps it too), with one ranking everywhere. `auto` is each step's own Auto mode (on an
   agent without one, the mode it's in, but never one ranked freer than Auto where it has one that isn't: Gemini's
-  YOLO gives way to Auto Edit). Any agent, the bot's own or a step's, that lacks any other mode runs in its stand-in
+  YOLO gives way to Auto Edit), and `ask` and `approveAll` keep each step's opening mode. Any agent, the bot's own or a
+  step's, that lacks any other mode runs in its stand-in
   (`Modes::stand_in`): the most permissive of its modes that is no more permissive than the bot's, the same rank
   included (Claude's `bypassPermissions` runs as Codex's Full access, Plan as its Read-only, never Auto review),
-  ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass, full access and
-  `approveAll`, a
+  ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass and full access, a
   mode it can't place counting as the most permissive (never a stand-in; a bot mode it can't place gets no stand-in at
   all), with an info notice naming it. Without one, or when the agent refuses the switch, a fallback step's turn
   moves on (`modeMissing`); the bot's own agent (step 0) fails the turn instead.

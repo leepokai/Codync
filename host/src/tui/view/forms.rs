@@ -104,7 +104,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
-        Field::Permissions => app.approval(f).note.unwrap_or_default(),
+        Field::Permissions => app.mode_choice(f).note.unwrap_or_default(),
         Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
         Field::Compaction => {
             let about = tr(
@@ -500,7 +500,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
             Field::Permissions => {
-                put(buf, vx, y, vw, &format!("‹ {} ›", app.approval(f).label), t.text.patch(base));
+                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f).label), t.text.patch(base));
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {

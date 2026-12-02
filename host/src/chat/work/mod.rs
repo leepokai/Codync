@@ -239,7 +239,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, and its Approvals (`tasks::approval_of`; `tasks`: the bot's box).
+/// bot has them, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
@@ -247,7 +247,7 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.mode = approval.mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team or Approvals changed: its threads fall back the same way from
+/// `cfg`'s fallbacks, computer use, Manage the team or mode changed: its threads fall back the same way from
 /// their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right away
 /// where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves

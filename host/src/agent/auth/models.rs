@@ -14,7 +14,7 @@ use tokio::sync::OnceCell;
 type InFlightKey = (String, Option<String>);
 
 /// Model lists being fetched, by agent and login profile: a settings screen asks for one from several places at once
-/// (the model picker, Approvals), and each would otherwise start the agent. An ask after one came fetches afresh.
+/// (the model picker, Permissions), and each would otherwise start the agent. An ask after one came fetches afresh.
 #[derive(Default)]
 pub struct InFlight(Mutex<HashMap<InFlightKey, Slot>>);
 

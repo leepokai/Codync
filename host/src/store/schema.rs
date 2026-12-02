@@ -242,40 +242,61 @@ fn slow_near_limit_off(c: &Connection) -> Result<()> {
 }
 
 /// Codync's own Approvals setting (`permission`: `ask` or `auto`) is gone: the agent's mode alone says how a bot is
-/// approved. A bot (or a thread's own setup, in its bot's box `work.<bot>`) that approved automatically in the agent's
-/// default mode takes `approveAll`, which approves the same way ([`codync_agent::modes::APPROVE`]); any other keeps
-/// its mode, which now decides (Ask with Bypass permissions now works as Bypass permissions).
+/// approved. A bot (or parked thread bot) or a thread's own setup (in its bot's box `work.<bot>`, the archive, or
+/// what the last thread without a bot started on) that approved automatically in the agent's default mode takes
+/// `approveAll`, which approves the same way ([`codync_agent::modes::APPROVE`]); any other keeps its mode, which now
+/// decides (Ask with Bypass permissions now works as Bypass permissions).
 fn approvals_to_modes(c: &Connection) -> Result<()> {
-    c.execute(
-        "UPDATE bots SET config = json_remove(
-             CASE WHEN json_extract(config, '$.permission') = 'auto' AND COALESCE(json_type(config, '$.mode'), 'null') = 'null'
-                  THEN json_set(config, '$.mode', ?1) ELSE config END, '$.permission')
-           WHERE json_valid(config) AND json_type(config, '$.permission') IS NOT NULL;",
-        [codync_agent::modes::APPROVE],
-    )?;
-    let boxes: Vec<(String, String)> = c
-        .prepare("SELECT k, v FROM kv WHERE k LIKE 'work.%'")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (key, json) in boxes {
+    for table in ["bots", "parked_threads"] {
+        c.execute(
+            &format!(
+                "UPDATE {table} SET config = json_remove(
+                     CASE WHEN json_extract(config, '$.permission') = 'auto' AND COALESCE(json_type(config, '$.mode'), 'null') = 'null'
+                          THEN json_set(config, '$.mode', ?1) ELSE config END, '$.permission')
+                   WHERE json_valid(config) AND json_type(config, '$.permission') IS NOT NULL;"
+            ),
+            [codync_agent::modes::APPROVE],
+        )?;
+    }
+    let rows = |sql: &str| -> Result<Vec<(String, String)>> {
+        Ok(c.prepare(sql)?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    };
+    for (key, json) in rows("SELECT k, v FROM kv WHERE k LIKE 'work.%'")? {
         // A box that isn't JSON is left as it is: its reader skips it the same way.
         let Ok(serde_json::Value::Array(mut tasks)) = serde_json::from_str(&json) else { continue };
-        let mut changed = false;
-        for task in &mut tasks {
-            let Some(approval) = task.pointer_mut("/setup/approval").and_then(serde_json::Value::as_object_mut) else {
-                continue;
-            };
-            let Some(permission) = approval.remove("permission") else { continue };
-            changed = true;
-            if permission == "auto" && approval.get("mode").is_none_or(serde_json::Value::is_null) {
-                approval.insert("mode".into(), codync_agent::modes::APPROVE.into());
-            }
-        }
-        if changed {
+        // Every task's, not only up to the first that changed.
+        let changed: Vec<bool> = tasks.iter_mut().map(|task| approval_to_mode(task, "/setup/approval")).collect();
+        if changed.contains(&true) {
             c.execute("UPDATE kv SET v = ?1 WHERE k = ?2", [serde_json::Value::Array(tasks).to_string(), key])?;
         }
     }
+    for (key, json) in rows("SELECT k, v FROM kv WHERE k = 'plain.lastThread'")? {
+        let Ok(mut last) = serde_json::from_str(&json) else { continue };
+        if approval_to_mode(&mut last, "/approval") {
+            c.execute("UPDATE kv SET v = ?1 WHERE k = ?2", [last.to_string(), key])?;
+        }
+    }
+    for (rowid, json) in rows("SELECT CAST(rowid AS TEXT), data FROM thread_archive")? {
+        let Ok(mut task) = serde_json::from_str(&json) else { continue };
+        if approval_to_mode(&mut task, "/setup/approval") {
+            c.execute(
+                "UPDATE thread_archive SET data = ?1 WHERE rowid = CAST(?2 AS INTEGER)",
+                [task.to_string(), rowid],
+            )?;
+        }
+    }
     Ok(())
+}
+
+/// The setup's approval at `pointer` in `value` without its `permission`, `auto` in the agent's default mode taking
+/// `approveAll` (see [`approvals_to_modes`]); whether it had one.
+fn approval_to_mode(value: &mut serde_json::Value, pointer: &str) -> bool {
+    let Some(approval) = value.pointer_mut(pointer).and_then(serde_json::Value::as_object_mut) else { return false };
+    let Some(permission) = approval.remove("permission") else { return false };
+    if permission == "auto" && approval.get("mode").is_none_or(serde_json::Value::is_null) {
+        approval.insert("mode".into(), codync_agent::modes::APPROVE.into());
+    }
+    true
 }
 
 fn migrate_10(c: &Connection) -> Result<()> {
@@ -527,7 +548,12 @@ mod tests {
                    ('work.auto', '[{\"id\":\"t1\",\"setup\":{\"approval\":{\"permission\":\"auto\",\"mode\":null}}},
                                   {\"id\":\"t2\",\"setup\":{\"approval\":{\"permission\":\"ask\",\"mode\":\"plan\"}}},
                                   {\"id\":\"t3\",\"setup\":{}}]'),
-                   ('work.cut', '[{');",
+                   ('work.cut', '[{'),
+                   ('plain.lastThread', '{\"backend\":\"codex\",\"approval\":{\"permission\":\"auto\",\"mode\":null}}');
+                 INSERT INTO parked_threads(id, bot, config) VALUES
+                   ('th', 'auto', '{\"id\":\"th\",\"name\":\"T\",\"backend\":\"claude\",\"permission\":\"auto\"}');
+                 INSERT INTO thread_archive(bot, task, ended_at, data) VALUES
+                   ('auto', 'old', 1, '{\"id\":\"old\",\"setup\":{\"approval\":{\"permission\":\"auto\"}}}');",
             )
             .unwrap();
         }
@@ -545,6 +571,16 @@ mod tests {
         assert_eq!(tasks[1]["setup"]["approval"], serde_json::json!({"mode": "plan"}));
         assert_eq!(tasks[2]["setup"], serde_json::json!({}));
         assert_eq!(s.kv_get("work.cut").as_deref(), Some("[{"), "not JSON: left as it was");
+        let last: serde_json::Value = serde_json::from_str(&s.kv_get("plain.lastThread").unwrap()).unwrap();
+        assert_eq!(last["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
+        let c = s.db.locked();
+        let parked: String = c.query_row("SELECT config FROM parked_threads", [], |r| r.get(0)).unwrap();
+        let archived: String = c.query_row("SELECT data FROM thread_archive", [], |r| r.get(0)).unwrap();
+        drop(c);
+        let parked: serde_json::Value = serde_json::from_str(&parked).unwrap();
+        assert_eq!((parked["mode"].as_str(), parked.get("permission")), (Some(codync_agent::modes::APPROVE), None));
+        let archived: serde_json::Value = serde_json::from_str(&archived).unwrap();
+        assert_eq!(archived["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
         assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
     }
 

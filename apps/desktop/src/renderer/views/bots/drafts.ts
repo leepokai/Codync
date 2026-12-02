@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { rebase } from '@shared/draft-rebase'
-import { AUTO_MODE } from '@shared/approvals'
+import { AUTO_MODE } from '@shared/agent-mode'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import type { BotStore } from '../../store/bot-store'

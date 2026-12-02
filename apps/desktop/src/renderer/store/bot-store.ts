@@ -558,6 +558,9 @@ export class BotStore extends BotSync {
         // corrected only when the retry carries the revision the correction was based on. The desktop shows
         // what the host says, and reports whether the host took - it never re-does host logic.
         const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks, expectedRev), true)
+        // The real row may already be in the list (its event arrived first). upsert then takes the
+        // existing-id branch and would leave this attempt's local-${nonce} beside it.
+        this.entries.set(botId, (this.entries.get(botId) ?? []).filter((row) => row.id !== `local-${nonce}`))
         this.upsert(e)
         this.changed()
         // The answer counts as taken only when it is the draft as asked: a schedule carrying these words,

@@ -14,6 +14,14 @@ export function canSchedule(hello: { scheduleSend?: boolean } | undefined | null
   return hello?.scheduleSend === true
 }
 
+/** The open schedule sheet is not a child of the tray. The last waiting row firing or being
+ *  cancelled unmounts the tray; a sheet inside that div would drop the unsaved draft. */
+export function scheduleSheetMount(trayMounted: boolean, editing: boolean): 'hidden' | 'sheet' | 'tray' {
+  if (!trayMounted && !editing) return 'hidden'
+  if (!trayMounted) return 'sheet'
+  return 'tray'
+}
+
 /** One of the user's messages queued behind the bot's work. */
 const waits = (e: Entry) => e.kind === 'user' && e.data.status === 'queued'
 

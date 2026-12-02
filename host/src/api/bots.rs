@@ -180,6 +180,7 @@ async fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
                     text: text.map(str::to_owned),
                     not_before,
                     expected_rev,
+                    pasted: pasted_blocks(b).into_iter().map(str::to_owned).collect(),
                     reply,
                 },
             )?;

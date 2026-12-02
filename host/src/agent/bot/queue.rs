@@ -41,8 +41,8 @@ impl Actor {
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
-            Cmd::Hold { entry_id, text, not_before, expected_rev, reply } => {
-                let _ = reply.send(self.hold(&entry_id, text.as_deref(), not_before, expected_rev));
+            Cmd::Hold { entry_id, text, not_before, expected_rev, pasted, reply } => {
+                let _ = reply.send(self.hold(&entry_id, text.as_deref(), not_before, expected_rev, &pasted));
             }
             Cmd::Group(turn) => {
                 // The room asks again: this turn answers for any still waiting there.

@@ -256,13 +256,15 @@ impl Actor {
     /// `updateScheduled` on a message still waiting in the live queue: its text changes where it waits, or it
     /// leaves the queue to fire at its time (`chat::schedule`). One already with the agent (`steer`) goes out
     /// as asked: the store then says what became of it. A hold that finds nothing to do changes nothing and
-    /// tells the caller, so the API can refuse the optimistic edit.
+    /// tells the caller, so the API can refuse the optimistic edit. `pasted` is what this edit pasted; those
+    /// blocks are merged onto the row after the new text is in place, so a mark is judged against that text.
     pub(super) fn hold(
         &mut self,
         entry_id: &str,
         text: Option<&str>,
         not_before: Option<i64>,
         expected_rev: Option<i64>,
+        pasted: &[String],
     ) -> Result<()> {
         if self.steers_in_flight.contains_key(entry_id) {
             tracing::warn!(bot = %self.cfg.id, entry = entry_id, "a hold arrived for a message already with the agent");
@@ -283,6 +285,9 @@ impl Actor {
             if let Some(t) = text {
                 crate::chat::messages::set_text(&mut cur.data, t);
             }
+            // After set_text, so a block that exists only in the new text is still contained.
+            let incoming: Vec<&str> = pasted.iter().map(String::as_str).collect();
+            crate::chat::messages::merge_pasted(&mut cur.data, &incoming);
             if let Some(at) = not_before {
                 cur.data["status"] = json!("scheduled");
                 cur.data["notBefore"] = json!(at);

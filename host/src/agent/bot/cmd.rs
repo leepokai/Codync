@@ -62,6 +62,8 @@ pub enum Cmd {
         text: Option<String>,
         not_before: Option<i64>,
         expected_rev: Option<i64>,
+        /// Blocks pasted in this edit. The actor unions them onto marks the row already has.
+        pasted: Vec<String>,
         /// The API waits on this: a hold that writes nothing tells the caller instead of looking successful.
         reply: tokio::sync::oneshot::Sender<Result<()>>,
     },

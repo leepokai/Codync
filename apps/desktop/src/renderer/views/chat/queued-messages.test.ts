@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSchedule, canSteer, heldOutside, inlineEditEntry, outsideQueue, waitingMessages } from './queued-messages.ts'
+import { canSchedule, canSteer, heldOutside, inlineEditEntry, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
 import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
@@ -97,4 +97,11 @@ test('only a host that schedules gets the schedule affordances', () => {
   assert.equal(canSchedule(undefined), false)
   assert.equal(canSchedule({ scheduleSend: true }), true)
   assert.equal(canSchedule({ scheduleSend: false }), false)
+})
+
+test('an open schedule sheet stays up after the last waiting row leaves', () => {
+  assert.equal(scheduleSheetMount(true, true), 'tray')
+  assert.equal(scheduleSheetMount(false, true), 'sheet')
+  assert.equal(scheduleSheetMount(false, false), 'hidden')
+  assert.equal(scheduleSheetMount(true, false), 'tray')
 })

@@ -1365,6 +1365,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 
+    /// A paste into the sheet for a message still in the live queue is stored on that row. The
+    /// queued path is the actor's hold, which used to drop the sheet's new blocks.
+    #[tokio::test]
+    async fn a_queued_edit_keeps_pasted_marks_and_adds_the_sheets() {
+        let f = Fixture::new();
+        f.send("live now BLOCK").await;
+        f.until(|| f.prompts().len() == 1).await;
+        f.send("KEEP draft").await;
+        let waiting = f
+            .hub
+            .store
+            .history("b", i64::MAX, 50)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.data["text"] == "KEEP draft")
+            .expect("the waiting message is saved");
+        f.until(|| f.status_of(&waiting.id) == "queued").await;
+        let mut row = f.hub.store.entry(&waiting.id).unwrap();
+        row.data["pasted"] = json!(["KEEP"]);
+        f.hub.set_entry(&waiting.id, &row.data).unwrap();
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": waiting.id, "text": "KEEP COPIED", "pasted": ["COPIED", "NOWHERE"]}),
+        )
+        .await
+        .unwrap();
+        let saved = f.hub.store.entry(&waiting.id).unwrap();
+        assert_eq!(saved.data["status"], "queued");
+        assert_eq!(saved.data["text"], "KEEP COPIED");
+        let pasted = saved.data["pasted"].as_array().unwrap();
+        assert!(pasted.iter().any(|mark| mark == "KEEP"), "a mark still in the text stays: {pasted:?}");
+        assert!(pasted.iter().any(|mark| mark == "COPIED"), "the sheet's new paste is stored: {pasted:?}");
+        assert!(
+            !pasted.iter().any(|mark| mark == "NOWHERE"),
+            "a block the text does not contain is dropped: {pasted:?}"
+        );
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// Clear the time delivers the sheet's text and still marks what was pasted there.
     #[tokio::test]
     async fn send_scheduled_now_keeps_a_paste_from_the_sheet() {

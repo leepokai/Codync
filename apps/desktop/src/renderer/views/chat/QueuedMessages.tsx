@@ -11,7 +11,7 @@ import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSchedule, canSteer, heldOutside, inlineEditEntry, waitingMessages } from './queued-messages'
+import { canSchedule, canSteer, heldOutside, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
 import './schedule-sheet.css'
@@ -39,31 +39,37 @@ export function QueuedMessages({ botId }: { botId: string }) {
   const actions = canSteer(store.hostVersion?.version)
   const scheduling = canSchedule(store.hello)
   const [editing, setEditing] = useState<Entry | null>(null)
-  if (!tray.mounted) return null
+  const place = scheduleSheetMount(tray.mounted, editing !== null)
+  if (place === 'hidden') return null
+  const sheet = editing ? (
+    <ScheduleSheet
+      botId={botId}
+      entry={editing}
+      onClose={() => setEditing(null)}
+    />
+  ) : null
   return (
-    <div className={`queued-tray ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
-      <div>
-        <div ref={list} className="queued-list" role="list" aria-label="Queued messages">
-          {rows.map(({ entry, leaving }) => (
-            <QueuedRow
-              key={entry.id}
-              entry={entry}
-              leaving={leaving}
-              actions={actions}
-              scheduling={scheduling}
-              onEdit={() => setEditing(entry)}
-            />
-          ))}
+    <>
+      {place === 'tray' ? (
+        <div className={`queued-tray ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
+          <div>
+            <div ref={list} className="queued-list" role="list" aria-label="Queued messages">
+              {rows.map(({ entry, leaving }) => (
+                <QueuedRow
+                  key={entry.id}
+                  entry={entry}
+                  leaving={leaving}
+                  actions={actions}
+                  scheduling={scheduling}
+                  onEdit={() => setEditing(entry)}
+                />
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
-      {editing ? (
-        <ScheduleSheet
-          botId={botId}
-          entry={editing}
-          onClose={() => setEditing(null)}
-        />
       ) : null}
-    </div>
+      {sheet}
+    </>
   )
 }
 

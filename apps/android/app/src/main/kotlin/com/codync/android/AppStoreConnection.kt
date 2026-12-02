@@ -154,7 +154,10 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
         changed
     }
     // Dropped chats page their earlier messages again.
-    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd) }
+    if (dropped) {
+        resetArtifacts()
+        mutableState.update { it.copy(historyEnd = emptyMap()) }
+    }
     noteHello(hello)
     // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. Load the
     // current roster without moving the event cursor before consuming that stream. After an app or host update
@@ -183,7 +186,9 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+            val rewound = withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+            val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
+            if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
             forgetSeenThreads(batch)
             refresh()
             receiveArtifacts(batch)

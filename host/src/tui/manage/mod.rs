@@ -88,7 +88,10 @@ pub enum Reply {
     FollowUpCancelled(String),
     RoutineSaved,
     /// A bot's Library (`library {botId}`).
-    Library(String),
+    Library {
+        bot: String,
+        epoch: u64,
+    },
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
     /// A routine's webhook URL and key: copied as a ready-to-run curl.

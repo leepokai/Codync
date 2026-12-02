@@ -315,9 +315,11 @@ fn a_models_own_limit_reads_which_model_carries_on() {
     let entry = |switch: serde_json::Value| Entry {
         id: "m".into(),
         seq: 1,
+        rev: None,
         turn: 1,
         kind: Kind::Notice,
         created_at: 0,
+        updated_at: None,
         data: json!({"text": "Fable reached its weekly limit; Opus carries on (resets in 2 d).", "modelFallback": switch}),
     };
     let line = model_fallback_line(&entry(json!({"agent": "claude", "from": "Fable", "to": "Opus"})));

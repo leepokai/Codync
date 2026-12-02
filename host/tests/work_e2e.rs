@@ -2098,7 +2098,7 @@ fn thread_upload(bot: &str, task: &Value, name: &str) -> Value {
 /// Uploads a small file for a message to the thread of `task`: its upload id.
 async fn upload_to_thread(host: &Host, bot: &str, task: &Value, name: &str) -> String {
     let chunk = thread_upload(bot, task, name);
-    let upload = chunk["uploadId"].as_str().unwrap().to_owned();
+    let upload = chunk["uploadId"].as_str().expect("the generated upload id").to_owned();
     host.call("upload", chunk).await;
     upload
 }
@@ -2276,7 +2276,7 @@ async fn expected_task_thread_requires_a_nonempty_id_and_a_task_request() {
 
 async fn archive_on_restart(host: &mut Host, bot: &str) {
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the test database");
         let key = format!("work.{bot}");
         let updated = db
             .execute(
@@ -2284,7 +2284,7 @@ async fn archive_on_restart(host: &mut Host, bot: &str) {
                  FROM json_each(v)) WHERE k = ?1",
                 [key],
             )
-            .unwrap();
+            .expect("age the task rows");
         assert_eq!(updated, 1);
     })
     .await;
@@ -2293,14 +2293,14 @@ async fn archive_on_restart(host: &mut Host, bot: &str) {
 fn archive_rows(host: &Host, bot: &str, task: &Value) -> (bool, bool) {
     let db =
         rusqlite::Connection::open_with_flags(host.home.join("codync.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .unwrap();
+            .expect("open the test database for reading");
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM thread_archive WHERE bot = ?1 AND task = ?2),
                 EXISTS(SELECT 1 FROM parked_threads WHERE bot = ?1 AND id = ?3)",
-        [bot, id(task), task["thread"].as_str().unwrap()],
+        [bot, id(task), task["thread"].as_str().expect("the task's thread id")],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
-    .unwrap()
+    .expect("read the archive and parked thread rows")
 }
 
 #[tokio::test]

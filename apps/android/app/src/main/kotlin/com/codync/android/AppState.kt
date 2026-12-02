@@ -131,6 +131,7 @@ data class AppState(
     val routines: Map<String, RoutineListing> = emptyMap(),
     /** The computer's artifacts this phone has seen, with the HTML of the ones shown. */
     val artifacts: ArtifactCache = ArtifactCache(),
+    val artifactEpoch: Int = 0,
     /** The agents' model lists this computer gave, by [modelListKey]: a model panel opens on one at once. */
     val modelLists: Map<String, AgentModels> = emptyMap(),
     /** Each chat's Library as last fetched, by chat ID (its artifacts as `artifacts` has them). */

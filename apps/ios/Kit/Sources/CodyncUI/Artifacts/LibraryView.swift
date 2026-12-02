@@ -40,6 +40,8 @@ struct LibraryView: View {
         .task(id: botId) {
             do {
                 files = try await model.loadLibrary(botId)
+            } catch is CancellationError {
+                return
             } catch {
                 self.error = error.localizedDescription
             }

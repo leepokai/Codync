@@ -117,6 +117,7 @@ public final class BotStore {
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
     var artifacts = ArtifactCache()
+    var artifactEpoch = 0
     /// The agents' model lists this computer gave (`models(for:)`): a model panel opens on one at once.
     private var modelLists: [AgentLogin: AgentModels] = [:]
     public var lastError: String?

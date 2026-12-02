@@ -83,6 +83,7 @@ impl App {
                 self.history_done.clear();
                 self.mirror_epoch += 1;
                 self.rewind_threads();
+                self.rewind_library();
                 self.send_receipts = send_receipts;
                 self.send_receipt_ready = false;
                 self.floors.clear();
@@ -116,6 +117,7 @@ impl App {
             }
             Msg::ReplayComplete => {
                 self.finish_window_refresh();
+                self.reload_open_libraries();
                 if let Some(receipts) = self.replay_sends.take() {
                     let deleted: Vec<_> = self
                         .replayed_deletions

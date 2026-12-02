@@ -18,7 +18,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 - Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
-- 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧。
+- 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧；執行中的工作流程也改用這個圖示。
 - 關閉「依電腦分組」時，Bots 列表就是一份跨電腦的清單：可以把一台電腦的 bot 拖到另一台電腦的 bot 之間，同名的區段也合成一個。每台電腦自己的 bot 順序照樣同步到你的所有裝置。
 - 「依狀態排序」改成「依狀態分組」：Bots 列表裡不在任何區段的 bot 會分在「需要你」、「未讀」、「正在工作」、「閒置」標題下並顯示數量，各組內保持你自己的順序，也可以在同一組內拖曳排序；釘選和自訂區段裡的 bot 不受影響。Threads 的篩選選單也多了「依狀態分組」，與依資料夾、bot、電腦分組四選一，會把 thread 分成需要你、未讀、正在工作、等待中和完成。
 - 在「擴充功能」的「已安裝」裡移除連接器或技能後，回到列表它就不再顯示已加入的勾勾。
@@ -34,7 +34,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
 - In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
 - The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
-- Loading indicators are now Codync's own dot orb instead of a turning arc.
+- Loading indicators are now Codync's own dot orb instead of a turning arc, and so is a running workflow's mark.
 - With Group by computer off, Bots is one list across your computers: drag a bot in among another computer's bots, and same-named sections become one. Each computer's own bot order still syncs to all your devices.
 - Sort by status is now Group by status: in Bots, the bots in no section sit under Needs you, Unread, Working and Idle, each with a count and in your own order, and you can drag them within their group; pinned bots and your own sections stay as they are. Threads gets Group by status too, beside grouping by folder, bot or computer, sorting threads into Needs you, Unread, Working, Waiting and Done.
 - After you remove a connector or skill in Extensions > Installed, its catalog row no longer shows the Added check.

@@ -33,6 +33,7 @@ struct ArtifactCard: View {
         // Read only once the row is on screen, and again when a newer version is published.
         .onAppear { model.showArtifact(ref, botId: botId) }
         .onChange(of: model.artifacts.newest(ref.id)) { model.loadArtifact(ref.id, botId: botId) }
+        .onChange(of: model.artifactEpoch) { model.loadArtifact(ref.id, botId: botId) }
     }
 
     private var preview: some View {

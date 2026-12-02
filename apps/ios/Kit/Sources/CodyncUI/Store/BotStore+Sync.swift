@@ -136,7 +136,11 @@ extension BotStore {
             resyncAgentSetups(setups ?? [])
             runsSetups = setups != nil
             let hostRewound = hostRev < rev
-            if hostRewound { rev = 0 }
+            if hostRewound {
+                refetchAll()
+            } else if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) {
+                resetArtifacts()
+            }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev
             bump(rev)
@@ -224,6 +228,7 @@ extension BotStore {
 
     private func resetMirror() {
         iconsRevision = -1
+        resetArtifacts()
         composerDrafts = [:]
         persistComposerDrafts()
         bots = [:]
@@ -248,6 +253,7 @@ extension BotStore {
         rev = 0
         refetched = []
         historyComplete = []
+        resetArtifacts()
     }
 
     /// The catch-up from rev 0 brought only each chat's newest entries and never says one is gone, so the held

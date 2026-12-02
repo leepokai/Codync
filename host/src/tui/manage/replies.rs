@@ -9,7 +9,8 @@ use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
-        if let Reply::ThreadEntries { epoch, .. }
+        if let Reply::Library { epoch, .. }
+        | Reply::ThreadEntries { epoch, .. }
         | Reply::ThreadSent { epoch, .. }
         | Reply::ThreadSendChecked { epoch, .. } = &r
             && !self.accepts_mirror_reply(*epoch)
@@ -112,7 +113,7 @@ impl App {
                 }
             }
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
-            Reply::Library(bot) => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
+            Reply::Library { bot, .. } => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -388,7 +389,7 @@ impl App {
                     }
                 }
             }
-            Reply::Library(bot) => {
+            Reply::Library { bot, .. } => {
                 for o in &mut self.overlays {
                     if let Overlay::Library(l) = o
                         && l.bot == *bot
@@ -463,7 +464,8 @@ impl App {
                     calls.push(("routines", json!({"botId": l.bot}), After::Sheet(Reply::Routines(l.bot.clone()))));
                 }
                 Overlay::Library(l) => {
-                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(Reply::Library(l.bot.clone()))));
+                    let reply = Reply::Library { bot: l.bot.clone(), epoch: self.mirror_epoch() };
+                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(reply)));
                 }
                 Overlay::Gear(gear) => gear_ids.push(gear.backend.clone()),
                 Overlay::Market(_) | Overlay::Form(_) => {

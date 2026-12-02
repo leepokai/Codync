@@ -799,6 +799,7 @@ impl App {
         if (connected || matches!(k.code, KeyCode::Char('o' | 'f'))) && self.thread_card_key(&mut s, k, talks) {
             return Some(Overlay::Thread(s));
         }
+        let task = s.task(self);
         match k.code {
             KeyCode::Tab | KeyCode::BackTab => s.step_pick(self, k.code == KeyCode::Tab),
             KeyCode::Enter if s.pick.is_some() => {

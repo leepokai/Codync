@@ -1,7 +1,5 @@
 //! Drawing the `manage` sheets: a bot's pages, the routine form, marketplace, agent sign-in, fields.
 
-#![expect(clippy::many_single_char_names, reason = "drawing code reads best with x / y / w / t (theme) / r (rect)")]
-
 use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};

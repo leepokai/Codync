@@ -474,6 +474,35 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(task(wait: .init(.behind)).waitLine(english) == "Next up")
     }
 
+    @Test func aTaskWaitingForALimitToResetSaysWhen() throws {
+        let at = Date.now.addingTimeInterval(3600)
+        let ms = Int64(at.timeIntervalSince1970 * 1000)
+        let work = try bot(#","work":[{"id":"w","status":"waiting","wait":{"kind":"limitReset","at":\#(ms)}}]"#).work
+        #expect(work[0].wait == .init(.limitReset, at: ms))
+        #expect(work[0].waitLine(english) == "Waiting: resends at \(RelativeTime.clock(at))")
+        #expect(work[0].waitLine(traditional) == "等待中：\(RelativeTime.clock(at)) 重送")
+        #expect(task(wait: .init(.limitReset)).waitLine(english) == "Waiting for a usage limit to reset")
+        // A freed thread wouldn't start it: nothing cuts in for it.
+        let busy = sections(task("a", .working), task("w", .waiting, wait: .init(.limitReset, at: ms)))
+        #expect(!busy.canCutIn(maxThreads: .count(1)))
+    }
+
+    @Test func aThreadOnAFallbackOrItsOwnPickSaysSo() throws {
+        let work = try bot("""
+        ,"work":[{"id":"a","status":"working","runsOn":"codex","loginProfile":"w","model":{"id":"gpt-5.5","options":{}},"pinned":true,
+          "fallback":{"step":1,"agent":"codex","loginProfile":"w","model":"gpt-5.5","head":{"agent":"claude","loginProfile":null},
+                      "headRest":{"until":5,"reason":"usageLimit"},"headBack":false}},
+         {"id":"b","status":"working","fallback":{"agent":"codex"}},
+         {"id":"c","status":"working"}]
+        """).work
+        #expect(work[0].pinned)
+        #expect(work[0].fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"),
+                                                   headRest: HeadRest(until: 5, reason: "usageLimit")))
+        // One it can't read (no head) is no fallback, and the row still reads; an older host's says neither.
+        #expect(work[1].fallback == nil)
+        #expect(!work[2].pinned && work[2].fallback == nil)
+    }
+
     @Test func anEndedTaskSaysHowItEnded() {
         #expect(task("a", .done, result: "Merged the fix").endLine(english) == "Done")
         #expect(task("a", .failed, result: "No network").endLine(english) == "No network")

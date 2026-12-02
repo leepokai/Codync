@@ -48,8 +48,9 @@ pub(super) async fn holds_restart(acp: &Acp) -> bool {
 }
 
 #[cfg(windows)]
-pub(super) fn holds_restart(_acp: &Acp) -> std::future::Ready<bool> {
-    std::future::ready(false)
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix version's async signature")]
+pub(super) async fn holds_restart(_acp: &Acp) -> bool {
+    false
 }
 
 /// Whether something the agent started runs detached, in a session of its own, like a dev server
@@ -100,7 +101,7 @@ async fn detached_now(acp: &Acp) -> Option<Vec<i32>> {
 }
 
 #[cfg(windows)]
-#[expect(clippy::unused_async, reason = "the Unix one awaits")]
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix version's async signature")]
 async fn detached_now(_acp: &Acp) -> Option<Vec<i32>> {
     None
 }
@@ -130,7 +131,7 @@ async fn left_detached_under(leader: Option<u32>, before: &[i32]) -> bool {
 /// Windows has no sessions to tell what the agent left running from its own servers ([`runs_something_else`]): unsure,
 /// so nothing.
 #[cfg(windows)]
-#[expect(clippy::unused_async, reason = "the Unix one awaits")]
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix version's async signature")]
 async fn left_detached(_acp: &Acp, _before: &[i32]) -> bool {
     false
 }

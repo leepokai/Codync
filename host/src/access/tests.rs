@@ -228,7 +228,6 @@ fn a_table_is_checked_before_it_replaces_the_old_one() {
 /// What the settings before the table let `sender` do with a bot, for each tool class: whether a read, a message, a
 /// thread at `min`, the owner's work went through, and at what (the widest path).
 #[derive(Clone, Copy, Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "one bool per tool class the table checks, each independent")]
 struct Allowed {
     reads: bool,
     sends: bool,

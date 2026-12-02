@@ -459,6 +459,7 @@ impl Actor {
         // The task can resume in another actor once its turn's end is published.
         self.settle_context(!stopped && reason.as_ref().is_some_and(|r| *r != StopReason::Refusal));
         self.after_turn(done);
+        self.forget_tried();
         self.versions.after(&self.hub);
         // The bot's own edits to its memory files, checked and shown in the chat it made them from.
         memory::turns::scan_after_turn(self.hub.clone(), &self.cfg);

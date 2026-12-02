@@ -16,6 +16,11 @@ fn test_cloud_key() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.as_bytes())
 }
 
+/// The `codync-host` binary under test: Cargo and nextest name it at run time for the host's integration tests.
+pub fn host_binary() -> std::ffi::OsString {
+    std::env::var_os("CARGO_BIN_EXE_codync-host").expect("run under cargo test or nextest, which name the host binary")
+}
+
 /// Runs `codync-host serve` for `home` until it answers: the process and its base URL. A port
 /// picked here is only free for a moment; when something else takes it before the host binds, the
 /// host exits and this starts it again on another one.
@@ -25,10 +30,10 @@ pub async fn serve(home: &Path) -> (Child, String) {
 
 /// [`serve`] with `env` on top of the test host's own.
 pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
-    serve_binary(Path::new(env!("CARGO_BIN_EXE_codync-host")), home, env).await
+    serve_binary(Path::new(&host_binary()), home, env).await
 }
 
-pub(super) async fn serve_binary(binary: &Path, home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
+async fn serve_binary(binary: &Path, home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let _ = std::fs::create_dir_all(home);
     // The host logs to stdout (`tracing`) and panics to stderr: both go to one file.
@@ -119,12 +124,12 @@ pub fn kill(pid: &str) {
     } else {
         command.args(["-KILL", pid])
     };
-    command.status().unwrap();
+    command.status().expect("run the kill command");
 }
 
 /// Whether process `pid` still runs.
 pub fn alive(pid: &str) -> bool {
-    Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
+    Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().expect("run kill").success()
 }
 
 /// Waits until `done` holds, checking every 100 ms; fails naming `what` after `within`.
@@ -163,7 +168,7 @@ pub fn python_agent(script: &Path) -> String {
 
 /// The agent command that runs the Python fixture `fixture` (in `tests/fixtures`) with `args`.
 pub fn fixture_command(fixture: &str, args: &str) -> String {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures").join(fixture);
     format!("{} {args}", python_agent(&script))
 }
 

@@ -1,11 +1,6 @@
 //! The one-time move of bots that worked in a project to their own folder (`hub::projects::migrate`), against a real
 //! host whose store is set back to the old shape between two starts.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -13,7 +8,9 @@ use std::path::{Path, PathBuf};
 /// The backups the migration wrote.
 fn backups(home: &Path) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(home.join("backups")) else { return Vec::new() };
-    dir.map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains("bot-projects-")).collect()
+    dir.map(|e| e.expect("read the backups folder").path())
+        .filter(|p| p.to_string_lossy().contains("bot-projects-"))
+        .collect()
 }
 
 async fn row(host: &Host, bot: &str) -> Value {

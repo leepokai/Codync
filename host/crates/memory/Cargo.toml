@@ -1,6 +1,6 @@
 [package]
 name = "codync-mem"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 rust-version = "1.89"
 description = "Memory for coding-agent bots: one store, the rules for who may write it, and what each session sees"
@@ -28,6 +28,13 @@ unsafe_code = "forbid"
 unused_qualifications = "warn"
 
 [lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }

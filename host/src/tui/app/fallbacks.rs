@@ -1,9 +1,9 @@
 //! The bot form's Fallbacks field: the logins that carry on, in order, when the bot's own can't answer
 //! (`agent::fallback`). A login is an agent on one of its login profiles or (none) on its default one, the bot's own agent
 //! on another login profile included; the chain has each once. ←/→ picks a fallback or the "+ add" slot after them; space
-//! adds the next free agent on the slot and cycles a fallback's model; `a` gives a fallback the next agent with a free
-//! login; `c` its agent's next free login profile; `[`/`]` move it; `x` removes it. `A` on a failure notice that offers a
-//! fallback opens the field.
+//! adds the next free login on the slot (the bot's own agent's first, suggested: the same session carries on) and cycles
+//! a fallback's model; `a` gives a fallback the next agent with a free login; `c` its agent's next free login profile;
+//! `[`/`]` move it; `x` removes it. `A` on a failure notice that offers a fallback opens the field.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -37,7 +37,7 @@ impl App {
                 f.sub = cycle(at, if k.code == KeyCode::Left { -1 } else { 1 }, slots.max(1));
             }
             KeyCode::Char(' ') if at == len => {
-                if let Some(step) = self.step_agents().into_iter().find_map(|a| self.free_step(f, a)) {
+                if let Some(step) = self.next_step(f) {
                     self.want_models(&step.backend, step.login_profile.as_deref());
                     chain_mut(f).push(step);
                 }
@@ -143,6 +143,21 @@ impl App {
         self.want_models(&head.0, head.1.as_deref());
     }
 
+    /// The step "+ add" adds: the chain's own agent on another free login first, which resumes the same session with
+    /// nothing lost, then the next agent with a free login.
+    fn next_step(&self, f: &Form) -> Option<Fallback> {
+        let own = head(f).0;
+        let mut agents = self.step_agents();
+        agents.sort_by_key(|a| a != own);
+        agents.into_iter().find_map(|a| self.free_step(f, a))
+    }
+
+    /// What "+ add" on the focused chain suggests: the chain's own agent on another of its logins ("suggested · same
+    /// session"); none when that agent has no free login.
+    pub(in crate::tui) fn suggested_step(&self, f: &Form) -> Option<Fallback> {
+        self.next_step(f).filter(|step| step.backend == head(f).0)
+    }
+
     /// Runnable agents a step can be on, in the pickers' order.
     fn step_agents(&self) -> Vec<String> {
         self.agent_choices().into_iter().filter(|a| a != "custom").collect()
@@ -229,6 +244,33 @@ mod tests {
         assert_eq!(agents(&f), ["codex"]);
         assert!(!app.fallback_key(&mut f, key(KeyCode::Char('q'))), "other keys aren't the field's");
         assert!(!f.dirty(), "back to the list it opened with");
+    }
+
+    #[tokio::test]
+    async fn add_suggests_the_bots_own_agent_on_another_login_first() {
+        let mut app = test_app();
+        app.backends = vec![
+            json!({"id": "claude", "name": "Claude Code", "available": true, "installed": true}),
+            json!({"id": "codex", "name": "Codex", "available": true, "installed": true,
+                "loginProfiles": [{"id": "c1", "name": "Home", "signedIn": true}]}),
+        ];
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "backend": "codex"})).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::Fallbacks).expect("a fallbacks field");
+        let suggested = app.suggested_step(&f).expect("its own agent has another login");
+        assert_eq!(
+            crate::tui::view::step_label(&app, &suggested),
+            "Codex (Home) · default",
+            "before Claude Code, though the pickers list it first"
+        );
+        app.fallback_key(&mut f, KeyEvent::from(KeyCode::Char(' ')));
+        assert_eq!(f.fallbacks.last().map(|x| x.login_profile.as_deref()), Some(Some("c1")));
+        assert!(app.suggested_step(&f).is_none(), "every login of its own agent is in the chain");
+        f.sub = 1;
+        app.fallback_key(&mut f, KeyEvent::from(KeyCode::Char(' ')));
+        assert_eq!(f.fallbacks.last().map(|x| x.backend.as_str()), Some("claude"), "then the next agent");
     }
 
     #[tokio::test]

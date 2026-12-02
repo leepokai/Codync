@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
@@ -53,6 +53,11 @@ test("the offer in the chat links the project's CLAUDE.md, and settings show it 
     const toggle = details.getByRole('switch', { name: /Use the project's agent settings in the chat/ })
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await expect(details.getByText(`From ${basename(project)}`)).toBeVisible()
+    // Its group starts folded: the heading says how many and how they are.
+    const instructions = details.getByRole('button', { name: /Instructions/ }).filter({ hasText: '1 linked' })
+    await expect(instructions).toHaveAttribute('aria-expanded', 'false')
+    await expect(details.getByText('CLAUDE.md', { exact: true })).toHaveCount(0)
+    await instructions.click()
     await expect(details.getByText('CLAUDE.md', { exact: true })).toBeVisible()
     await expect(details.getByText('Linked', { exact: true })).toBeVisible()
 
@@ -61,6 +66,55 @@ test("the offer in the chat links the project's CLAUDE.md, and settings show it 
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
     await expect.poll(() => existsSync(join(bot.cwd, 'CLAUDE.md'))).toBe(false)
     expect(existsSync(join(project, 'CLAUDE.md'))).toBe(true)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    rmSync(project, { recursive: true, force: true })
+    await browser.close()
+  }
+})
+
+test('a long list groups by agent and kind, opens the group with a problem, and filters by name', async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const name = `Project groups e2e ${Date.now()}`
+  const project = mkdtempSync(join(tmpdir(), 'codync-agent-groups-'))
+  writeFileSync(join(project, 'CLAUDE.md'), '# Project rules\n')
+  const skills = ['animate', 'animate-expo', 'animation-vocabulary', 'apple-design', 'ask-sonner', 'release', 'write-swift']
+  for (const skill of skills) mkdirSync(join(project, '.claude/skills', skill), { recursive: true })
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(echoAgent), projects: [project], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    // The bot's own skill of the same name wins: the project's isn't used, a problem its group opens for.
+    mkdirSync(join(bot.cwd, '.claude/skills/release'), { recursive: true })
+    await api(page, 'setProjectSettings', { botId, on: true })
+    await row(page, name).click()
+    const details = await openDetails(page, 'Settings')
+
+    const skillsGroup = details.getByRole('button', { name: /Skills/ }).filter({ hasText: '6 linked · 1 not used' })
+    await expect(skillsGroup).toHaveAttribute('aria-expanded', 'true', { timeout: 15_000 })
+    await expect(details.getByRole('button', { name: /Instructions/ }).filter({ hasText: '1 linked' })).toHaveAttribute('aria-expanded', 'false')
+    // In its group a skill shows by its name, its path on hover.
+    const animate = details.getByText('animate', { exact: true })
+    await expect(animate).toHaveAttribute('title', '.claude/skills/animate')
+    await expect(details.getByText('Not used: the bot has its own')).toBeVisible()
+
+    // Folding hides the files; the filter shows the matches only, in their group opened.
+    await skillsGroup.click()
+    await expect(skillsGroup).toHaveAttribute('aria-expanded', 'false')
+    await expect(animate).toHaveCount(0)
+    await details.getByPlaceholder('Filter files').fill('ANIM')
+    await expect(details.getByText('animation-vocabulary', { exact: true })).toBeVisible()
+    await expect(details.getByText('write-swift', { exact: true })).toHaveCount(0)
+    await expect(details.getByText('CLAUDE.md', { exact: true })).toHaveCount(0)
+    await details.getByPlaceholder('Filter files').fill('nothing like it')
+    await expect(details.getByText('No files match')).toBeVisible()
+    // Cleared, Skills comes back as the user left it: folded, though it has a problem.
+    await details.getByPlaceholder('Filter files').fill('')
+    await expect(skillsGroup).toHaveAttribute('aria-expanded', 'false')
+    await expect(animate).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(project, { recursive: true, force: true })

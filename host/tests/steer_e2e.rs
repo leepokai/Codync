@@ -2,11 +2,6 @@
 //! can't steer, first in line behind other work, left for the next turn when the agent says so or refuses, or taken
 //! back. A turn that ends before the agent answers: `steer_turn_end_e2e`.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use common::steer::{entries, entry, gone, idle, queue_behind_a_turn, status, turn_running};
 use common::{eventually, python_missing};

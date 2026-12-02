@@ -95,7 +95,7 @@ async fn catch_up(host: &Host) -> Vec<Value> {
         .bearer_auth(&host.token)
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     let mut body = res.bytes_stream();
     let (mut buf, mut events) = (String::new(), vec![]);
     while let Ok(Some(Ok(chunk))) = tokio::time::timeout(Duration::from_millis(1500), body.next()).await {

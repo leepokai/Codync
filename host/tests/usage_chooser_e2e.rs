@@ -1,11 +1,6 @@
 //! The Usage chooser on the wire: a choice or an order reaches every client, and what they get leaves
 //! out the agents the user hides, also when one reconnects.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -47,7 +42,7 @@ async fn claude_reading(host: &Host) {
         .json(&json!({"rate_limits": {"five_hour": {"used_percentage": 12.0}}}))
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     assert!(response.status().is_success());
 }
 

@@ -46,9 +46,9 @@ async fn resume_setup_failure(stage: &str) {
     host.call("runRoutine", json!({"botId":bot,"id":id})).await;
     let started = host.wait_event(name, "started", "BLOCK[resume-deadline]").await;
     let running = host.wait_status(&bot, &id, "running").await;
-    let session = started["session"].as_str().unwrap();
+    let session = started["session"].as_str().expect("the started routine has a session");
     std::fs::write(common::folder(&host.home, name).join("resume-setup-fault"), format!("{session}\n{stage}\n"))
-        .unwrap();
+        .expect("write the resume setup fault for the fixture");
 
     let recovery = std::time::Instant::now();
     host.restart().await;
@@ -69,7 +69,7 @@ async fn resume_setup_failure(stage: &str) {
     let failed = host.wait_status(&bot, &id, "failed").await;
     let elapsed = recovery.elapsed();
     assert_eq!(failed["id"], running["id"]);
-    let detail = failed["detail"].as_str().unwrap();
+    let detail = failed["detail"].as_str().expect("the failed routine has a detail");
     let timed_out = stage != "close-ack";
     let expected = if timed_out { "routine session setup timed out" } else { "Fixture rejected the model" };
     assert!(detail.contains(expected), "{failed}");

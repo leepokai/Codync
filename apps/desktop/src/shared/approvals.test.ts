@@ -39,8 +39,9 @@ test('an agent without Auto asks, and one still loading offers Auto', () => {
   assert.deepEqual(labels({ permission: 'ask', mode: 'auto' }, null), ['Auto', 'Ask me', 'Approve automatically'])
 })
 
-test("another agent's mode ids mean nothing: a picked mode becomes its Auto mode", () => {
+test('another agent keeps the picked mode: one that lacks it runs its stand-in, never Auto for it', () => {
   const draft: BotDraft = { name: 'B', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude', cwd: '', permission: 'ask', mode: 'plan' }
-  assert.equal(withBackend(draft, { backend: 'codex' }).mode, 'auto')
+  assert.equal(withBackend(draft, { backend: 'codex' }).mode, 'plan')
+  assert.equal(withBackend({ ...draft, mode: 'bypassPermissions' }, { backend: 'codex' }).mode, 'bypassPermissions')
   assert.equal(withBackend({ ...draft, mode: null }, { backend: 'codex' }).mode, null)
 })

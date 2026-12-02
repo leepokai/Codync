@@ -33,14 +33,17 @@ impl Host {
 
     /// [`Self::start`] with `env` on top of the test host's own.
     pub async fn start_with(env: &[(&str, &OsStr)]) -> Self {
-        Self::start_from(Path::new(env!("CARGO_BIN_EXE_codync-host")), env).await
+        Self::start_from(Path::new(&super::host_binary()), env).await
     }
 
     /// Starts an older binary for a test that upgrades through [`Self::restart`].
     pub async fn start_from(binary: &Path, env: &[(&str, &OsStr)]) -> Self {
         let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
         let (child, base) = super::serve_binary(binary, &home, env).await;
-        let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
+        let token = std::fs::read_to_string(home.join("token"))
+            .expect("a host that answers has written its token")
+            .trim()
+            .to_owned();
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         Self { child, home, base, token, env }
     }
@@ -74,9 +77,9 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
+            .expect("the test host answers its API");
         let ok = response.status().is_success();
-        (ok, response.json().await.unwrap())
+        (ok, response.json().await.expect("the host answers in JSON"))
     }
 
     pub async fn call(&self, method: &str, body: Value) -> Value {
@@ -95,7 +98,7 @@ impl Host {
     pub async fn bot(&self, name: &str, permission: &str) -> String {
         let bot =
             json!({"name": name, "backend": "custom", "command": "unused", "connectors": [], "permission": permission});
-        self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 
     /// The event stream (its catch-up, then live events), each event as it arrives.
@@ -106,7 +109,7 @@ impl Host {
             .bearer_auth(&self.token)
             .send()
             .await
-            .unwrap();
+            .expect("open the event stream");
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
             let (mut body, mut buf) = (response.bytes_stream(), String::new());
@@ -151,18 +154,18 @@ impl Host {
     /// Writes a memory file the way an editor would, already settled, so the host's next scan takes it.
     pub fn write_memory(&self, bot: Option<&str>, name: &str, content: &str) {
         let dir = self.memory_folder(bot);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir).expect("create the memory folder");
         let path = dir.join(name);
-        std::fs::write(&path, content).unwrap();
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(5)).unwrap();
+        std::fs::write(&path, content).expect("write the memory file");
+        let file = std::fs::File::options().write(true).open(&path).expect("open the memory file just written");
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(5)).expect("date the memory file");
     }
 
     /// A bot running `tests/fixtures/<fixture>` with `args`.
     pub async fn fixture_bot(&self, name: &str, fixture: &str, args: &str) -> String {
         let command = super::fixture_command(fixture, args);
         let bot = json!({"name": name, "backend": "custom", "command": command, "connectors": [], "notify": false});
-        self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 
     /// From here `bot` takes its routine runs and other bots' requests as turns in its chat, not as tasks in its
@@ -176,7 +179,7 @@ impl Host {
         let finals = |history: &Value| {
             history["entries"]
                 .as_array()
-                .unwrap()
+                .expect("history lists entries")
                 .iter()
                 .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
                 .count()
@@ -203,7 +206,10 @@ impl Host {
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
         let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default().lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).collect()
+        log.unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
+            .collect()
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.
@@ -215,7 +221,7 @@ impl Host {
     pub fn prompts(&self, bot: &str) -> Vec<String> {
         self.requests(bot, "session/prompt")
             .iter()
-            .map(|r| r["params"]["prompt"][0]["text"].as_str().unwrap().to_owned())
+            .map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt starts with text").to_owned())
             .collect()
     }
 }

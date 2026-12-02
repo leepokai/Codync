@@ -2,11 +2,6 @@
 //! fixture agent: a permission request it makes then gets the answer the bot's permission setting gives without a
 //! card, only for the bot's own session and not after the user stopped the turn.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -24,7 +19,7 @@ async fn nth_answer(host: &Host, bot: &str, nth: usize) -> Value {
     loop {
         if let Some(line) = std::fs::read_to_string(&file).ok().and_then(|log| log.lines().nth(nth).map(str::to_owned))
         {
-            return serde_json::from_str(&line).unwrap();
+            return serde_json::from_str(&line).expect("valid JSON");
         }
         assert!(Instant::now() < deadline, "the host never answered the permission request");
         tokio::time::sleep(Duration::from_millis(50)).await;

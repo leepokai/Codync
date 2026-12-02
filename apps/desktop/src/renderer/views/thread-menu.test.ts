@@ -15,7 +15,7 @@ function menu(b: Bot, t: WorkTask, canStart = true) {
   const log = (name: string) => () => did.push(name)
   const act: ThreadMenuActions = {
     open: log('open'), openChat: log('chat'), startAnother: log('new'), stop: log('stop'), cutIn: log('cutIn'),
-    startAnyway: log('startAnyway'), openSettings: log('settings'),
+    switchBack: log('switchBack'), startAnyway: log('startAnyway'), openSettings: log('settings'),
     first: log('first'), retry: log('retry'), drop: log('drop'), copy: (text) => did.push(`copy ${text}`),
     openLink: (url) => did.push(`link ${url}`),
   }
@@ -86,4 +86,14 @@ test("the user's threads are renamed after Open thread where the computer can, a
   assert.ok(!menu(bot([done]), done).titles.includes('Rename'), 'an older host: none')
   const run = task('r', 'done', { thread: 'th', source: { kind: 'routine', id: 'nightly' } })
   assert.ok(!withRename(run).map((i) => i.title).includes('Rename'))
+})
+
+test('a thread on a fallback switches back to the head of its chain', () => {
+  const fallback = { step: 1, agent: 'codex', loginProfile: null, model: null, head: { agent: 'claude', loginProfile: null }, headRest: null, headBack: false }
+  const onStep = task('f', 'working', { thread: 'th', fallback })
+  const { titles, items, did } = menu(bot([onStep]), onStep)
+  assert.deepEqual(titles, ['Open thread', 'Open chat', 'New thread', '—', 'Switch back', 'Stop', '—', 'Copy title'])
+  items.find((i) => i.title === 'Switch back')?.action?.()
+  assert.deepEqual(did, ['switchBack'])
+  assert.ok(!menu(bot([task('o', 'working')]), task('o', 'working')).titles.includes('Switch back'), 'only on a fallback')
 })

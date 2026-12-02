@@ -1,11 +1,6 @@
 //! A real host and its built-in `chat` MCP server, with a scripted agent: a bot asks the user to choose, the card waits
 //! like an approval card, and the user's press comes back to the bot as its answer and as their message.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -33,7 +28,7 @@ impl Host {
             .json(&body)
             .send()
             .await
-            .unwrap()
+            .expect("the request reaches the server")
     }
 
     async fn card(&self, bot: &str) -> Value {
@@ -44,7 +39,7 @@ impl Host {
         common::eventually("bot status", Duration::from_secs(20), async || {
             common::snapshot(&self.base, &self.token).await["bots"]
                 .as_array()
-                .unwrap()
+                .expect("bots is a list")
                 .iter()
                 .any(|b| b["id"] == bot && b["status"] == status)
         })
@@ -53,17 +48,17 @@ impl Host {
 
     fn prompts(&self) -> Vec<String> {
         std::fs::read_to_string(common::folder(&self.home, "Ada").join("prompts.jsonl"))
-            .unwrap()
+            .expect("read the file")
             .lines()
             .map(str::to_owned)
             .collect()
     }
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-decision-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -75,9 +70,9 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = response.status();
-        let value: Value = response.json().await.unwrap();
+        let value: Value = response.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -93,7 +88,7 @@ impl Host {
         )
         .await["bot"]["id"]
             .as_str()
-            .unwrap()
+            .expect("id is a string")
             .to_owned()
     }
 
@@ -101,8 +96,11 @@ impl Host {
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
-                if let Some(entry) =
-                    history["entries"].as_array().unwrap().iter().find(|e| e["kind"] == kind && predicate(e))
+                if let Some(entry) = history["entries"]
+                    .as_array()
+                    .expect("entries is a list")
+                    .iter()
+                    .find(|e| e["kind"] == kind && predicate(e))
                 {
                     return entry.clone();
                 }
@@ -426,7 +424,11 @@ async fn open_card(host: &Host, bot: &str, ask: &str) -> Value {
     let card = host.card(bot).await;
     common::eventually("the full choice deadline", Duration::from_secs(290), async || {
         let history = host.call("history", json!({"botId":bot})).await;
-        history["entries"].as_array().unwrap().iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+        history["entries"]
+            .as_array()
+            .expect("entries is a list")
+            .iter()
+            .any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
     })
     .await;
     host.status(bot, "idle").await;

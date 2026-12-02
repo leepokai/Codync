@@ -21,6 +21,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入。
+- 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
 ### en-US
 - Fallbacks: marked, Switch back, resend at reset.
 - Group by status replaces Sort by status.
@@ -33,6 +34,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Android ≤12 artifact fix; updates keep bots running.
 - Smaller tab dots, new loader, bot drag across computers.
 - Removed extensions lose Added.
+- Connectors: missing runtime marked; can't stop a chat.
 
 ## 2.56.0
 ### zh-Hant

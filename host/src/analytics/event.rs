@@ -155,6 +155,10 @@ pub enum Event {
     ProjectSettingsLinkFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
+    /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
+    /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
+    /// | `custom`; `market::unavailable`).
+    ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
@@ -424,6 +428,7 @@ impl Event {
             Self::ProjectSettingsMigrated => "project_settings_migrated",
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
+            Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",

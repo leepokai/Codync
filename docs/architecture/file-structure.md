@@ -12,13 +12,13 @@ Codync/
 │   │   ├── *_cli.rs           # Subcommands with their own module: cloud, network (+ network_cli/setup.rs: `network setup`), send (+ send_cli/: event feed, --wait)
 │   │   ├── hub.rs, store/     # Shared state + event fan-out / SQLite persistence (schema, model, bots, entries, devices)
 │   │   ├── service/           # Data dir, launchd/systemd/Windows install, keep-awake
-│   │   ├── usage/, mcp.rs     # usage/: which agents' plan limits are read and shown (readers: crates/agent/src/usage/); mcp.rs: built-in stdio MCP servers; mcp/remote.rs: remote connector proxy
+│   │   ├── usage/, mcp.rs     # usage/: which agents' plan limits are read and shown (readers: crates/agent/src/usage/); mcp.rs: built-in stdio MCP servers; mcp/remote.rs: remote connector proxy; mcp/local.rs: a local connector's command, with the no-tools fallback
 │   │   ├── screen/            # Remote screen: helper protocol, helper socket, viewers (phones, desktop app), bot computer use (cua-driver)
 │   │   ├── api/               # Dispatch (mod.rs), HTTP/SSE routes (http.rs, events.rs), method groups (bots.rs, host.rs, marketplace.rs, remote.rs), caller permissions (devices.rs)
-│   │   ├── agent/             # ACP client, harness discovery, registry, sign-in, setup PTYs, bot actor, new bot defaults (new_bot.rs)
+│   │   ├── agent/             # ACP client, harness discovery, registry, sign-in, setup PTYs, bot actor, new bot defaults (new_bot.rs), MCP servers a chat goes without told in it (server_notice.rs)
 │   │   ├── chat/              # Groups, bot-to-bot requests, prompt snapshots, memory
 │   │   ├── remote/            # Identity, wire crypto, E2E channel, cloud, relay socket, push
-│   │   ├── market/            # Marketplace (registry.rs, install.rs, skills.rs), Composio, MCP OAuth
+│   │   ├── market/            # Marketplace (registry.rs, install.rs, skills.rs; runtime.rs: is a connector's command here; unavailable.rs: a connector a chat goes without), Composio, MCP OAuth
 │   │   └── tui/               # Terminal client (app/: state and input, the bot form in forms.rs + approvals.rs, the group form in group_form.rs; view/: drawing; manage/ + sheets.rs: settings; connections.rs: secure connection requests)
 │   └── tests/                 # Host integration tests and scripted ACP agents
 ├── apps/

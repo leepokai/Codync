@@ -2677,5 +2677,7 @@
   "{count} not trusted": "{count} non attendibili",
   "{count} couldn't link": "{count} non collegabili",
   "Enter lists the files": "Invio elenca i file",
-  "Enter or → opens a group, ← closes it, type to filter": "Invio o → apre un gruppo, ← lo chiude, digita per filtrare"
+  "Enter or → opens a group, ← closes it, type to filter": "Invio o → apre un gruppo, ← lo chiude, digita per filtrare",
+  "Needs {runtime}": "Richiede {runtime}",
+  "Runs with {runtime}, which isn't installed on {name}.": "Si avvia con {runtime}, che non è installato su {name}."
 }

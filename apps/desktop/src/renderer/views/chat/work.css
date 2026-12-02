@@ -37,7 +37,7 @@
   min-width: 0;
 }
 
-/* The slot every task mark sits in: the working orb's size. */
+/* The slot every task mark sits in: the working orb's size (`ORB_SIZE` in WorkMark.tsx). */
 .work-mark {
   display: inline-flex;
   flex: none;

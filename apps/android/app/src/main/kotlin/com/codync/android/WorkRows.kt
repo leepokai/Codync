@@ -189,7 +189,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     }
 }
 
-/** A task's status as a mark (iOS `WorkMark`): attention, a moving dot, a faint ring (waiting), a ring (done), the danger mark. */
+/** A task's status as a mark (iOS `WorkMark`): attention, the thinking orb, a faint ring (waiting), a ring (done), the danger mark. */
 @Composable internal fun WorkMark(status: WorkStatus) {
     val word = tr(status.title)
     Box(Modifier.size(16.dp).semantics { contentDescription = word }, contentAlignment = Alignment.Center) {

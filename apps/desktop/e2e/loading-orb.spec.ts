@@ -70,6 +70,49 @@ test("a working thread is the thinking orb in the Threads panel, the Threads pag
   }
 })
 
+test('a thread that needs you is the amber listening orb in the Work capsule and the Threads panel, never a dot', async () => {
+  const { browser, page } = await attach()
+  const name = `Needs you orb e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await page.locator('.roster-row', { hasText: name }).click()
+    // The scripted agent's PERMISSION brief asks before it goes on (host/tests/fixtures/work_agent.py).
+    await api(page, 'send', { botId, text: 'ADD Ask first|PERMISSION' })
+
+    const capsule = page.locator('.work-capsule')
+    await expect(capsule).toContainText('Needs you')
+    await expect(capsule.locator('.work-mark canvas')).toBeVisible()
+    await expect(capsule.locator('.work-dot')).toHaveCount(0)
+    await expectNeedsYouOrb(capsule.locator('.work-mark'))
+    await capsule.screenshot({ path: test.info().outputPath('needs-you-capsule.png') })
+
+    await capsule.locator('.work-capsule-open').click()
+    const row = page.locator('.details-panel .work-row[data-work-status="needsYou"]', { hasText: 'Ask first' })
+    await expect(row.locator('.work-mark canvas')).toBeVisible()
+    await expect(row.locator('.work-dot, .notification-dot')).toHaveCount(0)
+    await expectNeedsYouOrb(row.locator('.work-mark'))
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+/** The needs-you mark, not the working one: a 14px orb in amber (`--warning`; working is 13px and grey), named. */
+async function expectNeedsYouOrb(mark: Locator) {
+  await expect(mark).toHaveAttribute('aria-label', 'Needs you')
+  const look = await mark.locator('canvas').evaluate((canvas) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--warning)'
+    document.body.append(probe)
+    const warning = getComputedStyle(probe).color
+    probe.remove()
+    // The CSS box, which a panel sliding in doesn't scale.
+    return { width: (canvas as HTMLCanvasElement).offsetWidth, height: (canvas as HTMLCanvasElement).offsetHeight, amber: getComputedStyle(canvas).color === warning }
+  })
+  expect(look).toEqual({ width: 14, height: 14, amber: true })
+}
+
 async function cleanUp(page: Page, botId: string | undefined) {
   if (!botId) return
   await api(page, 'stopWork', { botId }).catch(() => {})

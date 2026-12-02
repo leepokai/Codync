@@ -37,25 +37,23 @@
   min-width: 0;
 }
 
-/* The slot every task mark sits in: the working orb's size (`ORB_SIZE` in WorkMark.tsx). */
+/* The slot every task mark sits in: the needs-you orb's size (`SLOT` in WorkMark.tsx). */
 .work-mark {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
-/* A task's mark: a dot for what needs you or went wrong, a ring for what waits or is done (working is the orb). */
+/* A task's mark: the coral dot for what went wrong, a ring for what waits or is done (needs you and working are
+   orbs). */
 .work-dot {
   flex: none;
   box-sizing: border-box;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-.work-dot.attention {
-  background: var(--warning);
 }
 .work-dot.waiting {
   border: 1.5px solid var(--tertiary);

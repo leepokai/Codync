@@ -9,14 +9,9 @@ fail-fast = false
 # Report a test after a minute; stop one that hangs after five.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
-# The commit hook's run (`.githooks/pre-commit`): as CI, but without the tests that wait out the 270-second choice
-# deadline (`host/src/chat/decision.rs`). Each holds the run for almost five minutes; CI still runs them.
-[profile.precommit]
-inherits = "ci"
-default-filter = "not test(/270_second_call|the_open_card/)"
-
 # The tests that wait out the 270-second choice deadline start first, so they sleep beside the rest of the
-# run instead of after it (CI gives the run six slots more than the runner's cores for them and the one below: host.yml).
+# run instead of after it. host.yml gives the run one slot more than the runner's cores per test these two
+# filters match (5 + 1): raise its `cores + 6` when adding one.
 [[profile.ci.overrides]]
 filter = "test(/270_second_call|the_open_card/)"
 priority = 100
@@ -25,3 +20,9 @@ priority = 100
 [[profile.ci.overrides]]
 filter = "test(an_answer_after_the_minute_comes_to_the_bot_as_a_turn_of_its_own)"
 priority = 50
+
+# The commit hook's run (`.githooks/pre-commit`): as CI, but without the tests that wait out the 270-second choice
+# deadline (`host/src/chat/decision.rs`). Each holds the run for almost five minutes; CI still runs them.
+[profile.precommit]
+inherits = "ci"
+default-filter = "not test(/270_second_call|the_open_card/)"

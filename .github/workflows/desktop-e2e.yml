@@ -90,7 +90,7 @@ jobs:
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/2 --reporter=list,html
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report

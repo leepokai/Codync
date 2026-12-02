@@ -184,7 +184,9 @@ resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`
 Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
 saves them on `dev` when `host/Cargo.lock`, the toolchain or the build changes, so every PR into `dev`
 starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
-(`gh workflow run rust-cache.yml --ref dev` saves them again by hand). The desktop e2e builds its host once
+(`gh workflow run rust-cache.yml --ref dev` saves them again by hand). A release PR into `main` can't read
+`dev`'s: it reads the host tests' cache `rust-cache.yml` saves on `main` too, and the desktop e2e host the
+nightly run saves there. The desktop e2e builds its host once
 and runs the specs in two shards ([in CI](test-stack.md#in-ci)). Superseded runs of the same PR are cancelled.
 
 Left to CI: the iOS Kit tests (an iPhone simulator) and the platform builds (Linux screen

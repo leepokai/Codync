@@ -169,7 +169,6 @@ fn message_time(value: &Value) -> Option<i64> {
     Some(if n > 100_000_000_000 { n } else { n.saturating_mul(1000) })
 }
 
-#[expect(clippy::cast_precision_loss, reason = "usage counts and costs are far below 2^52")]
 fn json_f64(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_i64().map(|n| n as f64))
 }

@@ -23,7 +23,6 @@ pub enum OwnMemory {
 }
 
 #[derive(Clone, Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "mirrors the host's bot JSON")]
 pub struct Bot {
     pub id: String,
     pub name: String,

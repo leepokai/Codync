@@ -22,7 +22,7 @@ async fn entry(host: &Host, bot: &str, found: impl Fn(&Value) -> bool) -> Value 
     let deadline = Instant::now() + Duration::from_secs(40);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| found(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| found(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "{bot}: {history}");
@@ -37,16 +37,16 @@ async fn through_card(host: &Host, bot: &str, command: &str, option: &str, check
         e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["title"] == "Start a dev server"
     })
     .await;
-    check(card["data"]["detail"].as_str().unwrap());
+    check(card["data"]["detail"].as_str().expect("detail is a string"));
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
     let reply =
         entry(host, bot, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
-    reply["data"]["text"].as_str().unwrap().to_owned()
+    reply["data"]["text"].as_str().expect("text is a string").to_owned()
 }
 
 async fn cards(host: &Host, bot: &str) -> usize {
     let history = host.call("history", json!({"botId": bot})).await;
-    history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "permission").count()
+    history["entries"].as_array().expect("entries is a list").iter().filter(|e| e["kind"] == "permission").count()
 }
 
 #[tokio::test]
@@ -110,7 +110,7 @@ async fn a_server_nobody_allowed_gets_its_card_once_the_bot_is_under_ask() {
 async fn pending_cards(host: &Host, bot: &str) -> Vec<Value> {
     let history = host.call("history", json!({"botId": bot})).await;
     let pending = |e: &&Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
-    history["entries"].as_array().unwrap().iter().filter(pending).cloned().collect()
+    history["entries"].as_array().expect("entries is a list").iter().filter(pending).cloned().collect()
 }
 
 #[tokio::test]

@@ -2,11 +2,6 @@
 //! running.
 
 #![cfg(unix)]
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -16,20 +11,21 @@ use std::time::Duration;
 /// closes. The PATH with them and no other agent CLI, and their log.
 fn slow_agents(home: &Path) -> (OsString, PathBuf) {
     let bin = home.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&bin).expect("create the test folder");
     let log = home.join("agents.log");
     let script = format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\nexec sleep 300\n", log.display());
     for agent in ["claude", "cursor-agent"] {
         let file = bin.join(agent);
-        std::fs::write(&file, &script).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&file, &script).expect("write the test file");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
     }
-    let path = std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let path = std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
+        .expect("test paths hold no path separator");
     (path, log)
 }
 
 fn call(base: &str, home: &Path, method: &str) -> reqwest::RequestBuilder {
-    let token = std::fs::read_to_string(home.join("token")).unwrap();
+    let token = std::fs::read_to_string(home.join("token")).expect("read the file");
     reqwest::Client::new()
         .post(format!("{base}/api/{method}"))
         .bearer_auth(token.trim())

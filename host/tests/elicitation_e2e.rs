@@ -2,11 +2,6 @@
 //! fixture agent: it waits on a choice card even when the bot approves tool requests automatically, the user's answer
 //! goes back as `accept`, Stop as `cancel`, and a form no card can show faithfully is declined.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -29,7 +24,7 @@ async fn card(host: &Host, bot: &str) -> Value {
         let history = host.call("history", json!({"botId": bot})).await;
         let found = history["entries"]
             .as_array()
-            .unwrap()
+            .expect("entries is a list")
             .iter()
             .find(|e| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending");
         if let Some(card) = found {

@@ -253,7 +253,6 @@ pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -
 /// One piece of work in a bot's box.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-#[expect(clippy::struct_excessive_bools, reason = "independent facts about a task")]
 pub(super) struct Task {
     pub id: String,
     pub title: String,

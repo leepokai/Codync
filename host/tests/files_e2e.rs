@@ -1,10 +1,5 @@
 //! Generated file publication through real ACP/MCP and authenticated HTTP.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -27,10 +22,10 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-files-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -48,10 +43,10 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await;
-        let response = response_result.unwrap();
+        let response = response_result.expect("the request reaches the server");
         let status = response.status();
         let decoded = response.json().await;
-        let value: Value = decoded.unwrap();
+        let value: Value = decoded.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -61,7 +56,7 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let history = host.call("history", json!({"botId": bot})).await;
-            let entries = history["entries"].as_array().unwrap();
+            let entries = history["entries"].as_array().expect("entries is a list");
             let files = entries.iter().filter(|e| e["data"]["files"].is_array()).count();
             if files == expected_files
                 && entries.iter().any(|e| e["data"]["text"] == "The files are ready." && e["data"]["final"] == true)
@@ -72,7 +67,7 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
         }
     })
     .await;
-    waited.unwrap()
+    waited.expect("eventually returned only once it was found")
 }
 
 #[tokio::test]
@@ -180,10 +175,10 @@ async fn rejected(path: &std::path::Path) {
                 && let Ok(results) = serde_json::from_slice::<Value>(&data)
             {
                 assert!(
-                    results.as_array().unwrap().iter().all(|result| result["isError"] == true
+                    results.as_array().expect("a list").iter().all(|result| result["isError"] == true
                         && result["content"][0]["text"]
                             .as_str()
-                            .unwrap()
+                            .expect("text is a string")
                             .contains("only available in the bot's own chat")),
                     "{results}"
                 );
@@ -193,7 +188,7 @@ async fn rejected(path: &std::path::Path) {
         }
     })
     .await;
-    waited.unwrap();
+    waited.expect("eventually returned only once it was found");
 }
 
 #[tokio::test]
@@ -257,9 +252,13 @@ async fn spoken(host: &Host, bot: &str) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let sync = common::snapshot(&host.base, &host.token).await;
-            let idle = sync["bots"].as_array().unwrap().iter().any(|b| b["id"] == bot && b["status"] == "idle");
+            let idle = sync["bots"]
+                .as_array()
+                .expect("bots is a list")
+                .iter()
+                .any(|b| b["id"] == bot && b["status"] == "idle");
             let history = host.call("history", json!({"botId": bot})).await;
-            let entries = history["entries"].as_array().unwrap();
+            let entries = history["entries"].as_array().expect("entries is a list");
             if idle && results.exists() && entries.iter().any(|e| e["data"]["voiceNote"] == true) {
                 return entries.clone();
             }
@@ -267,8 +266,8 @@ async fn spoken(host: &Host, bot: &str) -> Vec<Value> {
         }
     })
     .await;
-    let entries = waited.unwrap();
-    let results: Value = serde_json::from_slice(&std::fs::read(&results).unwrap()).unwrap();
+    let entries = waited.expect("eventually returned only once it was found");
+    let results: Value = serde_json::from_slice(&std::fs::read(&results).expect("read the file")).expect("valid JSON");
     assert_eq!(results[0]["content"][0]["text"], r#"{"sent":true}"#, "{results}");
     assert_eq!(results[1]["isError"], true, "only a voice note goes with a message: {results}");
     entries

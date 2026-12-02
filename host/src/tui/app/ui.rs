@@ -287,7 +287,6 @@ pub struct Toggle {
     pub on: bool,
 }
 
-#[expect(clippy::struct_excessive_bools, reason = "independent bot settings and save state")]
 pub struct Form {
     pub bot_id: String,
     pub name: Editor,

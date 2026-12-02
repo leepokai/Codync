@@ -98,7 +98,6 @@ struct PendingSend {
 /// Whose model list it is: the agent and its login profile (`None`: the default login).
 pub type ModelKey = (String, Option<String>);
 
-#[expect(clippy::struct_excessive_bools, reason = "independent UI flags, not a state machine")]
 pub struct App {
     pub client: Client,
     pub(super) tx: UnboundedSender<Msg>,

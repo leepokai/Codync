@@ -36,7 +36,6 @@ pub enum Source {
 }
 
 /// One piece of work in a bot's box (`bot.work`).
-#[expect(clippy::struct_excessive_bools, reason = "mirrors the host's work row JSON")]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WorkTask {
     pub id: String,

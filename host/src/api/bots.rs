@@ -576,13 +576,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if thread.is_none() && (crate::store::is_thread_id(bot) || row.config.is_group()) {
                 bail!("only a bot's own chat or a task's thread can be rewound");
             }
-            let bot = thread.as_deref().unwrap_or(bot);
             if method == "rewindPoint" {
-                crate::agent::bot::rewind_point(hub, bot, &entry_id)?
+                // Only a bot's own folder goes back, never a thread's.
+                json!({"folder": thread.is_none() && crate::agent::bot::rewind_point(hub, &row.config, &entry_id)})
             } else {
+                // A thread whose task ended has no actor: it runs for the rewind, then rests again.
+                let woke = thread.as_deref().map(|t| work::wake(hub, t)).transpose()?.unwrap_or(false);
                 let (reply, answer) = tokio::sync::oneshot::channel();
-                hub.send_cmd(bot, Cmd::Rewind { entry_id, folder: b["folder"] == true, reply })?;
-                answer.await.map_err(|_| anyhow!("the bot stopped before it rewound"))??
+                let to = thread.as_deref().unwrap_or(bot);
+                let sent = hub.send_cmd(to, Cmd::Rewind { entry_id, folder: b["folder"] == true, reply });
+                let done = match sent {
+                    Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it rewound")),
+                    Err(error) => Err(error),
+                };
+                if woke {
+                    work::rest(hub, bot, to);
+                }
+                serde_json::to_value(done??)?
             }
         }
         "newSession" => {

@@ -10,7 +10,8 @@ import { useTr } from '../../lib/use-language'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
-import { Bubble, rewindItem } from './ChatRows'
+import { Bubble } from './ChatRows'
+import { REWIND_ACTION, rewindItem } from './rewind'
 import { copyMessageText } from './use-image-actions'
 import './work.css'
 
@@ -83,7 +84,7 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
       ) : null}
       <MineStatus entry={entry} thread={thread} />
       {/* Beside the bubble on hover, as in the chat. */}
-      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton title="Rewind to here" icon="clock.arrow.circlepath" size={26} onClick={rewind} /></div> : null}
+      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }

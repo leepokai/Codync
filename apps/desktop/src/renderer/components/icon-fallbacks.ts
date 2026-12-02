@@ -33,7 +33,7 @@ const map: Record<string, IconNode> = {
   archivebox: L.Archive,
   'arrow.clockwise': L.RotateCw,
   'arrow.counterclockwise': L.RotateCcw,
-  'clock.arrow.circlepath': L.Undo2,
+  'arrow.uturn.backward': L.Undo2,
   'arrow.uturn.forward': L.Redo2,
   'arrow.down': L.ArrowDown,
   'arrow.down.to.line': L.Download,

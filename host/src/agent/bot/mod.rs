@@ -50,7 +50,7 @@ pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
-pub use rewind::point as rewind_point;
+pub use rewind::{Rewound, point as rewind_point};
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};

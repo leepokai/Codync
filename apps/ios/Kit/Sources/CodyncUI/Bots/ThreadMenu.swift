@@ -33,7 +33,7 @@ import SwiftUI
             go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left", action: openChat))
         }
         if !bot.plain, let details { go.append(MenuItem("Details", icon: "sidebar.right", action: details)) }
-        let back = switchBack.map { [MenuItem($0.title, icon: "clock.arrow.circlepath", verbatim: true, enabled: enabled, action: $0.action)] } ?? []
+        let back = switchBack.map { [MenuItem($0.title, icon: "arrow.uturn.backward", verbatim: true, enabled: enabled, action: $0.action)] } ?? []
         let inBox = back + actions.filter { $0 != .drop }.map { action in
             MenuItem(action.title, icon: action.symbol, destructive: action.destructive, enabled: enabled) { act(action) }
         }

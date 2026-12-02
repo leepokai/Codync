@@ -6,6 +6,7 @@ mod auto_resend;
 mod bot;
 mod computer_name;
 mod credentials;
+mod double_esc;
 mod editor;
 mod events;
 mod exchange;
@@ -167,7 +168,7 @@ pub struct App {
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
     pub reply: Option<String>,
-    /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`rewind`).
+    /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,

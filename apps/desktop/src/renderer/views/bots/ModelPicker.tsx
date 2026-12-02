@@ -125,7 +125,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, s
         {status ? (
           <div className="model-picker-status">
             <HStack gap={8} align="flex-start">
-              <Icon name={status.back ? 'clock.arrow.circlepath' : 'arrow.turn.down.right'} size={11} color="var(--secondary)" />
+              <Icon name={status.back ? 'arrow.uturn.backward' : 'arrow.turn.down.right'} size={11} color="var(--secondary)" />
               <Text size="caption" tone="secondary" grow>{status.line}</Text>
             </HStack>
             {status.actions.length ? (

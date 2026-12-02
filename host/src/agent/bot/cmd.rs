@@ -130,7 +130,7 @@ pub enum Cmd {
     Rewind {
         entry_id: String,
         folder: bool,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
     },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).

@@ -9,6 +9,8 @@ stops a running turn, is described at the end.
 - A bot's own chat, and the thread of a task the user may write to (their own threads and the bot's tasks: `talk`).
 - Not a group chat, a group's reply threads, or a read-only thread (a routine's run, another bot's request): the API
   refuses them (`api/bots.rs`, `rewind` / `rewindPoint`, a thread named by `botId` + `taskId` as for `steer`).
+  A thread whose task ended has no actor running: it is started for the rewind and stopped again after
+  (`work::wake` / `work::rest`), unless a message reopened the task meanwhile.
 - Only a message of the user's own that went out (`kind: user`, not `from: host`, not removed, not queued, sending or
   failed). A stopped turn's message (`cancelled`) can be rewound to.
 
@@ -59,16 +61,20 @@ bot's own folder. The confirm dialog says so in one line.
 
 - Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
-  and, when offered, **Rewind with folder**. Gated on the host version (`rewind.ts`, 2.57.1).
+  and, when offered, **Rewind with folder**. Gated on the host version (`rewind.ts`, 2.57.2).
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same
   dialog (`RewindDialog.swift`, `Rewind.kt`). The composer shows a draft put back from elsewhere.
-- Terminal: pick a message (`v`), then `z`; Enter rewinds the chat, `f` the folder too (`tui/app/rewind.rs`).
+- Terminal: pick a message (`v`) in a bot's own chat, then `z`; Enter rewinds the chat, `f` the folder too
+  (`tui/app/rewind.rs`, gated on the host version; a group says it can't). Not in the terminal's thread view, which
+  has no message picking to point at one of the user's messages; a thread is rewound from the desktop or a phone.
 - Analytics: `chat_rewound` from the host with `outcome`, `folder`, `removed`, `stopped`, `thread`.
 
 ## Double Esc
 
-In the desktop chat and thread view and in the terminal chat, Esc twice within 500 ms while a turn runs stops it, as
+In the desktop chat and thread view and in the terminal chat (not its thread view, where Esc closes the view),
+Esc twice within 500 ms while a turn runs stops it, as
 the stop button (or `s`) does; in a thread it stops the task without its confirm dialog. A single Esc keeps its
 meaning: an Esc a menu, dialog, the quote or the message box used (`defaultPrevented`, or stopped by an overlay) is not
-counted (`double-esc.ts`, `tui/app/rewind.rs::double_esc`). `stop` / `stopWork` carry `via: "doubleEsc"`, reported as
+counted (`double-esc.ts`, `tui/app/double_esc.rs`). With a thread open beside its bot's chat, only the innermost
+view with a turn running stops. `stop` / `stopWork` carry `via: "doubleEsc"`, reported as
 `turn_stopped` / `work_steered` `via: double_esc`. Phones have no Esc.

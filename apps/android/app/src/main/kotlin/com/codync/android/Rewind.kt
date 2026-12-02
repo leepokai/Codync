@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
 // Rewind (iOS `RewindDialog`, `BotStore.rewind`): the user takes a chat back to one of their own messages.
 
 /** The first host that rewinds a chat (`rewind`, `rewindPoint`). */
-private const val REWIND_HOST = "2.57.1"
+private const val REWIND_HOST = "2.57.2"
 
 /** Whether the computer's host rewinds a chat; an older one has no such method, so nothing offers it. False before its `hello`. */
 internal val AppState.rewinds: Boolean

@@ -35,6 +35,7 @@ import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
 import { filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { refilled } from '../views/chat/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -224,7 +225,7 @@ export class BotStore extends BotSync {
   rewind(entry: Entry, { folder, thread, draftKey }: { folder: boolean; thread?: ThreadRef; draftKey: string }): Promise<boolean> {
     return this.perform(async (c) => {
       const res = await c.call<{ text: string; folder: RewindFolder }>('rewind', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, folder })
-      this.composerDrafts.set(draftKey, res.text)
+      this.composerDrafts.set(draftKey, refilled(res.text, this.composerDrafts.get(draftKey)))
       if (res.folder === 'unavailable') this.lastError = "The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is."
       else if (res.folder === 'failed') this.lastError = "The chat was rewound, but the bot's folder couldn't go back."
       this.changed()

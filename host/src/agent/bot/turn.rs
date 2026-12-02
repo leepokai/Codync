@@ -348,13 +348,13 @@ impl Actor {
 
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
     /// report. What goes before the message: the work itself, when the session that did it couldn't be picked up
-    /// and this one is new.
+    /// and this one is new (not after a rewind: its recap tells the thread as it stands, without what was taken back).
     fn hear_thread(&mut self, written: &[String]) -> Option<String> {
         if written.is_empty() {
             return None;
         }
-        let picked_up =
-            self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
+        let fresh = self.session_fresh && !self.rewind_owed();
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
         work::heard(&self.hub, &self.cfg, written);
         picked_up
     }

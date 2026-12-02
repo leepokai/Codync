@@ -54,7 +54,7 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
     ...(waitsForUsage(bot, task)
       ? [{ title: 'Start anyway', icon: 'play.fill', action: act.startAnyway }, { title: 'Slow down near usage limit', icon: 'gearshape', action: act.openSettings }]
       : []),
-    ...(task.fallback ? [{ title: 'Switch back', icon: 'clock.arrow.circlepath', action: act.switchBack }] : []),
+    ...(task.fallback ? [{ title: 'Switch back', icon: 'arrow.uturn.backward', action: act.switchBack }] : []),
     ...(isLive(task) ? [{ title: 'Stop', icon: 'stop.circle', action: act.stop }] : []),
     ...(at > 0 ? [{ title: 'First', icon: 'arrow.up.to.line', action: act.first }] : []),
     ...(at === 0 && canCutIn(bot.work, bot.maxThreads) ? [{ title: 'Cut in', icon: 'arrow.turn.down.right', action: act.cutIn }] : []),

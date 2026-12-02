@@ -32,4 +32,4 @@ public extension Entry {
 }
 
 /// The first host that rewinds a chat (`rewind`, `rewindPoint`).
-public let rewindHost = "2.57.1"
+public let rewindHost = "2.57.2"

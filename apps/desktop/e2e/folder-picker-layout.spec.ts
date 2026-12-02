@@ -1,17 +1,12 @@
-import { test, expect, type CDPSession, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { api, attach, echoBot, openDetails } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, setViewport } from './sandbox.ts'
 
 // Choose workspace on a folder with many subfolders: the search field keeps its height, the folders scroll inside
 // their bordered box (never spilling over the footer), and the footer's Cancel and answer share one row, each filled.
 // Checked in a small and a large window; `FOLDER_SHOTS=<dir>` also saves the sheet in each.
-async function setViewport(cdp: CDPSession, width: number, height: number) {
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-  await new Promise((done) => setTimeout(done, 300))
-}
-
 async function checkLayout(page: Page, shot: string) {
   const picker = page.locator('.workspace-picker')
   const search = picker.locator('.search-field')
@@ -38,7 +33,8 @@ async function checkLayout(page: Page, shot: string) {
   expect(await list.evaluate((el) => el.getBoundingClientRect().bottom), 'rows are clipped to the box').toBeLessThan(last!.y + last!.height)
   // The sheet itself fits in the window.
   const sheet = await page.locator('.modal-content').boundingBox()
-  expect(sheet!.y + sheet!.height).toBeLessThanOrEqual(page.viewportSize()?.height ?? Infinity)
+  expect(sheet!.y).toBeGreaterThanOrEqual(0)
+  expect(sheet!.y + sheet!.height).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight))
   // Footer: Cancel first, both on their own fill, one row, the same height.
   const cancel = footer.getByRole('button', { name: 'Cancel', exact: true })
   const use = footer.getByRole('button', { name: 'Use this folder', exact: true })

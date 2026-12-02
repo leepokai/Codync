@@ -2666,5 +2666,16 @@
   "and {count} more": "et {count} de plus",
   "use project settings": "utiliser les réglages du projet",
   "not now": "pas maintenant",
-  "Couldn't link it": "Impossible de le lier"
+  "Couldn't link it": "Impossible de le lier",
+  "MCP servers": "Serveurs MCP",
+  "Subagents": "Sous-agents",
+  "Filter files": "Filtrer les fichiers",
+  "No files match": "Aucun fichier ne correspond",
+  "{count} linked": "{count} liés",
+  "{count} under the bot's own": "{count} sous ceux du bot",
+  "{count} not used": "{count} non utilisés",
+  "{count} not trusted": "{count} non approuvés",
+  "{count} couldn't link": "{count} impossibles à lier",
+  "Enter lists the files": "Entrée liste les fichiers",
+  "Enter or → opens a group, ← closes it, type to filter": "Entrée ou → ouvre un groupe, ← le ferme, tapez pour filtrer"
 }

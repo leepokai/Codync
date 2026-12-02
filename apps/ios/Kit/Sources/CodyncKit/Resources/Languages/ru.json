@@ -2666,5 +2666,16 @@
   "and {count} more": "и ещё {count}",
   "use project settings": "использовать настройки проекта",
   "not now": "не сейчас",
-  "Couldn't link it": "Не удалось связать"
+  "Couldn't link it": "Не удалось связать",
+  "MCP servers": "MCP-серверы",
+  "Subagents": "Субагенты",
+  "Filter files": "Фильтр файлов",
+  "No files match": "Нет подходящих файлов",
+  "{count} linked": "Связано: {count}",
+  "{count} under the bot's own": "Под файлами бота: {count}",
+  "{count} not used": "Не используется: {count}",
+  "{count} not trusted": "Без доверия: {count}",
+  "{count} couldn't link": "Не удалось связать: {count}",
+  "Enter lists the files": "Enter — список файлов",
+  "Enter or → opens a group, ← closes it, type to filter": "Enter или → открывает группу, ← закрывает, ввод фильтрует"
 }

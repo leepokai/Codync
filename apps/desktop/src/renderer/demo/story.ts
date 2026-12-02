@@ -21,9 +21,9 @@ const bots: SeedBot[] = [
     projectSettings: {
       project: CWD, state: 'ask',
       files: [
-        { path: 'CLAUDE.md', agent: 'claude', status: 'linked' },
-        { path: '.claude/skills/release', agent: 'claude', status: 'linked' },
-        { path: '.mcp.json', agent: 'claude', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
+        { path: 'CLAUDE.md', name: 'CLAUDE.md', agent: 'claude', category: 'instructions', status: 'linked' },
+        { path: '.claude/skills/release', name: 'release', agent: 'claude', category: 'skills', status: 'linked' },
+        { path: '.mcp.json', name: '.mcp.json', agent: 'claude', category: 'mcp', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
       ],
     },
   },

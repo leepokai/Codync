@@ -147,6 +147,7 @@ impl App {
             Overlay::NewBot(n) => self.new_bot_key(n, k),
             Overlay::Folder(p) => self.folder_key(p, k),
             Overlay::Form(f) => self.form_key(f, k),
+            Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
             Overlay::BotChat(c) => Self::bot_chat_key(c, k),

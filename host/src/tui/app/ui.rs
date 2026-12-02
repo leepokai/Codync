@@ -8,7 +8,7 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, BotChatSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, KofiSheet, Mark, WhatsNew};
+use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -427,6 +427,8 @@ pub enum Overlay {
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),
+    /// The files of a bot's Project agent settings, over its form.
+    ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
     Usage(usize),

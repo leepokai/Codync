@@ -2666,5 +2666,16 @@
   "and {count} more": "외 {count}개",
   "use project settings": "프로젝트 설정 사용",
   "not now": "나중에",
-  "Couldn't link it": "연결하지 못했습니다"
+  "Couldn't link it": "연결하지 못했습니다",
+  "MCP servers": "MCP 서버",
+  "Subagents": "하위 에이전트",
+  "Filter files": "파일 필터",
+  "No files match": "일치하는 파일 없음",
+  "{count} linked": "{count}개 연결됨",
+  "{count} under the bot's own": "{count}개는 봇 자체 파일 아래",
+  "{count} not used": "{count}개 사용 안 함",
+  "{count} not trusted": "{count}개 신뢰 안 됨",
+  "{count} couldn't link": "{count}개 연결 실패",
+  "Enter lists the files": "Enter로 파일 목록",
+  "Enter or → opens a group, ← closes it, type to filter": "Enter 또는 →로 그룹 열기, ←로 닫기, 입력해 필터"
 }

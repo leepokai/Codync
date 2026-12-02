@@ -155,6 +155,12 @@ impl App {
                 self.open_folder(&start);
                 return None;
             }
+            KeyCode::Enter if field == Field::ProjectSettings => {
+                let id = f.bot_id.clone();
+                self.overlays.push(Overlay::Form(f));
+                self.open_project_files(&id);
+                return None;
+            }
             // A login profile is added and signed in on the agent's own sheet.
             KeyCode::Enter if matches!(field, Field::Agent | Field::LoginProfile) => {
                 let backend = f.backend.clone();

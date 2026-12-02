@@ -2666,5 +2666,16 @@
   "and {count} more": "ほか {count} 件",
   "use project settings": "プロジェクトの設定を使う",
   "not now": "今はしない",
-  "Couldn't link it": "リンクできませんでした"
+  "Couldn't link it": "リンクできませんでした",
+  "MCP servers": "MCP サーバー",
+  "Subagents": "サブエージェント",
+  "Filter files": "ファイルを絞り込む",
+  "No files match": "一致するファイルはありません",
+  "{count} linked": "{count} 件リンク済み",
+  "{count} under the bot's own": "{count} 件はボット独自の下",
+  "{count} not used": "{count} 件未使用",
+  "{count} not trusted": "{count} 件未信頼",
+  "{count} couldn't link": "{count} 件リンクできず",
+  "Enter lists the files": "Enter でファイル一覧",
+  "Enter or → opens a group, ← closes it, type to filter": "Enter か → でグループを開き、← で閉じ、入力で絞り込み"
 }

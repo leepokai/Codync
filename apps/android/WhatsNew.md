@@ -11,7 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 「依狀態排序」改成「依狀態分組」：Bots 與 Threads 依「需要你、未讀、正在工作」等標題分組並顯示數量。
-- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
+- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等），設定裡依種類分組收合、可篩選。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
 - Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
 - 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
@@ -24,7 +24,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Fallbacks: marked, Switch back, resend at reset.
 - Group by status replaces Sort by status.
-- Chats link project agent settings live again.
+- Project agent settings: live links, grouped, filterable.
 - Bot threads hide status (Threads filter).
 - Threads: usage ring, Try again, … menu.
 - Tasks near a limit say why.

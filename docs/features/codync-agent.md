@@ -362,7 +362,9 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
-  folder's own and which need Codex's trust; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
+  folder's own and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
+  `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
 

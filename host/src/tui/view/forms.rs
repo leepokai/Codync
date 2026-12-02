@@ -126,9 +126,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
         }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
-        Field::ProjectSettings => {
-            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay.").into_owned()
-        }
+        Field::ProjectSettings => [
+            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay."),
+            tr("Enter lists the files"),
+        ]
+        .join(" · "),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -607,7 +609,6 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
-        | Field::ProjectSettings
         | Field::Color
         | Field::Shape
         | Field::Approvals
@@ -617,6 +618,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::Team
         | Field::Network
         | Field::Assistants => "←→ change · tab next field",
+        Field::ProjectSettings => "←→ change · ↵ files · tab next field",
         Field::Instructions => "⇧↵ new line · tab next field",
         Field::Name => "tab next field · ^s save",
     };

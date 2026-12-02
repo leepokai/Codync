@@ -27,7 +27,9 @@ impl App {
             sheet.files.extend(paths);
             return;
         }
-        if let Some(ed) = self.top_editor() {
+        if let Some(Overlay::ProjectFiles(sheet)) = self.overlays.last_mut() {
+            sheet.paste(&s);
+        } else if let Some(ed) = self.top_editor() {
             ed.insert(&s);
         } else if !self.paste_find(&s)
             && let Some(key) = self.selected.clone()

@@ -2666,5 +2666,16 @@
   "and {count} more": "及其他 {count} 項",
   "use project settings": "使用專案設定",
   "not now": "暫時不要",
-  "Couldn't link it": "無法連結"
+  "Couldn't link it": "無法連結",
+  "MCP servers": "MCP 伺服器",
+  "Subagents": "子智慧體",
+  "Filter files": "篩選檔案",
+  "No files match": "沒有相符的檔案",
+  "{count} linked": "已連結 {count} 個",
+  "{count} under the bot's own": "{count} 個在機器人自己的之下",
+  "{count} not used": "{count} 個未使用",
+  "{count} not trusted": "{count} 個未受信任",
+  "{count} couldn't link": "{count} 個無法連結",
+  "Enter lists the files": "Enter 列出檔案",
+  "Enter or → opens a group, ← closes it, type to filter": "Enter 或 → 展開群組，← 收合，輸入即可篩選"
 }

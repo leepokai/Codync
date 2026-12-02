@@ -306,8 +306,13 @@ export interface ProjectSettings {
  * be made); a newer host may send another, shown without a status. */
 export interface ProjectSettingsFile {
   path: string
+  /** Its name within its category: a folder's entry by its own name (`animate` for `.claude/skills/animate`), a file by
+   * its path. None from a host before it. */
+  name?: string
   /** The agent that reads it (`claude`, `codex`…). */
   agent: string
+  /** What it is for; none from a host before it, and a newer host may send another (both shown as Files). */
+  category?: 'instructions' | 'settings' | 'mcp' | 'skills' | 'agents' | 'commands' | 'rules' | (string & {})
   status: 'linked' | 'layered' | 'kept' | 'untrusted' | 'failed' | (string & {})
   at?: string
   /** `.mcp.json`'s servers, each with the name the session gets it under. */

@@ -117,7 +117,8 @@ function FreeRow() {
 }
 
 /**
- * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`.
+ * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, but the amber orb, the
+ * phones' work mark, for one that needs you; the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`.
  * A task held near the usage limit reads its `line` (why it waits) whole: on its own line under the title, wrapping
  * instead of ending in an ellipsis. `open` makes the row a button. `always` is an action that
  * always shows (Cut in, Try again); `onHover` holds the icon actions, out of sight until the row is hovered or
@@ -133,7 +134,7 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
   return (
     <HStack gap={4} className="work-row" data-work-status={task.status}>
       <Open className="work-row-open" onClick={open}>
-        {number ? <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text> : mark ? <ThreadStatusMark mark={mark} /> : <WorkDot mark="done" />}
+        {number ? <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text> : mark === 'needsYou' ? <WorkDot mark="attention" /> : mark ? <ThreadStatusMark mark={mark} /> : <WorkDot mark="done" />}
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">

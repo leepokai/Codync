@@ -96,7 +96,8 @@ async fn a_running_thread_is_reconfigured_and_a_model_picked_on_a_fallback_heads
     assert!(task.setup.pinned());
 
     // Follow the bot: Claude Code heads the chain again, Codex behind it.
-    let switched = set_model(&hub, "b1", "i1", &Pick::Follow).expect("followed");
+    // This computer's agents as a fixture: CI runners don't have Claude Code.
+    let switched = set_on(&hub, "b1", "i1", &Pick::Follow, &agents()).expect("followed");
     assert!(switched.agent && switched.login);
     let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
     assert_eq!(

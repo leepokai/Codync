@@ -117,6 +117,33 @@ test('scheduleSend sends pasted blocks with the held message', async () => {
   store.retire()
 })
 
+test('a corrected retry carries the revision of the row it was based on', async () => {
+  const calls: { method: string; body: unknown }[] = []
+  const saved: Entry = {
+    id: 'saved', seq: 2, botId: 'b', rev: 1, kind: 'user', turn: 1,
+    data: { text: 'original', status: 'scheduled', notBefore: 1_000, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
+  }
+  const corrected: Entry = {
+    ...saved, rev: 2,
+    data: { ...saved.data, text: 'corrected', notBefore: 9_999_999_999_999 },
+  }
+  const transport: HostTransport = {
+    call: (method, body) => {
+      calls.push({ method, body })
+      return Promise.resolve({ entry: corrected })
+    },
+    stream: () => () => {},
+  }
+  const store = storeWith(transport)
+  store.entries.set('b', [saved])
+  assert.equal(await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' }), true)
+  const body = calls[0]?.body as { expectedRev?: number; clientNonce?: string }
+  assert.deepEqual(calls.map((call) => call.method), ['scheduleSend'])
+  assert.equal(body.expectedRev, 1, 'the retry is based on the row held for this nonce')
+  store.retire()
+})
+
 test('a corrected retry shows the row the host saved, and never corrects it itself', async () => {
   const calls: { method: string; body: unknown }[] = []
   // The host answers the nonce with the corrected row (the retry is owned by the host, not the desktop).

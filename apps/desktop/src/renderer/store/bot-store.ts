@@ -504,6 +504,13 @@ export class BotStore extends BotSync {
     // Blocks the host will keep: trimmed, and still inside the message. A retry sends this whole list.
     const blocks = pasted.map((block) => block.trim()).filter((block) => block.length > 0 && trimmed.includes(block))
     this.lastSentNonce = nonce
+    // The correction is based on the row the desktop holds for this nonce. Only a real row counts - the
+    // optimistic entry is not it, and a failed row that never reached the host is not a correction either.
+    // Without one the retry is an echo and stays read-only.
+    const prior = this.allEntries(botId).find(
+      (e) => e.data.clientNonce === nonce && !e.id.startsWith('local-') && e.data.status === 'scheduled',
+    )
+    const expectedRev = prior?.rev
     const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
     if (blocks.length) data.pasted = blocks
     if (replyTo) data.replyTo = replyTo
@@ -517,7 +524,7 @@ export class BotStore extends BotSync {
         // The host owns the retry and the correction: a nonce with a saved row is answered with that row,
         // corrected only when the retry carries the revision the correction was based on. The desktop shows
         // what the host says, and reports whether the host took - it never re-does host logic.
-        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks), true)
+        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks, expectedRev), true)
         this.upsert(e)
         this.changed()
         // The answer counts as taken only when it is the draft as asked: a schedule carrying these words,

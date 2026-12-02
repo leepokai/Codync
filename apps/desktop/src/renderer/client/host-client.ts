@@ -320,10 +320,12 @@ export class HostClient {
     return (await this.call<{ entry: Entry }>('send', { botId, text, clientNonce, attachments, ...(pasted.length ? { pasted } : {}), ...reply, ...(call ? { call } : {}) })).entry
   }
 
-  /** Holds a message for later (`scheduleSend`); the host's sweep delivers it when its time comes. */
-  async scheduleSend(botId: string, text: string, notBefore: number, clientNonce: string, replyTo: ReplyQuote | null = null, pasted: string[] = []) {
+  /** Holds a message for later (`scheduleSend`); the host's sweep delivers it when its time comes.
+   * `expectedRev`: the revision the correction was based on, carried only when the retry corrects a row
+   * this app already holds; the host keeps a retry read-only without it. */
+  async scheduleSend(botId: string, text: string, notBefore: number, clientNonce: string, replyTo: ReplyQuote | null = null, pasted: string[] = [], expectedRev?: number) {
     const reply = replyTo ? { replyTo: replyTo.id, ...(replyTo.part ? { replyPart: replyTo.text } : {}) } : {}
-    return (await this.call<{ entry: Entry }>('scheduleSend', { botId, text, notBefore, clientNonce, ...(pasted.length ? { pasted } : {}), ...reply })).entry
+    return (await this.call<{ entry: Entry }>('scheduleSend', { botId, text, notBefore, clientNonce, ...(pasted.length ? { pasted } : {}), ...reply, ...(expectedRev !== undefined ? { expectedRev } : {}) })).entry
   }
 
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in

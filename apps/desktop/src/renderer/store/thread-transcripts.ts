@@ -34,6 +34,29 @@ export class ThreadTranscripts {
     if (held) this.hold(threadId, mergeThreadEntries(held, entries))
   }
 
+  keepLocal(entry: Entry) {
+    this.hold(entry.botId, mergeThreadEntries(this.of(entry.botId), [entry]))
+  }
+
+  latestHostRevision(): number {
+    let latest = 0
+    for (const entries of this.held.values()) {
+      for (const entry of entries) {
+        if (!entry.id.startsWith('local-')) latest = Math.max(latest, entry.rev)
+      }
+    }
+    return latest
+  }
+
+  clearHostEntries() {
+    for (const [threadId, entries] of this.held) {
+      const unsent = unsentEntries(entries).map((entry): Entry => entry.data.status === 'sending'
+        ? { ...entry, data: { ...entry.data, status: 'failed' } }
+        : entry)
+      this.hold(threadId, unsent)
+    }
+  }
+
   /** All of a watched thread's transcript; of a closed one, only its unsent messages. */
   private hold(threadId: string, entries: Entry[]) {
     if (this.watchers.has(threadId)) return void this.held.set(threadId, entries)

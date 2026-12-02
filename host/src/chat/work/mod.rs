@@ -58,7 +58,9 @@ pub use tasks::{
     working_threads,
 };
 pub use tell::Passed;
-pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
+pub use thread::{
+    Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, upload_root, went_on, written,
+};
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;

@@ -27,7 +27,8 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
   const html = store.artifacts.html.get(artifactId)
   const failed = store.artifacts.failed.get(artifactId)
   const newest = artifact?.updatedAt
-  useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
+  const epoch = store.syncEpoch
+  useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest, epoch])
   useScreenViewed('artifact', artifactId)
   return (
     <div ref={back} tabIndex={-1} className="artifact-layer fade-in" onKeyDown={(e) => {

@@ -108,12 +108,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val threadId = task.thread
     val live = task.status.live
     val online = state.actualConnection is LinkState.Ready
-    var loaded by remember(threadId) { mutableStateOf(threadId == null) }
-    var error by remember(threadId) { mutableStateOf<String?>(null) }
+    var loaded by remember(threadId, state.threadHistoryEpoch) { mutableStateOf(threadId == null) }
+    var error by remember(threadId, state.threadHistoryEpoch) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }
-    // Read again when the link comes back (its catch-up carries no thread entries), when its hello says another host
-    // version (the transcript is asked for by it) and when the thread's turn ends (its last rows).
-    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live) {
+    // Read again after reconnecting, restoring history, or the thread's turn ending.
+    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live, state.threadHistoryEpoch) {
         if (threadId == null) return@LaunchedEffect
         try { store.loadThread(bot.id, threadId); loaded = true; error = null }
         catch (cancelled: CancellationException) { throw cancelled }

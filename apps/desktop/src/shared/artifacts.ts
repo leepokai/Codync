@@ -12,6 +12,7 @@ export interface Artifact {
   sha256: string
   createdAt: number
   updatedAt: number
+  rev?: number
   /** Its newest card in the bot's chat: what a message about the artifact replies to. */
   entryId?: string
 }

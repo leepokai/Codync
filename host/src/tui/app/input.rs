@@ -1,6 +1,6 @@
 //! Keys, pastes and the mouse on the main screen and the composer.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use serde_json::json;
 
@@ -102,6 +102,10 @@ impl App {
     }
 
     fn composer_key(&mut self, k: KeyEvent) {
+        let newline = k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        if k.code == KeyCode::Enter && k.kind != KeyEventKind::Press && !newline {
+            return;
+        }
         let Some(key) = self.selected.clone() else {
             self.typing = false;
             return;
@@ -110,7 +114,6 @@ impl App {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let newline = k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         let reply = self.reply.clone();
         let draft = self.drafts.entry(key.clone()).or_default();
         match k.code {
@@ -118,7 +121,8 @@ impl App {
             KeyCode::Enter if newline => draft.insert("\n"),
             KeyCode::Char('j') if ctrl => draft.insert("\n"),
             KeyCode::Enter => {
-                let text = draft.text.trim().to_owned();
+                let original = draft.text.clone();
+                let text = original.trim().to_owned();
                 let files = self.files.get(&key).cloned().unwrap_or_default();
                 if text.is_empty() && files.is_empty() {
                     return;
@@ -132,19 +136,18 @@ impl App {
                     self.flash(&why);
                     return;
                 }
-                if self.sends.get(&key).is_some_and(|s| s.busy) {
+                if !self.bots.contains_key(&key) {
+                    return;
+                }
+                if self.sends.get(&key).is_some_and(PendingSend::is_busy) {
                     self.flash("Sending…");
                     return;
                 }
                 let nonce = self
                     .sends
                     .get(&key)
-                    .filter(|s| s.text == text && s.files == files)
+                    .filter(|s| s.text.trim() == text && s.files == files)
                     .map_or_else(|| uuid::Uuid::new_v4().to_string(), |s| s.nonce.clone());
-                self.sends.insert(
-                    key.clone(),
-                    PendingSend { text: text.clone(), files: files.clone(), nonce: nonce.clone(), busy: true },
-                );
                 self.chat_scroll = 0;
                 let mut body = json!({"botId": key, "text": text, "clientNonce": nonce});
                 if let Some(reply) = reply {
@@ -153,7 +156,14 @@ impl App {
                 if let Some(pasted) = self.pasted.get(&key).filter(|p| !p.is_empty()) {
                     body["pasted"] = json!(pasted);
                 }
-                self.send_message(body, files, After::Sent(key));
+                let after = After::Sent { key: key.clone(), nonce: nonce.clone(), epoch: self.mirror_epoch };
+                let task = self.send_message(body, files.clone(), after);
+                let receipt = if self.send_receipt_ready && self.replay_sends.is_none() {
+                    super::SendReceiptCheck::Direct(self.send_receipt_connection)
+                } else {
+                    super::SendReceiptCheck::Unverified
+                };
+                self.sends.insert(key, PendingSend { text: original, files, nonce, task: Some(task), receipt });
                 self.flash("Sending… Your draft stays here until delivered.");
             }
             KeyCode::Backspace if draft.text.is_empty() => {
@@ -440,8 +450,13 @@ impl App {
                 match hit {
                     Some(Click::LeadAgent) => self.overlays.push(Overlay::LeadAgent(0)),
                     Some(Click::Bot(id)) => {
-                        self.overlays.clear();
-                        self.select(&id);
+                        if !self.go_to_bot(&id) {
+                            return;
+                        }
+                        if matches!(self.overlays.last(), Some(Overlay::Goto(_))) {
+                            self.overlays.pop();
+                            self.close_thread_overlays();
+                        }
                         self.focus = Focus::Roster;
                         if self.width == Width::Narrow {
                             self.chat_page = true;

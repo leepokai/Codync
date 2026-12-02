@@ -59,6 +59,11 @@ impl Hub {
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        v["completionReplyId"] = if cfg.is_group() {
+            json!(self.groups.completion_reply_id(&cfg.id))
+        } else {
+            json!(rt.completion_reply_id)
+        };
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             let agent = rt.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str());

@@ -16,12 +16,25 @@ async fn quiet_then_loud(host: &Host, bot: &str, name: &str) {
     assert_eq!(run["status"], "succeeded", "{run}");
     assert_eq!(finals(&entries(host, bot).await), 0, "a run that ends in a pass leaves the chat alone");
 
+    common::eventually("a quiet run leaves no completion ID", Duration::from_secs(15), async || {
+        let snapshot = common::snapshot(&host.base, &host.token).await;
+        common::bot(&snapshot, bot).get("completionReplyId").is_some_and(Value::is_null)
+    })
+    .await;
+
     // The same word inside a sentence is an ordinary answer, and it is posted.
     let loud = host.save(bot, "loud", "MENTIONS_PASS[Forward it]", json!([{"type":"webhook"}]), 30).await;
     host.call("runRoutine", json!({"botId":bot,"id":loud})).await;
     host.wait_status(bot, &loud, "succeeded").await;
-    common::eventually("an answer that only mentions a pass is posted", Duration::from_secs(15), async || {
-        finals(&entries(host, bot).await) == 1
+    common::eventually("the host names the saved completion reply", Duration::from_secs(15), async || {
+        let snapshot = common::snapshot(&host.base, &host.token).await;
+        let rows = entries(host, bot).await;
+        finals(&rows) == 1
+            && rows.iter().any(|e| {
+                e["kind"] == "agent"
+                    && e["data"]["final"] == true
+                    && common::bot(&snapshot, bot)["completionReplyId"] == e["id"]
+            })
     })
     .await;
 }
@@ -41,4 +54,50 @@ async fn a_chat_routine_that_ends_in_a_pass_says_nothing_and_one_that_mentions_i
     let host = Host::start().await;
     let bot = host.chat_run_bot("quiet-chat").await;
     quiet_then_loud(&host, &bot, "quiet-chat").await;
+}
+
+#[tokio::test]
+async fn a_chat_routine_completion_names_the_saved_report_and_a_pass_stays_quiet() {
+    let host = common::host::Host::start().await;
+    let bot = host.fixture_bot("Chat routine", "routine_agent.py", "").await;
+    host.works_in_chat(&bot).await;
+    let mut events = host.events().await;
+    let mut completions = Vec::new();
+
+    for (name, instruction) in [("report", "REPORT_STATUS"), ("quiet", "TRAILING_PASS[Product newsletter]")] {
+        let saved = host
+            .call(
+                "saveRoutine",
+                json!({"botId":bot,"name":name,"instruction":instruction,"triggers":[{"type":"webhook"}]}),
+            )
+            .await;
+        host.call("runRoutine", json!({"botId":bot,"id":saved["routine"]["id"]})).await;
+        let finished = tokio::time::timeout(Duration::from_secs(25), async {
+            let mut working = false;
+            loop {
+                let event = events.recv().await.unwrap();
+                let row = &event["bot"];
+                if event["type"] == "bot" && row["id"] == bot {
+                    if working && row["status"] == "idle" {
+                        break event["bot"].clone();
+                    }
+                    working |= row["status"] == "working";
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("missing live completion for {name}"));
+        completions.push(finished.get("completionReplyId").unwrap().clone());
+    }
+
+    let history = host.call("history", json!({"botId":bot})).await;
+    let replies: Vec<_> = history["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+        .collect();
+    assert_eq!(replies.len(), 1, "only the report is visible in the chat");
+    assert_eq!(replies[0]["data"]["text"], "Routine completed successfully.");
+    assert_eq!(completions, [replies[0]["id"].clone(), Value::Null]);
 }

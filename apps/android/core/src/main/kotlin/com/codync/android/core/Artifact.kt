@@ -19,6 +19,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
     /** Its newest card in the bot's chat, what a message about the artifact replies to; null when no card was posted
      *  (a group chat or another bot's request). */
     val entryId: String? = null,
+    val rev: Long = 0,
 ) {
     companion object {
         const val MAX_BYTES = 5L * 1024 * 1024

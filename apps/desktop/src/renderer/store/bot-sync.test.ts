@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import ts from 'typescript'
 import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
+import type { ArtifactChunk } from '@shared/artifacts'
+import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
+import type { Bot, Entry } from '@shared/models'
+import type { OutgoingFile } from './outgoing-files'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) return nextResolve(new URL(`../../shared/${specifier.slice(8)}.ts`, import.meta.url).href, context)
@@ -21,11 +26,15 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 // The window's storage, empty: no cached mirror to load.
 const storage = new Map<string, string>()
 Object.assign(globalThis, {
+  window: { addEventListener: () => {} },
   localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) },
 })
 
 const { BotSync } = await import('./bot-sync.ts')
-const { HostClient, parseEvent } = await import('../client/host-client.ts')
+const { BotStore } = await import('./bot-store.ts')
+const { HostClient, HostError, parseEvent } = await import('../client/host-client.ts')
+const { draftOf, normalizeBot } = await import('@shared/models')
+const { prefs } = await import('../lib/prefs.ts')
 
 /** A store whose host is never reached, and the alerts it passes on. */
 function storeWithAlerts() {
@@ -34,11 +43,304 @@ function storeWithAlerts() {
   const passed: HostAlert[] = []
   store.onAlert = (alert) => passed.push(alert)
   // `apply` is the events stream's handler.
-  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent): void }).apply(event)
+  const receive = (event: HostEvent) => (store as unknown as { apply(e: HostEvent, knownRevAtSubscribe: number): void }).apply(event, 0)
   return { store, passed, receive }
 }
 
 const alert = (botId: string): HostAlert => ({ botId, kind: 'done', title: botId, body: 'Finished.' })
+
+const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
+const hostHello = { version: '2.54.0', name: 'Mac', backends: [] }
+
+function storeWithStream(t: TestContext, call: HostTransport['call'] = async () => hostHello) {
+  let onData!: (line: string) => void
+  let onEnd!: Parameters<HostTransport['stream']>[2]
+  let opened: (() => void) | undefined
+  const requests: number[] = []
+  const transport: HostTransport = {
+    call,
+    stream: (path, receive, end) => {
+      requests.push(Number(new URL(path, 'http://localhost').searchParams.get('since')))
+      onData = receive
+      onEnd = end
+      opened?.()
+      opened = undefined
+      return () => {}
+    },
+  }
+  const store = new BotStore({ id: 'stream', name: 'Mac', signKey: '', urls: [] }, false, () => transport, '2.54.0')
+  t.after(() => store.retire())
+  const send = (event: object) => onData(JSON.stringify(event))
+  const nextStream = () => new Promise<void>((resolve) => { opened = resolve })
+  const connect = async (rev: number, catchUp?: number, hostId = 'host') => {
+    const ready = nextStream()
+    store.restartStream()
+    await ready
+    const receive = onData
+    send({ type: 'hello', hostId, rev, catchUp })
+    return (event: object) => receive(JSON.stringify(event))
+  }
+  const update = (id: string, rev: number, status: Bot['status'], completionReplyId?: string | null) => {
+    send({ type: 'bot', rev, bot: { id, rev, status, completionReplyId } })
+    return store.completionFor(store.bots.get(id)!)
+  }
+  const drop = (error: Parameters<typeof onEnd>[0] = null) => onEnd(error)
+  return { store, send, connect, update, requests, nextStream, drop }
+}
+
+const restoredEntry = (id: string, rev: number, text: string, clientNonce?: string): Entry => ({
+  id, botId: 'a', seq: 1, rev, turn: 1, kind: clientNonce ? 'user' : 'agent',
+  data: { text, clientNonce }, createdAt: 1, updatedAt: rev,
+})
+
+const reportText = 'Send this report'
+const reportNonce = 'report-nonce'
+const reportFile = { id: 'local-report', name: 'report.txt', data: Uint8Array.of(0, 65, 255) }
+const reportAttachment = { id: reportFile.id, name: reportFile.name, size: reportFile.data.length }
+const reportDetails = ({ id, data: { text, clientNonce, attachments } }: Entry) => ({ id, text, clientNonce, attachments })
+
+interface DeferredCall<T> {
+  body: Record<string, unknown>
+  reply: (answer: T) => void
+  reject: (error: Error) => void
+}
+
+function storeWithDeferredSend(t: TestContext, initialRev = 130, counted = true) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let schema: number | undefined
+  const uploads: Record<string, unknown>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const historyCalls: DeferredCall<{ entries: Entry[] }>[] = []
+  const stream = storeWithStream(t, async (method, body) => {
+    const params = body as Record<string, unknown>
+    if (method === 'upload') uploads.push(params)
+    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body: params, reply, reject }))
+    if (method === 'history') return new Promise<{ entries: Entry[] }>((reply, reject) => historyCalls.push({ body: params, reply, reject }))
+    if (method === 'react') throw new HostError(404, 'No such entry')
+    return { ...hostHello, schema }
+  })
+  const { store, connect, update, drop, requests, nextStream } = stream
+  const promptsBefore = prefs.promptsSent.get()
+  const daysBefore = prefs.activeDays.get()
+  t.after(() => {
+    prefs.promptsSent.set(promptsBefore)
+    prefs.activeDays.set(daysBefore)
+  })
+
+  const startSend = async (seq = 1) => {
+    await connect(initialRev, counted ? 1 : undefined)
+    update('a', 128, 'idle')
+    store.send(reportText, 'a', { nonce: reportNonce, files: [reportFile] })
+    await nextTurn()
+
+    const [local] = store.allEntries('a')
+    assert.ok(local)
+    assert.equal(local.id, `local-${reportNonce}`)
+    assert.deepEqual(local.data, { text: reportText, status: 'sending', clientNonce: reportNonce, attachments: [reportAttachment] })
+    assert.equal(uploads.length, 1)
+    assert.equal(sends.length, 1)
+    const uploadId = uploads[0]?.uploadId
+    assert.ok(typeof uploadId === 'string' && uploadId)
+    assert.deepEqual(uploads[0], { botId: 'a', uploadId, name: reportFile.name, data: 'AEH/', offset: 0, done: true })
+    assert.deepEqual(sends[0]?.body, { botId: 'a', text: reportText, clientNonce: reportNonce, attachments: [uploadId] })
+    const entry = { ...restoredEntry('sent-report', 129, reportText, reportNonce), seq }
+    entry.data.attachments = [{ ...reportAttachment, id: uploadId }]
+    return { local, entry, reply: sends[0]!.reply }
+  }
+
+  const disconnect = async () => {
+    drop(new HostError(0, 'Events stream disconnected'))
+    await nextTurn()
+    assert.equal(store.shownConnection.kind, 'online')
+    assert.deepEqual(requests, [0])
+  }
+
+  const reopen = async () => {
+    const opened = nextStream()
+    t.mock.timers.tick(1000)
+    await opened
+    assert.deepEqual(requests, [0, 128])
+    assert.equal(store.replayedThrough, initialRev)
+    assert.equal(store.shownConnection.kind, 'online')
+  }
+
+  const setSchema = (next: number) => { schema = next }
+  return { ...stream, uploads, sends, historyCalls, startSend, disconnect, reopen, setSchema, confirmedCount: () => prefs.promptsSent.get() - promptsBefore }
+}
+
+type DeferredSendStore = ReturnType<typeof storeWithDeferredSend>
+
+function lookupReport({ historyCalls }: DeferredSendStore, entry: Entry) {
+  assert.deepEqual(historyCalls.map(({ body }) => body), [
+    { botId: entry.botId, beforeSeq: entry.seq + 1, limit: 1 },
+  ], 'the caught-up stream looks for the exact message with one bounded history request')
+  return historyCalls[0]!
+}
+
+async function assertReportRetryable({ store, uploads, sends, confirmedCount }: DeferredSendStore, local: Entry) {
+  assert.equal(uploads.length, 1, 'catch-up never uploads again on its own')
+  assert.equal(sends.length, 1, 'catch-up never sends again on its own')
+  const rows = store.allEntries('a')
+  const confirmed = confirmedCount()
+  store.retry(rows.find((row) => row.id === local.id) ?? local)
+  await nextTurn()
+
+  assert.deepEqual({
+    rows: rows.map(({ id, data }) => ({ id, data })),
+    confirmed,
+    retryUploads: uploads.slice(1).map(({ name, data }) => ({ name, data })),
+    retryNonces: sends.slice(1).map(({ body }) => body.clientNonce),
+  }, {
+    rows: [{ id: local.id, data: { ...local.data, status: 'failed' } }],
+    confirmed: 0,
+    retryUploads: [{ name: reportFile.name, data: 'AEH/' }],
+    retryNonces: [reportNonce],
+  }, 'the report stays local and a manual retry can still upload its original bytes')
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploads[1]?.uploadId] })
+}
+
+async function storeAfterReusedSendRevision(t: TestContext, seq = 2) {
+  const fixture = storeWithDeferredSend(t, 128)
+  const { store, disconnect, reopen, send, update, historyCalls, confirmedCount } = fixture
+  const { local, entry, reply } = await fixture.startSend(seq)
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  await reopen()
+
+  send({ type: 'hello', hostId: 'host', rev: entry.rev, catchUp: 1 })
+  assert.deepEqual(store.allEntries('a'), [local])
+  assert.equal(confirmedCount(), 0)
+  assert.equal(historyCalls.length, 0, 'history waits for the current stream to catch up')
+  update('unrelated', entry.rev, 'idle')
+  await nextTurn()
+
+  return {
+    ...fixture, local, entry,
+    reportLookup: () => lookupReport(fixture, entry),
+    assertRetryable: () => assertReportRetryable(fixture, local),
+  }
+}
+
+async function storeDuringSendReplay(t: TestContext, counted: boolean) {
+  const fixture = storeWithDeferredSend(t)
+  const { disconnect, reopen, send, drop, nextStream, requests } = fixture
+  const { local, entry, reply } = await fixture.startSend(2)
+  await disconnect()
+  await reopen()
+  send({ type: 'hello', hostId: 'host', rev: 130, catchUp: counted ? 3 : undefined })
+  send({ type: 'icons' })
+  send({ type: 'entry', entry })
+
+  const reconnect = async () => {
+    const opened = nextStream()
+    drop()
+    await nextTurn()
+    t.mock.timers.tick(1000)
+    await opened
+    assert.deepEqual(requests, [0, 128, entry.rev], 'the interrupted replay already advanced past the entry')
+  }
+
+  return { ...fixture, local, entry, reply, reconnect }
+}
+
+async function storeWithOlderReport(t: TestContext) {
+  const fixture = storeWithDeferredSend(t)
+  const { store, send, historyCalls, sends } = fixture
+  const { local, entry } = await fixture.startSend(2)
+  const earlier = restoredEntry('earlier', 64, 'Earlier message')
+  const recent = { ...earlier, id: 'recent', seq: 202, rev: 130, updatedAt: 130, data: { text: 'Newer message' } }
+  send({ type: 'entry', entry: recent })
+  assert.equal(store.canLoadOlder('a'), true)
+
+  const loadPage = () => {
+    const before = historyCalls.length
+    const loaded = store.loadOlder('a')
+    assert.equal(historyCalls.length, before + 1)
+    const read = historyCalls[before]!
+    assert.deepEqual(read.body, { botId: 'a', beforeSeq: recent.seq, limit: 100 })
+    return { loaded, read }
+  }
+
+  const failSend = async (index = 0) => {
+    sends[index]!.reject(new HostError(502, 'Send reply lost'))
+    await nextTurn()
+    const failed = store.allEntries('a').find(({ id }) => id === local.id)
+    assert.equal(failed?.data.status, 'failed')
+    return failed!
+  }
+
+  return { ...fixture, entry, recent, earlier, loadPage, failSend }
+}
+
+const chatRow = (seq: number): Entry => ({
+  id: `row-${seq}`, botId: 'a', seq, rev: seq + 127, turn: seq, kind: 'agent',
+  data: { text: `Message ${seq}` }, createdAt: 1, updatedAt: 1,
+})
+
+const taskCard = (seq: number, task = 'task-needs-you'): Entry => ({
+  ...chatRow(seq), kind: 'permission', data: { task, status: 'pending' },
+})
+
+async function storeWithRecentWindow(t: TestContext, counted = true) {
+  const fixture = storeWithDeferredSend(t, 130, counted)
+  const { store, connect, send, setSchema, requests, historyCalls } = fixture
+  const { local, entry, reply } = await fixture.startSend(2)
+  const recent = Array.from({ length: 200 }, (_, i) => chatRow(i + 53))
+  const older = Array.from({ length: 52 }, (_, i) => i === 1 ? entry : chatRow(i + 1))
+  const refetch = async () => {
+    setSchema(2)
+    await connect(379, counted ? recent.length + 1 : undefined)
+    assert.equal(requests.at(-1), 0)
+    send({ type: 'icons' })
+    for (const entry of recent) send({ type: 'entry', entry })
+    assert.equal(store.allEntries('a')[0]?.seq, 53)
+  }
+  const loadPage = () => {
+    const index = historyCalls.length
+    const loaded = store.loadOlder('a')
+    assert.equal(historyCalls.length, index + 1)
+    const read = historyCalls[index]!
+    assert.deepEqual(read.body, { botId: 'a', beforeSeq: 53, limit: 100 })
+    return { loaded, read }
+  }
+  return { ...fixture, local, entry, reply, recent, older, refetch, loadPage }
+}
+
+async function storeDuringHistoryReplay(t: TestContext) {
+  const fixture = await storeWithRecentWindow(t)
+  const { store, sends, refetch, connect, send, requests } = fixture
+  sends[0]!.reject(new HostError(502, 'Send reply lost'))
+  await nextTurn()
+  assert.equal(store.allEntries('a').at(-1)?.data.status, 'failed')
+  await refetch()
+  await connect(380, 2)
+  assert.equal(requests.at(-1), 379)
+  send({ type: 'icons' })
+  const tail = chatRow(253)
+  const finishReplay = () => send({ type: 'entry', entry: tail })
+  return { ...fixture, tail, finishReplay }
+}
+
+async function storeDuringLegacyHistoryReplay(t: TestContext, receipt: 'lost' | 'late' | 'pending' = 'lost') {
+  const fixture = await storeWithRecentWindow(t, false)
+  const { store, entry, reply, disconnect, refetch, connect, send, sends, requests } = fixture
+  if (receipt === 'lost') sends[0]!.reject(new HostError(502, 'Send reply lost'))
+  if (receipt === 'late') {
+    await disconnect()
+    reply({ entry })
+  }
+  await nextTurn()
+  await refetch()
+  const replay = await connect(380)
+  assert.equal(requests.at(-1), 379)
+  const finishReplay = () => {
+    send({ type: 'entry', entry: chatRow(253) })
+    send({ type: 'entry', entry: chatRow(254) })
+  }
+  const reports = () => store.allEntries('a').filter(({ data }) => data.clientNonce === reportNonce)
+  return { ...fixture, reports, replay, finishReplay }
+}
 
 test("an alert passes on unless that bot's chat is on screen in a focused window", () => {
   const { store, passed, receive } = storeWithAlerts()
@@ -50,6 +352,2330 @@ test("an alert passes on unless that bot's chat is on screen in a focused window
   store.setReading('view', 'open', false)
   receive({ type: 'alert', alert: alert('open') })
   assert.deepEqual(passed.map((a) => a.botId), ['other', 'open'])
+})
+
+test('only a changed completion received live can reach the island', () => {
+  const { store, receive } = storeWithAlerts()
+  const connect = (rev: number) => receive({
+    type: 'hello', hostId: 'host', rev, usage: { providers: [] }, screen: null, network: null, agentSetups: null, catchUp: 1,
+  })
+  const update = (rev: number, completionReplyId?: string | null) => {
+    const bot = normalizeBot({ id: 'a', rev, completionReplyId })
+    receive({ type: 'bot', bot })
+    return store.completionFor(bot)
+  }
+
+  connect(10)
+  assert.equal(update(9, 'before-connect'), null)
+  assert.equal(update(11, 'before-connect'), null, 'new metadata for a replayed completion stays quiet')
+  assert.equal(update(12, null), null)
+  assert.equal(update(13, 'live'), 'live')
+  assert.equal(update(14, 'live'), 'live', 'metadata before the next summary keeps the live completion')
+  assert.equal(update(15, null), 'live', 'a summary during the next turn can still deliver the live completion')
+  store.consumeCompletion('a', 'older')
+  assert.equal(update(16, null), 'live', 'consuming an older id keeps the pending reply')
+  store.consumeCompletion('a', 'live')
+  assert.equal(update(17, null), null)
+  assert.equal(update(18, 'before-delete'), 'before-delete')
+  receive({ type: 'botDeleted', id: 'a', rev: 19 })
+  assert.equal(update(18, 'before-delete'), null, 'a late update cannot restore a deleted bot or its reply')
+  assert.equal(store.bots.has('a'), false)
+  assert.equal(update(20, null), null, 'deletion clears the pending reply')
+  assert.equal(update(21, 'before-reconnect'), 'before-reconnect')
+
+  connect(25)
+  assert.equal(update(25, 'while-offline'), null)
+  assert.equal(update(26, 'while-offline'), null)
+  assert.equal(update(27), undefined, 'an older host still uses the transcript fallback for live updates')
+  store.retire()
+})
+
+test('a live completion can precede the hello revision after the counted catch-up', async (t) => {
+  const { store, send, connect, update } = storeWithStream(t)
+  await connect(120, 3)
+  send({ type: 'icons' })
+  assert.equal(update('a', 117, 'working', null), null)
+  send({ type: 'futureEvent' })
+  assert.equal(update('a', 119, 'idle', 'during-connect'), 'during-connect')
+  store.consumeCompletion('a', 'during-connect')
+  assert.equal(update('a', 119, 'idle', 'during-connect'), null)
+  assert.equal(update('a', 122, 'working', null), null)
+  assert.equal(update('a', 124, 'idle', 'next-reply'), 'next-reply')
+})
+
+test('hiding a bot drops pending and unseen completions', async (t) => {
+  const { store, send, connect } = storeWithStream(t)
+  const update = (rev: number, completionReplyId: string | null, hidden = false) => {
+    send({ type: 'bot', rev, bot: { id: 'a', name: 'A', rev, status: 'idle', completionReplyId, hidden } })
+    return store.completionFor(store.bots.get('a')!)
+  }
+  await connect(10, 1)
+  assert.equal(update(10, null), null)
+  assert.equal(update(11, 'before-hide'), 'before-hide')
+  assert.equal(update(12, 'before-hide', true), null)
+  assert.equal(update(13, 'before-hide'), null, 'showing the bot does not restore the pending completion')
+  assert.equal(update(14, null, true), null)
+  assert.equal(update(15, 'while-hidden', true), null)
+  assert.equal(update(16, 'while-hidden'), null, 'showing the bot does not announce a hidden completion')
+  assert.equal(update(17, 'after-show'), 'after-show')
+
+  store.setHidden(store.bots.get('a')!, true)
+  store.setHidden(store.bots.get('a')!, false)
+  assert.equal(update(18, 'after-show'), null, 'a local hide drops the queued reply before the host answers')
+  assert.equal(update(19, 'after-local-show'), 'after-local-show')
+})
+
+test('a settings response cannot consume a later live completion event', async (t) => {
+  const { store, send, connect, update } = storeWithStream(t, async (method) => {
+    if (method === 'updateBot') return { bot: { id: 'a', name: 'Renamed', rev: 13, status: 'idle', completionReplyId: 'during-save' } }
+    return hostHello
+  })
+  await connect(10, 1)
+  update('a', 10, 'working', null)
+  const saved = await store.save(draftOf(store.bots.get('a')!))
+  assert.equal(store.completionFor(saved), null, 'a response alone does not show a live notice')
+  send({ type: 'bot', rev: 12, bot: { id: 'a', name: 'Original', rev: 12, status: 'idle', completionReplyId: 'during-save' } })
+  assert.equal(store.bots.get('a')?.name, 'Renamed')
+  assert.equal(store.completionFor(store.bots.get('a')!), 'during-save')
+  store.consumeCompletion('a', 'during-save')
+  assert.equal(update('a', 13, 'idle', 'during-save'), null)
+  assert.equal(update('a', 14, 'idle', 'during-save'), null)
+  assert.equal(update('a', 15, 'idle', 'another-reply'), 'another-reply')
+})
+
+test('a bot save answered after subscribing keeps chat and pending sends on a normal reconnect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let answerSave!: (answer: unknown) => void
+  const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method) => {
+    if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    if (method === 'send') return new Promise(() => {})
+    return hostHello
+  })
+  await connect(100, 2)
+  update('a', 99, 'idle')
+  send({ type: 'entry', entry: restoredEntry('history', 100, 'Earlier message') })
+  store.send('Pending message', 'a', { nonce: 'pending' })
+  const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Renamed' })
+  await nextTurn()
+
+  drop()
+  await nextTurn()
+  const opened = nextStream()
+  t.mock.timers.tick(1000)
+  await opened
+  answerSave({ bot: { id: 'a', name: 'Renamed', rev: 101 } })
+  assert.equal((await saving).rev, 101)
+  send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
+  await nextTurn()
+
+  assert.deepEqual({
+    subscriptions: requests,
+    name: store.bots.get('a')?.name,
+    entries: store.allEntries('a').map(({ id, data }) => [id, data.status]),
+  }, {
+    subscriptions: [0, 100],
+    name: 'Renamed',
+    entries: [['history', undefined], ['local-pending', 'sending']],
+  })
+})
+
+test('a restore drops a bot saved ahead of the desktop event cursor', async (t) => {
+  const { store, connect, update, send, requests } = storeWithStream(t, async (method) =>
+    method === 'createBot' ? { bot: { id: 'later', name: 'Created later', rev: 130 } } : hostHello)
+  await connect(100, 1)
+  update('kept', 100, 'idle', null)
+  await store.save({ ...draftOf(store.bots.get('kept')!), id: undefined, name: 'Created later' })
+  assert.equal(store.bots.get('later')?.rev, 130)
+
+  await connect(120, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 100, 0])
+  send({ type: 'hello', hostId: 'host', rev: 120, catchUp: 1 })
+  update('kept', 100, 'idle', null)
+  assert.deepEqual([...store.bots.keys()], ['kept'])
+})
+
+test('a queued working snapshot still allows the preceding live reply to notify once', async (t) => {
+  const { store, connect, update } = storeWithStream(t)
+  await connect(100, 1)
+  update('a', 100, 'working', null)
+  await connect(120, 1)
+  assert.equal(update('a', 120, 'working', null), null)
+  assert.equal(update('a', 119, 'idle', 'first-reply'), 'first-reply')
+  assert.equal(store.bots.get('a')?.status, 'working')
+  store.consumeCompletion('a', 'first-reply')
+  assert.equal(update('a', 119, 'idle', 'first-reply'), null)
+  assert.equal(update('a', 122, 'idle', 'second-reply'), 'second-reply')
+})
+
+test('a restored host discards the abandoned stream and rebuilds the bot and chat mirror', async (t) => {
+  const { store, send, connect, update, requests } = storeWithStream(t)
+  const entry = (id: string, rev: number, text: string): Entry => ({
+    id, botId: 'a', seq: id === 'saved' ? 1 : rev, rev, turn: 1, kind: 'agent', data: { final: true, text }, createdAt: rev, updatedAt: rev,
+  })
+  const bot = (id: string, name: string, rev: number, status: Bot['status'], completionReplyId: string | null = null) =>
+    ({ type: 'bot', rev, bot: { id, name, rev, status, completionReplyId } })
+
+  await connect(130, 4)
+  send(bot('a', 'Renamed Alpha', 121, 'idle', 'abandoned-reply'))
+  send({ type: 'entry', entry: entry('saved', 122, 'Edited later') })
+  send({ type: 'entry', entry: entry('abandoned-reply', 126, 'Written later') })
+  send(bot('later', 'Created later', 128, 'idle'))
+  const local: Entry = {
+    ...entry('local-unsent', 0, 'Pending send'), kind: 'user', seq: Number.MAX_SAFE_INTEGER, data: { text: 'Pending send', status: 'failed' },
+  }
+  store.entries.get('a')!.push(local)
+  store.composerDrafts.set('a', 'Draft to keep')
+  t.after(() => storage.clear())
+
+  const abandoned = await connect(24, 1)
+  abandoned(bot('extra', 'From the abandoned stream', 129, 'idle'))
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(requests, [0, 128, 0])
+
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 4 })
+  send({ type: 'icons' })
+  send(bot('b', 'Beta', 19, 'idle', 'historical-reply'))
+  send(bot('a', 'Alpha', 21, 'working'))
+  send({ type: 'entry', entry: entry('saved', 22, 'Before the edit') })
+  assert.deepEqual([...store.bots.keys()], ['b', 'a'])
+  assert.equal(store.bots.get('a')?.name, 'Alpha')
+  assert.equal(store.bots.get('a')?.status, 'working')
+  assert.deepEqual(store.allEntries('a'), [entry('saved', 22, 'Before the edit'), local])
+  assert.equal(store.composerDrafts.get('a'), 'Draft to keep')
+  assert.equal(store.completionFor(store.bots.get('b')!), null)
+  assert.equal(update('b', 22, 'idle', 'historical-reply'), null)
+  assert.equal(update('a', 23, 'idle', 'fresh-reply'), 'fresh-reply')
+  store.consumeCompletion('a', 'fresh-reply')
+  assert.equal(update('a', 23, 'idle', 'fresh-reply'), null)
+  assert.equal(update('a', 25, 'idle', 'fresh-reply'), null)
+
+  await connect(25, 0)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(requests, [0, 128, 0, 25], 'a normal reconnect keeps its cursor')
+})
+
+function artifactVersion(title: string, updatedAt: number, rev?: number): ArtifactChunk {
+  const bytes = Buffer.from(`<p>${title}</p>`)
+  const artifact = { botId: 'a', id: 'report', title, rev, updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+  return { artifact, size: bytes.length, data: bytes.toString('base64') }
+}
+
+function recordArtifactOpens(t: TestContext) {
+  const opened: string[] = []
+  Object.defineProperty(window, 'codync', { configurable: true, value: { artifacts: {
+    openInBrowser: async (_id: string, bytes: Uint8Array) => { opened.push(new TextDecoder().decode(bytes)) },
+  } } })
+  t.after(() => Reflect.deleteProperty(window, 'codync'))
+  return opened
+}
+
+test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
+  const backup = artifactVersion('Before the edit', 21)
+  let current = artifactVersion('After the edit', 129)
+  const opened = recordArtifactOpens(t)
+  const { store, send, connect, update } = storeWithStream(t, async (method) => method === 'readArtifact' ? current : hostHello)
+  t.after(() => storage.clear())
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  send({ type: 'artifact', artifact: current.artifact })
+  await store.artifacts.openInBrowser(store.client, current.artifact)
+  assert.deepEqual(opened, ['<p>After the edit</p>'])
+
+  current = backup
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  await store.artifacts.openInBrowser(store.client, backup.artifact)
+  assert.deepEqual({ title: store.artifacts.byId.get('report')?.title, opened }, {
+    title: 'Before the edit', opened: ['<p>After the edit</p>', '<p>Before the edit</p>'],
+  })
+})
+
+test('a library reply after subscribing survives an older hello on the same host', async (t) => {
+  const { artifact } = artifactVersion('New report', 101, 101)
+  const { store, connect, update, nextStream, send, requests } = storeWithStream(t, async (method) =>
+    method === 'library' ? { items: [{ kind: 'artifact', at: 101, artifact }] } : hostHello)
+  await connect(100, 1)
+  update('a', 100, 'idle')
+  const opened = nextStream()
+  store.restartStream()
+  await opened
+  await store.artifacts.library(store.client, 'a')
+  send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
+  await nextTurn()
+  assert.deepEqual({ requests, title: store.artifacts.byId.get('report')?.title }, { requests: [0, 100], title: 'New report' })
+})
+
+test('a restore older than a directly read artifact drops its cached title and HTML', { timeout: 5000 }, async (t) => {
+  const backup = artifactVersion('Before the edit', 21, 24)
+  let current = artifactVersion('After the edit', 129, 130)
+  const opened = recordArtifactOpens(t)
+  const { store, send, connect, update, requests } = storeWithStream(t, async (method) => method === 'readArtifact' ? current : hostHello)
+  t.after(() => storage.clear())
+  await connect(23, 1)
+  update('a', 23, 'idle')
+  await store.artifacts.openInBrowser(store.client, current.artifact)
+  assert.deepEqual(opened, ['<p>After the edit</p>'])
+
+  current = backup
+  await connect(24, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 23, 0])
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 2 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  await store.artifacts.openInBrowser(store.client, backup.artifact)
+  assert.equal(store.artifacts.byId.get('report')?.title, 'Before the edit')
+  assert.deepEqual(opened, ['<p>After the edit</p>', '<p>Before the edit</p>'])
+})
+
+test('a rewind ignores old artifact reads, list results and rename replies', { timeout: 5000 }, async (t) => {
+  const previous = artifactVersion('Abandoned title', 129)
+  const backup = artifactVersion('Restored title', 21)
+  const opened = recordArtifactOpens(t)
+  const calls = new Map<string, (answer: unknown) => void>()
+  const { store, send, connect, update } = storeWithStream(t, async (method) => {
+    if (method === 'readArtifact' || method === 'library' || method === 'renameArtifact') {
+      return new Promise((resolve) => calls.set(method, resolve))
+    }
+    return hostHello
+  })
+  t.after(() => storage.clear())
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  const pending = Promise.allSettled([
+    store.artifacts.openInBrowser(store.client, previous.artifact),
+    store.artifacts.library(store.client, 'a'),
+    store.artifacts.rename(store.client, 'a', 'report', previous.artifact.title),
+  ])
+  await nextTurn()
+
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  calls.get('readArtifact')!(previous)
+  calls.get('library')!({ items: [{ kind: 'artifact', at: 129, artifact: previous.artifact }] })
+  calls.get('renameArtifact')!({ artifact: previous.artifact })
+  assert.deepEqual({ outcomes: (await pending).map(({ status }) => status), title: store.artifacts.byId.get('report')?.title, opened }, {
+    outcomes: ['rejected', 'rejected', 'rejected'], title: 'Restored title', opened: [],
+  })
+  assert.equal(store.artifacts.html.has('report'), false)
+  assert.equal(store.artifacts.failed.has('report'), false)
+})
+
+test('restoring a thread drops old history and late replies but keeps the unsent files', async (t) => {
+  const reads: DeferredCall<{ entries: Entry[] }>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const uploads: Record<string, unknown>[] = []
+  const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+    const body = params as Record<string, unknown>
+    if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    if (method === 'upload') {
+      uploads.push(body)
+      return {}
+    }
+    return hostHello
+  })
+  const threadId = 'thread'
+  const thread = { botId: 'a', taskId: 'task' }
+  const row = (id: string, rev: number, text: string): Entry => ({
+    ...restoredEntry(id, rev, text), botId: threadId, seq: rev,
+  })
+  const discarded = row('discarded', 125, 'Written after the backup')
+  const retained = row('retained', 21, 'Available in the backup')
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  t.after(store.watchThread(threadId))
+  const firstRead = store.loadThread('a', threadId)
+  await nextTurn()
+  reads[0]!.reply({ entries: [retained, discarded] })
+  await firstRead
+  assert.deepEqual(store.threadEntriesOf(threadId), [retained, discarded])
+
+  const staleReadRejected = assert.rejects(store.loadThread('a', threadId), /Try again/)
+  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+  await nextTurn()
+  const local = store.threadEntriesOf(threadId).find((entry) => entry.id === `local-${reportNonce}`)!
+  assert.equal(local.data.status, 'sending')
+  assert.equal(sends.length, 1)
+
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  const pending = () => store.threadEntriesOf(threadId).find((entry) => entry.id === local.id)
+  assert.deepEqual(store.threadEntriesOf(threadId).map(({ id }) => id), [local.id])
+  assert.equal(pending()?.data.status, 'failed')
+
+  reads[1]!.reply({ entries: [retained, discarded] })
+  sends[0]!.reply({ entry: { ...local, id: 'abandoned-send', rev: 131, data: { ...local.data, status: 'sent' } } })
+  await staleReadRejected
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId).map(({ id }) => id), [local.id])
+  assert.equal(store.lastError, null)
+
+  const restoredRead = store.loadThread('a', threadId)
+  await nextTurn()
+  reads[2]!.reply({ entries: [retained] })
+  assert.deepEqual(await restoredRead, [retained])
+  store.resendToThread(thread, pending()!)
+  await nextTurn()
+  assert.equal(sends.length, 2)
+  assert.equal(sends[1]!.body.clientNonce, reportNonce)
+  assert.equal(sends[1]!.body.text, reportText)
+  assert.equal(uploads.length, 2)
+  assert.equal(uploads[1]!.data, uploads[0]!.data)
+  sends[1]!.reply({ entry: { ...local, id: 'restored-send', seq: 22, rev: 25, data: { ...local.data, status: 'sent' } } })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId).map(({ id }) => id), [retained.id, 'restored-send'])
+})
+
+test('a restore drops thread messages read ahead of the chat stream', { timeout: 5000 }, async (t) => {
+  const threadId = 'thread'
+  const retained = { ...restoredEntry('retained', 21, 'In the backup'), botId: threadId }
+  const discarded = { ...restoredEntry('discarded', 125, 'After the backup'), botId: threadId, seq: 2 }
+  let entries = [retained, discarded]
+  const { store, connect, send, update, requests } = storeWithStream(t, async (method) =>
+    method === 'threadEntries' ? { entries } : hostHello)
+  t.after(() => storage.clear())
+  await connect(23, 1)
+  update('a', 23, 'idle')
+  t.after(store.watchThread(threadId))
+  await store.loadThread('a', threadId)
+  assert.deepEqual(store.threadEntriesOf(threadId), entries)
+
+  entries = [retained]
+  await connect(24, 0)
+  await nextTurn()
+  if (requests.length === 3) {
+    send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+    update('a', 23, 'idle')
+  }
+  await store.loadThread('a', threadId)
+  assert.deepEqual(store.threadEntriesOf(threadId), [retained])
+  assert.deepEqual(requests, [0, 23, 0])
+})
+
+test('a thread send receipt arriving before a restore hello preserves the draft', { timeout: 5000 }, async (t) => {
+  const reads: DeferredCall<{ entries: Entry[] }>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
+    const body = params as Record<string, unknown>
+    if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    return method === 'upload' ? {} : hostHello
+  })
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'thread'
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  t.after(store.watchThread(threadId))
+  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+  await nextTurn()
+  const [local] = store.threadEntriesOf(threadId)
+  assert.ok(local)
+  const staleRead = store.loadThread(thread.botId, threadId)
+  const rejected = assert.rejects(staleRead, /Try again/)
+  await nextTurn()
+  const entry: Entry = { ...local, id: 'abandoned-send', seq: 3, rev: 131, data: { ...local.data, status: 'sent' } }
+  drop()
+  sends[0]!.reply({ entry })
+  reads[0]!.reply({ entries: [entry] })
+  await rejected
+  await nextTurn()
+
+  await connect(24, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 128, 0])
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  assert.deepEqual(store.threadEntriesOf(threadId), [{ ...local, data: { ...local.data, status: 'failed' } }])
+  store.resendToThread(thread, store.threadEntriesOf(threadId)[0]!)
+  await nextTurn()
+  assert.equal(sends.length, 2)
+  assert.equal(sends[1]!.body.clientNonce, reportNonce)
+  assert.equal(store.lastError, null)
+})
+
+for (const acknowledgedBy of ['send reply', 'history first']) {
+  test(`a restored task recovers an acknowledged thread send after closing the panel (${acknowledgedBy})`, { timeout: 5000 }, async (t) => {
+    const uploads: Record<string, unknown>[] = []
+    const sends: DeferredCall<{ entry: Entry }>[] = []
+    const reads: DeferredCall<{ entries: Entry[] }>[] = []
+    const { store, connect, requests, send, update } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (method === 'upload') uploads.push(body)
+      if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+      if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+      return hostHello
+    })
+    const thread = { botId: 'a', taskId: 'task' }
+    const threadId = 'thread'
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    const closePanel = store.watchThread(threadId)
+    store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+    await nextTurn()
+    const [local] = store.threadEntriesOf(threadId)
+    assert.ok(local)
+    const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 130, data: { ...local.data, status: 'sent' } }
+    if (acknowledgedBy === 'history first') {
+      const history = store.loadThread(thread.botId, threadId)
+      await nextTurn()
+      reads[0]!.reply({ entries: [entry] })
+      await history
+      assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+    }
+    sends[0]!.reply({ entry })
+    await nextTurn()
+    assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+    closePanel()
+
+    await connect(129, 0)
+    await nextTurn()
+    assert.deepEqual(requests, [0, 128, 0])
+    send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+    update('a', 128, 'idle')
+    t.after(store.watchThread(threadId))
+    const [failed] = store.threadEntriesOf(threadId)
+    assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+    assert.equal(sends.length, 1)
+    store.resendToThread(thread, failed!)
+    await nextTurn()
+    assert.equal(uploads.length, 2)
+    assert.equal(sends.length, 2)
+    const uploadId = uploads[1]?.uploadId
+    assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+    assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+  })
+}
+
+test('a thread receipt confirmed after reconnect retains files until its event is replayed', { timeout: 5000 }, async (t) => {
+  const reads: DeferredCall<{ entries: Entry[] }>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const uploads: Record<string, unknown>[] = []
+  const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
+    const body = params as Record<string, unknown>
+    if (method === 'upload') uploads.push(body)
+    if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    return hostHello
+  })
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'thread'
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  t.after(store.watchThread(threadId))
+  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+  await nextTurn()
+  const [local] = store.threadEntriesOf(threadId)
+  assert.ok(local)
+  const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 131, data: { ...local.data, status: 'sent' } }
+  drop()
+  sends[0]!.reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId), [local])
+  assert.equal(reads.length, 0)
+
+  await connect(131, 1)
+  assert.equal(reads.length, 0)
+  update('a', 130, 'idle')
+  await nextTurn()
+  assert.deepEqual(reads[0]?.body, { botId: thread.botId, threadId })
+  reads[0]!.reply({ entries: [entry] })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+  assert.equal(sends.length, 1)
+
+  await connect(129, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 128, 130, 0])
+  send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+  update('a', 128, 'idle')
+  const [recovered] = store.threadEntriesOf(threadId)
+  assert.deepEqual(recovered, { ...local, data: { ...local.data, status: 'failed' } })
+
+  store.resendToThread(thread, recovered!)
+  await nextTurn()
+  assert.equal(uploads.length, 2)
+  assert.equal(sends.length, 2)
+  const uploadId = uploads[1]?.uploadId
+  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+})
+
+test('a second zero-cursor fetch discards the first partial replay', { timeout: 5000 }, async (t) => {
+  const { store, send, connect, update, requests, nextStream, drop } = storeWithStream(t)
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  await connect(26, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 2 })
+  send({ type: 'entry', entry: restoredEntry('shared', 25, 'Partial copy') })
+  const retried = nextStream()
+  drop()
+  await retried
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 2 })
+  send({ type: 'entry', entry: restoredEntry('shared', 21, 'Restored copy') })
+  update('a', 22, 'idle')
+  assert.deepEqual(requests, [0, 128, 0, 0])
+  assert.equal(store.allEntries('a')[0]?.data.text, 'Restored copy')
+})
+
+for (const counted of [true, false]) {
+  test(`an interrupted ${counted ? 'counted' : 'legacy'} recovery deletion keeps the draft and retry`, { timeout: 5000 }, async (t) => {
+    const uploads: string[] = []
+    const sends: string[] = []
+    const { store, send, connect, update, requests, nextStream, drop } = storeWithStream(t, async (method, body) => {
+      if (method === 'upload') uploads.push((body as { data: string }).data)
+      if (method === 'send') {
+        sends.push((body as { clientNonce: string }).clientNonce)
+        return new Promise(() => {})
+      }
+      return hostHello
+    })
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    store.selection = 'a'
+    const file = { id: 'file', name: 'report.txt', data: Uint8Array.of(65) }
+    store.composerDrafts.set('a', 'Unsent draft')
+    store.draftFiles.update('a', () => [file])
+    store.send('Retry me', 'a', { nonce: 'pending', files: [file] })
+    await nextTurn()
+
+    await connect(26, 0)
+    await nextTurn()
+    send({ type: 'hello', hostId: 'host', rev: 26, catchUp: counted ? 2 : undefined })
+    send({ type: 'bot', bot: { id: 'a', rev: 25, deleted: true } })
+    assert.equal(store.bots.has('a'), false)
+    const retried = nextStream()
+    drop()
+    await retried
+    send({ type: 'hello', hostId: 'host', rev: 24, catchUp: counted ? 1 : undefined })
+    update('a', 22, 'idle')
+    if (!counted) update('a', 27, 'idle')
+    assert.deepEqual(requests, [0, 128, 0, 0])
+    assert.deepEqual([store.composerDrafts.get('a'), store.draftFiles.get('a'), store.selection], ['Unsent draft', [file], 'a'])
+    const pending = store.allEntries('a')[0]!
+    assert.equal(pending.data.status, 'failed')
+    store.retry(pending)
+    await nextTurn()
+    assert.deepEqual(uploads, ['QQ==', 'QQ=='])
+    assert.deepEqual(sends, ['pending', 'pending'])
+
+    await connect(30, 0)
+    send({ type: 'bot', bot: { id: 'a', rev: 31, deleted: true } })
+    assert.equal(store.composerDrafts.get('a'), '')
+    assert.deepEqual(store.draftFiles.get('a'), [])
+    assert.equal(store.selection, null)
+    store.retry(pending)
+    await nextTurn()
+    assert.deepEqual(uploads, ['QQ==', 'QQ=='], 'a removed retry no longer has its upload bytes')
+    assert.deepEqual(store.allEntries('a'), [])
+  })
+
+  test(`a complete ${counted ? 'counted' : 'legacy'} recovery clears only bots still deleted`, async (t) => {
+    const { store, send, connect, update } = storeWithStream(t, async (method) => method === 'send' ? new Promise(() => {}) : hostHello)
+    await connect(130, 2)
+    update('a', 127, 'idle')
+    update('b', 128, 'idle')
+    const file = { id: 'file', name: 'report.txt', data: Uint8Array.of(65) }
+    for (const id of ['a', 'b']) {
+      store.composerDrafts.set(id, `Draft ${id}`)
+      store.draftFiles.update(id, () => [file])
+      store.send(`Pending ${id}`, id, { nonce: id })
+    }
+    await connect(26, 0)
+    await nextTurn()
+    send({ type: 'hello', hostId: 'host', rev: 26, catchUp: counted ? 5 : undefined })
+    send({ type: 'bot', bot: { id: 'a', rev: 21, deleted: true } })
+    send({ type: 'bot', bot: { id: 'b', rev: 22, deleted: true } })
+    send({ type: 'bot', bot: { id: 'a', rev: 20, status: 'idle' } })
+    update('b', 23, 'idle')
+    assert.equal(store.composerDrafts.get('a'), 'Draft a', 'the snapshot is still incomplete')
+    assert.equal(store.bots.has('a'), false, 'a stale bot row cannot supersede the deletion')
+    update('b', counted ? 24 : 27, 'idle')
+    assert.equal(store.composerDrafts.get('a'), '')
+    assert.deepEqual(store.draftFiles.get('a'), [])
+    assert.deepEqual(store.allEntries('a'), [])
+    assert.equal(store.composerDrafts.get('b'), 'Draft b')
+    assert.deepEqual(store.draftFiles.get('b'), [file])
+    assert.equal(store.allEntries('b')[0]?.data.clientNonce, 'b')
+  })
+}
+
+for (const counted of [true, false]) {
+  test(`a receipt in an interrupted ${counted ? 'counted' : 'legacy'} recovery leaves the text and files retryable`, { timeout: 5000 }, async (t) => {
+    const uploads: Record<string, unknown>[] = []
+    const sends: { body: Record<string, unknown>; reply: (answer: unknown) => void }[] = []
+    const { store, send, connect, update, requests, nextStream, drop } = storeWithStream(t, async (method, body) => {
+      const params = body as Record<string, unknown>
+      if (method === 'upload') uploads.push(params)
+      if (method === 'send') return new Promise((reply) => sends.push({ body: params, reply }))
+      return hostHello
+    })
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    store.send('Retry me', 'a', { nonce: 'pending', files: [{ id: 'file', name: 'report.txt', data: Uint8Array.of(65) }] })
+    await nextTurn()
+
+    await connect(26, 0)
+    await nextTurn()
+    send({ type: 'hello', hostId: 'host', rev: 26, catchUp: counted ? 3 : undefined })
+    update('a', 21, 'idle')
+    send({ type: 'entry', entry: restoredEntry('partial', 23, 'Retry me', 'pending') })
+    const retried = nextStream()
+    drop()
+    await retried
+    send({ type: 'hello', hostId: 'host', rev: 24, catchUp: counted ? 1 : undefined })
+    update('a', 22, 'idle')
+    assert.deepEqual(requests, [0, 128, 0, 0])
+    assert.deepEqual(store.allEntries('a').map((e) => [e.id, e.data.text, e.data.status]), [['local-pending', 'Retry me', 'failed']])
+
+    store.retry(store.allEntries('a')[0]!)
+    await nextTurn()
+    assert.deepEqual(uploads.map((u) => [u.botId, u.name, u.data]), Array(2).fill(['a', 'report.txt', 'QQ==']))
+    assert.deepEqual(sends.map((s) => [s.body.botId, s.body.text, s.body.clientNonce]), Array(2).fill(['a', 'Retry me', 'pending']))
+    assert.deepEqual(sends[1]?.body.attachments, [uploads[1]?.uploadId])
+    sends[1]!.reply({ entry: restoredEntry('saved', 25, 'Retry me', 'pending') })
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a').map((e) => e.id), ['saved'], 'an RPC confirms even during recovery')
+  })
+
+  test(`a complete ${counted ? 'counted' : 'legacy'} recovery confirms a restored send once`, async (t) => {
+    const { store, send, connect, update } = storeWithStream(t, async (method) => method === 'send' ? new Promise(() => {}) : hostHello)
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    store.send('Already saved', 'a', { nonce: 'pending' })
+    await connect(26, 0)
+    await nextTurn()
+
+    send({ type: 'hello', hostId: 'host', rev: 26, catchUp: counted ? 3 : undefined })
+    update('a', 21, 'idle')
+    const entry = restoredEntry('saved', 23, 'Already saved', 'pending')
+    send({ type: 'entry', entry })
+    assert.ok(store.allEntries('a').some((e) => e.id === 'local-pending'))
+    update('a', counted ? 24 : 27, 'idle')
+    assert.deepEqual(store.allEntries('a').map((e) => e.id), ['saved'])
+    send({ type: 'entry', entry })
+    assert.deepEqual(store.allEntries('a').map((e) => e.id), ['saved'])
+  })
+}
+
+test('a late send success before a restore hello leaves the original report retryable', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, update, nextStream, requests, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  assert.equal(store.shownConnection.kind, 'online')
+  assert.deepEqual(requests, [0])
+
+  await reopen()
+  const replay = nextStream()
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 0 })
+  await replay
+  assert.deepEqual(requests, [0, 128, 0])
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 2 })
+  update('a', 21, 'idle')
+  const history = restoredEntry('old-history', 24, 'Earlier message')
+  send({ type: 'entry', entry: history })
+  t.mock.timers.tick(1000)
+  await nextTurn()
+
+  assert.equal(uploads.length, 1, 'recovery does not upload again')
+  assert.equal(sends.length, 1, 'recovery does not resend')
+  const restored = store.allEntries('a')
+  assert.equal(restored[0]?.id, history.id)
+  const pending = restored.filter((e) => e.kind === 'user')
+  assert.deepEqual(pending.map(({ id, data }) => ({ id, data })), [
+    { id: local.id, data: { ...local.data, status: 'failed' } },
+  ], 'the restored chat offers manual retry for the original text and attachment')
+  assert.equal(confirmedCount(), 0, 'the abandoned attempt never counts as delivered')
+
+  store.retry(pending[0]!)
+  await nextTurn()
+  assert.equal(uploads.length, 2)
+  assert.equal(sends.length, 2)
+  const uploadId = uploads[1]?.uploadId
+  assert.ok(typeof uploadId === 'string' && uploadId)
+  assert.deepEqual(uploads[1], { ...uploads[0], uploadId }, 'retry uploads the same filename and bytes')
+  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] }, 'retry keeps the text and nonce and references its upload')
+
+  const confirmed = { ...restoredEntry('retried-report', 27, reportText, reportNonce), seq: 2 }
+  confirmed.data.attachments = [{ ...reportAttachment, id: uploadId }]
+  sends[1]!.reply({ entry: confirmed })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a').map((e) => e.id), [history.id, confirmed.id])
+  assert.equal(confirmedCount(), 1)
+})
+
+test('a reused revision cannot confirm an absent send or clear its files', { timeout: 5000 }, async (t) => {
+  const { historyCalls, reportLookup, assertRetryable } = await storeAfterReusedSendRevision(t)
+  historyCalls[0]?.reply({ entries: [] })
+  await nextTurn()
+  await assertRetryable()
+  reportLookup()
+})
+
+for (const mismatch of ['id', 'nonce'] as const) {
+  test(`a history row at the same sequence with a different ${mismatch} leaves the send retryable`, { timeout: 5000 }, async (t) => {
+    const { entry, historyCalls, reportLookup, assertRetryable } = await storeAfterReusedSendRevision(t)
+    const other = mismatch === 'id'
+      ? { ...entry, id: 'other-report' }
+      : { ...entry, data: { ...entry.data, clientNonce: 'other-nonce' } }
+    historyCalls[0]?.reply({ entries: [other] })
+    await nextTurn()
+    await assertRetryable()
+    reportLookup()
+  })
+}
+
+test('a failed history request leaves the late send and files retryable', { timeout: 5000 }, async (t) => {
+  const { historyCalls, reportLookup, assertRetryable } = await storeAfterReusedSendRevision(t)
+  historyCalls[0]?.reject(new HostError(500, 'History unavailable'))
+  await nextTurn()
+  await assertRetryable()
+  reportLookup()
+})
+
+test('a late send with an unsafe history bound stays retryable', { timeout: 5000 }, async (t) => {
+  const { historyCalls, assertRetryable } = await storeAfterReusedSendRevision(t, Number.MAX_SAFE_INTEGER)
+  assert.equal(historyCalls.length, 0, 'seq + 1 must be a safe integer before reading history')
+  await assertRetryable()
+})
+
+test('matching current history confirms a late send once without an echo', { timeout: 5000 }, async (t) => {
+  const { store, entry, local, reportLookup, uploads, sends, confirmedCount } = await storeAfterReusedSendRevision(t)
+  const lookup = reportLookup()
+  assert.deepEqual(store.allEntries('a'), [local], 'the report is still local while history is in flight')
+  assert.equal(confirmedCount(), 0)
+
+  const saved = { ...entry, rev: 130, updatedAt: 130, data: { ...entry.data, status: 'sent' } }
+  lookup.reply({ entries: [saved] })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [saved])
+  assert.equal(confirmedCount(), 1)
+
+  store.retry(local)
+  await nextTurn()
+  assert.equal(uploads.length, 1, 'the old local row no longer has upload bytes')
+  assert.equal(sends.length, 1)
+  assert.deepEqual(store.allEntries('a'), [saved])
+  assert.equal(confirmedCount(), 1)
+})
+
+for (const echoFirst of [true, false]) {
+  test(`a late send confirms once with ${echoFirst ? 'echo before history' : 'history before echo'}`, { timeout: 5000 }, async (t) => {
+    const { store, entry, reportLookup, send, confirmedCount } = await storeAfterReusedSendRevision(t)
+    const lookup = reportLookup()
+    const echoed = { ...entry, rev: 130, updatedAt: 130, data: { ...entry.data, status: 'sent' } }
+
+    if (echoFirst) {
+      send({ type: 'entry', entry: echoed })
+      assert.deepEqual(store.allEntries('a'), [echoed])
+      assert.equal(confirmedCount(), 1)
+      lookup.reply({ entries: [entry] })
+    } else {
+      lookup.reply({ entries: [entry] })
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a'), [entry])
+      assert.equal(confirmedCount(), 1)
+      send({ type: 'entry', entry: echoed })
+    }
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), [echoed])
+    assert.equal(confirmedCount(), 1)
+  })
+}
+
+for (const [reconnects, when] of [
+  [0, 'while the stream is down'],
+  [1, 'after one same-host reconnect'],
+  [2, 'after two same-host reconnects'],
+] as const) {
+  test(`history from a closed stream is ignored ${when}`, { timeout: 5000 }, async (t) => {
+    const { store, local, entry, reportLookup, historyCalls, drop, nextStream, send, requests, confirmedCount } = await storeAfterReusedSendRevision(t)
+    const lookup = reportLookup()
+    drop()
+    await nextTurn()
+    for (let i = 0; i < reconnects; i++) {
+      const opened = nextStream()
+      t.mock.timers.tick(1000)
+      await opened
+      send({ type: 'hello', hostId: 'host', rev: entry.rev, catchUp: 0 })
+      if (i + 1 < reconnects) {
+        drop()
+        await nextTurn()
+      }
+    }
+    assert.deepEqual(requests, [0, 128, ...Array<number>(reconnects).fill(entry.rev)])
+    assert.deepEqual(store.allEntries('a').map(reportDetails), [reportDetails(local)])
+
+    lookup.reply({ entries: [entry] })
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a').map(reportDetails), [reportDetails(local)])
+    assert.equal(confirmedCount(), 0)
+
+    if (reconnects) {
+      assert.deepEqual(historyCalls.map(({ body }) => body), Array(reconnects + 1).fill(lookup.body))
+      const saved = { ...entry, rev: 130, updatedAt: 130, data: { ...entry.data, status: 'sent' } }
+      historyCalls.at(-1)!.reply({ entries: [saved] })
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a'), [saved])
+      assert.equal(confirmedCount(), 1)
+      for (const prior of historyCalls.slice(1, -1)) prior.reply({ entries: [entry] })
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a'), [saved])
+      assert.equal(confirmedCount(), 1)
+    }
+  })
+}
+
+for (const restored of [true, false]) {
+  test(`a late history match is ignored ${restored ? 'after a rewind' : 'after a host change'}`, { timeout: 5000 }, async (t) => {
+    const { entry, reportLookup, connect, send, update, requests, assertRetryable } = await storeAfterReusedSendRevision(t)
+    t.after(() => storage.clear())
+    const lookup = reportLookup()
+    if (restored) {
+      await connect(128, 0)
+      await nextTurn()
+      send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 1 })
+      update('a', 128, 'idle')
+      assert.deepEqual(requests, [0, 128, entry.rev, 0])
+    } else {
+      await connect(entry.rev, 1, 'replacement-host')
+      update('a', entry.rev, 'idle')
+      assert.deepEqual(requests, [0, 128, entry.rev])
+    }
+
+    lookup.reply({ entries: [entry] })
+    await nextTurn()
+    await assertRetryable()
+  })
+}
+
+test('a history match cannot put back a send discarded during the lookup', { timeout: 5000 }, async (t) => {
+  const { store, local, entry, reportLookup, confirmedCount } = await storeAfterReusedSendRevision(t)
+  const lookup = reportLookup()
+  store.discard(local)
+  assert.deepEqual(store.allEntries('a'), [])
+
+  lookup.reply({ entries: [entry] })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [])
+  assert.equal(confirmedCount(), 0)
+})
+
+test('an old history match leaves a new same-nonce send and its files alone', { timeout: 5000 }, async (t) => {
+  const { store, entry, reportLookup, uploads, sends, confirmedCount } = await storeAfterReusedSendRevision(t)
+  const lookup = reportLookup()
+  const text = 'Send the updated report'
+  const file = { id: 'local-updated-report', name: 'updated-report.txt', data: Uint8Array.of(66) }
+  store.send(text, 'a', { nonce: reportNonce, files: [file] })
+  await nextTurn()
+  const [resending] = store.allEntries('a')
+  assert.equal(resending?.data.text, text)
+  assert.equal(sends.length, 2)
+
+  lookup.reply({ entries: [entry] })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [resending])
+  assert.equal(confirmedCount(), 0)
+
+  sends[1]!.reject(new HostError(400, 'Send declined'))
+  await nextTurn()
+  const [failed] = store.allEntries('a')
+  assert.equal(failed?.data.status, 'failed')
+  store.retry(failed!)
+  await nextTurn()
+  assert.deepEqual(uploads.slice(1).map(({ name, data }) => [name, data]), Array(2).fill([file.name, 'Qg==']))
+  assert.deepEqual(sends[2]?.body, { ...sends[1]!.body, attachments: [uploads[2]?.uploadId] })
+})
+
+test('a same-host hello at the stream cursor leaves a newer send pending until its echo', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, requests, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  await reopen()
+
+  const helloRev = 128
+  assert.ok(helloRev < entry.rev)
+  send({ type: 'hello', hostId: 'host', rev: helloRev, catchUp: 0 })
+  await nextTurn()
+  assert.deepEqual(requests, [0, helloRev], 'a hello at the requested cursor makes no zero-cursor replay')
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+  assert.deepEqual({ messages: store.allEntries('a').map(reportDetails), confirmed: confirmedCount() }, {
+    messages: [reportDetails(local)], confirmed: 0,
+  }, 'the hello has not reached the late RPC revision')
+
+  send({ type: 'entry', entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [entry])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+})
+
+test('an interrupted reconnect leaves a late send pending until the next catch-up completes', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, drop, nextStream, requests, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  await disconnect()
+  await reopen()
+  send({ type: 'hello', hostId: 'host', rev: 130, catchUp: 2 })
+  reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [local])
+  assert.equal(confirmedCount(), 0)
+  send({ type: 'icons' })
+
+  const reopened = nextStream()
+  drop()
+  await nextTurn()
+  t.mock.timers.tick(1000)
+  await reopened
+  assert.deepEqual(requests, [0, 128, 128])
+  send({ type: 'hello', hostId: 'host', rev: 130, catchUp: 1 })
+  assert.deepEqual(store.allEntries('a'), [local])
+  send({ type: 'entry', entry })
+  assert.deepEqual(store.allEntries('a'), [entry])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+})
+
+for (const counted of [true, false]) {
+  const protocol = counted ? 'counted' : 'legacy'
+
+  test(`an interrupted ordinary ${protocol} replay leaves the report retryable after restore`, { timeout: 5000 }, async (t) => {
+    const fixture = await storeDuringSendReplay(t, counted)
+    const { store, local, reconnect, nextStream, send, update, requests, historyCalls, confirmedCount } = fixture
+    const partial = { rows: store.allEntries('a'), confirmed: confirmedCount() }
+    await reconnect()
+    const replay = nextStream()
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: counted ? 0 : undefined })
+    await replay
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: counted ? 1 : undefined })
+    update('a', 128, 'idle')
+    if (!counted) update('unrelated', 129, 'idle')
+
+    assert.deepEqual(requests, [0, 128, 129, 0])
+    assert.equal(historyCalls.length, 0, 'a rewind abandons the old transcript evidence')
+    await assertReportRetryable(fixture, local)
+    assert.deepEqual(partial, { rows: [local], confirmed: 0 })
+  })
+
+  test(`a healthy ${protocol} reconnect verifies a send passed by the replay cursor`, { timeout: 5000 }, async (t) => {
+    const fixture = await storeDuringSendReplay(t, counted)
+    const { store, local, entry, reply, reconnect, send, update, historyCalls, uploads, sends, confirmedCount } = fixture
+    await reconnect()
+    send({ type: 'hello', hostId: 'host', rev: 130, catchUp: counted ? 1 : undefined })
+    if (!counted) update('unrelated', 130, 'idle')
+    assert.equal(historyCalls.length, 0, 'this stream has yet to finish replay')
+
+    update('unrelated', counted ? 130 : 131, 'idle')
+    await nextTurn()
+    const lookup = lookupReport(fixture, entry)
+    assert.deepEqual(store.allEntries('a'), [local])
+    assert.equal(confirmedCount(), 0)
+    const saved = { ...entry, rev: 130, updatedAt: 130, data: { ...entry.data, status: 'sent' } }
+    lookup.reply({ entries: [saved] })
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), [saved])
+    assert.equal(confirmedCount(), 1)
+
+    reply({ entry })
+    send({ type: 'entry', entry })
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), [saved])
+    assert.equal(confirmedCount(), 1)
+    assert.equal(uploads.length, 1)
+    assert.equal(sends.length, 1)
+  })
+
+  test(`an ordinary ${protocol} replay confirms a report once at completion`, { timeout: 5000 }, async (t) => {
+    const { store, local, entry, send, update, historyCalls, confirmedCount } = await storeDuringSendReplay(t, counted)
+    assert.deepEqual(store.allEntries('a'), [local], 'the matching entry arrived during incomplete replay')
+    assert.equal(confirmedCount(), 0)
+
+    update('unrelated', counted ? 130 : 131, 'idle')
+    assert.deepEqual(store.allEntries('a'), [entry])
+    assert.equal(confirmedCount(), 1)
+    assert.equal(historyCalls.length, 0, 'the completed stream already proved the entry')
+    send({ type: 'entry', entry })
+    assert.deepEqual(store.allEntries('a'), [entry])
+    assert.equal(confirmedCount(), 1)
+  })
+}
+
+test('a local reaction during replay does not prevent the report from being confirmed', { timeout: 5000 }, async (t) => {
+  const { store, local, entry, update, confirmedCount, historyCalls } = await storeDuringSendReplay(t, true)
+  store.react(local, '👍')
+  assert.deepEqual(store.allEntries('a'), [{ ...local, data: { ...local.data, reactions: ['👍'] } }])
+  await nextTurn()
+
+  update('unrelated', 130, 'idle')
+  assert.deepEqual(store.allEntries('a'), [entry])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(historyCalls.length, 0)
+})
+
+test('a buffered entry leaves a replacement same-nonce send pending when replay completes', { timeout: 5000 }, async (t) => {
+  const { store, entry, update, sends, confirmedCount, historyCalls } = await storeDuringSendReplay(t, true)
+  const text = 'Send the updated report'
+  store.send(text, 'a', { nonce: reportNonce, files: [reportFile] })
+  await nextTurn()
+  const [replacement] = store.allEntries('a')
+  assert.equal(replacement?.data.text, text)
+  assert.equal(sends.length, 2)
+
+  update('unrelated', 130, 'idle')
+  assert.deepEqual(store.allEntries('a'), [entry, replacement])
+  assert.equal(confirmedCount(), 0)
+  assert.equal(historyCalls.length, 0)
+
+  sends[1]!.reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [entry])
+  assert.equal(confirmedCount(), 1)
+})
+
+test('discarding a local send drops its held RPC receipt', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [local])
+  store.discard(local)
+
+  await reopen()
+  send({ type: 'hello', hostId: 'host', rev: 130, catchUp: 0 })
+  assert.deepEqual(store.allEntries('a'), [])
+  assert.equal(confirmedCount(), 0)
+})
+
+test('retiring during reconnect prevents a held RPC receipt from being applied', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend()
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  await reopen()
+  store.retire()
+
+  send({ type: 'hello', hostId: 'host', rev: 130, catchUp: 0 })
+  assert.deepEqual(store.allEntries('a'), [local])
+  assert.equal(confirmedCount(), 0)
+})
+
+test('a transient send failure does not replay on a closed stream before restore', { timeout: 5000 }, async (t) => {
+  const { store, startSend, drop, nextStream, send, update, requests, uploads, sends } = storeWithDeferredSend(t)
+  const { local } = await startSend()
+  drop()
+  sends[0]!.reject(new HostError(0, 'Send connection closed'))
+  await nextTurn()
+  t.mock.timers.tick(500)
+  await nextTurn()
+  assert.equal(store.shownConnection.kind, 'online')
+  assert.deepEqual(requests, [0])
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+
+  const reopened = nextStream()
+  t.mock.timers.tick(500)
+  await reopened
+  const replay = nextStream()
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 0 })
+  await replay
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 1 })
+  update('a', 21, 'idle')
+  t.mock.timers.tick(1000)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 128, 0])
+  assert.deepEqual(store.allEntries('a'), [{ ...local, data: { ...local.data, status: 'failed' } }])
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+})
+
+interface UploadRequest {
+  botId?: string
+  taskId?: string
+  uploadId: string
+  name: string
+  data: string
+  offset: number
+  done: boolean
+}
+
+const uploadChunkBytes = 384 * 1024
+const largeReportFile: OutgoingFile = {
+  id: 'local-large-report', name: 'large-report.bin',
+  data: Uint8Array.from({ length: uploadChunkBytes + 3 }, (_, i) => i % 251),
+}
+
+function storeWithDeferredUpload(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const uploads: UploadRequest[] = []
+  const messages: { method: 'send' | 'startThread'; body: Record<string, unknown> }[] = []
+  let first!: Omit<DeferredCall<object>, 'body'>
+  const stream = storeWithStream(t, async (method, body) => {
+    if (method === 'hello') return hostHello
+    if (method === 'upload') {
+      uploads.push(body as UploadRequest)
+      if (uploads.length === 1) return new Promise<object>((reply, reject) => { first = { reply, reject } })
+      return {}
+    }
+    if (method === 'send' || method === 'startThread') messages.push({ method, body: body as Record<string, unknown> })
+    if (method === 'startThread') return { botId: 'a', taskId: 'task' }
+    if (method === 'send') {
+      const { text, clientNonce, taskId } = body as { text: string; clientNonce: string; taskId?: string }
+      const entry = restoredEntry('sent-report', 129, text, clientNonce)
+      return { entry: taskId ? { ...entry, botId: 'thread' } : entry }
+    }
+    assert.fail(`Unexpected RPC ${method}`)
+  })
+  const promptsBefore = prefs.promptsSent.get()
+  const daysBefore = prefs.activeDays.get()
+  t.after(() => {
+    prefs.promptsSent.set(promptsBefore)
+    prefs.activeDays.set(daysBefore)
+  })
+
+  const open = async () => {
+    await stream.connect(128, 1)
+    stream.update('a', 128, 'idle')
+  }
+  const reopen = async (resync = false) => {
+    const opened = stream.nextStream()
+    if (resync) stream.send({ type: 'resync' })
+    else {
+      stream.drop(new HostError(0, 'Events stream disconnected'))
+      await nextTurn()
+      t.mock.timers.tick(1000)
+    }
+    await opened
+    stream.send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 0 })
+    assert.deepEqual(stream.requests, [0, 128])
+  }
+  const writes = () => ({
+    uploads: uploads.map(({ name, offset, done }) => ({ name, offset, done })),
+    messages: messages.map(({ method }) => method),
+  })
+  return { ...stream, open, reopen, uploads, messages, writes, firstUpload: () => first, confirmedCount: () => prefs.promptsSent.get() - promptsBefore }
+}
+
+function assertUploadedFiles(uploads: UploadRequest[], files: OutgoingFile[], target: Pick<UploadRequest, 'botId' | 'taskId'>) {
+  const ids = [...new Set(uploads.map(({ uploadId }) => uploadId))]
+  assert.equal(ids.length, files.length)
+  let next = 0
+  for (const [i, file] of files.entries()) {
+    const count = Math.max(1, Math.ceil(file.data.length / uploadChunkBytes))
+    const parts = uploads.slice(next, next + count)
+    const bytes = parts.map(({ data }) => Buffer.from(data, 'base64'))
+    assert.deepEqual(parts.map(({ data: _, ...body }, j) => ({ ...body, size: bytes[j]!.length })), Array.from({ length: count }, (_, j) => ({
+      ...target, uploadId: ids[i], name: file.name, offset: j * uploadChunkBytes, done: j === count - 1,
+      size: Math.min(uploadChunkBytes, file.data.length - j * uploadChunkBytes),
+    })))
+    assert.equal(Buffer.concat(bytes).compare(file.data), 0, `${file.name} sends all its original bytes`)
+    next += count
+  }
+  assert.equal(uploads.length, next)
+  return ids
+}
+
+type DeferredUploadStore = ReturnType<typeof storeWithDeferredUpload>
+
+function assertChatUpload({ store, uploads, messages, confirmedCount }: DeferredUploadStore, files: OutgoingFile[], skip = 0) {
+  const ids = assertUploadedFiles(uploads.slice(skip), files, { botId: 'a' })
+  for (const { uploadId } of uploads.slice(0, skip)) assert.ok(!ids.includes(uploadId), 'a retry starts a fresh upload')
+  assert.deepEqual(messages, [{ method: 'send', body: { botId: 'a', text: reportText, clientNonce: reportNonce, attachments: ids } }])
+  assert.deepEqual(store.allEntries('a').map(({ id }) => id), ['sent-report'])
+  assert.equal(confirmedCount(), 1)
+}
+
+async function assertUploadRetryable(fixture: DeferredUploadStore, files: OutgoingFile[]) {
+  const { store, confirmedCount } = fixture
+  const rows = store.allEntries('a')
+  assert.deepEqual(rows.map(({ id, data }) => ({ id, data })), [{
+    id: `local-${reportNonce}`,
+    data: {
+      text: reportText, status: 'failed', clientNonce: reportNonce,
+      attachments: files.map(({ id, name, data }) => ({ id, name, size: data.length })),
+    },
+  }])
+  assert.equal(confirmedCount(), 0)
+  store.retry(rows[0]!)
+  await nextTurn()
+  assertChatUpload(fixture, files, 1)
+}
+
+for (const { boundary, files } of [
+  { boundary: 'the next chunk', files: [largeReportFile, reportFile] },
+  { boundary: 'the next file', files: [reportFile, largeReportFile] },
+  { boundary: 'the send RPC', files: [reportFile] },
+]) {
+  test(`a late upload success stops before ${boundary} after the event stream reconnects`, { timeout: 5000 }, async (t) => {
+    const fixture = storeWithDeferredUpload(t)
+    const { store, open, reopen, writes, firstUpload } = fixture
+    await open()
+    const client = await store.ready()
+    store.send(reportText, 'a', { files, nonce: reportNonce })
+    await nextTurn()
+    const inFlight = writes()
+    assert.deepEqual(inFlight, { uploads: [{ name: files[0]!.name, offset: 0, done: files[0]!.data.length <= uploadChunkBytes }], messages: [] })
+
+    await reopen()
+    assert.equal(await store.ready(), client, 'the reconnect keeps the same HostClient')
+    firstUpload().reply({})
+    await nextTurn()
+
+    assert.deepEqual(writes(), inFlight, 'a late success cannot start another write')
+    await assertUploadRetryable(fixture, files)
+  })
+}
+
+for (const failsLate of [true, false]) {
+  test(`a transient upload failure cannot replay ${failsLate ? 'after a reconnect' : 'across the retry delay'}`, { timeout: 5000 }, async (t) => {
+    const fixture = storeWithDeferredUpload(t)
+    const { store, open, reopen, writes, firstUpload } = fixture
+    const files = [largeReportFile, reportFile]
+    await open()
+    const client = await store.ready()
+    store.send(reportText, 'a', { files, nonce: reportNonce })
+    await nextTurn()
+    const inFlight = writes()
+    assert.deepEqual(inFlight, { uploads: [{ name: largeReportFile.name, offset: 0, done: false }], messages: [] })
+
+    if (failsLate) await reopen()
+    firstUpload().reject(new HostError(0, 'Upload connection closed'))
+    await nextTurn()
+    t.mock.timers.tick(499)
+    await nextTurn()
+    assert.deepEqual(writes(), inFlight, 'the retry delay has not elapsed')
+    if (!failsLate) await reopen(true)
+    assert.equal(await store.ready(), client, 'the replacement stream uses the same HostClient')
+    t.mock.timers.tick(1)
+    await nextTurn()
+
+    assert.deepEqual(writes(), inFlight, 'the transient retry cannot upload or send on the replacement stream')
+    await assertUploadRetryable(fixture, files)
+  })
+}
+
+test('a transient upload failure retries on the same live stream', { timeout: 5000 }, async (t) => {
+  const fixture = storeWithDeferredUpload(t)
+  const { store, open, requests, writes, firstUpload } = fixture
+  const files = [largeReportFile, reportFile]
+  await open()
+  store.send(reportText, 'a', { files, nonce: reportNonce })
+  await nextTurn()
+  const inFlight = writes()
+  firstUpload().reject(new HostError(0, 'Upload temporarily unavailable'))
+  await nextTurn()
+  t.mock.timers.tick(499)
+  await nextTurn()
+  assert.deepEqual(writes(), inFlight)
+  t.mock.timers.tick(1)
+  await nextTurn()
+
+  assert.deepEqual(requests, [0])
+  assertChatUpload(fixture, files, 1)
+})
+
+for (const online of [true, false]) {
+  test(`a chat sends every attachment ${online ? 'while online' : 'after waiting for the first stream'}`, { timeout: 5000 }, async (t) => {
+    const fixture = storeWithDeferredUpload(t)
+    const { store, open, writes, firstUpload } = fixture
+    const files = [largeReportFile, reportFile]
+    if (online) await open()
+    store.send(reportText, 'a', { files, nonce: reportNonce })
+    await nextTurn()
+    if (!online) {
+      assert.deepEqual(writes(), { uploads: [], messages: [] })
+      await open()
+      t.mock.timers.tick(100)
+      await nextTurn()
+    }
+    firstUpload().reply({})
+    await nextTurn()
+
+    assertChatUpload(fixture, files)
+  })
+}
+
+for (const botId of ['a', null]) {
+  test(`a new thread ${botId ? 'with' : 'without'} a bot finishes its attachments after an event stream reconnect`, { timeout: 5000 }, async (t) => {
+    const { store, open, reopen, uploads, messages, firstUpload } = storeWithDeferredUpload(t)
+    const files = [largeReportFile, reportFile]
+    await open()
+    const started = store.startThread(botId, reportText, {}, files)
+    await nextTurn()
+    assert.equal(uploads.length, 1)
+    await reopen()
+    firstUpload().reply({})
+
+    assert.deepEqual(await started, { botId: 'a', taskId: 'task' })
+    const target = botId ? { botId } : {}
+    const ids = assertUploadedFiles(uploads, files, target)
+    assert.deepEqual(messages, [{ method: 'startThread', body: { ...target, text: reportText, setup: {}, attachments: ids } }])
+  })
+}
+
+test('an existing thread finishes its attachments after an event stream reconnect', { timeout: 5000 }, async (t) => {
+  const { store, open, reopen, uploads, messages, firstUpload } = storeWithDeferredUpload(t)
+  const files = [largeReportFile, reportFile]
+  const thread = { botId: 'a', taskId: 'task' }
+  await open()
+  t.after(store.watchThread('thread'))
+  store.sendToThread(thread, 'thread', reportText, { files, nonce: reportNonce })
+  await nextTurn()
+  assert.equal(uploads.length, 1)
+  await reopen()
+  firstUpload().reply({})
+  await nextTurn()
+
+  const ids = assertUploadedFiles(uploads, files, thread)
+  assert.deepEqual(messages, [{ method: 'send', body: { ...thread, itemId: thread.taskId, text: reportText, clientNonce: reportNonce, attachments: ids } }])
+  assert.deepEqual(store.threadEntriesOf('thread').map(({ id }) => id), ['sent-report'])
+})
+
+test('an older send receipt leaves the recent chat window available for paging', { timeout: 5000 }, async (t) => {
+  const fixture = await storeWithRecentWindow(t)
+  const { store, disconnect, reply, refetch, entry, older, recent, loadPage, confirmedCount } = fixture
+  await disconnect()
+  reply({ entry })
+  await nextTurn()
+  await refetch()
+
+  lookupReport(fixture, entry).reply({ entries: [entry] })
+  await nextTurn()
+  assert.equal(confirmedCount(), 1)
+  assert.equal(store.allEntries('a').some(({ id }) => id === fixture.local.id), false)
+  assert.equal(store.canLoadOlder('a'), true)
+
+  const { loaded, read } = loadPage()
+  assert.deepEqual(store.allEntries('a'), recent)
+  read.reply({ entries: older })
+  await loaded
+
+  assert.deepEqual(store.allEntries('a'), [...older, ...recent])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(store.canLoadOlder('a'), false)
+})
+
+test('an older chat page confirms a lost send when the replay tail arrives before the page', { timeout: 5000 }, async (t) => {
+  const { store, loadPage, finishReplay, older, entry, confirmedCount } = await storeDuringHistoryReplay(t)
+  assert.equal(store.canLoadOlder('a'), true)
+  const { loaded, read } = loadPage()
+  finishReplay()
+  assert.equal(store.canLoadOlder('a'), true)
+  read.reply({ entries: older })
+  await loaded
+
+  const copies = store.allEntries('a').filter((e) => e.data.clientNonce === reportNonce)
+  assert.deepEqual(copies.map(({ id, data }) => [id, data.status ?? 'persisted']), [[entry.id, 'persisted']])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(store.canLoadOlder('a'), false)
+})
+
+test('an older chat page arriving before the replay tail leaves history available to try again', { timeout: 5000 }, async (t) => {
+  const { store, loadPage, finishReplay, older, recent, tail, confirmedCount } = await storeDuringHistoryReplay(t)
+  const before = store.allEntries('a')
+  const early = loadPage()
+  early.read.reply({ entries: older })
+  await early.loaded
+
+  assert.deepEqual(store.allEntries('a'), before)
+  assert.equal(confirmedCount(), 0)
+  assert.equal(store.canLoadOlder('a'), true)
+  finishReplay()
+  assert.equal(store.canLoadOlder('a'), true)
+  const current = loadPage()
+  current.read.reply({ entries: older })
+  await current.loaded
+
+  assert.deepEqual(store.allEntries('a'), [...older, ...recent, tail])
+  assert.equal(confirmedCount(), 1)
+  assert.equal(store.canLoadOlder('a'), false)
+})
+
+test('a page opened during replay leaves a later same-nonce retry pending', { timeout: 5000 }, async (t) => {
+  const { store, loadPage, finishReplay, older, entry, uploads, sends, confirmedCount } = await storeDuringHistoryReplay(t)
+  const { loaded, read } = loadPage()
+  store.retry(store.allEntries('a').at(-1)!)
+  await nextTurn()
+  const retry = store.allEntries('a').at(-1)!
+  assert.equal(retry.data.status, 'sending')
+  assert.deepEqual(uploads.map(({ data }) => data), ['AEH/', 'AEH/'])
+  assert.deepEqual(sends.map(({ body }) => body.clientNonce), [reportNonce, reportNonce])
+
+  const reports = () => store.allEntries('a').filter((row) => row.data.clientNonce === reportNonce)
+  finishReplay()
+  read.reply({ entries: older })
+  await loaded
+  assert.deepEqual(reports(), [entry, retry])
+  assert.equal(confirmedCount(), 0)
+
+  sends[1]!.reply({ entry })
+  await nextTurn()
+  assert.deepEqual(reports(), [entry])
+  assert.equal(confirmedCount(), 1)
+})
+
+test('#606 A opens the requested task card once the replay tail arrives', { timeout: 5000 }, async (t) => {
+  const { store, historyCalls, older, finishReplay } = await storeDuringHistoryReplay(t)
+  const card = taskCard(2)
+  const olderWithCard = older.map((entry) => entry.seq === card.seq ? card : entry)
+  let finished = false
+  const reveal = store.cardOf('a', card.data.task!)
+  void reveal.then(() => { finished = true })
+  for (let i = 0; i < 5; i++) {
+    await nextTurn()
+    const call = historyCalls[i]
+    if (!call) break
+    call.reply({ entries: olderWithCard })
+  }
+  await nextTurn()
+  const beforeTail = historyCalls.map(({ body }) => body.beforeSeq)
+  const finishedBeforeTail = finished
+  assert.equal(store.allEntries('a').some(({ id }) => id === card.id), false)
+
+  finishReplay()
+  await nextTurn()
+  for (const call of historyCalls.slice(beforeTail.length)) call.reply({ entries: olderWithCard })
+  const revealed = await reveal
+  assert.deepEqual({
+    beforeTail, finishedBeforeTail, revealed: revealed?.id, requests: historyCalls.map(({ body }) => body.beforeSeq),
+  }, { beforeTail: [53], finishedBeforeTail: false, revealed: card.id, requests: [53, 53] })
+})
+
+test('a task card page requested early can arrive after the replay tail', { timeout: 5000 }, async (t) => {
+  const { store, historyCalls, finishReplay } = await storeDuringHistoryReplay(t)
+  const card = taskCard(2)
+  const reveal = store.cardOf('a', card.data.task!)
+  assert.equal(historyCalls.length, 1)
+  finishReplay()
+  historyCalls[0]!.reply({ entries: [card] })
+  assert.deepEqual(await reveal, card)
+  assert.deepEqual(historyCalls.map(({ body }) => body.beforeSeq), [53])
+})
+
+for (const stop of ['stream closes', 'mirror refetches', 'replay times out'] as const) {
+  test(`a task card search waiting for replay ends when the ${stop}`, { timeout: 5000 }, async (t) => {
+    const { store, historyCalls, finishReplay, drop, nextStream, requests, send, setSchema } = await storeDuringHistoryReplay(t)
+    const reveal = store.cardOf('a', 'task-needs-you')
+    historyCalls[0]!.reply({ entries: [taskCard(2)] })
+    await nextTurn()
+    assert.equal(historyCalls.length, 1)
+
+    if (stop === 'stream closes') drop()
+    if (stop === 'mirror refetches') {
+      const opened = nextStream()
+      setSchema(3)
+      send({ type: 'resync' })
+      await opened
+      assert.equal(requests.at(-1), 0)
+      send({ type: 'hello', hostId: 'host', rev: 380, catchUp: 1 })
+    }
+    if (stop === 'replay times out') t.mock.timers.tick(20_000)
+    assert.equal(await reveal, undefined)
+    finishReplay()
+    await nextTurn()
+    assert.equal(historyCalls.length, 1)
+  })
+}
+
+test('a failed task card request ends without spending more history requests', { timeout: 5000 }, async (t) => {
+  const { store, historyCalls, finishReplay } = await storeDuringHistoryReplay(t)
+  const reveal = store.cardOf('a', 'task-needs-you')
+  historyCalls[0]!.reject(new HostError(502, 'History unavailable'))
+  assert.equal(await reveal, undefined)
+  finishReplay()
+  await nextTurn()
+  assert.equal(historyCalls.length, 1)
+})
+
+for (const pageReturned of [false, true]) {
+  test(`a task card search stops on target change ${pageReturned ? 'while waiting for replay' : 'while loading a page'}`, { timeout: 5000 }, async (t) => {
+    const { store, historyCalls, finishReplay } = await storeDuringHistoryReplay(t)
+    const card = taskCard(2)
+    const nextCard = taskCard(3, 'other-task')
+    const target = new AbortController()
+    const reveal = store.cardOf('a', card.data.task!, target.signal)
+    const page = historyCalls[0]!
+    if (pageReturned) {
+      page.reply({ entries: [card] })
+      await nextTurn()
+    }
+
+    target.abort()
+    assert.equal(await reveal, undefined)
+    finishReplay()
+    if (!pageReturned) page.reply({ entries: [card] })
+    const next = store.cardOf('a', nextCard.data.task!)
+    historyCalls[1]!.reply({ entries: [nextCard] })
+    assert.deepEqual(await next, nextCard)
+    assert.equal(store.allEntries('a').some(({ id }) => id === card.id), false)
+    assert.deepEqual(historyCalls.map(({ body }) => body.beforeSeq), [53, 53])
+  })
+}
+
+test('a task card search pages on an older host and stops after five distinct pages', { timeout: 5000 }, async (t) => {
+  const card = taskCard(102)
+  const rows = Array.from({ length: 701 }, (_, i) => i + 1 === card.seq ? card : chatRow(i + 1))
+  const cursors: number[] = []
+  const { store, connect, send } = storeWithStream(t, async (method, body) => {
+    if (method !== 'history') return hostHello
+    const { beforeSeq, limit } = body as { beforeSeq: number; limit: number }
+    cursors.push(beforeSeq)
+    return { entries: rows.filter(({ seq }) => seq < beforeSeq).slice(-limit) }
+  })
+  const recent = chatRow(702)
+  await connect(recent.rev)
+  send({ type: 'entry', entry: recent })
+  await connect(recent.rev + 1)
+
+  assert.equal(await store.cardOf('a', card.data.task!), undefined)
+  assert.deepEqual(cursors, [702, 602, 502, 402, 302])
+  assert.equal(store.canLoadOlder('a'), true)
+  assert.deepEqual(await store.cardOf('a', card.data.task!), card)
+  assert.deepEqual(cursors, [702, 602, 502, 402, 302, 202])
+})
+
+test('a task card search stops when a history page does not move the cursor', { timeout: 5000 }, async (t) => {
+  const { store, historyCalls, recent } = await storeWithOlderReport(t)
+  const hidden = Array.from({ length: 100 }, (_, i) => ({
+    ...chatRow(recent.seq - 100 + i), data: { removed: true },
+  }))
+  const reveal = store.cardOf('a', 'task-needs-you')
+  historyCalls[0]!.reply({ entries: hidden })
+  assert.equal(await reveal, undefined)
+  assert.deepEqual(historyCalls.map(({ body }) => body.beforeSeq), [recent.seq])
+  assert.equal(store.canLoadOlder('a'), true)
+})
+
+test('#606 B a same-nonce retry preserves the loaded history boundary and saved attachment', { timeout: 5000 }, async (t) => {
+  const { store, entry, local, recent, older, refetch, sends, uploads, historyCalls, confirmedCount } = await storeWithRecentWindow(t)
+  sends[0]!.reject(new HostError(502, 'Send reply lost'))
+  await nextTurn()
+  await refetch()
+  const failed = store.allEntries('a').at(-1)!
+  assert.equal(failed.id, local.id)
+  assert.equal(failed.data.status, 'failed')
+  store.retry(failed)
+  await nextTurn()
+  assert.deepEqual(sends.map(({ body }) => body.clientNonce), [reportNonce, reportNonce])
+  assert.deepEqual(uploads.map(({ data }) => data), ['AEH/', 'AEH/'])
+  assert.deepEqual(sends[1]?.body.attachments, [uploads[1]?.uploadId])
+
+  sends[1]!.reply({ entry })
+  await nextTurn()
+  assert.equal(confirmedCount(), 1)
+  assert.equal(historyCalls.length, 0)
+  assert.equal(store.canLoadOlder('a'), true)
+  const firstAfterRetry = store.allEntries('a')[0]?.seq
+  const paged = store.loadOlder('a')
+  const page = historyCalls[0]!
+  page.reply({ entries: older.filter(({ seq }) => seq < Number(page.body.beforeSeq)) })
+  await paged
+
+  assert.deepEqual({
+    firstAfterRetry, page: page.body, includes52: store.allEntries('a').some(({ seq }) => seq === 52),
+  }, { firstAfterRetry: 53, page: { botId: 'a', beforeSeq: 53, limit: 100 }, includes52: true })
+  assert.deepEqual(store.allEntries('a'), [...older, ...recent])
+  assert.deepEqual(store.allEntries('a').filter(({ data }) => data.clientNonce === reportNonce).map(reportDetails), [reportDetails(entry)])
+  assert.equal(confirmedCount(), 1)
+})
+
+test('#606 C a legacy page confirms a lost send only after replay ends', { timeout: 5000 }, async (t) => {
+  const { store, entry, local, older, send, loadPage, reports, historyCalls, confirmedCount } = await storeDuringLegacyHistoryReplay(t)
+  const { loaded, read } = loadPage()
+  read.reply({ entries: older })
+  await loaded
+
+  assert.deepEqual(reports().map(({ id, data }) => [id, data.status]), [[entry.id, undefined], [local.id, 'failed']])
+  assert.equal(store.canLoadOlder('a'), false)
+  send({ type: 'entry', entry: chatRow(253) })
+  assert.equal(confirmedCount(), 0, 'the hello revision alone leaves the send unconfirmed')
+  assert.equal(reports().length, 2)
+
+  send({ type: 'entry', entry: chatRow(254) })
+  await nextTurn()
+  assert.deepEqual({ rows: reports().map(({ id }) => id), confirmed: confirmedCount(), requests: historyCalls.length },
+    { rows: [entry.id], confirmed: 1, requests: 1 })
+  assert.deepEqual(reports().map(reportDetails), [reportDetails(entry)])
+  assert.equal(store.canLoadOlder('a'), false)
+})
+
+for (const receipt of ['late', 'pending'] as const) {
+  test(`a legacy page confirms once when the send reply ${receipt === 'late' ? 'arrived late' : 'fails after the page'}`, { timeout: 5000 }, async (t) => {
+    const { entry, older, sends, loadPage, finishReplay, reports, historyCalls, confirmedCount } = await storeDuringLegacyHistoryReplay(t, receipt)
+    const { loaded, read } = loadPage()
+    read.reply({ entries: older })
+    await loaded
+    if (receipt === 'pending') {
+      sends[0]!.reject(new HostError(502, 'Send reply lost'))
+      await nextTurn()
+    }
+    assert.equal(reports().length, 2)
+    assert.equal(confirmedCount(), 0)
+
+    finishReplay()
+    assert.deepEqual(reports(), [entry])
+    assert.equal(confirmedCount(), 1)
+    assert.equal(historyCalls.length, 1)
+  })
+}
+
+for (const host of ['host', 'replacement-host']) {
+  test(`a legacy page cannot confirm a send after ${host === 'host' ? 'a stream reopen' : 'a host replacement'}`, { timeout: 5000 }, async (t) => {
+    const fixture = await storeDuringLegacyHistoryReplay(t)
+    const { store, local, entry, older, replay, connect, loadPage, finishReplay, reports, historyCalls, uploads, confirmedCount } = fixture
+    t.after(() => storage.clear())
+    const { loaded, read } = loadPage()
+    read.reply({ entries: older })
+    await loaded
+    assert.equal(reports().length, 2)
+
+    await connect(380, undefined, host)
+    replay({ type: 'entry', entry: chatRow(254) })
+    finishReplay()
+    const failed = reports().find(({ id }) => id === local.id)
+    assert.equal(failed?.data.status, 'failed')
+    assert.deepEqual(reports().map(({ id }) => id), host === 'host' ? [entry.id, local.id] : [local.id])
+    assert.equal(confirmedCount(), 0)
+    assert.equal(historyCalls.length, 1)
+    store.retry(failed!)
+    await nextTurn()
+    assert.deepEqual(uploads.map(({ data }) => data), ['AEH/', 'AEH/'])
+  })
+}
+
+for (const pageReturned of [false, true]) {
+  test(`a legacy page cannot confirm a retry started ${pageReturned ? 'after' : 'during'} the request`, { timeout: 5000 }, async (t) => {
+    const { store, entry, older, sends, loadPage, finishReplay, reports, historyCalls, confirmedCount } = await storeDuringLegacyHistoryReplay(t)
+    const { loaded, read } = loadPage()
+    if (pageReturned) {
+      read.reply({ entries: older })
+      await loaded
+    }
+    store.retry(reports().at(-1)!)
+    await nextTurn()
+    const retry = reports().at(-1)!
+    assert.equal(retry.data.status, 'sending')
+    if (!pageReturned) {
+      read.reply({ entries: older })
+      await loaded
+    }
+
+    finishReplay()
+    assert.deepEqual(reports(), [entry, retry])
+    assert.equal(confirmedCount(), 0)
+    assert.equal(historyCalls.length, 1)
+    sends[1]!.reply({ entry })
+    await nextTurn()
+    assert.deepEqual(reports(), [entry])
+    assert.equal(confirmedCount(), 1)
+  })
+}
+
+for (const evidence of ['missing', 'removed in history', 'removed during replay', 'removed despite an old echo'] as const) {
+  test(`a legacy replay leaves a send pending when the saved row is ${evidence}`, { timeout: 5000 }, async (t) => {
+    const { local, entry, older, send, loadPage, finishReplay, reports, historyCalls, confirmedCount } = await storeDuringLegacyHistoryReplay(t)
+    const removed: Entry = { ...entry, rev: 380, data: { ...entry.data, removed: true } }
+    const row = evidence === 'missing' ? chatRow(entry.seq) : evidence === 'removed during replay' ? entry : removed
+    const { loaded, read } = loadPage()
+    read.reply({ entries: older.map((e) => e === entry ? row : e) })
+    await loaded
+    if (evidence === 'removed during replay') {
+      assert.equal(reports().length, 2)
+      send({ type: 'entry', entry: removed })
+    }
+    if (evidence === 'removed despite an old echo') send({ type: 'entry', entry })
+
+    finishReplay()
+    assert.deepEqual(reports().map(({ id, data }) => [id, data.status]), [[local.id, 'failed']])
+    assert.equal(confirmedCount(), 0)
+    assert.equal(historyCalls.length, 1)
+  })
+}
+
+test('a late legacy lookup cannot confirm a row superseded by a deletion', { timeout: 5000 }, async (t) => {
+  const { local, entry, older, loadPage, send, finishReplay, reports, historyCalls, confirmedCount } =
+    await storeDuringLegacyHistoryReplay(t, 'late')
+  const { loaded, read } = loadPage()
+  read.reply({ entries: older })
+  await loaded
+  send({ type: 'entry', entry: { ...entry, rev: 380, data: { ...entry.data, removed: true } } })
+  finishReplay()
+
+  const point = historyCalls[1]!
+  assert.deepEqual(point.body, { botId: 'a', beforeSeq: 3, limit: 1 })
+  point.reply({ entries: [entry] })
+  await nextTurn()
+  assert.deepEqual(reports().map(({ id, data }) => [id, data.status]), [[local.id, 'failed']])
+  assert.equal(confirmedCount(), 0)
+})
+
+test('a legacy reconnect can page while a late send still needs replay evidence', { timeout: 5000 }, async (t) => {
+  const { store, startSend, connect, send, requests, historyCalls, confirmedCount } = storeWithDeferredSend(t)
+  const { local, entry, reply } = await startSend(2)
+  const recent = chatRow(202)
+  send({ type: 'entry', entry: recent })
+  await connect(recent.rev + 1)
+  assert.deepEqual(requests, [0, recent.rev])
+  reply({ entry })
+  await nextTurn()
+  assert.equal(historyCalls.length, 0)
+
+  const loaded = store.loadOlder('a')
+  const page = historyCalls[0]!
+  assert.deepEqual(page.body, { botId: 'a', beforeSeq: 202, limit: 100 })
+  const older = Array.from({ length: 100 }, (_, i) => chatRow(i + 102))
+  page.reply({ entries: older })
+  await loaded
+  assert.deepEqual(store.allEntries('a'), [...older, recent, local])
+  assert.equal(store.canLoadOlder('a'), true)
+  assert.equal(confirmedCount(), 0)
+
+  send({ type: 'entry', entry: chatRow(203) })
+  assert.equal(historyCalls.length, 1, 'a frame at the hello revision does not prove replay completion')
+  send({ type: 'entry', entry: chatRow(204) })
+  const lookup = historyCalls[1]!
+  assert.deepEqual(lookup.body, { botId: 'a', beforeSeq: 3, limit: 1 })
+  assert.equal(confirmedCount(), 0)
+  lookup.reply({ entries: [entry] })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [...older, recent, chatRow(203), chatRow(204)])
+  assert.equal(confirmedCount(), 1)
+})
+
+test('the first chat history request can load a send when no saved row is held yet', { timeout: 5000 }, async (t) => {
+  const { store, startSend, historyCalls, confirmedCount } = storeWithDeferredSend(t)
+  const { entry } = await startSend(2)
+  const loaded = store.loadOlder('a')
+  const page = historyCalls[0]!
+  assert.deepEqual(page.body, { botId: 'a', beforeSeq: Number.MAX_SAFE_INTEGER, limit: 100 })
+  const rows = [chatRow(1), entry]
+  page.reply({ entries: rows })
+  await loaded
+  assert.deepEqual(store.allEntries('a'), rows)
+  assert.equal(confirmedCount(), 1)
+  assert.equal(store.canLoadOlder('a'), false)
+})
+
+for (const failedFirst of [true, false]) {
+  test(`loading older chat history confirms a send whose reply was lost ${failedFirst ? 'before' : 'during'} the page request`, { timeout: 5000 }, async (t) => {
+    const { store, earlier, entry, recent, loadPage, failSend, uploads, sends, confirmedCount } = await storeWithOlderReport(t)
+    const started = failedFirst ? undefined : loadPage()
+    const failed = await failSend()
+    const { loaded, read } = started ?? loadPage()
+    assert.deepEqual(store.allEntries('a'), [recent, failed])
+    assert.equal(confirmedCount(), 0)
+
+    read.reply({ entries: [earlier, entry] })
+    await loaded
+    assert.deepEqual({ rows: store.allEntries('a').map(({ id }) => id), confirmed: confirmedCount() }, {
+      rows: [earlier.id, entry.id, recent.id], confirmed: 1,
+    }, 'the saved report replaces the failed local row on the current page')
+    assert.deepEqual(store.allEntries('a'), [earlier, entry, recent])
+    assert.equal(store.canLoadOlder('a'), false)
+    store.retry(failed)
+    await nextTurn()
+    assert.equal(uploads.length, 1, 'confirmation releases the original upload bytes')
+    assert.equal(sends.length, 1)
+  })
+}
+
+for (const replaceHost of [false, true]) {
+  test(`an older chat page is stale after ${replaceHost ? 'a host change' : 'a same-host stream reopen'}`, { timeout: 5000 }, async (t) => {
+    const { store, earlier, entry, recent, loadPage, failSend, connect, nextStream, drop, send, requests, confirmedCount } = await storeWithOlderReport(t)
+    t.after(() => storage.clear())
+    await failSend()
+    const { loaded, read } = loadPage()
+
+    if (replaceHost) {
+      await connect(recent.rev, 0, 'other-host')
+      send({ type: 'entry', entry: recent })
+    } else {
+      const opened = nextStream()
+      drop()
+      await nextTurn()
+      t.mock.timers.tick(1000)
+      await opened
+      send({ type: 'hello', hostId: 'host', rev: recent.rev, catchUp: 0 })
+    }
+    assert.deepEqual(requests, [0, recent.rev])
+    const current = store.allEntries('a')
+    read.reply({ entries: [earlier, entry] })
+    await loaded
+    assert.deepEqual(store.allEntries('a'), current)
+    assert.equal(confirmedCount(), 0)
+    assert.equal(store.canLoadOlder('a'), true, 'the abandoned page does not exhaust current history')
+
+    const fresh = loadPage()
+    fresh.read.reply({ entries: [earlier] })
+    await fresh.loaded
+    assert.deepEqual(store.allEntries('a'), [earlier, ...current])
+    assert.equal(store.canLoadOlder('a'), false)
+  })
+}
+
+test('loading older chat history after a local discard only adds the persisted rows', { timeout: 5000 }, async (t) => {
+  const { store, earlier, entry, recent, loadPage, failSend, confirmedCount } = await storeWithOlderReport(t)
+  const failed = await failSend()
+  const { loaded, read } = loadPage()
+  store.discard(failed)
+  read.reply({ entries: [earlier, entry] })
+  await loaded
+  assert.deepEqual(store.allEntries('a'), [earlier, entry, recent])
+  assert.equal(confirmedCount(), 0)
+})
+
+test('an older chat page leaves a newer same-nonce retry and its upload bytes alone', { timeout: 5000 }, async (t) => {
+  const { store, earlier, entry, recent, loadPage, failSend, uploads, sends, confirmedCount } = await storeWithOlderReport(t)
+  const failed = await failSend()
+  const { loaded, read } = loadPage()
+  store.retry(failed)
+  await nextTurn()
+  const replacement = store.allEntries('a').at(-1)!
+  assert.equal(replacement.data.status, 'sending')
+  assert.equal(sends.length, 2)
+
+  read.reply({ entries: [earlier, entry] })
+  await loaded
+  assert.deepEqual(store.allEntries('a'), [earlier, entry, recent, replacement])
+  assert.equal(confirmedCount(), 0)
+  const retryable = await failSend(1)
+  store.retry(retryable)
+  await nextTurn()
+  assert.deepEqual(uploads.map(({ data }) => data), ['AEH/', 'AEH/', 'AEH/'])
+  assert.deepEqual(sends.map(({ body }) => body.clientNonce), [reportNonce, reportNonce, reportNonce])
+})
+
+test('an online send is confirmed once by the RPC without an echo', async (t) => {
+  const { store, startSend, confirmedCount } = storeWithDeferredSend(t)
+  const { entry, reply } = await startSend()
+  assert.equal(confirmedCount(), 0)
+  reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), [entry])
+  assert.equal(confirmedCount(), 1)
+})
+
+for (const echoFirst of [true, false]) {
+  test(`an online send is confirmed once with ${echoFirst ? 'echo before RPC' : 'RPC before echo'}`, async (t) => {
+    const { store, startSend, send, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+    const { entry, reply } = await startSend()
+    const echoed: Entry = { ...entry, rev: 130, updatedAt: 130, data: { ...entry.data, status: 'sent' } }
+    assert.equal(confirmedCount(), 0)
+    if (echoFirst) {
+      send({ type: 'entry', entry: echoed })
+      assert.deepEqual(store.allEntries('a'), [echoed])
+      reply({ entry })
+    } else {
+      reply({ entry })
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a'), [entry])
+      send({ type: 'entry', entry: echoed })
+    }
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), [echoed])
+    assert.equal(confirmedCount(), 1)
+    send({ type: 'entry', entry: echoed })
+    assert.deepEqual(store.allEntries('a'), [echoed])
+    assert.equal(confirmedCount(), 1)
+    assert.equal(uploads.length, 1)
+    assert.equal(sends.length, 1)
+  })
+}
+
+for (const confirmedBy of ['RPC', 'history']) {
+  test(`a restore at the event cursor recovers the files of a send confirmed by ${confirmedBy}`, { timeout: 5000 }, async (t) => {
+    const { store, startSend, disconnect, reopen, send, update, nextStream, requests, uploads, sends, historyCalls } = storeWithDeferredSend(t)
+    const { local, entry, reply } = await startSend()
+    if (confirmedBy === 'history') {
+      const page = store.loadOlder('a')
+      historyCalls[0]!.reply({ entries: [entry] })
+      await page
+    } else {
+      reply({ entry })
+      await nextTurn()
+    }
+    assert.deepEqual(store.allEntries('a'), [entry])
+    const epoch = store.syncEpoch
+
+    await disconnect()
+    await reopen()
+    const rebuild = nextStream()
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 0 })
+    assert.equal(store.syncEpoch, epoch + 1, 'the acknowledged send was newer than the restored host')
+    await rebuild
+    assert.deepEqual(requests, [0, 128, 0], 'the receipt did not advance the event cursor')
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 1 })
+    update('a', 127, 'idle')
+    const [failed] = store.allEntries('a')
+    assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+    assert.equal(sends.length, 1, 'recovery does not automatically resend')
+
+    store.retry(failed!)
+    await nextTurn()
+    assert.equal(uploads.length, 2)
+    assert.equal(sends.length, 2)
+    const uploadId = uploads[1]?.uploadId
+    assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+    assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+  })
+}
+
+test('a new host hello rejects a send success from the previous host', { timeout: 5000 }, async (t) => {
+  const { store, startSend, disconnect, reopen, send, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+  t.after(() => storage.clear())
+  const { entry, reply } = await startSend()
+  await disconnect()
+  await reopen()
+  send({ type: 'hello', hostId: 'replacement-host', rev: 130, catchUp: 1 })
+  update('a', 128, 'idle')
+  const current = store.allEntries('a')
+
+  reply({ entry })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a'), current)
+  assert.equal(confirmedCount(), 0)
+  assert.equal(uploads.length, 1)
+  assert.equal(sends.length, 1)
+})
+
+test('a restored chat ignores abandoned send and bot replies and can resend with the same files and nonce', async (t) => {
+  const calls: { method: string; body: Record<string, unknown>; reply: (answer: unknown) => void }[] = []
+  const { store, send, connect, update } = storeWithStream(t, async (method, body) => {
+    if (method === 'hello') return hostHello
+    if (method === 'upload') {
+      calls.push({ method, body: body as Record<string, unknown>, reply: () => {} })
+      return {}
+    }
+    return new Promise((reply) => calls.push({ method, body: body as Record<string, unknown>, reply }))
+  })
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  store.send('Pending text', 'a', { nonce: 'same-nonce', files: [{ id: 'file', name: 'report.txt', data: Uint8Array.of(65) }] })
+  const save = store.save(draftOf(store.bots.get('a')!)).then(() => true, () => false)
+  await nextTurn()
+  const oldSend = calls.find((c) => c.method === 'send')!
+  const oldSave = calls.find((c) => c.method === 'updateBot')!
+  assert.ok(oldSend && oldSave)
+
+  await connect(26, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 1 })
+  update('a', 21, 'idle')
+  oldSave.reply({ bot: { id: 'a', name: 'Obsolete name', rev: 130, status: 'idle' } })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a').map((e) => [e.id, e.data.status]), [['local-same-nonce', 'failed']])
+  assert.equal(store.bots.get('a')?.rev, 21)
+  assert.equal(await save, false)
+
+  const local = store.allEntries('a')[0]!
+  store.retry(local)
+  await nextTurn()
+  const retried = calls.filter((c) => c.method === 'send').at(-1)!
+  assert.notEqual(retried, oldSend)
+  assert.equal(retried.body.clientNonce, 'same-nonce')
+  assert.equal(retried.body.text, 'Pending text')
+  assert.deepEqual(calls.filter((c) => c.method === 'upload').map((c) => c.body.data), ['QQ==', 'QQ=='])
+  oldSend.reply({ entry: restoredEntry('lost', 129, 'Old reply', 'same-nonce') })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a').map((e) => [e.id, e.data.status]), [['local-same-nonce', 'sending']])
+  const confirmed = restoredEntry('confirmed', 23, 'Pending text', 'same-nonce')
+  send({ type: 'entry', entry: confirmed })
+  retried.reply({ entry: confirmed })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a').map((e) => e.id), ['confirmed'])
+})
+
+for (const quoteExists of [true, false]) {
+  const name = quoteExists ? 'a restored retry keeps a quote outside the loaded chat' : 'a failed retry preserves the draft when its quote is missing'
+  test(name, async (t) => {
+    const { store, send, connect, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
+    const replyTo = { id: 'older-message', author: 'a', text: 'selected part', part: true }
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    store.send(reportText, 'a', { nonce: reportNonce, files: [reportFile], replyTo })
+    await nextTurn()
+
+    await connect(26, 0)
+    await nextTurn()
+    send({ type: 'hello', hostId: 'host', rev: 26, catchUp: 1 })
+    update('a', 21, 'idle')
+    const [local] = store.allEntries('a')
+    assert.equal(local?.data.status, 'failed')
+    assert.deepEqual(local.data.replyTo, replyTo)
+    store.retry(local)
+    await nextTurn()
+
+    const { body, reply, reject } = sends[1]!
+    const uploadId = uploads.at(-1)!.uploadId as string
+    assert.equal(body.replyTo, replyTo.id)
+    assert.equal(body.replyPart, replyTo.text)
+    assert.equal(body.text, reportText)
+    assert.equal(body.clientNonce, reportNonce)
+    assert.deepEqual(body.attachments, [uploadId])
+    assert.equal(uploads.at(-1)?.data, 'AEH/')
+    if (!quoteExists) {
+      reject(new HostError(400, 'unknown message'))
+      await nextTurn()
+      assert.deepEqual(store.allEntries('a').map(({ data }) => data), [local.data])
+      assert.equal(sends.length, 2, 'no automatic resend without the quote')
+      return
+    }
+
+    const saved = restoredEntry('saved-reply', 27, reportText, reportNonce)
+    saved.data.attachments = [{ ...reportAttachment, id: uploadId }]
+    saved.data.replyTo = replyTo
+    send({ type: 'entry', entry: saved })
+    reply({ entry: saved })
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), [saved])
+    assert.equal(confirmedCount(), 1)
+  })
+}
+
+test('restored send receipts leave a different draft and its files alone', async (t) => {
+  let oldReply!: (answer: unknown) => void
+  const { store, send, connect, update } = storeWithStream(t, async (method) => {
+    if (method === 'send') return new Promise((resolve) => { oldReply = resolve })
+    return hostHello
+  })
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  store.send('Already stored', 'a', { nonce: 'present' })
+  await nextTurn()
+  store.composerDrafts.set('a', 'New draft')
+  t.after(() => storage.clear())
+  const file = { id: 'file', name: 'draft.txt', data: Uint8Array.of(65) }
+  const drafts = store.draftFiles
+  drafts.update('a', () => [file])
+  assert.deepEqual(drafts.get('another-chat'), [])
+
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 2 })
+  update('a', 20, 'idle')
+  send({ type: 'entry', entry: restoredEntry('confirmed', 21, 'Already stored', 'present') })
+  oldReply({ entry: restoredEntry('obsolete', 129, 'Obsolete reply', 'present') })
+  await nextTurn()
+  assert.deepEqual(store.allEntries('a').map((e) => e.id), ['confirmed'])
+  assert.equal(store.composerDrafts.get('a'), 'New draft')
+  assert.deepEqual(store.draftFiles.get('a'), [file])
+
+  await connect(24, 0, 'another-host')
+  drafts.update('a', () => [file])
+  assert.deepEqual(store.draftFiles.get('a'), [])
+})
+
+test('a refused pre-restore roster update cannot undo the restored lead', async (t) => {
+  let rejectLead!: (reason: Error) => void
+  const { store, send, connect, update } = storeWithStream(t, async (method) => {
+    if (method === 'setLead') return new Promise((_resolve, reject) => { rejectLead = reject })
+    return hostHello
+  })
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  store.setLead(store.bots.get('a')!)
+  await nextTurn()
+
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  send({ type: 'bot', bot: { id: 'a', rev: 21, lead: true } })
+  rejectLead(new Error('Abandoned request'))
+  await nextTurn()
+  assert.equal(store.bots.get('a')?.lead, true)
+  assert.equal(store.lastError, null)
+})
+
+test('older buffered bot states and duplicate replies stay quiet after catch-up', async (t) => {
+  const { store, send, connect, update } = storeWithStream(t)
+  await connect(110, 0)
+  assert.equal(update('kept', 111, 'idle', 'already-held'), 'already-held')
+  await connect(120, 4)
+  assert.equal(update('replayed', 116, 'idle', 'in-snapshot'), null)
+  send({ type: 'bot', rev: 117, bot: { id: 'deleted', rev: 117, deleted: true } })
+  send({ type: 'futureEvent' })
+  send({ type: 'usage', usage: { providers: [] } })
+
+  assert.equal(update('kept', 109, 'idle', 'older-reply'), null)
+  assert.equal(update('kept', 110, 'working', null), null)
+  assert.equal(update('kept', 111, 'idle', 'already-held'), null)
+  assert.equal(update('kept', 112, 'working', null), null)
+  assert.equal(update('replayed', 113, 'working', null), null)
+  send({ type: 'bot', rev: 114, bot: { id: 'deleted', rev: 114, status: 'working' } })
+  assert.equal(store.bots.has('deleted'), false)
+  assert.equal(update('kept', 115, 'idle', 'already-held'), null)
+  assert.equal(update('replayed', 118, 'working', null), null)
+  assert.equal(update('replayed', 119, 'idle', 'in-snapshot'), null)
+  assert.equal(update('replayed', 121, 'idle', 'in-snapshot'), null, 'later metadata stays quiet')
+})
+
+test('the transcript fallback uses the count when present and the hello revision otherwise', async (t) => {
+  const { connect, update } = storeWithStream(t)
+  await connect(120, 1)
+  assert.equal(update('a', 117, 'working'), null)
+  assert.equal(update('a', 119, 'idle'), undefined)
+
+  await connect(130)
+  assert.equal(update('a', 129, 'working'), null)
+  assert.equal(update('a', 130, 'idle'), null)
+  assert.equal(update('a', 131, 'working'), undefined)
+})
+
+test('a live reply appears once when the next turn starts between island summaries', async (t) => {
+  Object.assign(globalThis, {
+    window: { addEventListener: () => {}, codync: { speech: { available: false }, island: { setShape: () => {} } } },
+  })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window') })
+  const { IslandModel } = await import('../views/island/island-model.ts')
+  const { FINISHED_MS, islandReply } = await import('@shared/island')
+  const { store, receive } = storeWithAlerts()
+  t.after(() => store.retire())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+
+  const island = new IslandModel()
+  const connect = (rev: number, catchUp: number) => receive({
+    type: 'hello', hostId: 'host', rev, usage: { providers: [] }, screen: null, network: null, agentSetups: null, catchUp,
+  })
+  const update = (rev: number, status: Bot['status'], completionReplyId: string | null, workingChat: string | null = null) => {
+    const bot = normalizeBot({ id: 'a', rev, status, completionReplyId, workingChat })
+    receive({ type: 'bot', bot })
+  }
+  const save = (id: string, rev: number, text: string) => {
+    const entry: Entry = { id, botId: 'a', seq: rev, rev, turn: 1, kind: 'agent', data: { final: true, text }, createdAt: rev, updatedAt: rev }
+    receive({ type: 'entry', entry })
+    return entry
+  }
+  const sample = () => {
+    const bot = store.bots.get('a')!
+    const id = store.completionFor(bot)
+    const completion = typeof id === 'string' ? islandReply(store.allEntries(bot.id), undefined, id) : id
+    const summary: IslandSummary = {
+      bots: [{
+        ref: 'c1/a', name: 'Alpha', shape: 'blob', color: 'blue', chat: bot.status, status: bot.status,
+        away: Boolean(bot.workingChat && bot.workingChat !== bot.id),
+        completion,
+        backend: 'Custom', folder: '', detail: '', steps: [], error: null,
+      }],
+      permissions: [], usage: [],
+    }
+    ;(island as unknown as { apply(summary: IslandSummary): void }).apply(summary)
+    if (completion) store.consumeCompletion(bot.id, completion.id)
+  }
+
+  connect(10, 1)
+  update(10, 'idle', null)
+  sample()
+  update(11, 'working', null, 'a')
+  sample()
+  assert.equal(island.mode, 'compact')
+
+  update(13, 'idle', 'first-reply')
+  update(14, 'working', null, 'a')
+  save('unrelated', 15, 'Other visible text')
+  sample()
+  assert.equal(island.mode, 'compact', 'the saved reply has not arrived yet')
+  const reply = save('first-reply', 12, 'The report')
+  sample()
+  assert.equal(island.mode, 'finished', 'the idle summary was coalesced into the next working summary')
+  assert.equal(island.notice?.text, 'The report')
+  t.mock.timers.tick(FINISHED_MS - 1)
+  update(16, 'working', null, 'a')
+  sample()
+  assert.equal(island.mode, 'finished')
+  t.mock.timers.tick(1)
+  assert.equal(island.mode, 'compact')
+  sample()
+  assert.equal(island.mode, 'compact', 'another summary of the same reply stays quiet')
+
+  update(17, 'idle', null)
+  update(18, 'working', null, 'room')
+  sample()
+  receive({ type: 'entry', entry: { ...reply, rev: 19, updatedAt: 19, data: { ...reply.data, reactions: ['👍'] } } })
+  update(20, 'idle', null)
+  sample()
+  assert.equal(island.mode, 'hidden', 'delegated work and reactions leave no completion')
+
+  connect(25, 2)
+  save('offline-reply', 24, 'Reply while disconnected')
+  update(25, 'idle', 'offline-reply')
+  sample()
+  update(26, 'idle', 'offline-reply')
+  sample()
+  assert.equal(island.mode, 'hidden', 'catch-up and later metadata stay quiet')
+
+  update(27, 'working', null, 'a')
+  const next = save('next-reply', 28, 'The report')
+  update(29, 'idle', next.id)
+  sample()
+  assert.equal(island.mode, 'finished', 'a distinct saved reply with identical text still appears')
+  assert.equal(island.notice?.text, 'The report')
+})
+
+test('a live completion reads its missing reply without adding it to chat history', { timeout: 5000 }, async (t) => {
+  const { islandReply } = await import('@shared/island')
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  const calls: unknown[] = []
+  const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+    if (method !== 'history') return hostHello
+    calls.push(params)
+    return { entries: [reply] }
+  })
+  t.after(() => storage.clear())
+  await connect(203, 2)
+  send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
+  update('a', 203, 'working', null)
+  assert.deepEqual(calls, [])
+  update('a', 204, 'idle', reply.id)
+  await nextTurn()
+
+  const id = store.completionFor(store.bots.get('a')!)
+  assert.equal(id, reply.id)
+  const entry = store.completionEntry('a', id!)
+  assert.equal(islandReply(entry ? [entry] : [])?.text, 'The report')
+  assert.deepEqual(calls, [{ botId: 'a', entryId: reply.id, limit: 1 }])
+  assert.deepEqual(store.allEntries('a').map(({ id }) => id), ['later-step'])
+  store.consumeCompletion('a', reply.id)
+  assert.equal(update('a', 205, 'idle', reply.id), null)
+  assert.equal(calls.length, 1)
+})
+
+test('paging back to a missed reply cannot show a late completion notice', { timeout: 5000 }, async (t) => {
+  const { FINISHED_MS, islandReply } = await import('@shared/island')
+  t.mock.timers.enable({ apis: ['Date'] })
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+    if (method !== 'history') return hostHello
+    return { entries: (params as { beforeSeq?: number }).beforeSeq ? [reply] : [] }
+  })
+  t.after(() => storage.clear())
+  await connect(203, 2)
+  send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
+  update('a', 203, 'working', null)
+  update('a', 204, 'idle', reply.id)
+  assert.equal(islandReply(store.allEntries('a'), undefined, reply.id), null)
+
+  t.mock.timers.tick(FINISHED_MS)
+  await store.loadOlder('a')
+  assert.equal(islandReply(store.allEntries('a'), undefined, reply.id)?.text, 'The report')
+  assert.equal(store.completionFor(store.bots.get('a')!), null)
 })
 
 test("a model list the computer read again replaces that login's, and only that login's", () => {

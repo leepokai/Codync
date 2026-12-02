@@ -29,6 +29,7 @@ struct Room {
     running: Option<u64>,
     /// The oldest late answer (its `seq`) no room turn has followed up yet.
     pending: Option<i64>,
+    completion_reply_id: Option<String>,
     /// Late room turns since the user's last message.
     late_turns: u32,
 }
@@ -98,6 +99,20 @@ impl Rooms {
         room.follow_up()
     }
 
+    pub(super) fn record_completion(&self, lane: &Lane, epoch: u64, reply_id: String) -> bool {
+        let mut rooms = self.rooms.locked();
+        let Some(room) = rooms.get_mut(&lane.chat).filter(|room| room.epoch == epoch && room.running == Some(epoch))
+        else {
+            return false;
+        };
+        room.completion_reply_id = Some(reply_id);
+        true
+    }
+
+    pub(crate) fn completion_reply_id(&self, group: &str) -> Option<String> {
+        self.rooms.locked().get(group).and_then(|room| room.completion_reply_id.clone())
+    }
+
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
         self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
     }
@@ -126,6 +141,20 @@ impl Rooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_room_turn_can_publish_its_reply() {
+        let rooms = Rooms::default();
+        let lane = Lane::main("g");
+        let first = rooms.start(&lane);
+        let second = rooms.start(&lane);
+        assert!(!rooms.record_completion(&lane, first.epoch, "superseded".into()));
+        assert_eq!(rooms.completion_reply_id("g"), None);
+        assert!(rooms.record_completion(&lane, second.epoch, "current".into()));
+        assert!(rooms.stop("g"));
+        assert!(!rooms.record_completion(&lane, second.epoch, "stopped".into()));
+        assert_eq!(rooms.completion_reply_id("g").as_deref(), Some("current"));
+    }
 
     /// Late answers wait for the room turn that runs, start a few late turns per message of the user's at most,
     /// and none after Stop.

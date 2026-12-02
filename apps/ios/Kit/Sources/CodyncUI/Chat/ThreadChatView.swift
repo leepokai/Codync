@@ -88,7 +88,8 @@ struct ThreadChatView: View {
     var showsDetails = true
     @Environment(BotStore.self) private var model
     /// The thread's transcript as the computer has it; nil while it loads.
-    @State private var fetched: [Entry]?
+    @State private var fetchedHistory: (epoch: Int, entries: [Entry])?
+    private var fetched: [Entry]? { fetchedHistory?.epoch == model.threadHistoryEpoch ? fetchedHistory?.entries : nil }
     @State private var error: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
@@ -107,18 +108,19 @@ struct ThreadChatView: View {
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// What reads the transcript again: Try again, a thread taking the task, the task ending, and the link coming back
-    /// (its catch-up carries no thread entries).
+    // Reading again is needed on a reconnect because the catch-up carries no thread entries.
     private struct Load: Hashable {
         var attempt: Int
         var thread: String?
         var live: Bool
         var online: Bool
+        var epoch: Int
     }
 
     var body: some View {
         let task = current
         let live = task.status.isLive
+        let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online, epoch: model.threadHistoryEpoch)
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
@@ -126,7 +128,7 @@ struct ThreadChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
-            .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
+            .task(id: loadKey) { await load(loadKey) }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
             .task(id: task.thread) {
                 guard let thread = task.thread else { return }
@@ -348,16 +350,20 @@ struct ThreadChatView: View {
         }
     }
 
-    private func load(_ thread: String?) async {
+    private func load(_ key: Load) async {
+        guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
         error = nil
-        guard let thread else {
-            fetched = []
+        guard let thread = key.thread else {
+            fetchedHistory = (key.epoch, [])
             return
         }
         do {
-            fetched = try await model.fetchThreadEntries(botId, thread: thread)
+            let entries = try await model.fetchThreadEntries(botId, thread: thread)
+            guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
+            fetchedHistory = (key.epoch, entries)
         } catch is CancellationError {
         } catch {
+            guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
             self.error = error.localizedDescription
         }
     }

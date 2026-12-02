@@ -68,11 +68,12 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
     val title = artifact?.title ?: open.title
     val newest = artifacts.newest(open.id)
     val online = state.actualConnection is LinkState.Ready
-    LaunchedEffect(open.id, newest, online) { store.loadArtifact(bot.id, open.id) }
-    var naming by remember { mutableStateOf<Naming?>(null) }
+    val epoch = state.artifactEpoch
+    LaunchedEffect(open.id, newest, online, epoch) { store.loadArtifact(bot.id, open.id) }
+    var naming by remember(open.id, epoch) { mutableStateOf<Naming?>(null) }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Artifact))
     // The artifact crashed its renderer: this view is done; opening the artifact again starts a new one.
-    var gone by remember(open.id) { mutableStateOf(false) }
+    var gone by remember(open.id, epoch) { mutableStateOf(false) }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         ScreenHeader({ IconButton("Close artifact", "xmark", action = close) }, {

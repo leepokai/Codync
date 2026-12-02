@@ -89,7 +89,9 @@ mod tests {
             turn: 0,
             kind: Kind::User,
             data,
+            rev: None,
             created_at: 0,
+            updated_at: None,
         };
         let one = entry("1", serde_json::json!({"text": "first\nmore", "status": "queued"}));
         let file = entry("2", serde_json::json!({"attachments": [{"name": "a.png", "size": 1}], "status": "queued"}));

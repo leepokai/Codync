@@ -318,9 +318,10 @@ export class HostClient {
 
   /** One file for a message, in chunks: to `botId`'s chat, or with `taskId` to the thread of that task of the bot's;
    *  with no `botId` (''), for a thread starting without a bot. */
-  async upload(botId: string, uploadId: string, name: string, data: Uint8Array, taskId?: string) {
+  async upload(botId: string, uploadId: string, name: string, data: Uint8Array, taskId?: string, checkActive?: () => void) {
     let offset = 0
     do {
+      checkActive?.()
       const end = Math.min(offset + HostClient.uploadChunk, data.length)
       await this.call('upload', { ...(botId ? { botId } : {}), ...(taskId ? { taskId } : {}), uploadId, name, data: toBase64(data.subarray(offset, end)), offset, done: end === data.length }, 60_000)
       offset = end

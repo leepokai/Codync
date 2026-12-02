@@ -325,26 +325,25 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const chatOf = useCallback((list: Entry[]) => buildChat(outsideQueue(hidingCalls(list), working)), [working])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
-  // `reveal`: a task's card loads older pages until the chat has it.
-  const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
+  const stream = store.historyStream
+  const [revealed, setRevealed] = useState<{ entryId: string; request: Reveal } | null>(null)
+  const revealedCard = revealed?.request === reveal ? revealed : null
   useEffect(() => {
-    if (!reveal) return
-    let current = true
+    if (!reveal || revealedCard) return
+    const controller = new AbortController()
     void (async () => {
-      const entryId = (await store.cardOf(botId, reveal.taskId))?.id
-      if (current && entryId) setRevealed({ entryId })
+      const entryId = (await store.cardOf(botId, reveal.taskId, controller.signal))?.id
+      if (!controller.signal.aborted && entryId) setRevealed({ entryId, request: reveal })
     })()
-    return () => {
-      current = false
-    }
-  }, [reveal])
+    return () => controller.abort()
+  }, [store, botId, reveal, revealedCard, stream])
   return (
     <ChatLog
       items={all}
       fresh={() => chatOf(store.allEntries(botId))}
       canLoadOlder={store.canLoadOlder(botId)}
       loadOlder={() => store.loadOlder(botId)}
-      revealed={revealed}
+      revealed={revealedCard}
       intro={bot ? isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} /> : null}
       row={(item) => <Row item={item} chat={bot} openTrace={openTrace} onReply={onReply} openRoutine={openRoutine} openAgent={openAgent} openBotChat={openBotChat} openArtifact={openArtifact} openCall={openCall} />}
       working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}

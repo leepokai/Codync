@@ -16,7 +16,7 @@ use super::{
     visible_bot,
 };
 use crate::access::{self as rules, Level, Row, Sender};
-use crate::analytics::SessionAction;
+use crate::analytics::{SessionAction, ToolOutcome};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::network::sessions::{Caller, Live, Mail, Session};
@@ -118,7 +118,7 @@ pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     let user = call["user"].as_str().unwrap_or_default();
     let app = App { client: call["client"].as_str(), address: call["address"].as_str(), label: call["label"].as_str() };
     let done = cloud_call(hub, user, &app, tool, &call["args"]).await;
-    crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Cloud, tool, done.is_ok());
+    crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Cloud, tool, cloud_outcome(&done));
     match done {
         Ok(result) => json!({"t": "assistant.result", "id": id, "ok": true, "result": result}),
         Err(e) => {
@@ -149,6 +149,15 @@ impl App<'_> {
 const LABEL_BYTES: usize = 60;
 const OLD_CLOUD: &str =
     "Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.";
+
+/// How a cloud call ended, a refusal for an older cloud apart from the other failures.
+fn cloud_outcome(done: &Result<Value>) -> ToolOutcome {
+    match done {
+        Ok(_) => ToolOutcome::Ok,
+        Err(e) if e.chain().any(|c| c.to_string() == OLD_CLOUD) => ToolOutcome::OldCloud,
+        Err(_) => ToolOutcome::Failed,
+    }
+}
 
 async fn cloud_call(hub: &Arc<Hub>, user: &str, app: &App<'_>, tool: &str, args: &Value) -> Result<Value> {
     let client = app.client.ok_or_else(|| anyhow!(OLD_CLOUD))?;
@@ -187,7 +196,8 @@ pub async fn local_call(
     let done = session_call(hub, caller, token, tool, args).await;
     // Its MCP server's own acknowledgment, not a tool the agent called.
     if tool != super::mailbox::ACK_TOOL {
-        crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Session, tool, done.is_ok());
+        let outcome = if done.is_ok() { ToolOutcome::Ok } else { ToolOutcome::Failed };
+        crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Session, tool, outcome);
     }
     done
 }

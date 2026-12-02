@@ -108,7 +108,9 @@ internal class KeptRow(
  * is settled before a candidate is admitted: the stub's own status when the head holds it, else the row's
  * [StoredRow.resolvedStatus], so the cards that were answered before the request was finished elsewhere cannot spend the
  * slice a card that is still pending needs. Only a candidate whose status neither source settles draws on its own half
- * of the reserve ([unprovenReserve]). Nothing else past the edge is kept, and
+ * of the reserve ([unprovenReserve]). A queued user message past the edge is kept too, as a stub record outside the
+ * transcript budget: the queue strip reads only these resident entries, and paging cannot bring a message back once
+ * the 480,000-character cap is spent. Nothing else past the edge is kept, and
  * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
  * oversized head drops that row.
  */
@@ -146,6 +148,27 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
         return true
     }
+    /**
+     * A queued user message that does not fit the transcript window. The stub keeps Send now and Remove, and its
+     * characters are not charged to [bytes], so a full budget cannot evict it. Not an approval: it does not take the
+     * reserve or the beyond-window marker.
+     */
+    fun keepQueued(row: StoredRow): Boolean {
+        if (!row.isQueuedUser()) return false
+        val entry = boundedEntry(
+            row.text.take(PAYLOAD_HEAD_CHARS),
+            row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
+            row.chars,
+            row.routingThread,
+            offerAnswers = !row.routingAmbiguous,
+            controlFlags = row.controlFlags,
+            author = row.author,
+        )?.threadNamed() ?: return false
+        decoded += KeptRow(
+            entry.outsideTranscriptWindow(), retainedStubChars(entry), entry.routingThreadId(), row.routingAmbiguous,
+        )
+        return true
+    }
     while (rows.hasNext()) {
         if (!pastEdge && shown >= target) pastEdge = true
         val row = rows.next()
@@ -176,10 +199,11 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         // shows its window's rows is at the same edge.
         if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
         if (pastEdge) {
-            // Past the edge only pending approvals join, from the reserve: each stub is charged to it, so the cards
-            // kept there together stay within it, and the walk stops once both its slices are spent. No other row is
-            // kept there, so the chat still stops at the budget it counted.
-            if (reserve <= 0 && unproven <= 0) break
+            // Past the edge a pending approval joins from the reserve, and a queued message joins as its own stub.
+            // The walk does not stop when the reserve is spent: an older queued message can still sit further on in
+            // the caller's bounded sequence. Any other row is left out, so the chat still stops at the budget it counted.
+            if (keepQueued(row)) continue
+            if (reserve <= 0 && unproven <= 0) continue
             if (!row.namesPermission()) continue
             val entry = boundedEntry(
                 row.text.take(PAYLOAD_HEAD_CHARS),
@@ -207,7 +231,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
             // push it out: it is offered the reserve the rows behind it would get, and the walk goes on past it.
             pastEdge = true
-            keepFromReserve(row, entry)
+            if (!keepFromReserve(row, entry)) keepQueued(row)
             continue
         }
         decoded += KeptRow(entry, cost, entry.routingThreadId(), row.routingAmbiguous)
@@ -241,6 +265,16 @@ internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RE
 /** Whether [this] row's own fields name a permission: the only row the reserve past [windowRows]' edge admits. */
 private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"
 
+/**
+ * A user message the host has not given to the agent yet. Production fills [resolvedStatus] from the SQL projection
+ * on every row. A short row in a unit test arrives whole, with no projection, so its status is read from that payload.
+ */
+private fun StoredRow.isQueuedUser(): Boolean {
+    if (headFields(text)["kind"] != "user") return false
+    if (resolvedStatus != null) return resolvedStatus == "queued"
+    return tail == null && chars <= PER_MESSAGE_CHARS && statusOf(text) == "queued"
+}
+
 /** The marker a stub kept past the window's budget edge carries, so it is not counted as the chat's oldest row. */
 private const val BEYOND_WINDOW = "beyondWindow"
 
@@ -252,16 +286,29 @@ internal val Entry.isBeyondWindow: Boolean
 private fun Entry.beyondWindow(): Entry =
     if (isBeyondWindow) this else copy(data = JsonObject(data + (BEYOND_WINDOW to JsonPrimitive(true))))
 
+/** A queued stub kept outside the transcript window. Not [BEYOND_WINDOW]: that marker is an approval and widens the read. */
+private const val QUEUED_OUTSIDE_WINDOW = "queuedOutsideWindow"
+
+/** True for a queued record [windowRows] kept after the transcript budget was spent. Never written back to SQLite. */
+internal val Entry.isQueuedOutsideWindow: Boolean
+    get() = data[QUEUED_OUTSIDE_WINDOW]?.jsonPrimitive?.booleanOrNull == true
+
+/** [this] stub marked as a queue record outside the transcript window. */
+private fun Entry.outsideTranscriptWindow(): Entry =
+    if (isQueuedOutsideWindow) this else copy(data = JsonObject(data + (QUEUED_OUTSIDE_WINDOW to JsonPrimitive(true))))
+
 /** [this] row carrying [stub]'s beyond-window marker, when the stub the window built had one. */
 internal fun Entry.keepingBeyondWindow(stub: Entry): Entry = if (stub.isBeyondWindow) beyondWindow() else this
 
 /**
  * The oldest row a chat's window holds, which is where its rows stop for paging; `null` when it holds none.
- * A stub kept past the budget's edge (the approval reserve) sits before the window's own rows, so it does not count:
- * taking its `seq` as the floor would pin it below every page that loads and stop older messages arriving.
+ * A stub kept past the budget's edge (the approval reserve, or a queued record held outside the transcript window)
+ * sits before the window's own rows, so it does not count: taking its `seq` as the floor would pin it below every
+ * page that loads and stop older messages arriving.
  */
 internal fun Iterable<Entry>.windowFloor(botId: String? = null): Long? =
-    asSequence().filter { botId == null || it.botId == botId }.filterNot { it.isBeyondWindow }.minOfOrNull { it.seq }
+    asSequence().filter { botId == null || it.botId == botId }
+        .filterNot { it.isBeyondWindow || it.isQueuedOutsideWindow }.minOfOrNull { it.seq }
 
 /**
  * [this] with `data.thread` carrying [thread] as its id, or without a `thread` when the check found none. The strict

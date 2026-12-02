@@ -627,6 +627,80 @@ class HistoryPagingTest {
         assertEquals("only the card is past the edge", 1, kept.count { it.isBeyondWindow })
     }
 
+    @Test fun `queued messages past the 480_000 character cap keep send and remove`() {
+        // Seventeen bodies of about 30,000 characters exceed the open chat's ceiling. The oldest used to leave the
+        // resident entries, and the queue strip reads only those, so Send now and Remove went with them.
+        val body = "q".repeat(29_000)
+        fun queued(seq: Long, resolved: String? = null): StoredRow {
+            val payload = WireJson.encodeToString(row(seq, "user").copy(
+                id = "q-$seq",
+                data = buildJsonObject {
+                    put("text", body)
+                    put("clientNonce", "nonce-$seq")
+                    put("status", "queued")
+                },
+            ))
+            assertTrue(payload.length in 1..PER_MESSAGE_CHARS)
+            return if (resolved == null) storedRow(payload) else StoredRow(payload, payload.length.toLong(), resolvedStatus = resolved)
+        }
+        val payloads = (1000L..1016L).map { queued(it) }
+        assertTrue(17L * payloads.first().chars > 480_000L)
+        val kept = windowRows(
+            (payloads.asReversed() + listOf(
+                queued(950, resolved = "queued"),
+                storedRow(WireJson.encodeToString(row(901, "permission").copy(data = buildJsonObject {
+                    put("status", "pending")
+                    put("toolKind", "execute")
+                    put("title", "npm test")
+                }))),
+                storedRow(WireJson.encodeToString(row(900, "user").copy(data = buildJsonObject { put("text", "plain") }))),
+            )).asSequence(),
+            Residency.MAX_WINDOW,
+            480_000,
+        )
+        val entries = kept.map { it.entry }
+        val queuedEntries = entries.filter { it.isQueued }
+        assertEquals((1000L..1016L).map { "q-$it" }.toSet() + "q-950", queuedEntries.map { it.id }.toSet())
+        assertTrue(queuedEntries.all { it.status == "queued" && it.botId == "a" && it.clientNonce == "nonce-${it.seq}" })
+        val aside = queuedEntries.filter { it.isQueuedOutsideWindow }
+        assertTrue("at least the oldest queued body does not fit", aside.isNotEmpty())
+        assertTrue(aside.all { it.isStoredStub && it.text == storedStubText(it.storedChars!!) && "qqqq" !in it.text && !it.isBeyondWindow })
+        val charged = kept.filterNot { it.entry.isQueuedOutsideWindow || it.entry.isBeyondWindow }.sumOf { it.cost.toLong() }
+        assertTrue(charged <= 480_000L)
+        val inWindow = queuedEntries.filterNot { it.isQueuedOutsideWindow }
+        assertEquals(inWindow.minOf { it.seq }, entries.windowFloor())
+        assertTrue(entries.any { it.kind == "permission" && it.isBeyondWindow })
+        assertFalse(entries.any { it.id == "e-900" })
+    }
+
+    @Test fun `a full transcript does not evict older queued messages or pin the floor on them`() {
+        val transcript = (20L..44L).map { seq ->
+            val payload = WireJson.encodeToString(row(seq, "user").copy(data = buildJsonObject { put("text", "x".repeat(20_000)) }))
+            storedRow(payload)
+        }
+        assertTrue(transcript.first().chars in 1..PER_MESSAGE_CHARS)
+        assertTrue(transcript.sumOf { it.chars } > 480_000L)
+        val queued = (1L..3L).map { seq ->
+            val payload = WireJson.encodeToString(row(seq, "user").copy(
+                id = "q-$seq",
+                data = buildJsonObject {
+                    put("text", "q".repeat(29_000))
+                    put("clientNonce", "nonce-$seq")
+                    put("status", "queued")
+                },
+            ))
+            storedRow(payload)
+        }
+        val kept = windowRows((transcript.asReversed() + queued.asReversed()).asSequence(), Residency.MAX_WINDOW, 480_000)
+        val entries = kept.map { it.entry }
+        assertEquals(setOf("q-1", "q-2", "q-3"), entries.filter { it.isQueued }.map { it.id }.toSet())
+        assertTrue(entries.filter { it.isQueued }.all { it.isQueuedOutsideWindow && it.isStoredStub && it.clientNonce == "nonce-${it.seq}" })
+        val floor = entries.windowFloor()
+        assertNotNull(floor)
+        assertTrue(floor!! >= 20L)
+        assertTrue(kept.filterNot { it.entry.isQueuedOutsideWindow }.sumOf { it.cost.toLong() } <= 480_000L)
+    }
+
     @Test fun `an approval kept past the window's edge does not pin the chat's paging floor`() {
         // The same production state as the test above: a small pending card older than the rows that fill the window,
         // admitted past its edge from the approval reserve. Its `seq` is now the smallest in the chat.

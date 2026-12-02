@@ -168,8 +168,7 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
 /// works).
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
     over != Some(id)
-        && (hub.thread_turn(id).is_some()
-            || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsInput))
+        && (hub.thread_turn(id).is_some() || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou))
 }
 
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
@@ -907,7 +906,7 @@ mod tests {
         let mut box_: Vec<Task> =
             (0..5).map(|n| on(&format!("thread-{n}"), task(&format!("w{n}"), Status::Working, n))).collect();
         box_.push(task("next", Status::Waiting, 9));
-        hub.set_runtime("thread-2", |rt| rt.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-2", |rt| rt.status = BotStatus::NeedsYou);
         let p = super::capacity(&hub, &cfg, &box_, None);
         assert_eq!((p.free, p.running), (0, 5), "every seat is taken, the asking thread's too");
         assert_eq!(stand(&box_, p, ThreadState::Gone), [("next".to_owned(), Standing::Wait(Wait::Next))]);

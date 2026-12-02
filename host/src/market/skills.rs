@@ -159,7 +159,11 @@ pub async fn browse_skills(store: &crate::store::Store) -> Result<Value> {
             if let Some(o) = s.as_object_mut() {
                 o.remove("body");
             }
-            s["installed"] = json!(installed.contains(&slug(s["source"].as_str().unwrap_or_default())));
+            // The id `install_skill` gives it, which clients match against the installed list for its Added mark.
+            let id = slug(s["source"].as_str().unwrap_or_default());
+            // Only for apps before 2.56.2: newer ones read Added from the installed list. Goes at the next minApp raise.
+            s["installed"] = json!(installed.contains(&id));
+            s["installedId"] = json!(id);
             s
         })
         .collect();

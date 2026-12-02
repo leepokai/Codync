@@ -32,6 +32,9 @@ pub struct Identity {
     /// Its projects (`BotConfig::projects`), the first its default: where its tasks work.
     #[serde(default)]
     pub projects: Vec<String>,
+    /// Its chat uses its default project's own agent config (`agent::project_settings`).
+    #[serde(default)]
+    pub project_settings: bool,
 }
 
 impl Identity {
@@ -42,6 +45,7 @@ impl Identity {
             skills_brief: current_skills(store, cfg),
             lead: Some(cfg.lead),
             projects: cfg.projects.clone(),
+            project_settings: crate::agent::project_settings::linked(cfg).is_some(),
         }
     }
 
@@ -542,13 +546,14 @@ fn workspace(cfg: &BotConfig) -> String {
         "Workspace: your own folder is {}, your working directory. {} Keep your own files and outputs there, and never change your own folder or your bot configuration to work elsewhere. {} This directory is not a sandbox or a grant of access: follow the user's instructions and your permissions, and don't assume other bots' files are yours.",
         cfg.cwd,
         workspace_origin(cfg),
-        projects_line(&cfg.projects)
+        projects_line(&cfg.projects, crate::agent::project_settings::instructions(cfg))
     )
 }
 
-/// What the bot is told of its projects, in its instructions and a profile update.
-fn projects_line(projects: &[String]) -> String {
-    match projects {
+/// What the bot is told of its projects, in its instructions and a profile update, with what it's told of its
+/// project's agent settings when its chat uses them (`project_settings`).
+fn projects_line(projects: &[String], project_settings: Option<String>) -> String {
+    let line = match projects {
         [] => "You have no projects: code work in a folder the user names goes to a task with that folder (add_task folder). To read a folder's files yourself, use explicit paths.".to_owned(),
         [default, rest @ ..] => {
             let others = if rest.is_empty() { String::new() } else { format!("; also {}", rest.join(", ")) };
@@ -556,6 +561,10 @@ fn projects_line(projects: &[String]) -> String {
                 "Your projects, the user's folders: {default} (your default){others}. Code work in a project goes to a task with that folder (add_task folder; left out, your default project), not into your own folder. To read a project's files yourself, use explicit paths."
             )
         }
+    };
+    match project_settings {
+        Some(settings) => format!("{line} {settings}"),
+        None => line,
     }
 }
 
@@ -596,7 +605,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
         format!("Current description: {}", or_none(&identity.description, "(no description)")),
         identity.skills_or_none().to_owned(),
         // A thread has none: the bot's projects are the bot's to send work to.
-        if cfg.in_box() { String::new() } else { projects_line(&identity.projects) },
+        if cfg.in_box() { String::new() } else { projects_line(&identity.projects, crate::agent::project_settings::instructions(cfg)) },
         role.to_owned(),
         "Use this identity until a future conversation summary folds it into the Agent profile section.".to_owned(),
         "</agent_profile_update>".to_owned(),

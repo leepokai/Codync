@@ -133,8 +133,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): the ring in the thread's
-    /// header. The host sends only a reading with a window.
+    /// How full its thread's conversation is, as its agent last said (ACP `usage_update`): shown in its Usage sheet,
+    /// under the plan. The host sends only a reading with a window.
     public struct Context: Codable, Hashable, Sendable {
         /// Tokens in the context, and the window's size.
         public var used: Int64
@@ -147,12 +147,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
         /// The share of the window in use, 0 to 100.
         public var percent: Int { Int(min(100, max(0, used * 100 / max(size, 1)))) }
-
-        /// Close enough to the window's end that the ring turns amber.
-        public var isNearFull: Bool { percent >= Self.nearFull }
-
-        /// Where the ring turns amber.
-        public static let nearFull = 80
 
         /// `176k of 200k tokens`.
         public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
@@ -212,6 +206,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// How full its thread's conversation is; nil until its agent says (and for an agent that never does), and from an
     /// older host.
     public var context: Context?
+    /// How much of its plan the account its thread runs on has used: its header's ring. Nil without a reading of that
+    /// plan, and from an older host.
+    public var plan: PlanRing?
     /// Who started it; nil from a host before dots, where no thread notifies.
     public var origin: ThreadOrigin?
     /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
@@ -295,6 +292,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
         context = (try? c.decodeIfPresent(Context.self, forKey: .context)).flatMap { $0 }.flatMap { $0.size > 0 ? $0 : nil }
+        // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
+        plan = (try? c.decodeIfPresent(PlanRing.self, forKey: .plan)).flatMap { $0 }
         origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
     }
@@ -535,14 +534,14 @@ public extension Bot {
     /// What the row says when `rosterLine` is `.needsYou` (a phrase to look up): the chat's own request, else that
     /// a task waits on the user.
     var needsYouLine: String {
-        guard needsInput else { return "Needs you" }
+        guard needsYou else { return "Needs you" }
         return activity.isEmpty ? "Needs approval" : activity
     }
 
     /// How a bot stands outside its chat (the Live Activity, the widgets): it needs the user while the chat or one
     /// of its tasks waits on them, and works while the chat works or its box holds anything that isn't over.
     struct Outside: Codable, Hashable, Sendable {
-        /// idle | working | needsInput | error
+        /// idle | working | needsYou | failed, or a newer one (`Bot.status(wire:)`).
         public var status: String
         /// The chat turn's start, else the earliest open task's.
         public var startedAt: Int64?
@@ -555,7 +554,7 @@ public extension Bot {
         /// Only one without a status is unreadable.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            status = try c.decode(String.self, forKey: .status)
+            status = Bot.status(wire: try c.decode(String.self, forKey: .status))
             startedAt = try? c.decodeIfPresent(Int64.self, forKey: .startedAt)
         }
     }
@@ -563,7 +562,7 @@ public extension Bot {
     /// `outside`, or the chat's own from a host that doesn't send it.
     var outsideStatus: String { outside?.status ?? status }
     var outsideStartedAt: Int64? { outside == nil ? startedAt : outside?.startedAt }
-    var needsYouOutside: Bool { outsideStatus == "needsInput" }
+    var needsYouOutside: Bool { outsideStatus == "needsYou" }
     /// Something goes on, in its chat or its box: what keeps its Live Activity up.
     var isBusyOutside: Bool { outsideStatus == "working" || needsYouOutside }
 
@@ -581,19 +580,35 @@ public extension Bot {
 
     var rosterLine: RosterLine {
         let work = WorkSections(work)
-        if needsInput || !work.needsYou.isEmpty { return .needsYou }
+        if needsYou || !work.needsYou.isEmpty { return .needsYou }
         if isWorking { return .activity }
         return work.isIdle ? .lastMessage : .work
     }
 
-    /// Where the bot stands in a list sorted by status (the desktop's `rosterRank`): it needs the user, it works, it
-    /// has work going on, the rest.
-    var statusRank: Int {
-        switch rosterLine {
-        case .needsYou: 0
-        case .activity: 1
-        case .work: 2
-        case .lastMessage: 3
+    /// Its place in the Bots list's Group by status (the desktop's `botStatusGroup`): it or one of its threads needs the
+    /// user, its chat has something unread (a failed turn too), it works (its chat or its box), else idle. The first
+    /// that holds.
+    var statusGroup: StatusGroup {
+        if needsYouOutside || dot == .needsYou || work.contains(where: { $0.status == .needsYou }) { return .needsYou }
+        if dot == .unread || dot == .failed { return .unread }
+        return outsideStatus == "working" || work.contains(where: \.status.isLive) ? .working : .rest
+    }
+}
+
+/// Group by status's groups, in the order they show (the desktop's `StatusGroup`): what needs the user, something
+/// unseen (a failed turn too), working, waiting for a seat (threads only), then the rest. The Bots list groups by
+/// `Bot.statusGroup`, the Threads list by `WorkTask.statusGroup`, under its own Needs you section.
+public enum StatusGroup: String, CaseIterable, Sendable {
+    case needsYou, unread, working, waiting, rest
+
+    /// Its heading (a phrase to look up): the rest are idle bots, or done threads.
+    public func title(bots: Bool) -> String {
+        switch self {
+        case .needsYou: "Needs you"
+        case .unread: "Unread"
+        case .working: "Working"
+        case .waiting: "Waiting"
+        case .rest: bots ? "Idle" : "Done"
         }
     }
 }

@@ -4,6 +4,7 @@ import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { NotificationDot } from '../components/NotificationDot'
 import type { Dot } from '@shared/dot'
+import { statusGroupTitle, type BotStatusGroup } from '@shared/work'
 import { useSlide } from '../lib/slide'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
@@ -48,6 +49,19 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
       </div>
     </section>
   )
+}
+
+/** A Group by status heading over the bots in no section: the group's name and how many bots it has. */
+export function StatusLabel({ group, count }: { group: BotStatusGroup; count: number }) {
+  const tr = useTr()
+  const label = useRef<HTMLDivElement>(null)
+  useSlide(label)
+  return <div ref={label} className="roster-label" role="heading" aria-level={3}>
+    <HStack gap={5}>
+      <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
+      <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
+    </HStack>
+  </div>
 }
 
 /** The plain "Bots" label over the bots in no section, set like a section's name; it folds nothing. */

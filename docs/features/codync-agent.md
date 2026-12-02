@@ -359,6 +359,12 @@ Two agents lose servers an app asks for, and the crate gets them through.
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
   `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
   5xx.
+- **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
+  project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
+  (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
+  folder's own and which need Codex's trust; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
+  servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
+  the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
 
 ## The agent's own memory
 

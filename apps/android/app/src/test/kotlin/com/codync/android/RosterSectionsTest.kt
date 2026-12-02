@@ -3,6 +3,7 @@ package com.codync.android
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.NotificationDot
+import com.codync.android.core.StatusGroup
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,6 +38,26 @@ class RosterSectionsTest {
             RosterLine.Header("Work", count = 2, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1), RosterLine.Row(work2),
             RosterLine.Label, RosterLine.Row(loose),
         ), rosterLines(roster, folded = emptySet()))
+    }
+
+    @Test fun groupedByStatusTheBotsInNoSectionShowUnderAHeadingPerGroupInRosterOrder() {
+        val idle = Bot("idle")
+        val busy = Bot("busy", status = "working")
+        val asks = Bot("asks", status = "needsYou")
+        val seen = Bot("seen", unread = 1)
+        val idle2 = Bot("idle2")
+        val lines = rosterLines(listOf(pinned, idle, busy, work1, asks, idle2, seen), folded = emptySet(), byStatus = true)
+        assertEquals(listOf(
+            RosterLine.Row(pinned),
+            RosterLine.Header("Work", count = 1, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1),
+            RosterLine.Label,
+            RosterLine.Status(StatusGroup.NeedsYou, 1), RosterLine.Row(asks),
+            RosterLine.Status(StatusGroup.Unread, 1), RosterLine.Row(seen),
+            RosterLine.Status(StatusGroup.Working, 1), RosterLine.Row(busy),
+            RosterLine.Status(StatusGroup.Rest, 2), RosterLine.Row(idle), RosterLine.Row(idle2),
+        ), lines)
+        // Pinned or in a section, a bot stays where the user put it.
+        assertEquals(listOf(null, null, StatusGroup.Working), listOf(Bot("p", pinned = true, status = "working"), Bot("s", section = "Work", status = "working"), busy).map(::rosterStatus))
     }
 
     @Test fun aSectionWaitsOnTheUserWhileOneOfItsBotsDoes() {

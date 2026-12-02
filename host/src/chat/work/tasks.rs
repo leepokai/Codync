@@ -645,42 +645,52 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     };
     // The agent whose limit tasks wait on, for "Waiting: Claude Code usage near limit".
     let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
-    Value::Array(
-        shown
-            .into_iter()
-            .map(|Shown { task, status, activity, wait, background, dot }| {
-                // It takes one of the bot's seats, waiting on the user too.
-                let seat = task.source.seated() && status.live();
-                let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
-                let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
-                let planned;
-                let on = if let Some(thread) = thread {
-                    runs(&hub.store, thread)
-                } else {
-                    // A task waiting for its thread already knows the agent and model that thread will start on.
-                    planned = task.setup.over(&crate::agent::fallback::threads(cfg));
-                    Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None }
-                };
-                let near_limit = wait == Some(Wait::Usage);
-                let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
-                if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
-                    row["wait"]["agent"] = agent.as_str().into();
-                }
-                if let Some(dot) = dot {
-                    row["dot"] = json!(dot);
-                }
-                on.put(&mut row);
-                if !background.is_empty() {
-                    row["background"] = json!(background);
-                }
-                // How full its conversation is, as its agent last said: none from an agent that doesn't.
-                if let Some(context) = context {
-                    row["context"] = context;
-                }
-                row
-            })
-            .collect(),
-    )
+    let mut keys = Vec::new();
+    let mut rows: Vec<Value> = shown
+        .into_iter()
+        .map(|Shown { task, status, activity, wait, background, dot }| {
+            let task_id = task.id.clone();
+            // It takes one of the bot's seats, waiting on the user too.
+            let seat = task.source.seated() && status.live();
+            let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
+            let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
+            let planned;
+            let on = if let Some(thread) = thread {
+                runs(&hub.store, thread)
+            } else {
+                // A task waiting for its thread already knows the agent and model that thread will start on.
+                planned = task.setup.over(&crate::agent::fallback::threads(cfg));
+                let plan = super::plan_ring::Key::of(&hub.store, &planned);
+                Runs { agent: planned.backend.clone(), model: Some(&planned), fallback_login: None, plan }
+            };
+            keys.push((task_id.clone(), on.plan.clone()));
+            let near_limit = wait == Some(Wait::Usage);
+            let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
+                row["wait"]["agent"] = agent.as_str().into();
+            }
+            if let Some(dot) = dot {
+                row["dot"] = json!(dot);
+            }
+            on.put(&mut row);
+            if !background.is_empty() {
+                row["background"] = json!(background);
+            }
+            // How full its conversation is, as its agent last said: none from an agent that doesn't.
+            if let Some(context) = context {
+                row["context"] = context;
+            }
+            row
+        })
+        .collect();
+    // How much of its plan the account each runs on has used: its header's ring. Which plan each row reads is noted for
+    // `plan_ring`; what went out is noted only when this `work` is broadcast (`Hub::emit_bot`).
+    for (row, ring) in rows.iter_mut().zip(super::plan_ring::read(hub, &cfg.id, keys)) {
+        if let Some(ring) = ring {
+            row["plan"] = json!(ring);
+        }
+    }
+    Value::Array(rows)
 }
 
 /// What a thread runs on, as its work row shows it.
@@ -694,6 +704,8 @@ pub(super) struct Runs<'a> {
     /// The login profile of the fallback it is on, whose plan its usage reads; none on its own agent (whose login its
     /// model carries) and on a fallback's default login.
     pub fallback_login: Option<String>,
+    /// The login and model whose plan its header ring reads ([`super::plan_ring`]).
+    pub plan: super::plan_ring::Key,
 }
 
 impl Runs<'_> {
@@ -720,6 +732,7 @@ pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
         agent: crate::agent::fallback::backend(thread, step).to_owned(),
         model: (step == 0).then_some(thread),
         fallback_login: crate::agent::fallback::login_profile(thread, step).map(str::to_owned),
+        plan: super::plan_ring::Key::of(store, &crate::agent::fallback::effective(thread, step)),
     }
 }
 
@@ -830,7 +843,7 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
 /// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     task.status == Status::Working
-        && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsInput)
+        && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
 }
 
 /// How `cfg` stands to what shows it outside its chat (a Live Activity, an ongoing notification), given its
@@ -841,8 +854,8 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
         tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
-    let status = if chat.status == BotStatus::NeedsInput || open.iter().any(|i| asks_user(hub, i)) {
-        BotStatus::NeedsInput
+    let status = if chat.status == BotStatus::NeedsYou || open.iter().any(|i| asks_user(hub, i)) {
+        BotStatus::NeedsYou
     } else if open.is_empty() {
         chat.status
     } else {
@@ -1180,8 +1193,8 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         let stands = || hub.outside_runtime(&cfg).status;
         assert_eq!(stands(), BotStatus::Idle);
-        hub.set_runtime(&cfg.id, |r| r.status = BotStatus::Error);
-        assert_eq!(stands(), BotStatus::Error, "the chat's own, with an empty box");
+        hub.set_runtime(&cfg.id, |r| r.status = BotStatus::Failed);
+        assert_eq!(stands(), BotStatus::Failed, "the chat's own, with an empty box");
 
         let task = |status: &str, more: Value| {
             let mut task = json!({"id": "i1", "title": "Work", "brief": "x", "status": status, "order": 1,
@@ -1194,21 +1207,21 @@ mod tests {
         task("working", json!({"startedAt": 9}));
         let rt = hub.outside_runtime(&cfg);
         assert_eq!((rt.status, rt.started_at), (BotStatus::Working, Some(9)), "since its task began");
-        hub.set_runtime("thread-out", |r| r.status = BotStatus::NeedsInput);
-        assert_eq!(stands(), BotStatus::NeedsInput, "its thread's card waits");
+        hub.set_runtime("thread-out", |r| r.status = BotStatus::NeedsYou);
+        assert_eq!(stands(), BotStatus::NeedsYou, "its thread's card waits");
         // The same on the wire, beside the chat's own status.
         let row = hub.store.bot(&cfg.id).expect("read").expect("a bot");
         let wire = hub.bot_json(&row);
         assert_eq!(
             (&wire["status"], &wire["outside"]),
-            (&json!("error"), &json!({"status": "needsInput", "startedAt": 9}))
+            (&json!("failed"), &json!({"status": "needsYou", "startedAt": 9}))
         );
         // Done, but the chat hasn't taken its report yet: the bot still has that to say.
         let report = json!({"task": "i1", "title": "Work", "outcome": {"Ok": "done"}, "hops": 0});
         task("done", json!({"endedAt": 10, "report": report}));
         assert_eq!(stands(), BotStatus::Working);
         task("done", json!({"endedAt": 10}));
-        assert_eq!(stands(), BotStatus::Error, "the box is empty: the chat's own again");
+        assert_eq!(stands(), BotStatus::Failed, "the box is empty: the chat's own again");
         task("stopped", json!({"endedAt": 10}));
         hub.set_runtime(&cfg.id, |r| r.status = BotStatus::Idle);
         assert_eq!(stands(), BotStatus::Idle);
@@ -1296,9 +1309,9 @@ mod tests {
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
         let seats =
             || -> Vec<Value> { wire(&hub, &cfg).as_array().expect("rows").iter().map(|r| r["seat"].clone()).collect() };
-        hub.set_runtime("thread-a", |r| r.status = BotStatus::NeedsInput);
-        hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsInput);
-        hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-a", |r| r.status = BotStatus::NeedsYou);
+        hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsYou);
+        hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(seats(), [true, true, false], "as the dispatcher counts them; the user's thread takes none");
     }
 

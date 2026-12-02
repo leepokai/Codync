@@ -234,7 +234,8 @@ impl State {
         let Some(t) = self.tracking.as_mut().filter(|t| t.bot == id) else { return };
         let settled = match bot["status"].as_str() {
             Some("idle") => Some(Settled::Idle),
-            Some("error") => Some(Settled::Error),
+            // `error`: a host before 2.57.0.
+            Some("failed" | "error") => Some(Settled::Error),
             _ => None,
         };
         if bot["status"] == "working" && !t.starting.is_empty() {
@@ -254,9 +255,9 @@ impl State {
 
     fn update_pause(&mut self) {
         let Some(t) = self.tracking.as_mut() else { return };
-        // The host sets `needsInput` only while an approval card waits, and that card can be older than the
+        // The host sets `needsYou` (`needsInput` before 2.57.0) only while an approval card waits, and that card can be older than the
         // catch-up's newest 200 entries: the status alone says the bot is waiting for the user.
-        let pending = self.bots.get(&t.bot).is_some_and(|b| b["status"] == "needsInput");
+        let pending = self.bots.get(&t.bot).is_some_and(|b| b["status"] == "needsYou" || b["status"] == "needsInput");
         if pending {
             t.pause_started.get_or_insert_with(Instant::now);
         } else if let Some(start) = t.pause_started.take() {

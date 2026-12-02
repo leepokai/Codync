@@ -6,16 +6,17 @@ struct SkillRef: Identifiable {
     let id: String
     let name: String
     let description: String
-    /// A catalog skill's folder in anthropics/skills; `nil` for an installed skill.
-    var source: String?
-    var installed = true
+    /// The catalog skill; `nil` for an installed skill.
+    var catalog: MarketSkill?
+    /// A catalog skill's folder in anthropics/skills.
+    var source: String? { catalog?.source }
 
     init(_ skill: InstalledSkill) {
         (id, name, description) = (skill.id, skill.name, skill.description)
     }
 
-    init(_ skill: MarketSkill, installed: Bool) {
-        (id, name, description, source, self.installed) = ("catalog/\(skill.source)", skill.name, skill.description, skill.source, installed)
+    init(_ skill: MarketSkill) {
+        (id, name, description, catalog) = ("catalog/\(skill.source)", skill.name, skill.description, skill)
     }
 
     /// What the host's `skillDetails` looks it up by.
@@ -32,8 +33,8 @@ struct SkillSheet: View {
     @State private var adding = false
 
     private var added: Bool {
-        guard let source = skill.source else { return true }
-        return skill.installed || model.installedSkills.contains { $0.id == source.lowercased() }
+        guard let catalog = skill.catalog else { return true }
+        return model.hasSkill(catalog)
     }
 
     var body: some View {

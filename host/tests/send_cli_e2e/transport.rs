@@ -90,8 +90,9 @@ async fn events_stream(State(state): State<Shared>) -> Sse<impl Stream<Item = Re
     let receiver = state.events.subscribe();
     // `rev` is ahead of the catch-up, as after a write no event carries (a memory file, say).
     let head = if state.mode == Mode::PriorApproval {
-        vec![json!({"type":"hello","rev":9,"catchUp":2}), bot("needsInput", 1), permission("pending", 2)]
+        vec![json!({"type":"hello","rev":9,"catchUp":2}), bot("needsYou", 1), permission("pending", 2)]
     } else if state.mode == Mode::ApprovalOutsideCatchUp {
+        // A host before 2.57.0 says `needsInput`.
         vec![json!({"type":"hello","rev":9,"catchUp":1}), bot("needsInput", 1)]
     } else {
         vec![json!({"type":"hello","rev":9,"catchUp":1}), bot("idle", 1)]

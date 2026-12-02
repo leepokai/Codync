@@ -203,6 +203,64 @@ async fn a_step_that_cannot_save_instructions_forgets_its_session() {
 }
 
 #[tokio::test]
+async fn a_step_recovers_its_session_when_saving_the_result_fails() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host.fixture_bot("Workflow", "resume_agent.py", "load").await;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_workflow_result BEFORE UPDATE OF status ON workflow_steps
+         WHEN OLD.status = 'running' AND NEW.status = 'done'
+         BEGIN SELECT RAISE(FAIL, 'fixture refused to save result'); END;",
+    )
+    .unwrap();
+
+    let workflow = host.call("createWorkflow", json!({"title": "Recover the step"})).await;
+    let id = &workflow["workflow"]["id"];
+    let task = "Finish the workflow step";
+    let graph = json!({
+        "nodes": [{"id": "agent", "kind": "agent", "at": {"x": 80, "y": 80},
+            "fields": {"botId": bot, "task": task}}],
+        "edges": []
+    });
+    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    let started = host.call("runWorkflowStep", json!({"id": id, "nodeId": "agent", "requestId": "recover-step"})).await;
+    let step = &started["step"]["id"];
+    host.reply(&bot, "ordinary chat after the result could not be saved").await;
+    let state = host.call("workflowStep", json!({"stepId": step})).await;
+    assert_eq!(state["step"]["status"], "running", "{state}");
+    assert!(state["step"]["startedAt"].is_number(), "{state}");
+    let workflow_sessions = |host: &common::host::Host| {
+        host.requests(&bot, "session/prompt")
+            .into_iter()
+            .filter(|request| request["params"]["prompt"][0]["text"].as_str().is_some_and(|text| text.contains(task)))
+            .map(|request| request["params"]["sessionId"].clone())
+            .collect::<Vec<_>>()
+    };
+    let sessions = workflow_sessions(&host);
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    let session = &sessions[0];
+    assert!(session.is_string());
+
+    host.crash();
+    db.execute_batch("DROP TRIGGER reject_workflow_result;").unwrap();
+    drop(db);
+    host.restart(|_| {}).await;
+    common::eventually("the workflow step to settle after restart", Duration::from_secs(20), async || {
+        host.call("workflowStep", json!({"stepId": step})).await["step"]["status"] != "running"
+    })
+    .await;
+    let finished = host.call("workflowStep", json!({"stepId": step})).await;
+    assert_eq!(finished["step"]["status"], "done", "{finished}");
+    assert_eq!(workflow_sessions(&host), [session.clone(), session.clone()]);
+    let loads = host.requests(&bot, "session/load");
+    assert!(loads.iter().any(|request| &request["params"]["sessionId"] == session), "{loads:?}");
+}
+
+#[tokio::test]
 async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
     let host = common::host::Host::start().await;
     let created = host.call("createWorkflow", json!({"title": "Plain", "graph": {"nodes": [], "edges": []}})).await;

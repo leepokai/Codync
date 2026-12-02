@@ -304,7 +304,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   counts line. iPhone: the Live Activity (the updates the app makes while it runs) and the widgets follow it, and
   the activity and a widget's bot row show the roster's line (`Needs you`, the chat's activity,
   `2 working · 3 waiting`). Android: the ongoing notification and the widgets follow it and show the same line.
-  A widget says `Failed` only when that status is `error`: a chat that failed while tasks still work reads as
+  A widget says `Failed` only when that status is `failed`: a chat that failed while tasks still work reads as
   working on both phones. An update that
   arrives by push carries the status only, on both phones.
 
@@ -513,7 +513,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   and opened in the thread, with the chat's composer. iPhone: the row pushes `ThreadChatView` inside the details
   sheet (or, from the Threads tab, in that tab's stack) under the system navigation bar (`threadBar` in
   `ThreadChatView.swift`: the system back and edge swipe, the bot, the title over the status line in the middle,
-  then the pull request and one capsule trailing: Try again, the context ring and ⋯ (`ThreadMenu`, with Details
+  then the pull request and one capsule trailing: Try again, the plan usage ring and ⋯ (`ThreadMenu`, with Details
   outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
   (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
 - **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a

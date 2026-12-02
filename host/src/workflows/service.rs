@@ -258,6 +258,7 @@ impl Workflows {
         run::retry_one(hub, step_id)
     }
 
+    /// Whether the session should survive for recovery or a follow-up turn.
     pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
         let settled = {
             let _gate = self.gate.locked();
@@ -274,7 +275,7 @@ impl Workflows {
             }
             Err(error) => {
                 tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't settle a workflow step");
-                false
+                true
             }
         }
     }

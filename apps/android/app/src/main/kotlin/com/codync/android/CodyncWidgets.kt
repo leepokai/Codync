@@ -315,11 +315,11 @@ private fun ticks(percent: Double, tint: Int, red: Int): Bitmap {
     Image(ImageProvider(bitmap), null, GlanceModifier.size(size))
 }
 
-private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "working" -> 1; else -> 2 }
+private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working" -> 1; else -> 2 }
 
 private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
-    "needsInput" -> "Needs you" to attention
-    "error" -> "Failed" to danger
+    "needsYou" -> "Needs you" to attention
+    "failed" -> "Failed" to danger
     "working" -> "Working" to ink
     else -> "Ready" to secondary
 }
@@ -327,7 +327,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
 /** Who needs you and who's still working: a count, then the bots in that order. */
 @Composable private fun BotsCard(context: Context, feed: WidgetFeed, layout: ProviderLayout, sample: Boolean) {
     val bots = feed.bots.sortedBy(::rank)
-    val needs = bots.count { it.status == "needsInput" }
+    val needs = bots.count { it.status == "needsYou" }
     val working = bots.count { it.status == "working" }
     val count = if (needs > 0) needs else if (working > 0) working else bots.size
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
@@ -384,7 +384,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 Face(context, bot.avatarShape, bot.avatarColor, 24.dp, customIcon = bot.customIcon)
                 Spacer(GlanceModifier.width(7.dp))
                 Text(bot.name, GlanceModifier.defaultWeight(), style = style(11f, ink, FontWeight.Medium), maxLines = 1)
-                Text(word, style = style(10f, tint, if (bot.status == "needsInput") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
+                Text(word, style = style(10f, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
             }
         }
         if (bots.isEmpty()) Text("Create your first bot in Codync.", style = style(12f, secondary))

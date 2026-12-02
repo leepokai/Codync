@@ -172,6 +172,11 @@ impl Running {
         RUNNING.locked().push(id.to_owned());
         Self(id.to_owned())
     }
+
+    /// The login profile held.
+    pub(crate) fn id(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The login profiles being removed: gone already for a bot that would be set to one, or a process started on it.
@@ -351,6 +356,17 @@ pub fn env(store: &Store, backend: &str, profile: Option<&str>) -> Result<(Vec<(
             only_own_login(&profile.account.agent, &mut env);
             Ok((env, grants))
         }
+    }
+}
+
+/// The value `profile` gives `backend`'s variable `name`: an account's folder, or an API key profile's own variable.
+/// None on the default login, or when the profile doesn't set it. Reads nothing an agent start would change.
+pub fn value(store: &Store, backend: &str, profile: Option<&str>, name: &str) -> Result<Option<String>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+    match profile.kind {
+        Kind::Account => Ok(account::env(&profile.account)?.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)),
+        Kind::ApiKey if profile.vars.iter().any(|v| v == name) => keys::value(store, &profile.account.id, name),
+        Kind::ApiKey => Ok(None),
     }
 }
 

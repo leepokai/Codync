@@ -23,6 +23,7 @@ import errno
 import fcntl
 import os
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -211,25 +212,93 @@ def foreign_hashes(infos, source, cloned):
     return hashes
 
 
-def tracks_source(unit, source, cloned):
-    """Whether the `dep-*` files of the fingerprint folder `unit` (the inputs cargo checks, absolute for a file outside
-    the package) name a file of `source` outside `cloned`."""
-    inside, outside = os.fsencode(cloned), os.fsencode(source + "/")
+# Cargo's encoded dep-info (`.fingerprint/<unit>/dep-*`, cargo 1.99): this header, then each file as type (u8), path
+# (u32 length + bytes) and checksum (u8 0, or 1 + u64 + u32 length + bytes), then each env var as key (u32 length +
+# bytes) and value (u8 0, or 1 + u32 length + bytes). A file outside the package is an absolute path.
+DEP_INFO_HEADER = b"\x01\x00\x00\x00\xff\x01"
+
+
+def parse_dep_info(data):
+    """Cargo's encoded dep-info as (files, env); None for a format this doesn't know."""
+    if not data.startswith(DEP_INFO_HEADER):
+        return None
+    at = len(DEP_INFO_HEADER)
+
+    def take(n):
+        nonlocal at
+        if at + n > len(data):
+            raise ValueError("short")
+        at += n
+        return data[at - n : at]
+
+    u32 = lambda: struct.unpack("<I", take(4))[0]  # noqa: E731
+    flag = lambda: {0: False, 1: True}[take(1)[0]]  # noqa: E731
+    try:
+        files = []
+        for _ in range(u32()):
+            kind, path = take(1)[0], take(u32())
+            checksum = (struct.unpack("<Q", take(8))[0], take(u32())) if flag() else None
+            files.append((kind, path, checksum))
+        env = [(take(u32()), take(u32()) if flag() else None) for _ in range(u32())]
+    except (ValueError, KeyError, struct.error):
+        return None
+    return (files, env) if at == len(data) else None
+
+
+def dump_dep_info(files, env):
+    """`parse_dep_info` backwards."""
+    out = bytearray(DEP_INFO_HEADER)
+
+    def put(b):
+        out.extend(struct.pack("<I", len(b)) + b)
+
+    out += struct.pack("<I", len(files))
+    for kind, path, checksum in files:
+        out.append(kind)
+        put(path)
+        out.append(1 if checksum else 0)
+        if checksum:
+            out += struct.pack("<Q", checksum[0])
+            put(checksum[1])
+    out += struct.pack("<I", len(env))
+    for key, value in env:
+        put(key)
+        out.append(0 if value is None else 1)
+        if value is not None:
+            put(value)
+    return bytes(out)
+
+
+def retarget(unit, source, new, cloned):
+    """Points the inputs of the fingerprint folder `unit` that are files of `source` outside `cloned` (absolute in its
+    `dep-*`) at the same files of `new`: they have the same content and mtime there, or a newer mtime that makes cargo
+    build again, and cargo then watches this worktree's copy. False when it can't (a format it doesn't know, or an env
+    value naming `source`, which the compiled code may hold): the unit must build again."""
+    outside, inside, to = os.fsencode(source + "/"), os.fsencode(cloned), os.fsencode(new + "/")
     for entry in os.scandir(unit):
-        if entry.name.startswith("dep-"):
-            with open(entry.path, "rb") as f:
-                if outside in f.read().replace(inside, b""):
-                    return True
-    return False
+        if not entry.name.startswith("dep-"):
+            continue
+        with open(entry.path, "rb") as f:
+            data = f.read()
+        if outside not in data.replace(inside, b""):
+            continue
+        parsed = parse_dep_info(data)
+        if parsed is None or any(v and outside in v.replace(inside, b"") for _, v in parsed[1]):
+            return False
+        files = [(k, to + p[len(outside) :] if p.startswith(outside) else p, c) for k, p, c in parsed[0]]
+        with open(entry.path, "wb") as f:
+            f.write(dump_dep_info(files, parsed[1]))
+    return True
 
 
-def drop_foreign_units(to, source, cloned):
-    """Drops the fingerprint of each cargo unit in `to` that names `source` outside `cloned`. How many."""
+def drop_foreign_units(to, source, new, cloned):
+    """Drops the fingerprint of each cargo unit in `to` whose compiled code may hold `source`'s path outside `cloned`
+    (`env!`), and points the others' inputs in `source` at `new` ([`retarget`]). How many were dropped."""
     dropped = 0
     for profile in profiles(to):
         hashes = foreign_hashes(dep_infos(profile), source, cloned)
         for unit in os.scandir(os.path.join(profile, ".fingerprint")):
-            if unit.name.rpartition("-")[2] in hashes or tracks_source(unit.path, source, cloned):
+            if unit.name.rpartition("-")[2] in hashes or not retarget(unit.path, source, new, cloned):
                 shutil.rmtree(unit.path)
                 dropped += 1
     return dropped
@@ -271,7 +340,7 @@ def clone_path(source, new, path):
     if not os.path.isdir(dst):
         return 0
     try:
-        return drop_foreign_units(dst, source, src)
+        return drop_foreign_units(dst, source, new, src)
     except OSError:
         shutil.rmtree(dst, ignore_errors=True)  # a clone keeping a stale unit would build the other checkout's code
         raise

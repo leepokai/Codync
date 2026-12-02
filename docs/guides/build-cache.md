@@ -44,8 +44,10 @@ under review can't run its own code or name other files to copy before its diff 
   the other checkout's fixtures through `env!("CARGO_MANIFEST_DIR")`; and it keeps an input outside the package
   (the host's `include_str!` of the iPhone app's translations and the update key) as an absolute path of the
   checkout that built it, so the clone would keep watching that checkout's copy. A unit whose rustc dep-info records
-  an environment value naming the source checkout outside the cloned folder, or whose `.fingerprint/<unit>/dep-*`
-  names a file there, has its `.fingerprint` dropped and builds again. Paths into the cloned folder (`OUT_DIR`) move
+  an environment value naming the source checkout outside the cloned folder has its `.fingerprint` dropped and builds
+  again. A unit that only reads files there gets those paths in its `.fingerprint/<unit>/dep-*` rewritten to the new
+  worktree's copies (cargo's encoded dep-info, parsed strictly: a format it doesn't know drops the unit instead), so
+  cargo watches this worktree's file, which has the same content and mtime or a newer mtime that rebuilds it. Paths into the cloned folder (`OUT_DIR`) move
   with it, as cargo supports.
 
 Tests: `python3 tools/seed-worktree-test.py` (the pre-commit hook runs it when the hook or the script changes).
@@ -87,10 +89,6 @@ The host `npm run dev` builds (`native-host.mjs dev`: `dev-app` profile, `aarch6
 | --- | --- | --- |
 | Before: fresh worktree | 341 s | 12 s |
 | **Clone + aligned (shipped)** | **1.5 s** (+ 4 s seeding) | 170 s once, then 15 s |
-
-The A column was measured before units with inputs outside their package were dropped too: the `codync-host` bin
-embeds the iPhone app's translations, so it now builds again in a seeded worktree (44 s for `target/debug`, the
-library crates still reused); a one-line change after that is the B column's.
 
 `apps/desktop/node_modules` isn't listed: a clone took 4 s and `npm ci` 5 s from npm's cache, and a clone from a
 checkout with another `package-lock.json` would hold the wrong packages.

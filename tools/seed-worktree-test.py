@@ -68,13 +68,20 @@ try:
     (main / "scratch").mkdir()
     (main / "scratch/notes").write_text("untracked, not ignored")
     debug = main / "target/debug"
-    for d in (".fingerprint/tests-aaa", ".fingerprint/lib-bbb", ".fingerprint/bin-ccc", "deps", "build/x-1"):
+    for d in (".fingerprint/tests-aaa", ".fingerprint/lib-bbb", ".fingerprint/bin-ccc", ".fingerprint/bin-eee", "deps",
+              "build/x-1"):
         (debug / d).mkdir(parents=True)
     (debug / "deps/tests-aaa.d").write_text(f"# env-dep:CARGO_MANIFEST_DIR={main}\n")
     (debug / "deps/lib-bbb.d").write_text(f"# env-dep:OUT_DIR={debug}/build/lib-1/out\n")
     (debug / "deps/bin-ccc.d").write_text("# env-dep:CARGO_PKG_VERSION=1.0\n")
     (debug / ".fingerprint/lib-bbb/dep-lib-bbb").write_bytes(b"\x01src/lib.rs\x00" + f"{debug}/build/out.rs".encode())
     (debug / ".fingerprint/bin-ccc/dep-bin-ccc").write_bytes(b"\x02" + f"{main}/data.txt".encode())
+    # A unit reading a file of the checkout outside its package (`include_str!("../../data.txt")`), as cargo encodes it.
+    reads = [(0, b"src/main.rs", None), (1, f"{main}/src/../data.txt".encode(), (3, b"abc"))]
+    encoded = mod.dump_dep_info(reads, [(b"CARGO_PKG_VERSION", b"1.0"), (b"UNSET", None)])
+    assert mod.parse_dep_info(encoded) == (reads, [(b"CARGO_PKG_VERSION", b"1.0"), (b"UNSET", None)])
+    assert mod.parse_dep_info(encoded + b"x") is None and mod.parse_dep_info(encoded[:-1]) is None
+    (debug / ".fingerprint/bin-eee/dep-bin-eee").write_bytes(encoded)
     (debug / "build/x-1/build_script_build-ddd.d").write_text(f"# env-dep:CARGO_MANIFEST_DIR={main}\n")
     (debug / ".cargo-lock").write_text("")
     old = time.time() - 3600
@@ -87,8 +94,6 @@ try:
     infos = mod.dep_infos(str(debug))
     assert str(debug / "build/x-1/build_script_build-ddd.d") in infos and len(infos) == 4, infos
     assert mod.foreign_hashes(infos, str(main), str(debug)) == {"aaa", "ddd"}
-    assert mod.tracks_source(str(debug / ".fingerprint/bin-ccc"), str(main), str(debug)), "an input outside the folder"
-    assert not mod.tracks_source(str(debug / ".fingerprint/lib-bbb"), str(main), str(debug)), "inside it: moves along"
 
     # A plain checkout in the main checkout, even with a null old HEAD, does nothing.
     hook = subprocess.run(["sh", ".githooks/post-checkout", "0" * 40, first, "1"], cwd=main, capture_output=True,
@@ -108,7 +113,11 @@ try:
     assert "seed-worktree: cloned target" in made.stderr, made.stderr
     assert (new / "target/debug/deps/lib-bbb.d").is_file(), "the folder is cloned"
     assert not (new / "target/debug/.fingerprint/tests-aaa").exists(), "a unit holding the other path builds again"
-    assert not (new / "target/debug/.fingerprint/bin-ccc").exists(), "so does one reading a file of the other checkout"
+    assert not (new / "target/debug/.fingerprint/bin-ccc").exists(), "one whose dep-info can't be read builds again"
+    eee = mod.parse_dep_info((new / "target/debug/.fingerprint/bin-eee/dep-bin-eee").read_bytes())
+    assert eee and eee[0][1][1] == f"{new}/src/../data.txt".encode(), "a file of the other checkout: this one's now"
+    assert eee[0][0] == reads[0] and eee[0][1][2] == reads[1][2]
+    assert mod.parse_dep_info((debug / ".fingerprint/bin-eee/dep-bin-eee").read_bytes())[0] == reads, "source untouched"
     assert (new / "target/debug/.fingerprint/lib-bbb").is_dir(), "one whose paths moved with the folder stays fresh"
     assert (debug / ".fingerprint/tests-aaa").is_dir(), "the other checkout's own build is untouched"
     assert not (new / "scratch").exists(), "an untracked path git doesn't ignore isn't cloned"

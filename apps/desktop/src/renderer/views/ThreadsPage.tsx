@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
-import { agentOf, NO_BOT_GROUP, OWN_FOLDER_GROUP, taskLine, threadSections, type ThreadRowOf, type WorkTask } from '@shared/work'
+import { agentOf, NO_BOT_GROUP, OWN_FOLDER_GROUP, statusGroupTitle, taskLine, threadSections, type ThreadRowOf, type WorkTask } from '@shared/work'
 import { AgentIcon } from '../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../components/Avatar'
 import { IconButton } from '../components/Controls'
 import { AnchoredMenu, useContextMenu, type MenuItem } from '../components/Menu'
 import { Icon } from '../components/Icon'
+import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
@@ -57,14 +58,13 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   const tr = useTr()
   useScreenViewed('all_work')
   const [grouping] = usePref(prefs.threadsGroup)
-  const [byStatus] = usePref(prefs.threadsByStatus)
   const [byActivity] = usePref(prefs.threadsByActivity)
   const [folded, setFolded] = usePref(prefs.foldedThreadSections)
   const [more, setMore] = useState(false)
   // A thread's menu asks before Stop and Cut in, with its bot's dialogs.
   const [asking, setAsking] = useState<{ of: RosterItem; task: WorkTask; kind: 'stop' | 'cutIn' } | null>(null)
   const [naming, setNaming] = useState<Naming | null>(null)
-  const { needsYou, groups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, { status: byStatus, active: byActivity }, (of) => of.store.showsBotThreadStatus)
+  const { needsYou, groups, byStatus: statusGroups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, byActivity, (of) => of.store.showsBotThreadStatus)
   // Folded, a heading still says what is new in it, else the highest status its rows show.
   const headingMarks = new Map(groups.filter((g) => folded.includes(g.key)).map((g) => [g.key, foldedGroupMark(g.rows)]))
   const coral = [...headingMarks.values()].find((m) => m?.mark === 'failed')?.from
@@ -100,14 +100,25 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
       />
     </StoreContext.Provider>
   )
-  const label = (title: string) => <Text as="div" size="caption" tone="tertiary" className="thread-label">{tr(title)}</Text>
+  // Grouped by status, each heading also counts its threads.
+  const byStatus = grouping === 'status'
+  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label">
+    <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
+    {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
+  </HStack>
   const shownRecent = more ? recent : recent.slice(0, SHOWN_RECENT)
   // Older threads: each computer's first page once the list shows, the next as its end scrolls into view.
   const stores = [...new Set(roster.map((r) => r.store))]
   useEffect(() => stores.forEach((s) => s.loadFirstOlderThreads()))
   return (
     <>
-      {needsYou.length ? <section aria-label={tr('Needs you')}>{label('Needs you')}{needsYou.map((r) => row(r))}</section> : null}
+      {needsYou.length ? <section aria-label={tr('Needs you')}>{label('Needs you', byStatus ? needsYou.length : undefined)}{needsYou.map((r) => row(r))}</section> : null}
+      {statusGroups.map(({ group, rows }) => (
+        <section key={group} aria-label={tr(statusGroupTitle(group, 'threads'))}>
+          {label(statusGroupTitle(group, 'threads'), rows.length)}
+          {rows.map((r) => row(r))}
+        </section>
+      ))}
       {(['folder', 'routine', 'bot', 'computer'] as const).map((kind) => {
         const mine = groups.filter((g) => g.kind === kind)
         if (!mine.length) return null
@@ -128,7 +139,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
               return (
                 <div key={group.key} className="thread-group" role="group" aria-label={title}>
                   <ListSectionHeading
-                    leading={group.kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[group.kind]} size={12} color="var(--secondary)" />}
+                    leading={kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[kind]} size={12} color="var(--secondary)" />}
                     title={title}
                     mark={loud ? <span className="thread-mark"><ThreadStatusMark mark={loud.mark} /></span> : null}
                     folded={isFolded}

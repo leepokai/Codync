@@ -1,6 +1,6 @@
 import {
   isWorking,
-  needsInput,
+  needsYou,
   normalizeBot,
   unseen,
   type Bot,
@@ -930,7 +930,7 @@ function cacheAttachment(id: string, data: Uint8Array) {
   attachmentCache.set(id, data)
 }
 
-export { isWorking, needsInput }
+export { isWorking, needsYou }
 
 /** One skill or connector an agent keeps for itself (`agentGear`). */
 export interface AgentGearItem {

@@ -87,6 +87,8 @@ Live Activity requests carry:
 }
 ```
 
+`contentState.status` keeps the words hosts before 2.57.0 used (`idle`, `working`, `needsInput`, `error`; the bot's own `status` says `needsYou` and `failed` since then): the Worker serves every host version and refuses a word it doesn't know.
+
 `timestamp`, `stale-date`, and `dismissal-date` use Unix seconds. `startedAt` uses Swift Date's 2001 reference epoch. The Worker preserves the host event timestamp rather than replacing it with delivery time. Older hosts that omit it use Worker receipt time.
 
 - Topic: `com.pokai.Codync.ios.push-type.liveactivity`; push type: `liveactivity`.

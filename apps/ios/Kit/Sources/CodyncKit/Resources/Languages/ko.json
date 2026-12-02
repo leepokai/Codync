@@ -2422,7 +2422,7 @@
   "Close {name}": "{name} 닫기",
   "Open a view": "보기 열기",
   "Group by computer": "컴퓨터별로 묶기",
-  "Sort by status": "상태순으로 정렬",
+  "Group by status": "상태별로 묶기",
   "Maximize panel": "패널 최대화",
   "Split panel": "패널 분할",
   "Browser": "브라우저",

@@ -148,14 +148,13 @@ export class BotSync extends BotMirror {
 
   private noteCompletion(bot: Bot, live: boolean, wasHidden: boolean) {
     const replyId = bot.completionReplyId
-    if (replyId === undefined) return
-    if (!live && replyId) this.completionsBeforeLive.add(replyId)
+    if (!replyId) return
+    if (!live) this.completionsBeforeLive.add(replyId)
     const previous = this.streamedCompletions.get(bot.id)
-    if (previous && bot.rev <= previous.rev) return
-    this.streamedCompletions.set(bot.id, { rev: bot.rev, replyId: replyId ?? previous?.replyId })
+    if (previous && (bot.rev <= previous.rev || replyId === previous.replyId)) return
+    this.streamedCompletions.set(bot.id, { rev: bot.rev, replyId })
     if (bot.hidden) this.discardCompletion(bot.id)
-    if (live && replyId && !bot.hidden && !wasHidden &&
-      replyId !== previous?.replyId && !this.completionsBeforeLive.has(replyId)) {
+    if (live && !bot.hidden && !wasHidden && !this.completionsBeforeLive.has(replyId)) {
       const pending = { id: replyId, expiresAt: Date.now() + FINISHED_MS }
       this.pendingCompletionReplies.set(bot.id, pending)
       const stream = this.eventStream
@@ -432,6 +431,7 @@ export class BotSync extends BotMirror {
 
   protected needsRewind(hostRev: number) {
     return hostRev < this.requestedSince ||
+      [...this.bots.values()].some((bot) => bot.rev > hostRev) ||
       this.threadTranscripts.hasHostEntriesAfter(hostRev) ||
       [...this.artifacts.byId.values()].some(({ rev }) => (rev ?? 0) > hostRev)
   }

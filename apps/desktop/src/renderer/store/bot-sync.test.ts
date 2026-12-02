@@ -443,6 +443,35 @@ test('a settings response cannot consume a later live completion event', async (
   assert.equal(update('a', 15, 'idle', 'another-reply'), 'another-reply')
 })
 
+test('a restore drops a bot saved ahead of the desktop event cursor', async (t) => {
+  const { store, connect, update, send, requests } = storeWithStream(t, async (method) =>
+    method === 'createBot' ? { bot: { id: 'later', name: 'Created later', rev: 130 } } : hostHello)
+  await connect(100, 1)
+  update('kept', 100, 'idle', null)
+  await store.save({ ...draftOf(store.bots.get('kept')!), id: undefined, name: 'Created later' })
+  assert.equal(store.bots.get('later')?.rev, 130)
+
+  await connect(120, 0)
+  await nextTurn()
+  assert.deepEqual(requests, [0, 100, 0])
+  send({ type: 'hello', hostId: 'host', rev: 120, catchUp: 1 })
+  update('kept', 100, 'idle', null)
+  assert.deepEqual([...store.bots.keys()], ['kept'])
+})
+
+test('a queued working snapshot still allows the preceding live reply to notify once', async (t) => {
+  const { store, connect, update } = storeWithStream(t)
+  await connect(100, 1)
+  update('a', 100, 'working', null)
+  await connect(120, 1)
+  assert.equal(update('a', 120, 'working', null), null)
+  assert.equal(update('a', 119, 'idle', 'first-reply'), 'first-reply')
+  assert.equal(store.bots.get('a')?.status, 'working')
+  store.consumeCompletion('a', 'first-reply')
+  assert.equal(update('a', 119, 'idle', 'first-reply'), null)
+  assert.equal(update('a', 122, 'idle', 'second-reply'), 'second-reply')
+})
+
 test('a restored host discards the abandoned stream and rebuilds the bot and chat mirror', async (t) => {
   const { store, send, connect, update, requests } = storeWithStream(t)
   const entry = (id: string, rev: number, text: string): Entry => ({

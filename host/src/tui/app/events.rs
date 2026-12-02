@@ -275,16 +275,15 @@ impl App {
     }
 
     fn note_streamed_completion(&mut self, id: &str, bot: &Value, rev: Option<i64>, live: bool) {
-        let Some(reply) = bot.get("completionReplyId").map(Value::as_str) else { return };
-        if !live && let Some(reply) = reply {
+        let Some(reply) = bot["completionReplyId"].as_str() else { return };
+        if !live {
             self.completions_before_live.insert(reply.to_owned());
         }
         let (seen_rev, seen_reply) = self.streamed_completions.entry(id.to_owned()).or_default();
-        if rev.zip(*seen_rev).is_some_and(|(incoming, seen)| incoming <= seen) {
+        if rev.zip(*seen_rev).is_some_and(|(incoming, seen)| incoming <= seen) || seen_reply.as_deref() == Some(reply) {
             return;
         }
         *seen_rev = (*seen_rev).max(rev);
-        let Some(reply) = reply.filter(|&reply| seen_reply.as_deref() != Some(reply)) else { return };
         *seen_reply = Some(reply.to_owned());
         if !live || self.completions_before_live.contains(reply) || self.watching_chat(id) {
             return;
@@ -4172,6 +4171,24 @@ mod tests {
         normal.send(hello(25, 0)).unwrap();
         read_events(&mut app, &mut messages, 1).await;
         assert_eq!(app.bots["a"].name, "Alpha");
+    }
+
+    #[test]
+    fn a_queued_working_snapshot_allows_the_preceding_live_completion_once() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "hello", "rev": 100, "catchUp": 1})));
+        app.on_msg(completion_event("Alpha", 100, "working", None));
+        app.on_msg(Msg::Event(json!({"type": "hello", "rev": 120, "catchUp": 1})));
+        app.on_msg(completion_event("Alpha", 120, "working", None));
+        app.on_msg(completion_event("Alpha", 119, "idle", Some("first-reply")));
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].text, "Alpha is done");
+        assert_eq!(app.bots["Alpha"].status, Status::Working);
+        app.toasts.clear();
+        app.on_msg(completion_event("Alpha", 119, "idle", Some("first-reply")));
+        assert!(app.toasts.is_empty());
+        app.on_msg(completion_event("Alpha", 122, "idle", Some("second-reply")));
+        assert_eq!(app.toasts.len(), 1);
     }
 
     #[test]

@@ -170,9 +170,38 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
+private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Long) =
+    collectMirrorEvents(active.events(cursor), ::decode) { batch ->
+        val rewound = withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+        val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
+        if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
+        if (rewound || hello != null) mutableState.update { it.resetThreadHistory(if (rewound) null else hello?.rev) }
+        forgetSeenThreads(batch)
+        refresh()
+        receiveArtifacts(batch)
+        receiveNetwork(batch)
+        receiveSetups(batch)
+        receiveModels(batch)
+        receiveThreads(batch)
+        batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
+        batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
+        batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
+        batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
+        batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
+        receiveWorkflows(batch)
+        hearCalls(batch)
+        acknowledgeVisible(readAfter(batch, reading))
+        readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
+        rewound
+    }
+
 /** Drain available catch-up in bounded transactions, without delaying a lone live event. */
-private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Long): Unit = coroutineScope {
-    val source = active.events(cursor).produceIn(this)
+internal suspend fun collectMirrorEvents(
+    events: Flow<JsonObject>,
+    decode: suspend (JsonObject) -> MirrorEvent?,
+    apply: suspend (List<MirrorEvent>) -> Boolean,
+): Unit = coroutineScope {
+    val source = events.produceIn(this)
     try {
         while (isActive) {
             val batch = mutableListOf<MirrorEvent>()
@@ -182,31 +211,13 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 when (val event = decode(next)) {
                     null -> {}
                     MirrorEvent.Resync -> { resync = true; break }
+                    is MirrorEvent.Hello -> { batch.add(event); break }
                     else -> batch.add(event)
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            val rewound = withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
-            val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
-            if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
-            if (rewound || hello != null) mutableState.update { it.resetThreadHistory(if (rewound) null else hello?.rev) }
-            forgetSeenThreads(batch)
-            refresh()
-            receiveArtifacts(batch)
-            receiveNetwork(batch)
-            receiveSetups(batch)
-            receiveModels(batch)
-            receiveThreads(batch)
-            batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
-            batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
-            receiveWorkflows(batch)
-            hearCalls(batch)
-            acknowledgeVisible(readAfter(batch, reading))
-            readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
-            if (resync) throw Resync()
+            val rewound = apply(batch)
+            if (rewound || resync) return@coroutineScope
         }
     } finally { source.cancel() }
     throw IOException("The event subscription ended.")

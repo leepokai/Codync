@@ -3,7 +3,7 @@
 //! it, nothing is approved for it, and it calls only the host tools that read or answer the user.
 
 use crate::LockExt;
-use crate::store::{BotConfig, Permission};
+use crate::store::BotConfig;
 use anyhow::{Result, bail};
 use codync_network::Access;
 use std::collections::HashMap;
@@ -72,10 +72,19 @@ impl Ceilings {
         Ok(())
     }
 
-    /// Whether what `bot` asks for is approved without a card: under Approve automatically, unless a ceiling holds
-    /// its work, which asks whatever the bot's Approvals.
+    /// Whether what `bot` asks of Codync (a dev server, a team change, its agent's request outside a turn) goes ahead
+    /// without a card: only in a mode that asks nothing (Bypass permissions, Full access, YOLO, Approve
+    /// automatically: `codync_agent::modes::asks_nothing`), and never while a ceiling holds its work. Auto and the
+    /// auto-edit modes still ask: they leave risky actions to the user.
     pub fn approves_by_itself(&self, bot: &BotConfig) -> bool {
-        bot.permission == Permission::Auto && !self.holds(&bot.id)
+        codync_agent::modes::asks_nothing(bot.mode.as_deref()) && !self.holds(&bot.id)
+    }
+
+    /// Whether a request the agent itself asks in a turn is approved without a card: only on an agent without modes
+    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]), and never under a ceiling. In any of its own
+    /// modes, what the agent asks comes to the user: that mode decided it should.
+    pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
+        bot.mode.as_deref() == Some(codync_agent::modes::APPROVE) && !self.holds(&bot.id)
     }
 }
 

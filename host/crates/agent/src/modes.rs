@@ -1,7 +1,8 @@
 //! The agent's session modes: how it asks before it acts (Claude's Manual / Accept edits / Plan / Auto, Codex's
 //! Read-only / Auto review / Full access…), as its `mode` config option or the older `modes` field lists them.
 //! A bot names the one it wants (`BotConfig::mode`), kept as is on every agent: one that lacks it runs the bot in its
-//! [`Modes::stand_in`], never freer than the mode the user picked. What still reaches Codync follows the bot's Approvals.
+//! [`Modes::stand_in`], never freer than the mode the user picked. An agent that lists no modes works in its own,
+//! with [`ASK`] or [`APPROVE`] saying what is done with what it asks; [`asks_nothing`] tells the modes that never ask.
 
 use crate::acp::text;
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,15 @@ use serde_json::{Value, json};
 /// The mode where the agent itself decides what is safe and asks only about the rest. Codync's name for it, and
 /// Claude's id: an agent that calls it something else (Codex's `agent`, "Auto review") is listed under it.
 pub const AUTO: &str = "auto";
+
+/// For an agent that lists no modes: it works as it does, and what it asks about waits for the user. Ranked as a
+/// mode that asks before every edit, so another agent stands in for it with one.
+pub const ASK: &str = "ask";
+
+/// For an agent that lists no modes: it works as it does, and what it asks about is approved. Ranked with bypass and
+/// full access, so another agent stands in for it with its freest mode. Not `approve`: that is Goose's mode that asks
+/// before every tool.
+pub const APPROVE: &str = "approveAll";
 
 /// One mode, with the agent's own id and words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,7 +195,8 @@ impl Modes {
 pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> {
     let lacked = wanted.filter(|id| *id != AUTO);
     let Some(modes) = modes else {
-        return if lacked.is_some() { Switch::Missing } else { Switch::Stay };
+        // An agent without modes works in its own: [`ASK`] and [`APPROVE`] only say what is done with its requests.
+        return if lacked.is_some_and(|id| id != ASK && id != APPROVE) { Switch::Missing } else { Switch::Stay };
     };
     match (modes.own(wanted), lacked) {
         (Some(mode), _) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
@@ -198,12 +209,14 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
 const ASK_RANK: u8 = 1;
 /// The rank of an Auto mode (see [`rank`]).
 const AUTO_RANK: u8 = 3;
+/// The rank of a mode that never asks: bypass, full access, YOLO, [`APPROVE`] (see [`rank`]).
+const FREE_RANK: u8 = 4;
 /// A mode [`rank`] can't place: the most permissive, so it never stands in for another.
 const UNKNOWN: u8 = 5;
 
 /// How freely a mode lets the agent act, from its id or name, least first: read-only and plan (0), ask, manual and
 /// `default` (Claude's Manual) (1), auto-edit (2), Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve
-/// everything), bypass and full access (4). `None` for words it doesn't know.
+/// everything), bypass, full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
 fn rank(word: &str) -> Option<u8> {
     let word: String = word.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     match word.as_str() {
@@ -211,9 +224,16 @@ fn rank(word: &str) -> Option<u8> {
         // `default` is Claude's Manual (and Gemini's ask-first default): it asks before every edit.
         "ask" | "manual" | "dontask" | "default" => Some(ASK_RANK),
         "autoedit" | "acceptedits" => Some(2),
-        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" => Some(4),
+        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" => Some(FREE_RANK),
         _ => None,
     }
+}
+
+/// Whether a bot in `mode` (its id, as `BotConfig::mode` names it) works without being asked anything: Claude's
+/// Bypass permissions, Codex's Full access, Gemini's YOLO, or [`APPROVE`] on an agent without modes. Every other
+/// mode, Auto and the auto-edit ones included, and none, may still ask.
+pub fn asks_nothing(mode: Option<&str>) -> bool {
+    mode.and_then(rank) == Some(FREE_RANK)
 }
 
 /// The agent's Auto mode: Claude's `auto`, or one named "Auto review" (Codex's `agent`). Only these: another agent's
@@ -323,6 +343,7 @@ mod tests {
         assert_eq!(switch(None, Some("plan")), Switch::Missing, "an agent without modes");
         assert_eq!(switch(None, Some(AUTO)), Switch::Stay);
         assert_eq!(switch(None, None), Switch::Stay);
+        assert_eq!((switch(None, Some(ASK)), switch(None, Some(APPROVE))), (Switch::Stay, Switch::Stay), "its own");
         // Goose's `auto` approves every tool call: it isn't the Auto mode, nor offered under its id.
         let goose = Modes::from_session(&goose(), "goose").unwrap();
         assert_eq!(to(&goose, Some(AUTO)), None);
@@ -440,5 +461,21 @@ mod tests {
         );
         // A description that already ends a sentence keeps its own mark.
         assert_eq!(sentence("Plan first!".into()), "Plan first!");
+    }
+
+    #[test]
+    fn only_the_modes_that_never_ask_ask_nothing() {
+        for free in ["bypassPermissions", "agent-full-access", "yolo", APPROVE] {
+            assert!(asks_nothing(Some(free)), "{free}");
+        }
+        for careful in
+            [None, Some("plan"), Some("default"), Some("acceptEdits"), Some(AUTO), Some(ASK), Some("approve")]
+        {
+            assert!(!asks_nothing(careful), "{careful:?}");
+        }
+        // Codync's choices for an agent without modes stand in as their rank says on one with modes.
+        let claude = Modes::from_session(&claude(), "claude").unwrap();
+        assert_eq!(claude.stand_in(ASK).map(|m| m.id.as_str()), Some("default"));
+        assert_eq!(claude.stand_in(APPROVE).map(|m| m.id.as_str()), Some("auto"), "no bypass listed");
     }
 }

@@ -101,6 +101,41 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
+/// One of Codync's own actions a bot asks for, which its mode approves or a card does (`own_action_approval`'s
+/// `action`).
+#[derive(Clone, Copy, Debug)]
+pub enum OwnAction {
+    DevServer,
+    Team,
+}
+
+/// How an [`OwnAction`] was approved (`own_action_approval`'s `how`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approved {
+    /// The bot's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically): no card.
+    Mode,
+    /// Its mode may ask: a card.
+    Card,
+    /// A network rule's ceiling held a bot whose mode asks nothing: a card.
+    Ceiling,
+}
+
+/// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card
+/// with `free` and no ceiling would be the bug where Bypass permissions still asked for a dev server.
+pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved, free: bool) {
+    let action = match action {
+        OwnAction::DevServer => "dev_server",
+        OwnAction::Team => "team",
+    };
+    let how = match how {
+        Approved::Mode => "mode",
+        Approved::Card => "card",
+        Approved::Ceiling => "ceiling",
+    };
+    let props = [("action".into(), action.into()), ("how".into(), how.into()), ("free".into(), free.into())];
+    capture(hub, Event::OwnActionApproval, Map::from_iter(props));
+}
+
 /// What a coding agent's session did with its Network mailbox.
 #[derive(Clone, Copy)]
 pub enum SessionAction {

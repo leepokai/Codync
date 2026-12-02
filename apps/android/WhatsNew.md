@@ -22,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入。
 - 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
+- 權限只剩 agent 的模式，在模型面板右下角選（輸入框和 bot 設定同一處）；Bypass 類模式下啟動開發伺服器等不再跳卡片。
 ### en-US
 - Fallbacks: marked, Switch back, resend at reset.
 - Group by status replaces Sort by status.
@@ -35,6 +36,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Smaller tab dots, new loader, bot drag across computers.
 - Removed extensions lose Added.
 - Connectors: missing runtime marked; can't stop a chat.
+- Permissions are the agent's mode alone, picked at the bottom right of the model panel (message box and bot settings alike); bypass-type modes no longer ask before a dev server starts.
 
 ## 2.56.0
 ### zh-Hant

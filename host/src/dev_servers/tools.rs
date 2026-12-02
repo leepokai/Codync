@@ -105,7 +105,7 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     let on_a_card = !hub.ceilings.approves_by_itself(&cfg);
     let servers = &hub.dev_servers;
     if let Some(id) = servers.same(bot, &folder, &command) {
-        // A stopped one comes back, with no second card if someone allowed it; under Auto nobody did.
+        // A stopped one comes back, with no second card if someone allowed it; in a mode that asks nothing nobody did.
         if !servers.view(bot, &id)?.status.active() {
             if !servers.approved(&id) {
                 check_room(hub, bot)?;
@@ -138,11 +138,13 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     answer(hub, bot, &id, reused).await
 }
 
-/// Under Ask, waits on the approval card with the command and folder.
+/// Unless the bot's mode asks nothing, waits on the approval card with the command and folder.
 async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<()> {
     let detail = format!("{command}\n{folder}");
     let deadline = Instant::now() + crate::chat::manage::APPROVAL_TIMEOUT;
-    let answered = crate::chat::manage::approve(hub, cfg, "Start a dev server".to_owned(), detail, deadline).await;
+    let action = crate::analytics::OwnAction::DevServer;
+    let answered =
+        crate::chat::manage::approve(hub, cfg, action, "Start a dev server".to_owned(), detail, deadline).await;
     if answered.is_err() {
         report(hub, Event::DevServerStarted, "outcome", "refused");
     }

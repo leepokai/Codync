@@ -49,7 +49,7 @@ async fn replies_are_the_calls_while_it_lasts() {
     let host = Host::start().await;
     // Each turn asks to edit a file, then answers with how it was approved.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent), "permission": "ask",
+    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent),
         "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     let mut events = host.events().await;

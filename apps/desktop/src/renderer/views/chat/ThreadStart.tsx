@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AUTO_MODE } from '@shared/approvals'
 import { folderName, type Bot } from '@shared/models'
 import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -20,7 +21,8 @@ import { ChatLog, useDockHeight } from './ChatLog'
 import { Composer } from './Composer'
 import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
-import { Option, useApprovalMenu } from './RunOptions'
+import { Option } from './RunOptions'
+import { useModeMenu } from '../bots/mode-menu'
 import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
 import './chat.css'
 import './composer.css'
@@ -38,8 +40,8 @@ export interface ThreadWith {
 /** Where in a git project a new thread can work, as its place menu lists them. */
 const PLACES: { id: ThreadPlace; label: string }[] = [{ id: 'here', label: 'Here' }, { id: 'worktree', label: 'New worktree' }]
 
-/** How a thread without a bot is approved until the user picks: it asks, in the agent's Auto mode, as a new bot. */
-const PLAIN_APPROVAL = { permission: 'ask', mode: 'auto' }
+/** How a thread without a bot is approved until the user picks: in the agent's Auto mode, as a new bot. */
+const PLAIN_APPROVAL = { mode: AUTO_MODE }
 
 /**
  * The page a thread starts from, in the form of a chat nothing was said in yet: the bot it is with in the middle, and
@@ -144,8 +146,8 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
 
   // On another agent than its bot's, a thread starts from that agent's own defaults.
   const own = bot && backend === bot.backend ? bot : null
-  const approval = setup.approval ?? (own ? { permission: own.permission, mode: own.mode } : PLAIN_APPROVAL)
-  const ways = useApprovalMenu(approval, models, (a) => change({ approval: { permission: a.permission, mode: a.mode ?? null } }))
+  const approval = setup.approval ?? (own ? { mode: own.mode } : PLAIN_APPROVAL)
+  const ways = useModeMenu(approval.mode, models, (mode) => change({ approval: { mode } }))
   const model = setup.model ?? (own ? { id: own.model ?? null, options: own.modelOptions } : { id: null, options: {} })
 
   // In a git project of the bot, where there: the bot's worktree mode until the user picks (none shown for side by side).

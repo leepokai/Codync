@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 15;
+pub const SCHEMA: i64 = 16;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -26,6 +26,7 @@ pub const SCHEMA: i64 = 15;
 /// 13: a saved version records whether it was a graph or a script.
 /// 14: a bot's `threadWorktrees` (a bool) becomes `worktreeMode` (see [`worktree_modes`]).
 /// 15: Slow down near usage limit goes off for every bot (see [`slow_near_limit_off`]).
+/// 16: a bot's Approvals (`permission`) give way to its agent's mode alone (see [`approvals_to_modes`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -68,6 +69,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 15 {
         slow_near_limit_off(c)?;
+    }
+    if version < 16 {
+        approvals_to_modes(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -237,6 +241,43 @@ fn slow_near_limit_off(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Codync's own Approvals setting (`permission`: `ask` or `auto`) is gone: the agent's mode alone says how a bot is
+/// approved. A bot (or a thread's own setup, in its bot's box `work.<bot>`) that approved automatically in the agent's
+/// default mode takes `approveAll`, which approves the same way ([`codync_agent::modes::APPROVE`]); any other keeps
+/// its mode, which now decides (Ask with Bypass permissions now works as Bypass permissions).
+fn approvals_to_modes(c: &Connection) -> Result<()> {
+    c.execute(
+        "UPDATE bots SET config = json_remove(
+             CASE WHEN json_extract(config, '$.permission') = 'auto' AND COALESCE(json_type(config, '$.mode'), 'null') = 'null'
+                  THEN json_set(config, '$.mode', ?1) ELSE config END, '$.permission')
+           WHERE json_valid(config) AND json_type(config, '$.permission') IS NOT NULL;",
+        [codync_agent::modes::APPROVE],
+    )?;
+    let boxes: Vec<(String, String)> = c
+        .prepare("SELECT k, v FROM kv WHERE k LIKE 'work.%'")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (key, json) in boxes {
+        // A box that isn't JSON is left as it is: its reader skips it the same way.
+        let Ok(serde_json::Value::Array(mut tasks)) = serde_json::from_str(&json) else { continue };
+        let mut changed = false;
+        for task in &mut tasks {
+            let Some(approval) = task.pointer_mut("/setup/approval").and_then(serde_json::Value::as_object_mut) else {
+                continue;
+            };
+            let Some(permission) = approval.remove("permission") else { continue };
+            changed = true;
+            if permission == "auto" && approval.get("mode").is_none_or(serde_json::Value::is_null) {
+                approval.insert("mode".into(), codync_agent::modes::APPROVE.into());
+            }
+        }
+        if changed {
+            c.execute("UPDATE kv SET v = ?1 WHERE k = ?2", [serde_json::Value::Array(tasks).to_string(), key])?;
+        }
+    }
+    Ok(())
+}
+
 fn migrate_10(c: &Connection) -> Result<()> {
     if table_exists(c, "workflows")? {
         return Ok(());
@@ -363,7 +404,7 @@ mod tests {
         }
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty());
-        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
@@ -386,7 +427,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
     }
 
     #[test]
@@ -437,7 +478,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
     }
 
     #[test]
@@ -466,7 +507,45 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("15"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+    }
+
+    #[test]
+    fn approvals_give_way_to_the_agents_mode() {
+        let db = temp_db();
+        {
+            let c = Connection::open(&db).unwrap();
+            Store::open(&db).unwrap();
+            c.execute_batch(
+                "UPDATE kv SET v = '15' WHERE k = 'schema';
+                 INSERT INTO bots(id, rev, config) VALUES
+                   ('auto', 1, '{\"id\":\"auto\",\"name\":\"A\",\"backend\":\"claude\",\"permission\":\"auto\"}'),
+                   ('autoPlan', 2, '{\"id\":\"autoPlan\",\"name\":\"B\",\"backend\":\"claude\",\"permission\":\"auto\",\"mode\":\"plan\"}'),
+                   ('askBypass', 3, '{\"id\":\"askBypass\",\"name\":\"C\",\"backend\":\"claude\",\"permission\":\"ask\",\"mode\":\"bypassPermissions\"}'),
+                   ('ask', 4, '{\"id\":\"ask\",\"name\":\"D\",\"backend\":\"claude\",\"permission\":\"ask\"}');
+                 INSERT INTO kv(k, v) VALUES
+                   ('work.auto', '[{\"id\":\"t1\",\"setup\":{\"approval\":{\"permission\":\"auto\",\"mode\":null}}},
+                                  {\"id\":\"t2\",\"setup\":{\"approval\":{\"permission\":\"ask\",\"mode\":\"plan\"}}},
+                                  {\"id\":\"t3\",\"setup\":{}}]'),
+                   ('work.cut', '[{');",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
+        assert_eq!(mode("auto").as_deref(), Some(codync_agent::modes::APPROVE), "approved everything: still does");
+        assert_eq!(mode("autoPlan").as_deref(), Some("plan"), "a mode it picked decides");
+        assert_eq!(mode("askBypass").as_deref(), Some("bypassPermissions"));
+        assert_eq!(mode("ask"), None);
+        let raw: String =
+            s.db.locked().query_row("SELECT config FROM bots WHERE id = 'auto'", [], |r| r.get(0)).unwrap();
+        assert!(!raw.contains("permission"), "{raw}");
+        let tasks: serde_json::Value = serde_json::from_str(&s.kv_get("work.auto").unwrap()).unwrap();
+        assert_eq!(tasks[0]["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
+        assert_eq!(tasks[1]["setup"]["approval"], serde_json::json!({"mode": "plan"}));
+        assert_eq!(tasks[2]["setup"], serde_json::json!({}));
+        assert_eq!(s.kv_get("work.cut").as_deref(), Some("[{"), "not JSON: left as it was");
+        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
     }
 
     #[test]

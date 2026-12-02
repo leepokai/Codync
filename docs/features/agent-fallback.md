@@ -61,7 +61,8 @@ What their issues taught, and the answer here:
   YOLO gives way to Auto Edit). Any agent, the bot's own or a step's, that lacks any other mode runs in its stand-in
   (`Modes::stand_in`): the most permissive of its modes that is no more permissive than the bot's, the same rank
   included (Claude's `bypassPermissions` runs as Codex's Full access, Plan as its Read-only, never Auto review),
-  ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass and full access, a
+  ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass, full access and
+  `approveAll`, a
   mode it can't place counting as the most permissive (never a stand-in; a bot mode it can't place gets no stand-in at
   all), with an info notice naming it. Without one, or when the agent refuses the switch, a fallback step's turn
   moves on (`modeMissing`); the bot's own agent (step 0) fails the turn instead.
@@ -286,7 +287,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   status row ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM" / "Claude Code has recovered; your
   next message goes back to it") and **Switch back to Claude Code**, plus **Follow the bot** on a thread with a pick of
   its own; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
-  The bot's chat panel leaves out Approvals and Fast mode on a fallback, which stay with its own agent in Settings.
+  The bot's chat panel leaves out Permissions and Fast mode on a fallback, which stay with its own agent in Settings.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.

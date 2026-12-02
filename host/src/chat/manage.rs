@@ -1,7 +1,7 @@
 //! Team management, for a bot the user lets manage the team (its settings' "Manage the team"): the `manage` MCP
 //! server's `list_team` shows every bot's setup and routines, `create_bot` adds a bot that manages the team too, and
-//! `update_bot` changes a bot, the manager itself included. Under Ask each change waits on an approval card that
-//! shows all of it; under Auto it just happens. Either way a notice in the bot's chat records it. Deleting a bot stays
+//! `update_bot` changes a bot, the manager itself included. Each change waits on an approval card that shows all
+//! of it, unless the bot's mode asks nothing (`Ceilings::approves_by_itself`), where it just happens. Either way a notice in the bot's chat records it. Deleting a bot stays
 //! the user's. A bot's threads manage the team as it does; the team lock (`writes.rs`) writes one change at a time
 //! and refuses one whose card has gone stale.
 
@@ -44,14 +44,13 @@ standing instructions: it doesn't share your conversation. The user may approve 
 when they deny one, don't retry it unasked. Deleting bots is the user's.";
 
 /// The setup a manager sets, by wire name, with its label on approval cards and notices.
-const FIELDS: [(&str, &str); 13] = [
+const FIELDS: [(&str, &str); 12] = [
     ("name", "Name"),
     ("backend", "Agent"),
     ("model", "Model"),
     ("modelOptions", "Model settings"),
     ("fallbacks", "Fallbacks"),
     ("cwd", "Project"),
-    ("permission", "Approvals"),
     ("mode", "Mode"),
     ("manageTeam", "Manage the team"),
     ("avatarColor", "Color"),
@@ -203,9 +202,8 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         fields.insert("cwd".into(), folder.into());
     }
     let (routines, lines) = routines(hub, "", args)?;
-    // A bot's bots act as freely as it does, no more: they manage the team too, under Ask they ask, and they reach
-    // only the connectors and skills it does.
-    fields.insert("permission".into(), json!(source.permission));
+    // A bot's bots act as freely as it does, no more: they manage the team too, in its mode, and they reach only the
+    // connectors and skills it does.
     fields.insert("mode".into(), json!(source.mode));
     fields.insert("manageTeam".into(), true.into());
     let mut body = Value::Object(fields.clone());
@@ -214,8 +212,10 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     body["createdBy"] = source.id.clone().into();
     let cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
     // A mode is its agent's: on another agent, the new bot would work in that one's default, which may ask less.
+    // Codync's own (Auto, Ask me, Approve automatically) carry over to every agent.
+    let own = [codync_agent::modes::AUTO, codync_agent::modes::ASK, codync_agent::modes::APPROVE];
     if cfg.backend != source.backend
-        && let Some(mode) = source.mode.as_deref().filter(|m| *m != codync_agent::modes::AUTO)
+        && let Some(mode) = source.mode.as_deref().filter(|m| !own.contains(m))
     {
         bail!(
             "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
@@ -230,7 +230,8 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, &manager.caller, format!("Create bot {name}"), detail, deadline).await?;
+    approve(hub, &manager.caller, crate::analytics::OwnAction::Team, format!("Create bot {name}"), detail, deadline)
+        .await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let (created, saved) = {
         let (hub, bot) = (hub.clone(), source.id.clone());
@@ -270,7 +271,8 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
     let seen = writes::Seen::of(hub, &target);
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, &manager.caller, format!("Change bot {}", target.name), detail, deadline).await?;
+    let title = format!("Change bot {}", target.name);
+    approve(hub, &manager.caller, crate::analytics::OwnAction::Team, title, detail, deadline).await?;
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
@@ -307,11 +309,20 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
 pub(crate) async fn approve(
     hub: &Hub,
     source: &BotConfig,
+    action: crate::analytics::OwnAction,
     title: String,
     detail: String,
     deadline: Instant,
 ) -> Result<()> {
-    if hub.ceilings.approves_by_itself(source) {
+    use crate::analytics::Approved;
+    let free = codync_agent::modes::asks_nothing(source.mode.as_deref());
+    let how = match (hub.ceilings.approves_by_itself(source), free) {
+        (true, _) => Approved::Mode,
+        (false, true) => Approved::Ceiling,
+        (false, false) => Approved::Card,
+    };
+    crate::analytics::own_action_approval(hub, action, how, free);
+    if how == Approved::Mode {
         return Ok(());
     }
     if detail.encode_utf16().count() > MAX_CARD_DETAIL {
@@ -352,7 +363,7 @@ fn fields(cfg: &BotConfig) -> Value {
     json!({
         "id": cfg.id, "name": cfg.name, "instructions": cfg.description, "agent": cfg.backend, "model": cfg.model,
         "modelOptions": cfg.model_options, "fallbacks": crate::chat::fallbacks::wire(&cfg.fallbacks), "avatarColor": cfg.avatar_color, "avatarShape": cfg.avatar_shape,
-        "projects": cfg.projects, "hidden": cfg.hidden, "approvals": cfg.permission, "mode": cfg.mode, "manageTeam": cfg.manage_team, "createdBy": cfg.created_by,
+        "projects": cfg.projects, "hidden": cfg.hidden, "mode": cfg.mode, "manageTeam": cfg.manage_team, "createdBy": cfg.created_by,
     })
 }
 

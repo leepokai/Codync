@@ -11,7 +11,7 @@ const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
 /** A bot of its own, its chat open, whose agent never runs: the servers come through the host's API. */
 async function openBot(page: Page, name: string) {
   await page.reload()
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' })
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' })
   await page.locator('.roster-row', { hasText: name }).click()
   return bot.id
 }

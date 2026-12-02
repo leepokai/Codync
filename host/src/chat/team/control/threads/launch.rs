@@ -78,7 +78,8 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
         login_profile: args["loginProfile"].as_str().map(str::to_owned),
         cwd: None,
         model,
-        approval: Some(work::Approval { permission: approval.permission(), mode }),
+        // Without a mode of its own it works in its bot's; below Allow its ceiling holds it to its level either way.
+        approval: mode.map(|mode| work::Approval { mode: Some(mode) }),
         workflow: None,
         place,
     };

@@ -19,7 +19,7 @@ async function inGroup(members: [string, string][], body: (page: Page, groupId: 
   try {
     const ids: string[] = []
     for (const [name, description] of members) {
-      ids.push(await create({ name, description, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' }))
+      ids.push(await create({ name, description, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' }))
     }
     const name = `Mention Group ${Date.now()}`
     const groupId = await create({ name, kind: 'group', members: ids })

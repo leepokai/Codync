@@ -1,32 +1,38 @@
-//! The bot form's Approvals: the agent's modes, its Auto mode first (`codync_agent::modes`), then Codync approving
-//! everything. An agent without modes offers Ask me instead; one whose list hasn't come yet, Auto and Ask me. A bot
-//! without a mode (or in Auto on an agent without one) shows as Ask me, and one in a mode the list lacks as that
-//! mode's id: never as more careful than it is.
+//! The bot form's Permissions, in its agent's section: the modes its agent lists (`codync_agent::modes`), its Auto
+//! mode first, which alone say how the bot is approved. For an agent with no modes of its own the host lists Codync's
+//! Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode (or in Auto on an agent without one)
+//! shows as Ask me, and one in a mode the list lacks as that mode's id: never as more careful than it is. While the
+//! list loads, only the bot's own shows.
 
 use super::{App, Form, cycle};
-use codync_agent::modes::{AUTO, Mode};
+use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
 
-const ASKS: &str = "Anything the agent still asks about comes to you as an approval card.";
-
-/// One Approvals choice: the mode to work in and whether Codync approves what still asks.
+/// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approval {
     pub mode: Option<String>,
-    pub auto: bool,
+    /// Translated where it is Codync's own (Ask me, Approve automatically, Auto); an agent's mode name as it is.
     pub label: String,
-    /// The agent's own words for its mode, untranslated.
+    /// What it does: the agent's own words for its mode, untranslated.
     pub note: Option<String>,
-    /// What Codync does, to translate.
-    pub detail: &'static str,
 }
 
 impl Approval {
-    fn new(mode: Option<&str>, auto: bool, label: &str, detail: &'static str) -> Self {
-        Self { mode: mode.map(str::to_owned), auto, label: label.to_owned(), note: None, detail }
+    fn of(mode: &Mode) -> Self {
+        let codyncs = mode.id == ASK || mode.id == APPROVE;
+        let label = if codyncs { super::super::l10n::tr(&mode.name).into_owned() } else { mode.name.clone() };
+        Self { mode: Some(mode.id.clone()), label, note: mode.description.clone() }
     }
 
-    fn ask() -> Self {
-        Self::new(None, false, "Ask me", "You'll get an approval card and a notification whenever the agent asks.")
+    /// The bot's own mode where the list lacks it: none, or Auto on an agent without one, is the agent's default
+    /// (Ask me); any other is its id.
+    fn unlisted(mode: Option<&str>, loading: bool) -> Self {
+        let label = match mode {
+            Some(AUTO) if loading => super::super::l10n::tr("Auto").into_owned(),
+            None | Some(AUTO) => super::super::l10n::tr("Ask me").into_owned(),
+            Some(id) => id.to_owned(),
+        };
+        Self { mode: None, label, note: None }
     }
 }
 
@@ -38,40 +44,20 @@ pub fn parse_modes(v: &serde_json::Value) -> Vec<Mode> {
 impl App {
     /// What the form offers for its agent, and which one its setting shows as.
     pub fn approvals(&self, f: &Form) -> (Vec<Approval>, usize) {
-        let mut choices = match self.modes.get(&Self::model_key(&f.backend, f.login_profile.as_deref())) {
-            None => vec![
-                Approval::new(Some(AUTO), false, "Auto", "The agent decides what's safe and asks you about the rest."),
-                Approval::ask(),
-            ],
-            Some(modes) if modes.is_empty() => vec![Approval::ask()],
-            Some(modes) => modes
-                .iter()
-                .map(|m| Approval { note: m.description.clone(), ..Approval::new(Some(&m.id), false, &m.name, ASKS) })
-                .collect(),
+        let Some(modes) = self.modes.get(&Self::model_key(&f.backend, f.login_profile.as_deref())) else {
+            return (vec![Approval::unlisted(f.mode.as_deref(), true)], 0);
         };
-        choices.push(Approval::new(
-            None,
-            true,
-            "Approve automatically",
-            "Tool requests are approved automatically. Your agent's own settings (like Claude Code's permission rules) still apply.",
-        ));
-        let position = |choices: &[Approval], mode: Option<&str>| {
-            choices.iter().position(|c| !c.auto && c.mode.as_deref() == mode)
+        let mut choices: Vec<Approval> = modes.iter().map(Approval::of).collect();
+        let at = |id: &str| choices.iter().position(|c| c.mode.as_deref() == Some(id));
+        let found = match f.mode.as_deref() {
+            Some(id) if at(id).is_some() => at(id),
+            None | Some(AUTO) => at(ASK),
+            Some(_) => None,
         };
-        // Unlisted: Auto on an agent without it is its default, like no mode (Ask me); any other mode is itself.
-        let unlisted = match f.mode.as_deref() {
-            Some(id) if id != AUTO => Approval::new(Some(id), false, id, ASKS),
-            _ => Approval::ask(),
-        };
-        let found = position(&choices, f.mode.as_deref()).or_else(|| position(&choices, unlisted.mode.as_deref()));
-        let selected = match found {
-            _ if f.auto => choices.len() - 1,
-            Some(i) => i,
-            None => {
-                choices.insert(choices.len() - 1, unlisted);
-                choices.len() - 2
-            }
-        };
+        let selected = found.unwrap_or_else(|| {
+            choices.push(Approval::unlisted(f.mode.as_deref(), false));
+            choices.len() - 1
+        });
         (choices, selected)
     }
 
@@ -93,8 +79,9 @@ impl App {
 
     pub(super) fn cycle_approval(&self, f: &mut Form, d: isize) {
         let (choices, selected) = self.approvals(f);
-        let next = &choices[cycle(selected, d, choices.len())];
-        (f.mode, f.auto) = (next.mode.clone(), next.auto);
+        if let Some(mode) = &choices[cycle(selected, d, choices.len())].mode {
+            f.mode = Some(mode.clone());
+        }
     }
 }
 
@@ -117,35 +104,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn approvals_list_the_agents_modes_then_approve_automatically() {
+    async fn permissions_are_the_agents_modes_alone() {
         let mut app = test_app();
         let codex = json!({"modes": [{"id": "auto", "name": "Auto review", "description": "Only ask for unsafe actions"},
-            {"id": "read-only", "name": "Read-only"}]});
+            {"id": "read-only", "name": "Read-only"}, {"id": "agent-full-access", "name": "Full access"}]});
         app.modes.insert(("codex".into(), None), parse_modes(&codex));
-        let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "permission": "ask", "mode": "auto"}));
+        let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": "auto"}));
         let auto = app.approval(&f);
         assert_eq!((auto.label.as_str(), auto.note.as_deref()), ("Auto review", Some("Only ask for unsafe actions")));
-        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Approve automatically"]);
+        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access"]);
         assert_eq!(app.mode_name("codex", None, "read-only"), "Read-only");
         app.cycle_approval(&mut f, 1);
-        assert_eq!((f.mode.as_deref(), f.auto), (Some("read-only"), false));
+        assert_eq!(f.mode.as_deref(), Some("read-only"));
         app.cycle_approval(&mut f, 1);
-        assert_eq!((f.mode.as_deref(), f.auto), (None, true));
-        assert_eq!(f.changes(), json!({"permission": "auto", "mode": null}));
+        assert_eq!(f.changes(), json!({"mode": "agent-full-access"}));
 
-        // A bot without a mode is the agent's default, and one in a mode the list lacks shows it.
-        f.auto = false;
-        assert_eq!(app.approval(&f).label, "Ask me");
+        // A bot without a mode is the agent's default, and one in a mode the list lacks shows it; neither is offered
+        // back once left.
+        f.mode = None;
+        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
         f.mode = Some("bypassPermissions".into());
-        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "bypassPermissions", "Approve automatically"]);
         assert_eq!(app.approval(&f).label, "bypassPermissions");
+        app.cycle_approval(&mut f, 1);
+        assert_eq!(f.mode.as_deref(), Some("auto"));
 
-        // An agent without modes asks about everything; one whose list hasn't come yet offers Auto too.
-        app.modes.insert(("gemini".into(), None), vec![]);
-        let f = form(&mut app, &json!({"id": "b", "backend": "gemini", "permission": "ask", "mode": "auto"}));
+        // An agent without modes lists Codync's two; Auto there is Ask me. One whose list hasn't come shows its own.
+        let own =
+            json!({"modes": [{"id": "ask", "name": "Ask me"}, {"id": "approveAll", "name": "Approve automatically"}]});
+        app.modes.insert(("gemini".into(), None), parse_modes(&own));
+        let mut f = form(&mut app, &json!({"id": "b", "backend": "gemini", "mode": "auto"}));
         assert_eq!(labels(&app, &f), ["Ask me", "Approve automatically"]);
         assert_eq!(app.approval(&f).label, "Ask me");
-        let f = form(&mut app, &json!({"id": "b", "backend": "other", "permission": "ask", "mode": "plan"}));
-        assert_eq!(labels(&app, &f), ["Auto", "Ask me", "plan", "Approve automatically"]);
+        app.cycle_approval(&mut f, 1);
+        assert_eq!(f.mode.as_deref(), Some(APPROVE));
+        let f = form(&mut app, &json!({"id": "b", "backend": "other", "mode": "auto"}));
+        assert_eq!(labels(&app, &f), ["Auto"]);
     }
 }

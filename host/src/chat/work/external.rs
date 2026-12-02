@@ -72,7 +72,7 @@ fn target_of(hub: &Hub, cfg: &BotConfig, task: &Task) -> Target {
     let level = task.started_by.as_ref().map_or_else(
         || {
             let run = task.setup.over(&crate::agent::fallback::threads(cfg));
-            Level::of_setup(run.permission, run.mode.as_deref())
+            Level::of_setup(run.mode.as_deref())
         },
         |by| by.level,
     );

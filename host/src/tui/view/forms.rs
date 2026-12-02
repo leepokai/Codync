@@ -104,10 +104,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
-        Field::Approvals => {
-            let choice = app.approval(f);
-            [choice.note.unwrap_or_default(), tr(choice.detail).into_owned()].join(" ").trim().to_owned()
-        }
+        Field::Permissions => app.approval(f).note.unwrap_or_default(),
         Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
         Field::Compaction => {
             let about = tr(
@@ -200,7 +197,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
-            Field::Approvals => "Approvals",
+            Field::Permissions => "Permissions",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
             Field::Computer => "Use computer",
@@ -502,9 +499,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
-            Field::Approvals => {
-                let label = app.approval(f).label;
-                put(buf, vx, y, vw, &format!("‹ {} ›", tr(&label)), t.text.patch(base));
+            Field::Permissions => {
+                put(buf, vx, y, vw, &format!("‹ {} ›", app.approval(f).label), t.text.patch(base));
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {
@@ -611,7 +607,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::WorktreeMode
         | Field::Color
         | Field::Shape
-        | Field::Approvals
+        | Field::Permissions
         | Field::Compaction
         | Field::Notify
         | Field::Computer

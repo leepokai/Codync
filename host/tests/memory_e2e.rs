@@ -104,7 +104,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
 
     // In a turn the user started (the agent waits on an approval mid-turn), the bot changes and forgets lines.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false, "permission": "ask"});
+    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     host.write_memory(Some(&bot), "MEMORY.md", "- Has two cats\n- Likes tea\n");
     host.call("send", json!({"botId": bot, "text": "I quit tea, and forget my cats", "clientNonce": "asked-1"})).await;

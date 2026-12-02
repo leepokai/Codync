@@ -31,7 +31,7 @@ const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)]!
 
 /** A fresh draft: a random look, Claude, its own folder, the agent's Auto mode asking about the rest. */
 export function newDraft(): BotDraft {
-  return { name: '', description: '', avatarColor: pick(AVATAR_COLORS).id, avatarShape: pick(AVATAR_SHAPES), backend: 'claude', cwd: '', permission: 'ask', mode: AUTO_MODE }
+  return { name: '', description: '', avatarColor: pick(AVATAR_COLORS).id, avatarShape: pick(AVATAR_SHAPES), backend: 'claude', cwd: '', mode: AUTO_MODE }
 }
 
 /** A saved bot keeps a name; only a new one may go without (the host names it after its first conversations). */

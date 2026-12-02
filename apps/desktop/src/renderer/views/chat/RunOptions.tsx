@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { approvals, withApproval } from '@shared/approvals'
 import { chatFallback, chatRun, fallbackNames, fallbackPhrase, sameLogin, seatRest, withBackend, type FallbackState, type Login } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
 import { draftOf, type Bot, type ModelPick, type Resting } from '@shared/models'
@@ -11,33 +10,12 @@ import type { MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
+import { useAgentModels } from '../bots/agent-models'
+import { useModeMenu } from '../bots/mode-menu'
 import { normalized } from '../bots/drafts'
 import { ModelPicker, type PickerStatus } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
 import { useLoginName } from '../bots/use-login-name'
-
-export interface Approval { permission: string; mode?: string | null }
-
-/** A way of approving, as an icon: asking, approving everything, or the agent's own mode read from its name. */
-const approvalIcon = ({ id, label }: { id: string; label: string }) =>
-  id === 'ask' ? 'hand.raised'
-    : id === 'approve' ? 'checkmark.shield'
-      : /plan/i.test(label) ? 'list.bullet.clipboard'
-        : /read/i.test(label) ? 'eye'
-          : /edit/i.test(label) ? 'pencil'
-            : /bypass|full|danger|yolo/i.test(label) ? 'exclamationmark.shield'
-              : 'shield'
-
-/** How it is approved, as a menu: every way the agent offers, each with its icon, and the one in use. */
-export function useApprovalMenu(approval: Approval, models: AgentModelsState, set: (approval: Approval) => void) {
-  const tr = useTr()
-  const { choices, selected } = approvals(approval, models.catalog)
-  const items = (): MenuItem[] => choices.map((c) => ({
-    title: c.label, icon: approvalIcon(c), detail: c.note ?? undefined, selected: c.id === selected.id, action: () => set(withApproval(approval, c.id)),
-  }))
-  return { items, label: tr(selected.label), icon: approvalIcon(selected) }
-}
 
 /** One thing a conversation runs on, as a quiet chip that opens its choices. */
 export function Option({ title, items, leading, label, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; disabled?: boolean; strong?: boolean; search?: string }) {
@@ -66,7 +44,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const own = useAgentModels(bot.backend, bot.loginProfile)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
   const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change })).catch((e: unknown) => store.setError(String(e)))
-  const ways = useApprovalMenu({ permission: bot.permission, mode: bot.mode }, own, (a) => save({ permission: a.permission, mode: a.mode ?? null }))
+  const ways = useModeMenu(bot.mode, own, (mode) => save({ mode }))
   const choose = (login: Login, model: ModelPick) => {
     if (picks) void store.setChatModel(bot.id, login, model)
     else if (sameLogin(login, bot)) save({ model: model.id, modelOptions: model.options })

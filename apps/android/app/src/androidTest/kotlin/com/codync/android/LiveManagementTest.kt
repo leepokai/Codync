@@ -26,7 +26,7 @@ class LiveManagementTest {
         try {
             val parent = runBlocking { HostClient.bots(channel) }.single { it.name == "Android chat acceptance" }
             val name = "Reviewer" + UUID.randomUUID().toString().take(6)
-            val result = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = name, permission = "auto").body()) }
+            val result = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = name, mode = AgentMode.APPROVE_ALL).body()) }
             val member = HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
             created.add(member.id)
             val store = compose.computerStore()

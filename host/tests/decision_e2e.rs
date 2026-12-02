@@ -82,7 +82,7 @@ impl Host {
         self.call(
             "createBot",
             json!({
-                "name": "Ada", "backend": "custom", "permission": "ask", "notify": false,
+                "name": "Ada", "backend": "custom", "notify": false,
                 "command": common::python_agent(&agent),
             }),
         )

@@ -99,22 +99,8 @@ internal class KeptRow(
 )
 
 /**
- * A chat's rows from its stored [newestFirst] payloads, oldest first: through the [target]-th chat row, until [budget]
- * characters are passed, its newest row always kept. A payload longer than [PER_MESSAGE_CHARS] is not decoded.
- * Hidden rows between those chat rows stay, so Trace and the working indicator still see them.
- */
-internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Long): List<Entry> =
-    windowRows(newestFirst.map { payload ->
-        val chars = payload.length.toLong()
-        if (chars > PER_MESSAGE_CHARS) {
-            StoredRow(payload.take(PAYLOAD_HEAD_CHARS), chars, payload.takeLast(PAYLOAD_TAIL_CHARS),
-                controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload))
-        } else StoredRow(payload, chars)
-    }, target, budget).map { it.entry }
-
-/**
- * [newestWindow] for rows whose full length is already known. A payload longer than [PER_MESSAGE_CHARS] is not
- * decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
+ * The rows of one chat from stored payloads whose full length is already known. A payload longer than
+ * [PER_MESSAGE_CHARS] is not decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
  * A row that does not fit stops the rows the chat shows, but pending approvals older than them still join from
  * [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill the
  * budget, or the chat's [target] rows, are newer — and that includes the row that trips the edge itself. Each stub is

@@ -44,7 +44,8 @@ class HistoryPagingTest {
         val chat = (chatStart until chatStart + Residency.DEFAULT_WINDOW).map { row(it, "user") }
         val page = (1L..Residency.PAGE.toLong()).map { row(it, if (it % 2 == 0L) "tool" else "thought") }
         val stored = (page + chat).sortedByDescending { it.seq }.map { WireJson.encodeToString(it) }
-        fun floor(residency: Residency) = newestWindow(stored.asSequence(), residency.limit("a"), Long.MAX_VALUE).minOf { it.seq }
+        fun floor(residency: Residency) =
+            windowRows(stored.asSequence().map(::storedRow), residency.limit("a"), Long.MAX_VALUE).map { it.entry }.minOf { it.seq }
         val open = Residency(setOf("a"))
         assertEquals(chatStart, floor(open))
         assertEquals(1L, floor(open.copy(windows = mapOf("a" to open.widened("a")))))
@@ -53,16 +54,16 @@ class HistoryPagingTest {
     @Test fun `a window stops once its rows pass the byte budget, its newest row always kept`() {
         val stored = (10L downTo 1L).map { WireJson.encodeToString(row(it, "user")) }
         val threeRows = stored.take(3).sumOf { it.length }.toLong()
-        assertEquals((8L..10L).toList(), newestWindow(stored.asSequence(), 10, threeRows).map { it.seq })
-        assertEquals(listOf(10L), newestWindow(stored.asSequence(), 10, 1).map { it.seq })
-        assertEquals((6L..10L).toList(), newestWindow(stored.asSequence(), 5, Long.MAX_VALUE).map { it.seq })
+        assertEquals((8L..10L).toList(), windowRows(stored.asSequence().map(::storedRow), 10, threeRows).map { it.entry }.map { it.seq })
+        assertEquals(listOf(10L), windowRows(stored.asSequence().map(::storedRow), 10, 1).map { it.entry }.map { it.seq })
+        assertEquals((6L..10L).toList(), windowRows(stored.asSequence().map(::storedRow), 5, Long.MAX_VALUE).map { it.entry }.map { it.seq })
     }
 
     @Test fun `an oversized newest payload stays one short row and keeps its seq`() {
         val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
         val huge = WireJson.encodeToString(row(10, "user").copy(data = buildJsonObject { put("text", filler) }))
         assertTrue(huge.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(huge), 10, PER_MESSAGE_CHARS.toLong() + 1_000)
+        val kept = windowRows(sequenceOf(storedRow(huge)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }
         assertEquals(listOf(10L), kept.map { it.seq })
         assertFalse(filler in kept.single().text)
         assertTrue(kept.single().text.length < 200)
@@ -71,6 +72,19 @@ class HistoryPagingTest {
         assertEquals(storedStubText(huge.length.toLong()), kept.single().text)
         assertFalse(kept.single().text.contains(' '))
         assertEquals(huge.length.toLong(), kept.single().data["storedChars"]?.jsonPrimitive?.longOrNull)
+    }
+
+    @Test fun `windowRows keeps an oversized row as the mirror's two slices`() {
+        val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
+        val payload = WireJson.encodeToString(row(10, "user").copy(data = buildJsonObject { put("text", filler) }))
+        val mirrorRow = storedRow(payload)
+        assertEquals(PAYLOAD_HEAD_CHARS, mirrorRow.text.length)
+        assertEquals(PAYLOAD_TAIL_CHARS, mirrorRow.tail!!.length)
+        assertEquals(payload.length.toLong(), mirrorRow.chars)
+        val kept = windowRows(sequenceOf(mirrorRow), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        assertTrue(kept.entry.isStoredStub)
+        assertFalse(filler in kept.entry.text)
+        assertEquals(STORED_STUB_ID, kept.entry.text)
     }
 
     @Test fun `a normal row is not a stub and a tool row shows its output`() {
@@ -106,7 +120,7 @@ class HistoryPagingTest {
         val payload = WireJson.encodeToString(reply)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         assertTrue("\"final\" is after the body, so the tail is what keeps it", payload.takeLast(PAYLOAD_TAIL_CHARS).contains("\"final\""))
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals("true", kept.data["final"]?.jsonPrimitive?.content)
         assertTrue("a thread lists its rows by isChat, so a stub reply has to stay one", kept.isChat)
@@ -121,7 +135,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(reply)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals("a group reply names its author, not a deleted bot", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
     }
@@ -143,7 +157,7 @@ class HistoryPagingTest {
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         assertFalse("the head stops inside the body", "\"final\"" in payload.take(PAYLOAD_HEAD_CHARS))
         assertFalse("the tail holds the end of the quote", "\"final\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals("true", kept.data["final"]?.jsonPrimitive?.content)
         assertTrue("the reply stays in the thread whatever the row writes after its flag", kept.isChat)
@@ -158,7 +172,7 @@ class HistoryPagingTest {
         val toolPayload = WireJson.encodeToString(tool)
         assertFalse("\"bookkeeping\"" in toolPayload.take(PAYLOAD_HEAD_CHARS))
         assertFalse("\"bookkeeping\"" in toolPayload.takeLast(PAYLOAD_TAIL_CHARS))
-        val keptTool = newestWindow(sequenceOf(toolPayload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val keptTool = windowRows(sequenceOf(storedRow(toolPayload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(keptTool.isStoredStub)
         assertEquals("false", keptTool.data["bookkeeping"]?.jsonPrimitive?.content)
         assertTrue("the tool stays a working step", keptTool.isWorkingStep)
@@ -174,7 +188,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(tool)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertTrue("a tool is a step only when bookkeeping is explicitly false", kept.isWorkingStep)
         assertEquals(listOf(kept.seq), workingSteps(listOf(kept)).map { it.seq })
@@ -187,7 +201,7 @@ class HistoryPagingTest {
         val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
         val huge = WireJson.encodeToString(row(10, "user").copy(data = buildJsonObject { put("text", filler) }))
         val older = WireJson.encodeToString(row(9, "user"))
-        val kept = newestWindow(sequenceOf(huge, older), 10, PER_MESSAGE_CHARS.toLong())
+        val kept = windowRows(sequenceOf(storedRow(huge), storedRow(older)), 10, PER_MESSAGE_CHARS.toLong()).map { it.entry }
         assertEquals(listOf(9L, 10L), kept.map { it.seq })
         assertFalse(filler in kept.last().text)
         assertEquals("user", kept.first().kind)
@@ -196,14 +210,14 @@ class HistoryPagingTest {
     @Test fun `a normal row that does not fit is left out once the window has a row`() {
         val stored = (10L downTo 1L).map { WireJson.encodeToString(row(it, "user")) }
         val one = stored.first().length.toLong()
-        assertEquals(listOf(10L), newestWindow(stored.asSequence(), 10, one).map { it.seq })
+        assertEquals(listOf(10L), windowRows(stored.asSequence().map(::storedRow), 10, one).map { it.entry }.map { it.seq })
     }
 
     @Test fun `a huge tool row does not count toward the shown chat rows`() {
         val filler = "T".repeat(PER_MESSAGE_CHARS + 8)
         val tool = WireJson.encodeToString(row(5, "tool").copy(data = buildJsonObject { put("text", filler) }))
         val users = (4L downTo 1L).map { WireJson.encodeToString(row(it, "user")) }
-        val window = newestWindow(sequenceOf(tool) + users.asSequence(), 2, Long.MAX_VALUE)
+        val window = windowRows((sequenceOf(tool) + users.asSequence()).map(::storedRow), 2, Long.MAX_VALUE).map { it.entry }
         assertEquals(listOf(3L, 4L, 5L), window.map { it.seq })
         assertEquals(2, window.count { it.isChat })
         assertEquals("tool", window.last().kind)
@@ -213,21 +227,21 @@ class HistoryPagingTest {
     @Test fun `a head without a seq is dropped instead of kept as zero`() {
         val broken = "x".repeat(PER_MESSAGE_CHARS + 1)
         val older = WireJson.encodeToString(row(4, "user"))
-        assertEquals(listOf(4L), newestWindow(sequenceOf(broken, older), 10, Long.MAX_VALUE).map { it.seq })
+        assertEquals(listOf(4L), windowRows(sequenceOf(storedRow(broken), storedRow(older)), 10, Long.MAX_VALUE).map { it.entry }.map { it.seq })
     }
 
     @Test fun `an oversized row keeps its times so it stays where it was written`() {
         val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
         val huge = WireJson.encodeToString(row(10, "user").copy(createdAt = 1_700_000_000_000, updatedAt = 1_700_000_001_000,
             data = buildJsonObject { put("text", filler) }))
-        val kept = newestWindow(sequenceOf(huge), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(huge)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals(1_700_000_000_000, kept.createdAt)
         assertEquals(1_700_000_001_000, kept.updatedAt)
     }
 
     @Test fun `a normal row keeps the times it was stored with`() {
-        val kept = newestWindow(sequenceOf(WireJson.encodeToString(row(3, "user").copy(createdAt = 42))), 10, Long.MAX_VALUE).single()
+        val kept = windowRows(sequenceOf(storedRow(WireJson.encodeToString(row(3, "user").copy(createdAt = 42)))), 10, Long.MAX_VALUE).map { it.entry }.single()
         assertFalse(kept.isStoredStub)
         assertEquals(42, kept.createdAt)
     }
@@ -235,7 +249,7 @@ class HistoryPagingTest {
     @Test fun `a stubbed approval is marked so its whole row is read before it is answered`() {
         val filler = "D".repeat(PER_MESSAGE_CHARS + 1)
         val approval = WireJson.encodeToString(row(2, "permission").copy(data = buildJsonObject { put("title", "Edit"); put("detail", filler) }))
-        val kept = newestWindow(sequenceOf(approval), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(approval)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertTrue(kept.isApprovalStub)
         assertFalse(row(3, "user").isApprovalStub)
@@ -244,7 +258,7 @@ class HistoryPagingTest {
     @Test fun `a malformed short approval becomes a readable stub instead of aborting the snapshot`() {
         val approval = row(2, "permission").copy(data = buildJsonObject { put("title", "Edit"); put("status", "pending") })
         val broken = WireJson.encodeToString(approval).dropLast(1)
-        val kept = newestWindow(sequenceOf(broken), 10, Long.MAX_VALUE).single()
+        val kept = windowRows(sequenceOf(storedRow(broken)), 10, Long.MAX_VALUE).map { it.entry }.single()
         assertEquals(2L, kept.seq)
         assertTrue(kept.isStoredStub)
         assertTrue(kept.isApprovalStub)
@@ -262,7 +276,7 @@ class HistoryPagingTest {
         val broken = WireJson.encodeToString(approval).dropLast(1)
         assertTrue(broken.length > PER_MESSAGE_CHARS)
         // A marker in the tail is not routing evidence: without metadata the stub stays in the owner chat.
-        val unstored = newestWindow(sequenceOf(broken), 10, Long.MAX_VALUE).single()
+        val unstored = windowRows(sequenceOf(storedRow(broken)), 10, Long.MAX_VALUE).map { it.entry }.single()
         assertTrue(unstored.isStoredStub)
         assertEquals(null, unstored.data["thread"])
         // Routing stored beside the payload is, wherever in the row the marker sits.
@@ -440,7 +454,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(approval)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals(storedStubText(payload.length.toLong()), kept.text)
         assertFalse(filler in kept.text)
@@ -454,7 +468,7 @@ class HistoryPagingTest {
             put("clientNonce", "nonce-1")
             put("status", "queued")
         }))
-        val queued = newestWindow(sequenceOf(queuedPayload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val queued = windowRows(sequenceOf(storedRow(queuedPayload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertEquals(storedStubText(queuedPayload.length.toLong()), queued.text)
         assertFalse(filler in queued.text)
         assertEquals("queued", queued.status)
@@ -475,7 +489,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(approval)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 1_000).map { it.entry }.single()
         assertEquals("npm test", kept.data.text("title"))
         assertEquals("execute", kept.data.text("toolKind"))
         assertEquals(null, kept.data["detail"])
@@ -492,7 +506,7 @@ class HistoryPagingTest {
             })
             put("detail", filler)
         })
-        val generic = newestWindow(sequenceOf(WireJson.encodeToString(plain)), 10, Long.MAX_VALUE).single()
+        val generic = windowRows(sequenceOf(storedRow(WireJson.encodeToString(plain))), 10, Long.MAX_VALUE).map { it.entry }.single()
         assertEquals(null, generic.data.text("title"))
         assertEquals(null, generic.data.text("toolKind"))
         assertEquals("Wants to use a tool", approvalHeadline(generic.data.text("toolKind")))
@@ -602,7 +616,7 @@ class HistoryPagingTest {
         // Newest first, as SQLite hands the rows over: the approval is past the rows that fill the budget.
         val stored = (listOf(approval) + conversation).reversed()
         // The open chat's first window: 80 chat rows, 160,000 characters.
-        val kept = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW, 160_000)
+        val kept = windowRows(stored.asSequence().map(::storedRow), Residency.DEFAULT_WINDOW, 160_000).map { it.entry }
         val card = kept.singleOrNull { it.kind == "permission" }
         assertNotNull("a pending card older than the budget's rows is still in the window", card)
         assertEquals("pending", card!!.status)
@@ -628,7 +642,7 @@ class HistoryPagingTest {
             })
         }))
         val stored = (listOf(approval) + conversation).reversed()
-        val kept = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW, 160_000)
+        val kept = windowRows(stored.asSequence().map(::storedRow), Residency.DEFAULT_WINDOW, 160_000).map { it.entry }
         val card = kept.single { it.kind == "permission" }
         assertTrue("the card the reserve kept sits past the window's edge", card.isBeyondWindow)
         assertEquals("and before every row the chat shows", 1L, kept.minOf { it.seq })
@@ -638,7 +652,7 @@ class HistoryPagingTest {
         assertEquals("the floor is the oldest row the window itself holds", kept.filterNot { it.isBeyondWindow }.minOf { it.seq }, floor)
         assertTrue("which is not the card's seq", floor!! > 1L)
         // The window grows over an older page. Its own floor moves back; the card's seq does not.
-        val wider = newestWindow(stored.asSequence(), Residency.DEFAULT_WINDOW * 2, 160_000)
+        val wider = windowRows(stored.asSequence().map(::storedRow), Residency.DEFAULT_WINDOW * 2, 160_000).map { it.entry }
         val widerFloor = wider.windowFloor()!!
         assertTrue("a page of older rows moves the floor back", widerFloor < floor)
         val shown = kept.size
@@ -807,7 +821,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(reply)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals("call-17", kept.call)
         assertEquals("a call's reply stays in the call, not in the main chat", 0, listOf(kept).hidingCalls().size)
@@ -881,7 +895,7 @@ class HistoryPagingTest {
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         assertFalse("the head does not hold the author", "\"author\"" in payload.take(PAYLOAD_HEAD_CHARS))
         assertFalse("the tail does not hold the author", "\"author\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertEquals("a group reply still names the bot that wrote it", "bot-b", kept.data["author"]?.jsonPrimitive?.content)
     }
@@ -902,7 +916,7 @@ class HistoryPagingTest {
         val payload = WireJson.encodeToString(quoted)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         assertNull("the quoted bot is not the row's author", authorOf(payload))
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertFalse("the stub names no author for a message the user sent", kept.data.containsKey("author"))
     }
@@ -923,7 +937,7 @@ class HistoryPagingTest {
         })
         val payload = WireJson.encodeToString(quoted)
         assertTrue("the tail holds the quoted bot's author", "\"author\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
-        val kept = newestWindow(sequenceOf(payload), 10, PER_MESSAGE_CHARS.toLong() + 2_000).single()
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS.toLong() + 2_000).map { it.entry }.single()
         assertTrue(kept.isStoredStub)
         assertFalse("the stub names no author for a message the user sent", kept.data.containsKey("author"))
     }

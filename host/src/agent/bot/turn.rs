@@ -425,6 +425,7 @@ impl Actor {
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.routine_setup_timed_out = None;
         self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.announce = None;

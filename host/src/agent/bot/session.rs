@@ -215,6 +215,10 @@ impl Actor {
             self.ensure_session(slot).await
         };
         if setup.is_err() {
+            // Closing an unused session cannot change whether routine setup timed out.
+            if self.active_routine.is_some() {
+                self.routine_setup_timed_out = self.routine_deadline.map(|deadline| Instant::now() >= deadline);
+            }
             self.drop_unanswered().await;
             self.retire_unprepared_reopen().await;
         }

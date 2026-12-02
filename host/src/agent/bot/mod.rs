@@ -115,6 +115,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         active_workflow: None,
         routine_deadline: None,
         routine_timed_out: false,
+        routine_setup_timed_out: None,
         routine_completion: None,
         session_fresh: false,
         unfiled: codex_section::Unfiled::default(),
@@ -311,6 +312,7 @@ struct Actor {
     active_workflow: Option<String>,
     routine_deadline: Option<Instant>,
     routine_timed_out: bool,
+    routine_setup_timed_out: Option<bool>,
     routine_completion: Option<RoutineCompletion>,
     /// True until the first prompt of a new ACP session has been sent.
     session_fresh: bool,

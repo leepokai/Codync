@@ -631,8 +631,11 @@ impl Actor {
         text: Option<String>,
     ) {
         if let Some(id) = self.active_routine.take() {
-            // The deadline also covers a session setup that ran out the clock before any turn began.
-            let timed_out = self.routine_timed_out || self.routine_deadline.is_some_and(|d| Instant::now() >= d);
+            let reached_deadline = self
+                .routine_setup_timed_out
+                .take()
+                .unwrap_or_else(|| self.routine_deadline.is_some_and(|d| Instant::now() >= d));
+            let timed_out = self.routine_timed_out || reached_deadline;
             self.routine_completion = Some(RoutineCompletion { id, status, detail, text, timed_out });
             self.routine_deadline = None;
             self.retry_routine_completion();

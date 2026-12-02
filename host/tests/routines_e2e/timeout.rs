@@ -72,6 +72,7 @@ async fn resume_setup_failure(stage: &str) {
     let detail = failed["detail"].as_str().expect("the failed routine has a detail");
     let expected = if stage == "model" { "routine session setup timed out" } else { "Fixture rejected the model" };
     assert!(detail.contains(expected), "{failed}");
+    assert_eq!(failed["retryAt"].is_number(), stage != "model", "only a setup timeout should suppress retry: {failed}");
     assert!(elapsed < Duration::from_secs(15), "{elapsed:?}: {failed}");
 
     host.send(&bot, "MAIN_AFTER_RESUME_DEADLINE").await;

@@ -58,7 +58,8 @@ What their issues taught, and the answer here:
   where the step's agent has it (`fallback::effective`). Its mode too ([agent modes](marketplace.md#agent-modes)):
   the picked mode carries as is to every agent (a change of the bot's agent keeps it too), with one ranking everywhere. `auto` is each step's own Auto mode (on an
   agent without one, the mode it's in, but never one ranked freer than Auto where it has one that isn't: Gemini's
-  YOLO gives way to Auto Edit). Any agent, the bot's own or a step's, that lacks any other mode runs in its stand-in
+  YOLO gives way to Auto Edit), and `ask` and `approveAll` keep each step's opening mode. Any agent, the bot's own or a
+  step's, that lacks any other mode runs in its stand-in
   (`Modes::stand_in`): the most permissive of its modes that is no more permissive than the bot's, the same rank
   included (Claude's `bypassPermissions` runs as Codex's Full access, Plan as its Read-only, never Auto review),
   ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass and full access, a
@@ -287,7 +288,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   status row ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM" / "Claude Code has recovered; your
   next message goes back to it") and **Switch back to Claude Code**, plus **Follow the bot** on a thread with a pick of
   its own; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
-  The bot's chat panel leaves out Approvals and Fast mode on a fallback, which stay with its own agent in Settings.
+  The bot's chat panel leaves out Permissions and Fast mode on a fallback, which stay with its own agent in Settings.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.

@@ -1,13 +1,13 @@
 use super::*;
 use crate::remote::identity::Identity;
-use crate::store::{Permission, Store};
+use crate::store::Store;
 
 fn hub(dir: &std::path::Path) -> Arc<Hub> {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     for (id, manage) in [("lead", true), ("dev", false)] {
         let cfg: BotConfig = serde_json::from_value(json!({"id": id, "name": id, "backend": "claude",
             "cwd": dir.to_string_lossy(), "manageTeam": manage, "connectors": ["github"], "skills": [],
-            "permission": "auto", "mode": "plan"}))
+            "mode": "bypassPermissions"}))
         .unwrap();
         store.save_bot(&cfg).unwrap();
     }
@@ -48,12 +48,12 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
         ("Security Analyst", "Reviews code.", "red")
     );
     // It manages the team like the bot that made it, and asks no less.
-    assert_eq!((cfg.created_by.as_deref(), cfg.permission, cfg.manage_team), (Some("lead"), Permission::Auto, true));
-    assert_eq!(cfg.mode.as_deref(), Some("plan"), "in the same mode");
+    assert_eq!((cfg.created_by.as_deref(), cfg.manage_team), (Some("lead"), true));
+    assert_eq!(cfg.mode.as_deref(), Some("bypassPermissions"), "in the same mode");
     // Another agent may not have that mode: no bot is made on it.
     let other = json!({"name": "Reviewer", "agent": "codex"});
     let refused = call(&hub, "lead", "create_bot", &other).await.unwrap_err().to_string();
-    assert!(refused.contains("plan mode, which Codex may not have"), "{refused}");
+    assert!(refused.contains("bypassPermissions mode, which Codex may not have"), "{refused}");
     // And reaches only the connectors and skills it does, not every installed one.
     assert_eq!((cfg.connectors, cfg.skills), (vec!["github".to_owned()], vec![]));
     assert_eq!(made["routines"][0]["triggerDescriptions"][0], "Every 30 minutes");
@@ -104,7 +104,7 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     let own = json!({"botId": "lead", "fallbacks": [{"agent": "codex"}]});
     assert!(refused("lead", "update_bot", own).await.contains("turned off setting your own fallbacks"));
     // A change too long for its card to show in full never reaches the card: under a network rule's ceiling,
-    // which asks whatever the bot's Approvals, and under Ask.
+    // which asks whatever the bot's mode, and in a mode that asks.
     let long = json!({"name": "x", "agent": "claude", "instructions": "a".repeat(MAX_INSTRUCTIONS_CHARS)});
     let lead = hub.store.bot("lead").unwrap().unwrap().config;
     assert!(hub.ceilings.approves_by_itself(&lead));
@@ -112,7 +112,7 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     assert!(!hub.ceilings.approves_by_itself(&lead));
     assert!(refused("lead", "create_bot", long.clone()).await.contains("too long for its approval card"));
     hub.ceilings.set("lead", codync_network::Access::Allow);
-    hub.update_bot(&json!({"id": "lead", "permission": "ask"})).unwrap();
+    hub.update_bot(&json!({"id": "lead", "mode": "plan"})).unwrap();
     assert!(refused("lead", "create_bot", long).await.contains("too long for its approval card"));
     assert_eq!(hub.store.bots().unwrap().len(), 3, "a refused change creates nothing");
     assert_eq!(hub.routines.list("dev")["routines"], json!([]));

@@ -133,8 +133,8 @@ impl Actor {
         }
     }
 
-    /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: the bot's Approvals only decide
-    /// what Codync does with the requests that reach it, and a freer mode sends fewer. The bot's own mode comes back
+    /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: under a ceiling nothing is
+    /// approved for it, and a freer mode sends fewer requests to the user. The bot's own mode comes back
     /// before its next turn. An agent with no such mode for Auto works under its asking mode instead (every request a
     /// card); one without a mode careful enough for Ask either (or that lists none, so how freely it works can't be
     /// told) doesn't take the turn: its current mode may approve tools by itself (Goose's `auto`).

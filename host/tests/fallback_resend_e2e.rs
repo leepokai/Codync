@@ -2,11 +2,6 @@
 //! for waits for the first reset and goes out again then (*Resend when the limit resets*), starting from the top of the
 //! chain, and a model whose own weekly limit is used up hands the turn to the next model on the same login.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -17,7 +12,7 @@ fn agent(name: &str) -> String {
 
 /// The entries of `bot`'s chat.
 async fn entries(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId": bot})).await["entries"].as_array().unwrap().clone()
+    host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("history has entries").clone()
 }
 
 /// The newest entry of `bot`'s chat that `found` picks, within 30 s.
@@ -45,26 +40,28 @@ fn requests(host: &Host, bot: &str, name: &str, method: &str) -> Vec<Value> {
 /// The text of every prompt agent `name` got in `bot`'s workspace, oldest first.
 fn prompts(host: &Host, bot: &str, name: &str) -> Vec<String> {
     let prompts = requests(host, bot, name, "session/prompt");
-    prompts.iter().map(|r| r["params"]["prompt"][0]["text"].as_str().unwrap().to_owned()).collect()
+    prompts.iter().map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt is text").to_owned()).collect()
 }
 
 async fn relay_bot(host: &Host, fallbacks: Value) -> String {
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": fallbacks});
-    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned()
 }
 
 /// Stops the host, moves every waiting resend and the rests of the logins `rests` (a `LIKE` pattern of their key) to
 /// now, so they come due as it starts again, and starts it. What the turns failed on is no longer kept.
 async fn time_passes(host: &mut Host, rests: &str) {
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
         let now = chrono::Utc::now().timestamp_millis();
-        db.execute("UPDATE kv SET v = json_set(v, '$.at', ?1) WHERE k LIKE 'fallback.resend.%'", [now]).unwrap();
+        db.execute("UPDATE kv SET v = json_set(v, '$.at', ?1) WHERE k LIKE 'fallback.resend.%'", [now])
+            .expect("move the resends");
         db.execute("UPDATE kv SET v = json_set(v, '$.until', ?1) WHERE k LIKE ?2", rusqlite::params![now, rests])
-            .unwrap();
-        let tried: i64 =
-            db.query_row("SELECT COUNT(*) FROM kv WHERE k LIKE 'fallback.tried.%'", [], |r| r.get(0)).unwrap();
+            .expect("move the rests");
+        let tried: i64 = db
+            .query_row("SELECT COUNT(*) FROM kv WHERE k LIKE 'fallback.tried.%'", [], |r| r.get(0))
+            .expect("count the tried agents");
         assert_eq!(tried, 0, "a turn that ended doesn't keep what it failed on");
     })
     .await;

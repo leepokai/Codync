@@ -2,11 +2,6 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -34,7 +29,7 @@ async fn remove(folder: &Path) {
 }
 
 async fn history(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId": bot})).await["entries"].as_array().unwrap().clone()
+    host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("entries is a list").clone()
 }
 
 /// The bot's chat-visible reply that starts with `prefix`, once it is there.
@@ -46,7 +41,7 @@ async fn reply(host: &Host, bot: &str, prefix: &str) -> String {
                 && e["data"]["final"] == true
                 && e["data"]["text"].as_str().is_some_and(|t| t.starts_with(prefix))
         });
-        found.map(|e| e["data"]["text"].as_str().unwrap().to_owned())
+        found.map(|e| e["data"]["text"].as_str().expect("text is a string").to_owned())
     })
     .await
 }
@@ -54,8 +49,13 @@ async fn reply(host: &Host, bot: &str, prefix: &str) -> String {
 /// The bot's `work` on the wire.
 async fn work(host: &Host, bot: &str) -> Vec<Value> {
     let snapshot = host.snapshot().await;
-    let row = snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap();
-    row["work"].as_array().unwrap().clone()
+    let row = snapshot["bots"]
+        .as_array()
+        .expect("bots is a list")
+        .iter()
+        .find(|b| b["id"] == bot)
+        .expect("the bot is in the snapshot");
+    row["work"].as_array().expect("work is a list").clone()
 }
 
 /// The bot's task called `title`, once it reads `status`.
@@ -75,12 +75,12 @@ async fn wait_for_row(host: &Host, bot: &str, title: &str, found: impl Fn(&Value
 }
 
 fn id(task: &Value) -> &str {
-    task["id"].as_str().unwrap()
+    task["id"].as_str().expect("id is a string")
 }
 
 /// Lets the thread holding on `HOLD:<name>` finish.
 fn release(host: &Host, bot: &str, name: &str) {
-    std::fs::write(host.workspace(bot).join(format!("release-{name}")), "").unwrap();
+    std::fs::write(host.workspace(bot).join(format!("release-{name}")), "").expect("write the test file");
 }
 
 /// A bot on `work_agent.py` that runs at most `agents` threads at once.
@@ -103,8 +103,17 @@ fn task_prompts(host: &Host, bot: &str, title: &str) -> Vec<Value> {
 
 /// The servers the session `prompt` went to was given, by name.
 fn servers_of(host: &Host, bot: &str, prompt: &Value) -> Vec<String> {
-    let started = host.log(bot, "servers.jsonl").into_iter().find(|s| s["session"] == prompt["session"]).unwrap();
-    started["servers"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect()
+    let started = host
+        .log(bot, "servers.jsonl")
+        .into_iter()
+        .find(|s| s["session"] == prompt["session"])
+        .expect("the prompt's session was logged");
+    started["servers"]
+        .as_array()
+        .expect("servers is a list")
+        .iter()
+        .map(|s| s.as_str().expect("a string").to_owned())
+        .collect()
 }
 
 /// The prompts the threads working in `dir` got for `title`, oldest first.
@@ -117,7 +126,7 @@ fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
 fn logged(dir: &Path, file: &str) -> Vec<Value> {
     let log = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).collect()
+    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")).collect()
 }
 
 /// No client ever hears of a thread as a bot, or of its transcript as a chat's.
@@ -476,7 +485,7 @@ async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
 async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot})).await;
     host.reply(&bot, "ADD Run the suite|PERMISSION then NEST").await;
 
     let card = wait("the thread's card in the chat", async || {
@@ -526,7 +535,7 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
 async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_both_report() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot})).await;
     host.reply(&bot, "ADD Asks|PERMISSION:asks").await;
     task(&host, &bot, "Asks", "working").await;
     host.reply(&bot, "ADD Next|HOLD:next").await;
@@ -563,7 +572,7 @@ async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_bo
 fn thread_modes(host: &Host, bot: &str, title: &str) -> Vec<(String, bool)> {
     let Some(session) = task_prompts(host, bot, title).first().map(|p| p["session"].clone()) else { return Vec::new() };
     let switches = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["session"] == session);
-    switches.map(|m| (m["mode"].as_str().unwrap().to_owned(), m["inTurn"] == true)).collect()
+    switches.map(|m| (m["mode"].as_str().expect("mode is a string").to_owned(), m["inTurn"] == true)).collect()
 }
 
 async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)]) {
@@ -581,7 +590,7 @@ async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)
 async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
-    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default", "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default"})).await;
     let card = async || {
         history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
     };
@@ -1103,13 +1112,14 @@ async fn stopping_the_turn_that_added_a_task_drops_it_before_it_begins() {
 /// A routine of `bot`'s that does what `instruction` says (`work_agent.py`); its id.
 async fn routine(host: &Host, bot: &str, name: &str, instruction: &str) -> String {
     let body = json!({"botId": bot, "name": name, "instruction": instruction, "triggers": [{"type": "webhook"}]});
-    host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned()
+    host.call("saveRoutine", body).await["routine"]["id"].as_str().expect("id is a string").to_owned()
 }
 
 /// A run of `bot`'s routine `routine` that reads `status`, once there is one.
 async fn run(host: &Host, bot: &str, routine: &str, status: &str) -> Value {
     wait(&format!("a run to be {status}"), async || {
-        let runs = host.call("routines", json!({"botId": bot})).await["runs"].as_array().unwrap().clone();
+        let runs =
+            host.call("routines", json!({"botId": bot})).await["runs"].as_array().expect("runs is a list").clone();
         runs.into_iter().find(|run| run["routineId"] == routine && run["status"] == status)
     })
     .await
@@ -1780,8 +1790,8 @@ fn git_in(dir: &Path) -> std::process::Command {
 /// Makes `dir` a git repository with one commit, where the fixture's own files are ignored. False where git isn't
 /// installed.
 fn git_repo(dir: &Path) -> bool {
-    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n").unwrap();
-    std::fs::write(dir.join("README.md"), "# Repo\n").unwrap();
+    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n").expect("write the test file");
+    std::fs::write(dir.join("README.md"), "# Repo\n").expect("write the test file");
     let git = |args: &[&str]| git_in(dir).args(args).output().is_ok_and(|out| out.status.success());
     git(&["init", "-q"])
         && git(&["add", "."])
@@ -1792,7 +1802,7 @@ fn git_repo(dir: &Path) -> bool {
 /// worktrees), and that folder.
 async fn project_bot(host: &Host, agents: u8) -> (String, PathBuf) {
     let dir = host.home.join("projects").join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).expect("create the test folder");
     let bot = bot_with(host, agents).await;
     host.call("updateBot", json!({"id": bot, "cwd": dir})).await;
     (bot, dir)
@@ -1800,7 +1810,13 @@ async fn project_bot(host: &Host, agents: u8) -> (String, PathBuf) {
 
 /// The bot's row as a client holds it.
 async fn row(host: &Host, bot: &str) -> Value {
-    host.snapshot().await["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap().clone()
+    host.snapshot().await["bots"]
+        .as_array()
+        .expect("bots is a list")
+        .iter()
+        .find(|b| b["id"] == bot)
+        .expect("the bot is in the snapshot")
+        .clone()
 }
 
 /// The bot's working task called `title`, once it has a worktree.
@@ -2017,7 +2033,7 @@ async fn a_bots_own_folder_keeps_a_version_before_and_after_a_turn_and_a_project
 async fn kimi_bot(host: &Host, name: &str, fallbacks: Value) -> String {
     let bot = json!({"name": name, "backend": "kimi", "command": common::fixture_command("work_agent.py", ""),
         "connectors": [], "notify": false, "fallbacks": fallbacks});
-    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
 }
 
 /// The fixture agent `relay_agent.py <name>`: it answers "<name> answered" and logs its prompts to `<name>.jsonl`.
@@ -2028,7 +2044,7 @@ fn relay_agent(name: &str) -> String {
 /// Writes the flag file `name` in `bot`'s folder (see `work_agent.py`).
 fn flag(host: &Host, bot: &str, name: &str) -> PathBuf {
     let path = host.workspace(bot).join(name);
-    std::fs::write(&path, "").unwrap();
+    std::fs::write(&path, "").expect("write the test file");
     path
 }
 
@@ -2040,7 +2056,7 @@ async fn entry(host: &Host, bot: &str, what: &str, found: impl Fn(&Value) -> boo
 /// The transcript of `task`'s thread.
 async fn transcript(host: &Host, bot: &str, task: &Value) -> Vec<Value> {
     let entries = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
-    entries["entries"].as_array().unwrap().clone()
+    entries["entries"].as_array().expect("entries is a list").clone()
 }
 
 #[tokio::test]
@@ -2697,7 +2713,7 @@ async fn a_thread_the_user_starts_works_where_its_setup_says() {
     let start = |setup: Value| host.refused("startThread", json!({"botId": bot, "text": "x", "setup": setup}));
     assert_eq!(start(json!({"cwd": "elsewhere"})).await, "a thread's folder is a full path");
     assert!(start(json!({"cwd": host.workspace(&bot).join("missing")})).await.contains("does not exist"));
-    assert!(start(json!({"approval": {"permission": "yolo", "mode": null}})).await.contains("a thread's setup"));
+    assert!(start(json!({"approval": {"mode": 5}})).await.contains("a thread's setup"));
 
     // Its login is one of its agent's: one this computer doesn't have, or another agent's, starts nothing; `""` is the
     // agent's default login.
@@ -2711,7 +2727,7 @@ async fn a_thread_the_user_starts_works_where_its_setup_says() {
 /// What the scripted agent heard in `folder`, oldest first.
 fn heard_in(folder: &Path) -> Vec<Value> {
     let log = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["text"].clone()).collect()
+    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")["text"].clone()).collect()
 }
 
 #[tokio::test]
@@ -2971,7 +2987,9 @@ async fn a_thread_without_a_bot_and_no_folder_works_in_one_of_its_own() {
 /// What a thread's `ask_chat` calls got back, oldest first.
 fn chat_asked(host: &Host, bot: &str) -> Vec<Value> {
     let results = host.log(bot, "ask_chat.jsonl").into_iter();
-    results.map(|r| serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap_or(r)).collect()
+    results
+        .map(|r| serde_json::from_str(r["content"][0]["text"].as_str().expect("text is a string")).unwrap_or(r))
+        .collect()
 }
 
 /// Whether the chat got the turn with its thread's question.
@@ -3088,7 +3106,7 @@ async fn an_answer_after_the_wait_is_passed_on_to_the_thread() {
 #[cfg(unix)]
 fn stub_gh(bin: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::create_dir_all(bin).unwrap();
+    std::fs::create_dir_all(bin).expect("create the test folder");
     let script = r#"#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls.log"
@@ -3099,8 +3117,8 @@ case "$1 $2" in
 esac
 "#;
     let gh = bin.join("gh");
-    std::fs::write(&gh, script).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&gh, script).expect("write the test file");
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
 }
 
 #[cfg(unix)]

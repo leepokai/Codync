@@ -98,7 +98,12 @@ two cards next to each other read as one family:
   moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).
 - Every loading state is `Spinner`, which draws the app's own thinking orb (working, `secondary` ink), never a
   system spinner or a turning arc: `Controls.tsx` on the desktop, CodyncKit `Design/Spinner.swift`, the `design`
-  module's `Spinner` on Android. The terminal can't draw the orb and keeps its braille spinner. One exception: the
+  module's `Spinner` on Android. A working mark (a task, thread or workflow run that is going) is the same orb, never a
+  plain or pulsing dot; a task's needs-you mark (the Work capsule, the bot's Threads panel, a thread's header) is the orb
+  listening in amber (`warning`). The thread lists' notification dots stay dots ([notification dots](notification-dots.md)). Lint checks it on the desktop
+  (system and hand-made indicators), the iPhone (system indicators and a turning `repeatForever`) and Android (system
+  indicators); a hand-made Compose animation, the terminal and the site go unchecked
+  ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
 

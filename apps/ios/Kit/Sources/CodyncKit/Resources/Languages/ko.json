@@ -2682,5 +2682,7 @@
   "{count} not trusted": "{count}개 신뢰 안 됨",
   "{count} couldn't link": "{count}개 연결 실패",
   "Enter lists the files": "Enter로 파일 목록",
-  "Enter or → opens a group, ← closes it, type to filter": "Enter 또는 →로 그룹 열기, ←로 닫기, 입력해 필터"
+  "Enter or → opens a group, ← closes it, type to filter": "Enter 또는 →로 그룹 열기, ←로 닫기, 입력해 필터",
+  "Needs {runtime}": "{runtime} 필요",
+  "Runs with {runtime}, which isn't installed on {name}.": "{runtime}(으)로 실행되지만 {name}에 설치되어 있지 않습니다."
 }

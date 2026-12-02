@@ -13,8 +13,8 @@ import { controlReady } from '../../lib/screen-state'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
+import { useModeMenu } from './mode-menu'
 import { loginSeats } from './seats'
-import { ApprovalRow } from './ApprovalRow'
 import { CompactionRow } from './CompactionRow'
 import { AgentStepBanner, FallbacksRow } from './Fallbacks'
 import { ThreadsAgentRow } from './ThreadsAgentRow'
@@ -137,6 +137,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   const set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => onChange((d) => ({ ...d, [key]: value }))
   const setModel = useCallback((model: string | null, modelOptions: Record<string, string>) => onChange((d) => ({ ...d, model, modelOptions })), [onChange])
   const models = useAgentModels(draft.backend, draft.loginProfile)
+  const modes = useModeMenu(draft.mode ?? null, models, (mode) => set('mode', mode))
   const saved = draft.id ? (store.bots.get(draft.id) ?? null) : null
 
   const backends = store.hello?.backends ?? []
@@ -160,7 +161,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   const agent = (
     <ModelPicker key="agent" trigger="row" backend={draft.backend} models={models} seats={seats}
       model={{ id: draft.model ?? null, options: draft.modelOptions ?? {} }} set={(m) => setModel(m.id, m.options)}
-      fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null}>
+      fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} modes={modes}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
       {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
       {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
@@ -269,7 +270,6 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               {saved && saved.threadWorktrees !== null ? <GitStateLine bot={saved} /> : null}
             </VStack>
           )}
-          <ApprovalRow draft={draft} catalog={models.catalog} onChange={onChange} />
           {/* Only from a host that has the box (its bots say). */}
           {saved && saved.maxThreads !== null ? (
             <ValueRow label="Threads at once">

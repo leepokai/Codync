@@ -1,21 +1,13 @@
 import type { Bot } from '@shared/models'
-import { givesWay, taskLine, type WorkTask, type WorkStatus } from '@shared/work'
+import { givesWay, taskLine, type WorkTask } from '@shared/work'
 import { Dialog } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { Timer } from './WorkingIndicator'
+import { WORK_MARK, WorkDot } from './WorkMark'
 import './work.css'
-
-/** A task's mark: the attention dot, a moving dot, a faint ring, a ring, the coral dot. */
-export type WorkMark = 'attention' | 'live' | 'waiting' | 'done' | 'failed'
-
-export const WORK_MARK: Record<WorkStatus, WorkMark> = { needsYou: 'attention', working: 'live', waiting: 'waiting', done: 'done', failed: 'failed', stopped: 'failed' }
-
-export function WorkDot({ mark }: { mark: WorkMark }) {
-  return <span className={`work-dot ${mark}`} />
-}
 
 /** Asks once before stopping the working task `taskId`; closed while it is null. */
 export function StopWorkDialog({ botId, taskId, onClose }: { botId: string; taskId: string | null; onClose: () => void }) {

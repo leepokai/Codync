@@ -9,8 +9,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+mod local;
 mod push;
 mod remote;
+pub use local::serve_local;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -308,12 +310,12 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
     let (method, timeout) = match server {
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
         Server::Routines => ("routineCall", Duration::from_secs(30)),
-        Server::Workflows => ("workflowCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Workflows => ("workflowCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         // A computer call may first wait for the computer lock.
         Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
-            ("chatCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(25))
+            ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
         }
         // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
@@ -329,7 +331,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         }
         Server::Chat => ("chatCall", Duration::from_secs(if params["name"] == "send_file" { 70 } else { 30 })),
         Server::Team => ("teamCall", Duration::from_secs(30)),
-        Server::Manage => ("manageCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
         // A session may wait for its mail, or on a thread.
@@ -401,42 +403,6 @@ pub(crate) async fn host_call(
             res => return res,
         }
     }
-}
-
-/// Inject secrets into the connector process, never the agent's MCP definition.
-pub async fn serve_local(connector: String, port: u16) -> Result<()> {
-    use std::process::Stdio;
-    let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await?;
-    let res = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/connectorRuntime"))
-        .bearer_auth(token.trim())
-        .json(&json!({"id":connector}))
-        .send()
-        .await?;
-    if !res.status().is_success() {
-        anyhow::bail!("Connector credentials unavailable; check Credentials in Codync");
-    }
-    let v: Value = res.json().await?;
-    let command = v["command"].as_str().ok_or_else(|| anyhow::anyhow!("Not a local connector"))?;
-    let mut child = tokio::process::Command::new(codync_agent::shell::program(command));
-    child.args(v["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
-    for (k, v) in v["env"].as_object().into_iter().flatten() {
-        if let Some(v) = v.as_str() {
-            child.env(k, v);
-        }
-    }
-    let status = child
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?
-        .wait()
-        .await?;
-    if !status.success() {
-        anyhow::bail!("Connector exited unsuccessfully");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

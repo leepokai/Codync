@@ -3,9 +3,6 @@
 
 #![expect(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
 
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;

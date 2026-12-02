@@ -4,18 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How a bot handles the permission requests that reach Codync (wire values `ask` / `auto`). Which ones reach it is
-/// the agent's mode (`BotConfig::mode`).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Permission {
-    /// Every request becomes an approval card on the phone. New bots start here, in the agent's Auto mode.
-    #[default]
-    Ask,
-    /// Requests are approved once, automatically.
-    Auto,
-}
-
 /// Transcript entry kinds (the `kind` column / wire field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
@@ -64,7 +52,6 @@ pub struct ProjectChoice {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-#[expect(clippy::struct_excessive_bools, reason = "independent user settings stored as plain JSON flags")]
 pub struct BotConfig {
     pub id: String,
     #[serde(default)]
@@ -105,10 +92,10 @@ pub struct BotConfig {
     /// worktree of it links to (`node_modules`), so a thread there doesn't fill them again (`chat::work::fill`).
     #[serde(default)]
     pub shared_folders: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    pub permission: Permission,
-    /// The agent mode to work in (see `codync_agent::modes`): its own id, or `auto` for its Auto mode under any id (an agent
-    /// without one keeps its own). None: the mode its sessions open in, the agent's default.
+    /// The agent mode to work in, which alone says how the bot is approved (see `codync_agent::modes`): its own id,
+    /// `auto` for its Auto mode under any id (an agent without one keeps its own), or on an agent that lists none
+    /// `ask` or `approveAll`. None: the mode its sessions open in, the agent's default. Codync's own tools that act
+    /// (a dev server, a team change) ask on a card unless it asks nothing (`Ceilings::approves_by_itself`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     #[serde(default)]
@@ -257,7 +244,7 @@ pub const MAX_THREADS: u8 = 6;
 /// The threads a bot runs at once unless the user changed it.
 pub const DEFAULT_THREADS: u8 = 3;
 
-#[expect(clippy::unnecessary_wraps, reason = "serde's default for an Option field")]
+#[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
 fn default_max_threads() -> Option<u8> {
     Some(DEFAULT_THREADS)
 }
@@ -466,13 +453,5 @@ mod tests {
         assert!(saved["maxThreads"].is_null() && saved.get("maxThreads").is_some(), "kept as null, never left out");
         assert_eq!(serde_json::from_value::<BotConfig>(saved).expect("a bot").max_threads, None, "round trip");
         assert_eq!(bot(serde_json::json!({"maxThreads": 5})).max_threads, Some(5));
-    }
-
-    #[test]
-    fn permission_wire_values_round_trip() {
-        let p: Permission = serde_json::from_str("\"auto\"").unwrap();
-        assert_eq!(p, Permission::Auto);
-        assert_eq!(serde_json::to_string(&Permission::Ask).unwrap(), "\"ask\"");
-        assert!(serde_json::from_str::<Permission>("\"yolo\"").is_err(), "unknown modes are rejected at the boundary");
     }
 }

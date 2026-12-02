@@ -1137,7 +1137,7 @@ mod tests {
     #[test]
     fn work_that_goes_on_in_a_thread_keeps_the_project_and_approvals_of_the_work_before_it() {
         let cfg = bot("b1", "Mika", "/tmp");
-        let plan = tasks::Approval { permission: crate::store::Permission::Ask, mode: Some("plan".into()) };
+        let plan = tasks::Approval { mode: Some("plan".into()) };
         let first = Task {
             setup: Setup {
                 cwd: Some("/projects/api".into()),

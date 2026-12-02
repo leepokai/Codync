@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
-const PI_CALL_TIMEOUT: u64 = crate::chat::manage::APPROVAL_TIMEOUT.as_secs() + 60;
+const PI_CALL_TIMEOUT: u64 = crate::chat::own_action::APPROVAL_TIMEOUT.as_secs() + 60;
 
 impl Actor {
     /// Renames the servers `agent`'s own config already names (`codync_agent::mcp_names`).
@@ -130,7 +130,8 @@ impl Actor {
             (if self.cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter_map(|c| c.acp(&exe, port))
+                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
                 .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a

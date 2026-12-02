@@ -452,6 +452,12 @@ async fn the_cloud_answers_who_it_is_and_an_older_cloud_is_refused() {
     assert_eq!(call(hub, "user_1", "check_inbox", &json!({})).await["result"]["count"], 0);
     let old = json!({"t": "assistant.call", "id": "c", "user": "user_1", "tool": "list_bots", "args": {}});
     refused(&answer(hub, &old).await, "older than this computer's Codync");
+    // Counted apart from other failures, so a cloud deployed after its hosts shows in analytics (#741).
+    let app = App { client: None, address: None, label: None };
+    let done = cloud_call(hub, "user_1", &app, "list_bots", &json!({})).await;
+    assert!(matches!(cloud_outcome(&done), ToolOutcome::OldCloud));
+    let other: Result<Value> = Err(anyhow::anyhow!(OFF));
+    assert!(matches!(cloud_outcome(&other), ToolOutcome::Failed));
     f.shutdown().await;
 }
 

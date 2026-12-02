@@ -2682,5 +2682,7 @@
   "{count} not trusted": "{count} 個未受信任",
   "{count} couldn't link": "{count} 個無法連結",
   "Enter lists the files": "Enter 列出檔案",
-  "Enter or → opens a group, ← closes it, type to filter": "Enter 或 → 展開群組，← 收合，輸入即可篩選"
+  "Enter or → opens a group, ← closes it, type to filter": "Enter 或 → 展開群組，← 收合，輸入即可篩選",
+  "Needs {runtime}": "需要 {runtime}",
+  "Runs with {runtime}, which isn't installed on {name}.": "需要用 {runtime} 執行，但 {name} 上沒有安裝。"
 }

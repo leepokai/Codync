@@ -4,6 +4,7 @@
 //! What is collected and why: docs/features/analytics.md.
 
 use crate::LockExt as _;
+use crate::chat::own_action::{Approved, OwnAction};
 use crate::hub::Hub;
 use crate::store::Store;
 use anyhow::Result;
@@ -80,7 +81,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
-/// Where a bot's Approvals didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
+/// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {
     /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
@@ -91,7 +92,7 @@ pub enum ApprovalsStage {
     Switch,
 }
 
-/// Reports a bot's Approvals that didn't reach one of its sessions; never a name or the error's text.
+/// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     let stage = match stage {
         ApprovalsStage::Stale => "stale",
@@ -99,6 +100,23 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Switch => "switch",
     };
     capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card
+/// with `free` and no ceiling would be the bug where Bypass permissions still asked for a dev server.
+pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
+    let free = how != Approved::Card;
+    let action = match action {
+        OwnAction::DevServer => "dev_server",
+        OwnAction::Team => "team",
+    };
+    let how = match how {
+        Approved::Mode => "mode",
+        Approved::Card => "card",
+        Approved::Ceiling => "ceiling",
+    };
+    let props = [("action".into(), action.into()), ("how".into(), how.into()), ("free".into(), free.into())];
+    capture(hub, Event::OwnActionApproval, Map::from_iter(props));
 }
 
 /// What a coding agent's session did with its Network mailbox.
@@ -196,9 +214,19 @@ pub enum ToolCaller {
     Session,
 }
 
+/// How a Codync tool call ended (`assistant_tool`'s `outcome`).
+#[derive(Clone, Copy)]
+pub enum ToolOutcome {
+    Ok,
+    Failed,
+    /// Refused because the Codync cloud didn't name the assistant app: the cloud runs older code than this host
+    /// (issue #741, a host release that reached computers before its cloud was deployed).
+    OldCloud,
+}
+
 /// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
-/// and `ok` or `failed`. Tracks `read_replies` against `check_inbox` for its removal.
-pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
+/// and how it ended. Tracks `read_replies` against `check_inbox` for its removal.
+pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOutcome) {
     let known =
         crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
     let caller = match caller {
@@ -208,7 +236,15 @@ pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, ok: bool) {
     let p = Map::from_iter([
         ("tool".into(), (if known { tool } else { "unknown" }).into()),
         ("caller".into(), caller.into()),
-        ("outcome".into(), (if ok { "ok" } else { "failed" }).into()),
+        (
+            "outcome".into(),
+            match outcome {
+                ToolOutcome::Ok => "ok",
+                ToolOutcome::Failed => "failed",
+                ToolOutcome::OldCloud => "old_cloud",
+            }
+            .into(),
+        ),
     ]);
     capture(hub, Event::AssistantTool, p);
 }

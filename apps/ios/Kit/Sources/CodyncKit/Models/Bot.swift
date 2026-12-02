@@ -20,8 +20,6 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var cwd: String
     /// The bot's own folder, which the host made and keeps versions of, rather than a project the user chose.
     public var managedWorkspace: Bool = false
-    /// `ask` or `auto`: whether Codync asks about what the agent asks, or approves it.
-    public var permission: String
     /// The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode
     /// under any id. Nil keeps the agent's default.
     public var mode: String?
@@ -193,7 +191,6 @@ extension Bot {
         loginProfile = try? c.decodeIfPresent(String.self, forKey: .loginProfile)
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
         managedWorkspace = try c.decodeIfPresent(Bool.self, forKey: .managedWorkspace) ?? false
-        permission = try c.decodeIfPresent(String.self, forKey: .permission) ?? "ask"
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         modelOptions = try c.decodeIfPresent([String: String].self, forKey: .modelOptions) ?? [:]

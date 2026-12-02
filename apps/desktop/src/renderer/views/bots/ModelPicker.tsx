@@ -36,7 +36,7 @@ export interface PickerStatus {
  * under them, then `children`; and a footer of speed and how it is approved. Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, approval, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -46,7 +46,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
   /** What it may run on, the rail's. */
   seats: Seat[]
   /** How it is approved, as the footer's menu. */
-  approval?: { items: () => MenuItem[]; label: string; icon: string }
+  modes?: { items: () => MenuItem[]; label: string; icon: string }
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null
   trigger?: 'chip' | 'row'
@@ -208,7 +208,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {fast || approval ? (
+        {fast || modes ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -219,10 +219,10 @@ export function ModelPicker({ backend, model, models, set, fast, seats, approval
                 </button>
               </div>
             ) : null}
-            {approval ? (
-              <DropdownMenu items={approval.items} title={tr('Permissions')} className="model-picker-permissions">
-                <Icon name={approval.icon} size={11} />
-                <Text size="caption" tone="secondary" truncate>{approval.label}</Text>
+            {modes ? (
+              <DropdownMenu items={modes.items} title={tr('Permissions')} className="model-picker-permissions">
+                <Icon name={modes.icon} size={11} />
+                <Text size="caption" tone="secondary" truncate>{modes.label}</Text>
                 <Icon name="chevron.up" size={8} color="var(--tertiary)" />
               </DropdownMenu>
             ) : null}

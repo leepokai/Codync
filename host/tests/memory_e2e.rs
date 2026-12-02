@@ -2,11 +2,6 @@
 //! (what it may change outside the user's own turn, and forgetting in it), dreaming, and how the instructions
 //! holding memory reach each kind of harness.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::{
@@ -15,7 +10,12 @@ use std::{
 };
 
 fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"].as_array().unwrap().iter().map(|e| e["text"].as_str().unwrap().to_owned()).collect()
+    layer["entries"]
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .map(|e| e["text"].as_str().expect("text is a string").to_owned())
+        .collect()
 }
 
 /// `count` MEMORY.md lines of `width` CJK characters each, told apart by a number.
@@ -104,7 +104,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
 
     // In a turn the user started (the agent waits on an approval mid-turn), the bot changes and forgets lines.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false, "permission": "ask"});
+    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     host.write_memory(Some(&bot), "MEMORY.md", "- Has two cats\n- Likes tea\n");
     host.call("send", json!({"botId": bot, "text": "I quit tea, and forget my cats", "clientNonce": "asked-1"})).await;
@@ -149,7 +149,7 @@ async fn wait(host: &Host, bot: &str, matches: impl Fn(&Value) -> bool) -> Value
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| matches(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| matches(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "no such entry: {history}");

@@ -1,6 +1,6 @@
 //! Connection requests remain actionable in a terminal. Secrets stay in masked setup fields.
 use super::app::{After, App, Editor, Entry, Overlay};
-use super::manage::{Fields, Input, Submit};
+use super::manage::{Fields, Input, Submit, choice_label, missing_runtime};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
@@ -35,6 +35,9 @@ fn input(name: &str, label: &str, secret: bool, required: bool) -> Input {
     }
 }
 
+/// What the setup form says until a step has more to say.
+const NOTE: &str = "Saved securely; never added to chat. Esc closes.";
+
 pub fn fields(entry: &Entry) -> Fields {
     let request = &entry.data["connectionRequest"];
     let (step, inputs) = match request["kind"].as_str() {
@@ -52,7 +55,7 @@ pub fn fields(entry: &Entry) -> Fields {
     };
     Fields {
         title: request["title"].as_str().unwrap_or("Connect service").into(),
-        note: "Saved securely; never added to chat. Esc closes.".into(),
+        note: NOTE.into(),
         choices: vec![],
         choice: 0,
         inputs,
@@ -68,11 +71,19 @@ pub fn fields(entry: &Entry) -> Fields {
     }
 }
 
-pub fn option_fields(f: &mut Fields) {
+/// The inputs of the chosen way to install, and the note above them; for one that can't run on `host`, no inputs and
+/// why.
+pub fn option_fields(f: &mut Fields, host: &str) {
     let Submit::Connection(c) = &f.submit else { return };
     if !matches!(c.step, Step::Install) {
         return;
     }
+    if let Some(why) = missing_runtime(f, host) {
+        f.note = why;
+        f.inputs.clear();
+        return;
+    }
+    f.note = NOTE.into();
     f.inputs = c.metadata["options"][f.choice]["inputs"]
         .as_array()
         .into_iter()
@@ -188,7 +199,7 @@ impl App {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .map(|o| o["id"].as_str().unwrap_or("Setup").to_owned())
+                    .map(|o| choice_label(o["id"].as_str().unwrap_or("Setup").to_owned(), o))
                     .collect();
                 if f.choices.is_empty() {
                     f.error = Some("No supported setup options".into());
@@ -197,7 +208,7 @@ impl App {
                 c.metadata = value;
                 c.step = Step::Install;
                 f.choice = 0;
-                option_fields(f);
+                option_fields(f, &self.host);
             }
             Step::Install | Step::Installed => {
                 let connector = if matches!(step, Step::Install) {
@@ -408,6 +419,28 @@ mod tests {
         assert_eq!(calls[2]["body"]["showsCode"], true);
         assert_eq!(calls[3]["body"]["connectorId"], "connector");
         assert!(app.overlays.is_empty());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_requested_connector_whose_runtime_isnt_here_says_why_and_wont_install() {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let (mut app, _rx, calls, server) = fixture().await;
+        app.host = "Mac".into();
+        open(&mut app, &json!({"kind":"connector","status":"pending","registryName":"fixture"}));
+        let token = json!([{"name":"key","secret":true,"required":true}]);
+        let info = json!({"name":"fixture","options":[{"id":"remote:0","inputs":[]},{"id":"package:0","inputs":token,"missing":"docker"}]});
+        app.connection_reply("request", Step::Catalog, Ok(info));
+        let Some(Overlay::Fields(f)) = app.overlays.last_mut() else { panic!("fields") };
+        assert_eq!(f.choices[1], "package:0 · Needs docker");
+        f.choice = 1;
+        option_fields(f, "Mac");
+        assert!(f.inputs.is_empty());
+        assert_eq!(f.note, "Runs with docker, which isn't installed on Mac.");
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("fields") };
+        assert!(!f.saving && f.error.is_some(), "refused here");
+        assert!(calls.locked().is_empty(), "nothing sent");
         server.abort();
     }
 

@@ -25,7 +25,7 @@ import java.io.IOException
  * What a bot's chat runs on, in its message box (iOS `ModelChip`, the desktop's `BotRunOptions`): the logo of the agent it
  * runs on now and the model, with ↪ on a fallback ([FallbackMark]). It opens the agent and model picker, whose rows are the
  * installed agents' logins. A pick (agent, login or model) becomes the bot's own (`setChatModel`, [AppState.picksChatModel]):
- * the computer moves the agent it ran on to the front of its fallbacks and switches to the pick. Picks and the approvals and
+ * the computer moves the agent it ran on to the front of its fallbacks and switches to the pick. Picks and the permissions and
  * Fast mode (on its own agent only) are sent a moment after they're made, so closing the sheet right after still sends
  * them. An older host takes the pick as a change to the bot's settings. Saving needs the computer, as the settings' Save does.
  */
@@ -79,18 +79,18 @@ import java.io.IOException
             saveError?.let { add(tr(it) to Palette.danger) }
         }
         if (state.picksChatModel) {
-            // On a fallback the approvals and Fast mode stay the bot's own agent's, in its settings.
+            // On a fallback the permissions and Fast mode stay the bot's own agent's, in its settings.
             val own = step == null
             ModelPanel(state, store, backend = pick.login.backend, loginProfile = pick.login.loginProfile, model = pick.model.id,
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = if (own) { on -> draft = draft.copy(fastMode = on) } else null, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
-                approvals = draft.takeIf { own }, setApprovals = { draft = it },
+                mode = draft.mode, setMode = if (own) { mode -> draft = draft.copy(mode = mode) } else null,
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot))
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
             setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
-            notes = notes, approvals = draft, setApprovals = { draft = it }, seatNote = seatNotes(bot))
+            notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) }, seatNote = seatNotes(bot))
     }
 }
 

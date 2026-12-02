@@ -32,6 +32,17 @@ function also(fields: Fields, name: string, old: string): Fields {
   return name in fields ? { ...fields, [old]: fields[name] } : fields
 }
 
+/**
+ * Hosts before 2.57.0: goes when MIN_HOST reaches 2.57.0. Such a host requires a thread setup's `approval.permission`
+ * (its own Approvals, since folded into the mode): `auto` for Approve automatically, else `ask`. A newer one ignores it.
+ */
+function withPermission(body: Fields): Fields {
+  const setup = body.setup
+  if (!isFields(setup) || !isFields(setup.approval)) return body
+  const permission = setup.approval.mode === 'approveAll' ? 'auto' : 'ask'
+  return { ...body, setup: { ...setup, approval: { ...setup.approval, permission } } }
+}
+
 /** The methods that name a task. */
 const NAMES_TASK = new Set(['send', 'steer', 'unqueue', 'workFirst', 'workCutIn', 'dropWork', 'stopWork', 'retryWork'])
 
@@ -44,6 +55,7 @@ export function toHost(hostVersion: string | undefined, method: string, body: un
   if (!isFields(body)) return [method, body]
   if (method === 'threadEntries') return speaksThreads(hostVersion) ? [method, body] : ['taskEntries', renamed(body, 'threadId', 'taskId')]
   if (NAMES_TASK.has(method)) return [method, also(body, 'taskId', 'itemId')]
+  if (method === 'startThread') return [method, withPermission(body)]
   if (method === 'updateBot' || method === 'createBot') return [method, also(also(body, 'maxThreads', 'maxAgents'), 'threadWorktrees', 'taskWorktrees')]
   return [method, body]
 }

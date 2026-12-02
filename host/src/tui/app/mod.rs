@@ -1,7 +1,6 @@
 //! TUI state and everything that changes it: host events, keys, mouse, replies.
 
 mod analytics;
-mod approvals;
 mod auto_order;
 mod auto_resend;
 mod bot;
@@ -23,6 +22,7 @@ mod new_bot;
 mod on_fallback;
 mod overlay_keys;
 mod pair;
+mod permissions;
 mod project_files;
 mod project_groups;
 mod project_settings;
@@ -39,7 +39,6 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use approvals::parse_modes;
 pub use bot::{AgentModel, Bot, ModelOption, OwnMemory};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
@@ -47,6 +46,7 @@ pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
+pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
 pub use project_groups::Group;
 pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
@@ -98,7 +98,6 @@ struct PendingSend {
 /// Whose model list it is: the agent and its login profile (`None`: the default login).
 pub type ModelKey = (String, Option<String>);
 
-#[expect(clippy::struct_excessive_bools, reason = "independent UI flags, not a state machine")]
 pub struct App {
     pub client: Client,
     pub(super) tx: UnboundedSender<Msg>,

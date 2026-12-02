@@ -223,7 +223,6 @@ impl Hub {
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
-                || cfg.permission != before.permission
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {

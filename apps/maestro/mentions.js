@@ -14,7 +14,7 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const run = Math.random().toString(36).slice(2, 6)
   const member = (name, description) =>
-    api('createBot', { name, description, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' }).bot
+    api('createBot', { name, description, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' }).bot
   const alpha = member(`Mention Alpha ${run}`, 'Reviews the code')
   const beta = member(`Mention Beta ${run}`, 'Writes the docs')
   const group = api('createBot', { name: `Mention Group ${run}`, kind: 'group', members: [alpha.id, beta.id] }).bot

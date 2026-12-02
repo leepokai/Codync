@@ -97,6 +97,8 @@ export class BotMirror extends Observable {
   hostUpdate: HostUpdate | null = null
   bots = new Map<string, Bot>()
   entries = new Map<string, Entry[]>()
+  /** Highest rev at which a held copy left the tray. A late older response cannot put that row back. */
+  private heldGone = new Map<string, number>()
   private threadTranscripts = new ThreadTranscripts()
   /** Ended threads from before the last day, listed on the Threads page (`hello.threadKeepDays` hosts). */
   readonly olderThreads = new OlderThreads(() => this.changed())
@@ -344,18 +346,31 @@ export class BotMirror extends Observable {
 
   /** A held message stopped being held (fired, cancelled, edited into a send): its `hello.held` copy must go so
    * the tray cannot put the old scheduled row back once `allEntries` hides the removed entry. */
+  /** Remembers the rev at which `id` left the tray, keeping the higher one when both a local cancel and an
+   * event have removed it. */
+  private noteHeldGone(id: string, rev: number) {
+    const recorded = this.heldGone.get(id)
+    if (recorded === undefined || rev >= recorded) this.heldGone.set(id, rev)
+  }
+
   protected forgetHeld(id: string) {
     const held = this.hello?.held
     if (!this.hello || !held?.some((e) => e.id === id)) return
+    const gone = held.find((e) => e.id === id)
+    if (gone) this.noteHeldGone(gone.id, gone.rev)
     this.hello = { ...this.hello, held: held.filter((e) => e.id !== id) }
   }
 
   /** A live entry event for a message the tray may be showing. One still scheduled joins `hello.held` even
    * when this window has never seen it: another window can schedule a queued message that sits below the loaded
    * history, and that event is not inserted into the transcript (it would open a gap for `loadOlder`). A new
-   * time or text replaces the copy. Once it fired or was taken back, the copy goes. */
+   * time or text replaces the copy. Once it fired or was taken back, the copy goes. A removal is remembered
+   * by rev, so an edit response that arrives after the cancel cannot put the row back. */
   protected trackHeld(entry: Entry) {
     if (!this.hello) return
+    const recorded = this.heldGone.get(entry.id)
+    // The copy is already gone at a newer rev. The same rev is the local cancel's own undo.
+    if (recorded !== undefined && entry.rev < recorded) return
     const held = this.hello.held ?? []
     const previous = held.find((e) => e.id === entry.id)
     // An older event (a late edit, or a cancel that already lost the race) must not cover a newer revision.
@@ -366,8 +381,10 @@ export class BotMirror extends Observable {
         ...this.hello,
         held: known ? held.map((e) => (e.id === entry.id ? entry : e)) : [...held, entry],
       }
+      if (recorded !== undefined && entry.rev >= recorded) this.heldGone.delete(entry.id)
       return
     }
+    this.noteHeldGone(entry.id, entry.rev)
     if (!known) return
     this.hello = { ...this.hello, held: held.filter((e) => e.id !== entry.id) }
   }

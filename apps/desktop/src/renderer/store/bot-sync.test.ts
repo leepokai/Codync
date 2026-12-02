@@ -107,6 +107,21 @@ test('a stale held revision does not replace or remove a newer one', () => {
   assert.equal(store.hello?.held?.[0]?.data.text, 'newest')
 })
 
+test('a late scheduled response does not restore a row a newer cancel already removed', () => {
+  const { store, receive } = storeWithAlerts()
+  const held = heldEntry()
+  ;(store as unknown as { hello: unknown }).hello = { version: '2.54.0', scheduleSend: true, held: [] }
+  const current = { ...held, rev: 6, data: { ...held.data, text: 'current words' } }
+  receive({ type: 'entry', entry: current })
+  receive({ type: 'entry', entry: { ...current, rev: 7, data: { ...current.data, status: 'cancelled', removed: true } } })
+  assert.deepEqual(store.hello?.held, [])
+  receive({ type: 'entry', entry: { ...current, rev: 6, data: { ...current.data, text: 'the edit that lost' } } })
+  assert.deepEqual(store.hello?.held, [], 'the edit response is older than the cancel')
+  const again = { ...current, rev: 8, data: { ...current.data, text: 'scheduled once more' } }
+  receive({ type: 'entry', entry: again })
+  assert.deepEqual(store.hello?.held, [again], 'a newer scheduled revision is current again')
+})
+
 test('a held entry event updates its below-window hello copy, then removes it on cancel and fire', () => {
   const { store, receive } = storeWithAlerts()
   const held = heldEntry()
@@ -125,6 +140,7 @@ test('a held entry event updates its below-window hello copy, then removes it on
   assert.deepEqual(store.hello?.held, [], 'a cancellation below the window cannot reappear')
 
   receive({ type: 'entry', entry: edited })
+  assert.deepEqual(store.hello?.held, [], 'a late edit from before the cancel cannot restore the row')
   const fired = { ...edited, rev: 8, data: { ...edited.data, status: 'queued', scheduledFired: true } }
   receive({ type: 'entry', entry: fired })
   assert.deepEqual(store.hello?.held, [], 'scheduledFired delivery also leaves no stale scheduled row')

@@ -109,7 +109,7 @@ export function ScheduleSheet({
               disabled={!text.trim() || busy}
               onClick={() => {
                 // Clearing the time is a send now: it carries the edit in the sheet, not the saved draft.
-                settle(store.sendScheduledNow(entry, text.trim()))
+                settle(store.sendScheduledNow(entry, text.trim(), pastedRef.current))
               }}
             >
               {tr('Clear the time')}
@@ -125,9 +125,10 @@ export function ScheduleSheet({
               const at = parseLocal(time)
               if (at === null) return
               // An existing row is named by its id. A new send reuses this sheet's nonce, so a retry cannot
-              // schedule a second message when the first ask had already landed.
+              // schedule a second message when the first ask had already landed. A draft changed after that
+              // answer was lost is written onto the same row by the store, not sent as a second nonce.
               if (entry) {
-                settle(store.updateScheduled(entry, { text: text.trim(), notBefore: at }))
+                settle(store.updateScheduled(entry, { text: text.trim(), notBefore: at, pasted: pastedRef.current }))
                 return
               }
               const nonce = sheetNonce(attemptNonce.current, () => crypto.randomUUID())

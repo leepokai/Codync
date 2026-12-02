@@ -90,16 +90,90 @@ fn mark_sent(hub: &Hub, e: &Entry) {
 /// the message.
 pub fn set_text(data: &mut Value, text: &str) {
     data["text"] = text.into();
-    let pasted: Vec<&str> =
-        data["pasted"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-    let kept: Vec<Value> = pasted.into_iter().filter(|p| text.contains(*p)).map(Into::into).collect();
+    merge_pasted(data, &[]);
+}
+
+/// The pasted blocks still inside `data`'s text, in a stable order so two lists compare equal.
+fn pasted_marks(data: &Value) -> Vec<String> {
+    let text = data["text"].as_str().unwrap_or("");
+    let mut marks: Vec<String> = data["pasted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|block| !block.is_empty() && text.contains(block))
+        .map(str::to_owned)
+        .collect();
+    marks.sort();
+    marks.dedup();
+    marks
+}
+
+/// Unions `incoming` onto the pasted marks `data` already has. An edit sheet sends only the blocks pasted
+/// in that sheet, so this must not replace the stored list with that delta. Marks the current text no
+/// longer contains are dropped, which is what keeps a copied sentence from being read as the user's own.
+pub fn merge_pasted(data: &mut Value, incoming: &[&str]) {
+    let text = data["text"].as_str().unwrap_or("").to_owned();
+    let mut kept: Vec<String> = data["pasted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|block| !block.is_empty() && text.contains(block))
+        .map(str::to_owned)
+        .collect();
+    for raw in incoming {
+        let block = raw.trim();
+        if block.is_empty() || !text.contains(block) || kept.iter().any(|have| have == block) {
+            continue;
+        }
+        kept.push(block.to_owned());
+    }
     if kept.is_empty() {
-        if let Some(o) = data.as_object_mut() {
-            o.remove("pasted");
+        if let Some(object) = data.as_object_mut() {
+            object.remove("pasted");
         }
     } else {
-        data["pasted"] = kept.into();
+        data["pasted"] = kept.into_iter().map(Into::into).collect::<Vec<Value>>().into();
     }
+}
+
+/// A later `scheduleSend` for a nonce that already has a row. The same words are that row, so a doubled
+/// press is not a second message. Words the user changed after the answer was lost are written onto the
+/// row while it is still scheduled, so the sheet cannot close over the first draft. A row that already
+/// fired is not rewritten.
+pub fn reconcile_nonce_schedule(hub: &Hub, existing: Entry, data: &Value, not_before_ms: i64) -> Result<Entry> {
+    let text = data["text"].as_str().unwrap_or_default();
+    let mut requested = data.clone();
+    requested["text"] = text.into();
+    let same = existing.data["text"].as_str() == Some(text)
+        && existing.data["notBefore"].as_i64() == Some(not_before_ms)
+        && pasted_marks(&existing.data) == pasted_marks(&requested);
+    if same {
+        return Ok(existing);
+    }
+    if existing.data["status"].as_str() != Some("scheduled") {
+        return Err(anyhow!("that message isn't scheduled any more"));
+    }
+    if not_before_ms <= crate::store::now_ms() + SOONEST {
+        return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));
+    }
+    let mut updated = existing.data.clone();
+    updated["text"] = text.into();
+    updated["notBefore"] = not_before_ms.into();
+    // The retry carries the sheet's whole pasted list, not the delta an edit sends.
+    let marks = pasted_marks(&requested);
+    if marks.is_empty() {
+        if let Some(object) = updated.as_object_mut() {
+            object.remove("pasted");
+        }
+    } else {
+        updated["pasted"] = marks.into_iter().map(Into::into).collect::<Vec<Value>>().into();
+    }
+    hub.flip_scheduled(&existing.id, None, &updated, existing.rev)?
+        .ok_or_else(|| anyhow!("that message changed underneath you; take another look"))
 }
 
 /// A scheduled send (`scheduleSend`): the message is saved now, shown in the chat as scheduled, and delivered
@@ -127,8 +201,9 @@ pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms
         .add_entry_once_nonce(&Lane::main(&cfg.id), EntryKind::User, turn, &data, &nonce)
         .map_err(|error| anyhow!("couldn't save the message: {error:#}"))?;
     // A retry finds the message the first call saved: it is not a second one, so nothing is marked read again.
+    // A draft the user corrected after the answer was lost is written onto that same row.
     if !saved {
-        return Ok(e);
+        return reconcile_nonce_schedule(hub, e, &data, not_before_ms);
     }
     if let Err(error) = hub.mark_read(&cfg.id) {
         tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after scheduling a send");

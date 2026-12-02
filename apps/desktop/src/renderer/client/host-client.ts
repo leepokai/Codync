@@ -329,12 +329,13 @@ export class HostClient {
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in
    * the live queue can be edited too, and a time holds it for then. The host answers with the entry when it
    * has one (a waiting message's follows in the store's events). */
-  async updateScheduled(botId: string, entryId: string, patch: { text?: string; notBefore?: number; expectedRev?: number }) {
-    const { expectedRev, ...rest } = patch
+  async updateScheduled(botId: string, entryId: string, patch: { text?: string; notBefore?: number; expectedRev?: number; pasted?: string[] }) {
+    const { expectedRev, pasted, ...rest } = patch
     return (await this.call<{ entry?: Entry }>('updateScheduled', {
       botId,
       entryId,
       ...rest,
+      ...(pasted?.length ? { pasted } : {}),
       ...(expectedRev !== undefined ? { expectedRev } : {}),
     })).entry
   }
@@ -347,13 +348,14 @@ export class HostClient {
   /** Delivers a scheduled message right now: it enters the ordinary queue as the sweep would, with the text
    * the user has just edited, when given. `expectedRev` is the revision the sheet read: a newer save in
    * another window makes the host refuse this text instead of sending it over that one. */
-  async sendScheduledNow(botId: string, entryId: string, expectedRev?: number, text?: string) {
+  async sendScheduledNow(botId: string, entryId: string, expectedRev?: number, text?: string, pasted: string[] = []) {
     return (
       await this.call<{ entry: Entry }>('sendScheduledNow', {
         botId,
         entryId,
         ...(expectedRev !== undefined ? { expectedRev } : {}),
         ...(text !== undefined ? { text } : {}),
+        ...(pasted.length ? { pasted } : {}),
       })
     ).entry
   }

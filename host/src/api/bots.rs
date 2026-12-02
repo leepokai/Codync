@@ -68,6 +68,18 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
     Ok(json!({}))
 }
 
+/// Pasted blocks on an edit. Empty when the caller sent none: stored marks are kept, not cleared.
+fn pasted_blocks(b: &Value) -> Vec<&str> {
+    b["pasted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|block| !block.is_empty())
+        .collect()
+}
+
 /// A message scheduled for later (`scheduleSend`): saved now, delivered by the sweep (`chat::schedule`) when its
 /// time comes. Files and voice-call sends are immediate-only through this entry point (a queued message carrying
 /// files can still be held for a time by `updateScheduled`, and delivers them then); groups send immediately; and a
@@ -75,12 +87,6 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
 fn schedule_send(hub: &Hub, b: &Value) -> Result<Value> {
     let bot = str_arg(b, "botId")?;
     let nonce = str_arg(b, "clientNonce")?;
-    // One message per nonce, as `send`: a retry with the same token finds its first save.
-    if !nonce.is_empty()
-        && let Some(e) = hub.store.find_by_nonce(bot, nonce)
-    {
-        return Ok(json!({"entry": e}));
-    }
     let row =
         hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread()).ok_or_else(|| anyhow!("unknown bot"))?;
     let text = str_arg(b, "text")?.trim();
@@ -109,6 +115,13 @@ fn schedule_send(hub: &Hub, b: &Value) -> Result<Value> {
     // `replyTo`: the validated quote of this chat, as `send` takes it — never a bare id.
     if let Some(id) = b["replyTo"].as_str().filter(|id| !id.is_empty()) {
         data["replyTo"] = crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?;
+    }
+    // One message per nonce. A retry whose answer was lost finds that row; a draft corrected since then
+    // is written onto it instead of being thrown away when the first save comes back.
+    if !nonce.is_empty()
+        && let Some(e) = hub.store.find_by_nonce(bot, nonce)
+    {
+        return Ok(json!({"entry": crate::chat::messages::reconcile_nonce_schedule(hub, e, &data, not_before)?}));
     }
     Ok(json!({"entry": crate::chat::messages::save_scheduled(hub, &row.config, data, not_before)?}))
 }
@@ -180,6 +193,9 @@ async fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
             if let Some(at) = not_before {
                 e.data["notBefore"] = at.into();
             }
+            // The sheet sends only blocks pasted during this edit. Markers already on the row stay while
+            // the text still contains them.
+            crate::chat::messages::merge_pasted(&mut e.data, &pasted_blocks(b));
             // One-way at the rev we read: a fire, a cancel — even an edit that kept it scheduled — that landed first
             // refuses this.
             let entry = hub
@@ -253,6 +269,7 @@ fn send_scheduled_now(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
         }
         crate::chat::messages::set_text(&mut e.data, text);
     }
+    crate::chat::messages::merge_pasted(&mut e.data, &pasted_blocks(b));
     Ok(json!({"entry": crate::chat::messages::fire_scheduled(hub, &e)?
         .ok_or_else(|| anyhow!("that message changed underneath you; take another look"))?}))
 }

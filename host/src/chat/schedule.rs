@@ -247,6 +247,9 @@ mod tests {
     async fn schedule_sends_racing_on_one_nonce_are_saved_once() {
         let f = Fixture::new();
         let nonce = "one-send";
+        // One time for every racer. Each call used to read the clock itself, so the payloads differed by a
+        // few milliseconds and a corrected retry would try to overwrite the row the others were still saving.
+        let at = crate::store::now_ms() + 120_000;
         let mut racing = Vec::new();
         for _ in 0..8 {
             let hub = f.hub.clone();
@@ -255,8 +258,7 @@ mod tests {
                     &hub,
                     &crate::api::devices::Caller::Local,
                     "scheduleSend",
-                    json!({"botId": "b", "text": "only once", "notBefore": crate::store::now_ms() + 120_000,
-                           "clientNonce": nonce}),
+                    json!({"botId": "b", "text": "only once", "notBefore": at, "clientNonce": nonce}),
                 )
                 .await
             }));
@@ -1114,6 +1116,148 @@ mod tests {
         .await
         .unwrap_err();
         assert!(format!("{hold:#}").contains("at least 30"), "the floor refuses a hold: {hold:#}");
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// A retry whose answer was lost, after the user corrected the draft, must not leave the first words
+    /// scheduled. The nonce still names one row.
+    #[tokio::test]
+    async fn a_changed_retry_updates_the_one_scheduled_row() {
+        let f = Fixture::new();
+        let nonce = "retry-changed";
+        let first_at = crate::store::now_ms() + 120_000;
+        let first = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "first", "clientNonce": nonce, "notBefore": first_at}),
+        )
+        .await
+        .unwrap();
+        let id = first["entry"]["id"].as_str().unwrap().to_owned();
+        let second_at = first_at + 60_000;
+        let second = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "second", "clientNonce": nonce, "notBefore": second_at, "pasted": ["second"]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(second["entry"]["id"].as_str().unwrap(), id);
+        let saved = f.hub.store.entry(&id).unwrap();
+        assert_eq!(saved.data["text"], "second");
+        assert_eq!(saved.data["notBefore"].as_i64(), Some(second_at));
+        assert_eq!(saved.data["pasted"], json!(["second"]));
+        assert_eq!(f.hub.store.scheduled_due("b", crate::store::now_ms() + 1_000_000).unwrap().len(), 1);
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// The same words on the same nonce are the same row, and the revision does not move just to echo them.
+    #[tokio::test]
+    async fn an_identical_retry_returns_the_saved_row() {
+        let f = Fixture::new();
+        let nonce = "retry-same";
+        let at = crate::store::now_ms() + 120_000;
+        let body = json!({"botId": "b", "text": "same", "clientNonce": nonce, "notBefore": at, "pasted": ["same"]});
+        let first = crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "scheduleSend", body.clone())
+            .await
+            .unwrap();
+        let second =
+            crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "scheduleSend", body).await.unwrap();
+        assert_eq!(second["entry"]["id"], first["entry"]["id"]);
+        assert_eq!(second["entry"]["rev"], first["entry"]["rev"]);
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// Once the row has fired, a corrected retry must not report success or rewrite the words that went out.
+    #[tokio::test]
+    async fn a_changed_retry_of_a_fired_message_is_refused() {
+        let f = Fixture::new();
+        let nonce = "retry-fired";
+        let made = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "went out", "clientNonce": nonce, "notBefore": crate::store::now_ms() + 120_000}),
+        )
+        .await
+        .unwrap();
+        let id = made["entry"]["id"].as_str().unwrap();
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "sendScheduledNow",
+            json!({"botId": "b", "entryId": id, "expectedRev": made["entry"]["rev"]}),
+        )
+        .await
+        .unwrap();
+        let again = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "corrected too late", "clientNonce": nonce,
+                   "notBefore": crate::store::now_ms() + 180_000}),
+        )
+        .await;
+        assert!(again.is_err(), "a fired row is not a successful schedule of the new words: {again:?}");
+        assert_eq!(f.hub.store.entry(id).unwrap().data["text"], "went out");
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// An edit keeps pasted marks that are still in the text and adds the blocks pasted in the sheet.
+    #[tokio::test]
+    async fn an_edit_keeps_pasted_marks_and_adds_the_sheets() {
+        let f = Fixture::new();
+        let made = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "DROP KEEP", "clientNonce": "edit-pasted",
+                   "notBefore": crate::store::now_ms() + 120_000, "pasted": ["DROP", "KEEP"]}),
+        )
+        .await
+        .unwrap();
+        let id = made["entry"]["id"].as_str().unwrap();
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": id, "text": "KEEP COPIED", "pasted": ["COPIED"],
+                   "expectedRev": made["entry"]["rev"]}),
+        )
+        .await
+        .unwrap();
+        let saved = f.hub.store.entry(id).unwrap();
+        let pasted = saved.data["pasted"].as_array().unwrap();
+        assert!(pasted.iter().any(|mark| mark == "KEEP"), "a mark still in the text stays: {pasted:?}");
+        assert!(pasted.iter().any(|mark| mark == "COPIED"), "the sheet's new paste is stored: {pasted:?}");
+        assert!(!pasted.iter().any(|mark| mark == "DROP"), "a mark the text lost is dropped: {pasted:?}");
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// Clear the time delivers the sheet's text and still marks what was pasted there.
+    #[tokio::test]
+    async fn send_scheduled_now_keeps_a_paste_from_the_sheet() {
+        let f = Fixture::new();
+        let e = f.schedule("the old draft", 60_000);
+        let sent = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "sendScheduledNow",
+            json!({"botId": "b", "entryId": e.id, "expectedRev": e.rev, "text": "see COPIED", "pasted": ["COPIED"]}),
+        )
+        .await
+        .unwrap();
+        assert!(sent["entry"]["data"]["pasted"].as_array().unwrap().iter().any(|mark| mark == "COPIED"));
+        let stored = f.hub.store.entry(&e.id).unwrap();
+        assert!(stored.data["pasted"].as_array().unwrap().iter().any(|mark| mark == "COPIED"), "{stored:?}");
+        assert_eq!(stored.data["text"], "see COPIED");
         f.hub.shutdown().await;
         let _ = std::fs::remove_dir_all(&f.dir);
     }

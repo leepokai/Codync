@@ -501,9 +501,11 @@ export class BotStore extends BotSync {
   scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null, pasted = [] }: { nonce?: string; replyTo?: ReplyQuote | null; pasted?: string[] } = {}): Promise<boolean> {
     const trimmed = text.trim()
     if (!trimmed || this.retired) return Promise.resolve(false)
+    // Blocks the host will keep: trimmed, and still inside the message. A retry sends this whole list.
+    const blocks = pasted.map((block) => block.trim()).filter((block) => block.length > 0 && trimmed.includes(block))
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
-    if (pasted.length) data.pasted = pasted
+    if (blocks.length) data.pasted = blocks
     if (replyTo) data.replyTo = replyTo
     this.upsert({
       id: `local-${nonce}`, seq: Number.MAX_SAFE_INTEGER, botId, rev: 0, kind: 'user',
@@ -512,8 +514,23 @@ export class BotStore extends BotSync {
     this.changed()
     return (async () => {
       try {
-        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, pasted), true)
-        this.upsert(e)
+        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks), true)
+        // The host answers a nonce with the row it first saved. A draft corrected after that answer was
+        // lost is written onto the same row; closing on the first draft would schedule the wrong words.
+        const covers = (row: Entry) =>
+          row.data.text === trimmed
+          && row.data.notBefore === notBefore
+          && blocks.every((block) => (row.data.pasted ?? []).includes(block))
+        let saved = e
+        if (!covers(e)) {
+          if (e.data.status !== 'scheduled') return false
+          const applied = await this.withLink((c) => c.updateScheduled(e.botId, e.id, {
+            text: trimmed, notBefore, ...(blocks.length ? { pasted: blocks } : {}), expectedRev: e.rev,
+          }), true)
+          if (!applied) return false
+          saved = applied
+        }
+        this.upsert(saved)
         this.changed()
         noteActiveDay()
         return true
@@ -527,7 +544,7 @@ export class BotStore extends BotSync {
 
   /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in
    * the live queue can be edited too, and a time holds it for then. Resolves to whether the host took it. */
-  updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number }): Promise<boolean> {
+  updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number; pasted?: string[] }): Promise<boolean> {
     // A schedule sitting below the loaded history is only in `hello.held` (`trackHeld`): putting it into the
     // transcript would leave `loadOlder` asking for rows before its seq and skipping every message between it
     // and the window. Both the copy shown now and the computer's own answer go to the held copy the tray shows.
@@ -539,10 +556,16 @@ export class BotStore extends BotSync {
     }
     // A waiting message given a time leaves the live queue: it shows as held right away.
     const held = patch.notBefore !== undefined && entry.data.status === 'queued'
-    show({ ...entry, data: { ...entry.data, ...patch, ...(held ? { status: 'scheduled' } : {}) } })
+    const { pasted: incoming, ...rest } = patch
+    const blocks = (incoming ?? []).map((block) => block.trim()).filter((block) => block.length > 0)
+    const prior = entry.data.pasted ?? []
+    const pasted = blocks.length ? [...prior, ...blocks.filter((block) => !prior.includes(block))] : undefined
+    show({ ...entry, data: { ...entry.data, ...rest, ...(pasted ? { pasted } : {}), ...(held ? { status: 'scheduled' } : {}) } })
     return this.perform(
       async (c) => {
-        const e = await c.updateScheduled(entry.botId, entry.id, { ...patch, expectedRev: entry.rev })
+        const e = await c.updateScheduled(entry.botId, entry.id, {
+          ...rest, ...(blocks.length ? { pasted: blocks } : {}), expectedRev: entry.rev,
+        })
         if (e) show(e)
       },
       true,
@@ -584,9 +607,10 @@ export class BotStore extends BotSync {
    * the user has just edited when that differs from the saved draft. Its revision goes with it, so a newer
    * save from another window is not overwritten by this sheet's older words. Resolves to whether the host
    * took it. */
-  sendScheduledNow(entry: Entry, text?: string): Promise<boolean> {
+  sendScheduledNow(entry: Entry, text?: string, pasted?: string[]): Promise<boolean> {
+    const blocks = (pasted ?? []).map((block) => block.trim()).filter((block) => block.length > 0)
     return this.answer(entry, 'sendScheduledNow', async (c) => {
-      const e = await c.sendScheduledNow(entry.botId, entry.id, entry.rev, text?.trim())
+      const e = await c.sendScheduledNow(entry.botId, entry.id, entry.rev, text?.trim(), blocks)
       this.upsert(e)
       this.changed()
     })

@@ -21,7 +21,7 @@ Extensions opens on one section at a time: **Agents**, **Login profiles**, **Con
 
 Tapping a connector only opens its sheet; nothing installs until you press **Add**. Pressing **Add** on the row itself installs a connector with nothing to fill in right away.
 
-Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists.
+Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists. A way to run a connector whose runtime is missing shows **Needs** and the runtime (for example **Needs docker**) and can't be added. Pick another way, such as Hosted, or install the runtime first. If a connector you added can't start later (its runtime was removed, say), the chat says so and goes on without it.
 
 MCPB bundles and packages that serve HTTP locally aren't listed. Add those as a custom connector.
 

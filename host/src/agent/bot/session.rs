@@ -2,7 +2,7 @@
 
 use super::fast_mode::Listing;
 use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
-use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
+use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
 use crate::analytics::Retired;
 use crate::chat::{context, memory};
@@ -130,7 +130,8 @@ impl Actor {
             (if self.cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter_map(|c| c.acp(&exe, port))
+                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
                 .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a
@@ -333,51 +334,26 @@ impl Actor {
             match res {
                 Ok(res) => {
                     conn.loaded.remove(&sid);
-                    conn.unprepared_reopen = Some(Retired::SessionNotClosed);
+                    conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));
                     let as_bot = context::as_bot(&self.cfg, &self.task_source);
-                    let prepared = async {
-                        if !as_bot && let Some(s) = &snapshot {
-                            let delivery = if instructions == Instructions::ClaudeMeta {
-                                context::TaskSystemDelivery::Immediate
-                            } else {
-                                context::TaskSystemDelivery::MayDefer
-                            };
-                            context::task_system_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;
-                        }
-                        // The resumed session can come back on the agent's last-used model.
-                        if res.get("configOptions").is_some() || res.get("models").is_some() {
-                            select_model(&conn.acp, &res, &sid, &self.cfg).await
+                    if !as_bot && let Some(s) = &snapshot {
+                        let delivery = if instructions == Instructions::ClaudeMeta {
+                            context::TaskSystemDelivery::Immediate
                         } else {
-                            Ok(res)
-                        }
+                            context::TaskSystemDelivery::MayDefer
+                        };
+                        context::task_system_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;
                     }
-                    .await;
-                    let res = match prepared {
-                        Ok(res) => res,
-                        Err(error) => {
-                            let closed =
-                                tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await;
-                            match closed {
-                                Ok(true) => {
-                                    if let Some(conn) = self.conn.as_mut() {
-                                        conn.unprepared_reopen = None;
-                                    }
-                                }
-                                Ok(false) => {}
-                                Err(elapsed) => {
-                                    tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
-                                    if let Some(conn) = self.conn.as_mut() {
-                                        conn.unprepared_reopen = Some(Retired::SessionCloseTimeout);
-                                    }
-                                }
-                            }
-                            return Err(error);
-                        }
+                    // The resumed session can come back on the agent's last-used model.
+                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() {
+                        select_model(&conn.acp, &res, &sid, &self.cfg).await?
+                    } else {
+                        res
                     };
+                    watch_servers(conn).await;
                     conn.unprepared_reopen = None;
                     conn.loaded.insert(sid.clone(), Instant::now());
                     conn.renamed.insert(sid.clone(), renamed);
-                    watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
                         self.on_session_wide(update);
@@ -518,9 +494,6 @@ async fn watch_servers(conn: &mut Conn) {
 
 /// How long opening a session (`session/new`, `session/load`, `session/resume`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
-
-/// How long cleanup of a failed reopen may hold the actor.
-const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
 /// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for

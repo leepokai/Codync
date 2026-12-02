@@ -201,6 +201,11 @@ pub(crate) enum ServerWatch {
     Seen,
 }
 
+enum UnpreparedReopen {
+    Close(String),
+    Retire(crate::analytics::Retired),
+}
+
 pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
@@ -219,7 +224,7 @@ pub(crate) struct Conn {
     /// A session-opening request is waiting for its reply.
     opening: bool,
     /// An accepted reopen has not been prepared or closed.
-    unprepared_reopen: Option<crate::analytics::Retired>,
+    unprepared_reopen: Option<UnpreparedReopen>,
     /// Each live session's Fast mode option, as the agent last listed it.
     fast_options: HashMap<String, Value>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.

@@ -60,11 +60,18 @@ test('a catalog connector removed from Installed shows Add again at once', async
     const row = appPage(page).locator('.market-row', { hasText: 'Connect AI assistants to GitHub - manage repos' }).first()
     await row.getByText('GitHub', { exact: true }).click()
     const sheet = page.locator('.modal-content', { hasText: 'Add connector' })
-    await sheet.getByText('(oci)').click()
-    await sheet.getByPlaceholder('token', { exact: true }).fill('e2e-catalog-added-token')
+    // The container needs Docker: without it that choice can't be added (connector-missing-runtime), so the sheet's
+    // first choice, Hosted, is, with a token so it signs in nowhere.
+    const info = await api<{ options: { kind: string; missing?: string | null }[] }>(page, 'connectorInfo', { registryName: githubConnector })
+    if (info.options.some((o) => o.kind === 'oci' && o.missing)) {
+      await sheet.getByPlaceholder('Authorization', { exact: true }).fill('Bearer e2e-catalog-added-token')
+    } else {
+      await sheet.getByText('(oci)').click()
+      await sheet.getByPlaceholder('token', { exact: true }).fill('e2e-catalog-added-token')
+    }
     await sheet.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(row.locator('.market-row-added')).toBeVisible({ timeout: 60_000 })
-    // Without Docker its first start fails and the sheet stays open to say so; the connector is installed either way.
+    // Its first start may fail without a token, and the sheet stays open to say so; the connector is installed either way.
     await page.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
 

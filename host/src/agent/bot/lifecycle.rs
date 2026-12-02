@@ -6,8 +6,8 @@
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
-use super::Actor;
 use super::background_work::{background_work, holds_restart};
+use super::{Actor, UnpreparedReopen};
 use crate::analytics::Retired;
 use serde_json::json;
 use std::collections::HashMap;
@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_mins(30);
 /// How often an idle bot looks for something to give back.
 const CHECK_EVERY: Duration = Duration::from_mins(1);
+/// How long cleanup of a failed reopen may hold the actor.
+const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) const REOPEN_BUSY: &str =
     "The agent couldn't prepare its session. Try again after its background work finishes.";
@@ -179,10 +181,28 @@ impl Actor {
         }
     }
 
-    /// Releases an agent holding an unprepared reopen once its other work has finished.
+    /// Closes an unprepared reopen, or retires its agent after any other work finishes.
     pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
-        let Some(conn) = &self.conn else { return true };
-        let Some(reason) = conn.unprepared_reopen else { return true };
+        let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
+        let reason = match reopen {
+            UnpreparedReopen::Close(sid) => {
+                let sid = sid.clone();
+                let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
+                    Ok(true) => None,
+                    Ok(false) => Some(Retired::SessionNotClosed),
+                    Err(elapsed) => {
+                        tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
+                        Some(Retired::SessionCloseTimeout)
+                    }
+                };
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.unprepared_reopen = reason.map(UnpreparedReopen::Retire);
+                }
+                reason
+            }
+            UnpreparedReopen::Retire(reason) => Some(*reason),
+        };
+        let (Some(reason), Some(conn)) = (reason, &self.conn) else { return true };
         if self.runs_in_background() || holds_restart(&conn.acp).await {
             return false;
         }

@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Editor, Entry, Overlay};
-use super::market::connector_inputs;
+use super::market::{connector_inputs, missing_runtime};
 use super::{Fields, Input, Reply, Submit, ctrl, newline};
 
 impl App {
@@ -30,8 +30,8 @@ impl App {
             KeyCode::BackTab | KeyCode::Up => f.cursor = (f.cursor + rows.max(1) - 1) % rows.max(1),
             KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if on_choice => {
                 f.choice = (f.choice + 1) % f.choices.len();
-                connector_inputs(&mut f);
-                super::super::connections::option_fields(&mut f);
+                connector_inputs(&mut f, &self.host);
+                super::super::connections::option_fields(&mut f, &self.host);
             }
             _ => {
                 if let Some(i) = f.current() {
@@ -44,6 +44,10 @@ impl App {
 
     fn save_fields(&mut self, f: &mut Fields) {
         if f.saving {
+            return;
+        }
+        if let Some(why) = missing_runtime(f, &self.host) {
+            f.error = Some(why);
             return;
         }
         if let Some(i) = f.inputs.iter().find(|i| i.required && i.ed.text.trim().is_empty()) {

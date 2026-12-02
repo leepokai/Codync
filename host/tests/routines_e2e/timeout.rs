@@ -21,12 +21,12 @@ async fn a_hung_routine_times_out_and_the_next_task_still_runs() {
 }
 
 #[tokio::test]
-async fn a_resume_setup_deadline_retires_the_agent_during_session_close() {
+async fn a_rejected_routine_model_with_a_hung_close_retires_its_agent() {
     resume_setup_failure("close").await;
 }
 
 #[tokio::test]
-async fn a_resume_setup_deadline_retires_the_agent_during_model_selection() {
+async fn a_resume_setup_deadline_during_model_selection_closes_its_session() {
     resume_setup_failure("model").await;
 }
 
@@ -59,19 +59,18 @@ async fn resume_setup_failure(stage: &str) {
     let model = host.wait_event(name, model_event, "fixture").await;
     assert_eq!(model["session"], session);
     assert_eq!(model["pid"], resumed["pid"]);
-    if stage != "model" {
-        let event = if stage == "close" { "close_waiting" } else { "closed" };
-        let close = host.wait_event(name, event, "").await;
-        assert_eq!(close["session"], session);
-        assert_eq!(close["pid"], resumed["pid"]);
-        assert_eq!(close["held"], if stage == "close" { json!([session]) } else { json!([]) });
-    }
     let failed = host.wait_status(&bot, &id, "failed").await;
     let elapsed = recovery.elapsed();
+    let retired = stage == "close";
+    let events = host.agent_events(name);
+    let close_event = if retired { "close_waiting" } else { "closed" };
+    let close = events.iter().find(|e| e["event"] == close_event && e["session"] == session);
+    let close = close.expect("the failed routine attempts to close its reopened session");
+    assert_eq!(close["pid"], resumed["pid"]);
+    assert_eq!(close["held"], if retired { json!([session]) } else { json!([]) });
     assert_eq!(failed["id"], running["id"]);
     let detail = failed["detail"].as_str().expect("the failed routine has a detail");
-    let timed_out = stage != "close-ack";
-    let expected = if timed_out { "routine session setup timed out" } else { "Fixture rejected the model" };
+    let expected = if stage == "model" { "routine session setup timed out" } else { "Fixture rejected the model" };
     assert!(detail.contains(expected), "{failed}");
     assert!(elapsed < Duration::from_secs(15), "{elapsed:?}: {failed}");
 
@@ -85,9 +84,9 @@ async fn resume_setup_failure(stage: &str) {
         "resume setup {stage}: routine {session} on PID {}, {detail} after {elapsed:.2?}, next chat {} on PID {} held {}",
         resumed["pid"], next["session"], next["pid"], next["held"]
     );
-    assert_eq!(next["pid"] != resumed["pid"], timed_out);
+    assert_eq!(next["pid"] != resumed["pid"], retired);
     assert_eq!(next["held"], json!([next["session"]]));
-    if timed_out {
+    if retired {
         let exited = host.wait_event(name, "exit", "").await;
         assert_eq!(exited["pid"], resumed["pid"]);
         eprintln!("expired resume process {} exited with ACP input closed", exited["pid"]);

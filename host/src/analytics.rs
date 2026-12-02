@@ -634,7 +634,7 @@ mod tests {
         let response = save("fixture-owner", args.clone()).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(response.json::<Value>().await.unwrap(), json!({"error": format!("{storage_error:#}")}));
-        assert_eq!(market::skills(&hub.store).len(), 4, "the new skill was stored before enabling failed");
+        assert_eq!(market::skills(&hub.store).len(), 3, "the failed save must not add a skill");
         assert_eq!(hub.store.bot("fixture-owner").unwrap().unwrap().config.skills, [id]);
         expect_event("skill_save_failed", json!({"change": "new", "client": "local", "error": "enable"}));
 

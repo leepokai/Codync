@@ -65,6 +65,11 @@
   flex: none;
   width: 14px;
 }
+/* ↪ after the agent's icon while the thread runs on a fallback. */
+.thread-fallback {
+  display: flex;
+  flex: none;
+}
 .thread-item + .thread-item {
   margin-top: 1px;
 }

@@ -160,14 +160,6 @@ impl Workflows {
         Ok(json!({}))
     }
 
-    #[expect(clippy::unused_self, reason = "a `Workflows` method like the rest of its API")]
-    pub fn start_run(&self, hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
-        // `run::start` takes the gate itself and drops it before a script replay.
-        let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
-        emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
-        Ok(detail)
-    }
-
     pub fn stop_run(&self, hub: &Hub, run_id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         stop_locked(hub, run_id)?;
@@ -251,11 +243,6 @@ impl Workflows {
         let _gate = self.gate.locked();
         run::stop_one(hub, step_id)?;
         Ok(json!({}))
-    }
-
-    #[expect(clippy::unused_self, reason = "a `Workflows` method like the rest of its API")]
-    pub fn retry_step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
-        run::retry_one(hub, step_id)
     }
 
     pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
@@ -498,6 +485,14 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
         Ok(Saved::Conflict | Saved::Unchanged { .. }) => bail!("This workflow was edited somewhere else"),
         Err(error) => Err(error),
     }
+}
+
+/// Starts a run by hand (the app, a tool, a team).
+pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    // `run::start` takes the gate itself and drops it before a script replay.
+    let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
+    emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
+    Ok(detail)
 }
 
 pub fn clear_bot(hub: &Hub, bot: &str) {

@@ -530,6 +530,9 @@ export class BotSync extends BotMirror {
       case 'botThreadStatus':
         this.showBotThreadStatus(event.enabled)
         break
+      case 'autoResend':
+        this.showAutoResend(event.enabled)
+        break
       case 'threadKeepDays':
         this.showThreadKeepDays(event.days)
         // Sent once the computer deleted threads, the choice the same or not: list them again.

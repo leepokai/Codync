@@ -346,6 +346,19 @@ public final class BotStore {
         hello?.backends.first { $0.id == id }?.name ?? BackendInfo.name(id)
     }
 
+    /// "Claude Code (Work)": a login on a login profile, and the computer's own when `own` asks for it by name (two logins
+    /// of one agent).
+    func loginName(_ login: AgentLogin, own: Bool) -> String {
+        let backend = hello?.backends.first { $0.id == login.backend }
+        let agent = backendName(login.backend)
+        let profile = login.loginProfile.map { id in backend?.loginProfiles?.first { $0.id == id }?.name ?? L10n.tr("New login profile") }
+            ?? (own ? backend?.defaultLoginProfile?.name ?? L10n.tr("Default login profile") : nil)
+        return profile.map { "\(agent) (\($0))" } ?? agent
+    }
+
+    /// A fallback phrase in the app's language, its names put in after (a name holding " while " stays whole).
+    func filled(_ phrase: FallbackPhrase) -> String { L10n.fill(L10n.tr(phrase.key), phrase.values) }
+
     /// The ACP registry id an agent's logo is under.
     func agentRegistry(_ id: String) -> String {
         hello?.backends.first { $0.id == id }?.registry ?? id

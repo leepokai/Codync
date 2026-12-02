@@ -2,7 +2,7 @@
 
 use ratatui::style::Style;
 
-use super::super::app::{Answer, App, Bot, Entry, FileStatus, ProjectFile, ProjectSettings};
+use super::super::app::{Answer, App, Bot, Entry, FileStatus, Group, ProjectFile, ProjectSettings};
 use super::super::l10n::tr;
 use super::style::theme;
 
@@ -11,12 +11,12 @@ pub(super) fn on(s: &ProjectSettings) -> bool {
     s.state == Answer::On
 }
 
-/// The most rows the files take under the switch: the form is 42 rows and scrolls by field, so a project with
-/// dozens of skills shows the first and how many more.
-const FILE_ROWS: usize = 12;
+/// The most group rows under the switch: the form is 42 rows and scrolls by field, so a project with dozens of
+/// groups shows the first and how many more. The files themselves are on their own sheet (Enter).
+const GROUP_ROWS: usize = 12;
 
-/// The lines under the switch: what it does, the project, then each file with its agent and status, and what it needs
-/// or carries, up to [`FILE_ROWS`] and "and N more".
+/// The lines under the switch: what it does, the project, then one line per group (its agent, category and a summary
+/// of its statuses; `!` and amber on one with a problem), up to [`GROUP_ROWS`] and "and N more".
 pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style)> {
     let t = theme();
     let name = std::path::Path::new(&s.project)
@@ -26,34 +26,33 @@ pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style
         (tr("Use the project's agent settings in the chat").into_owned(), t.text),
         (tr("From {name}").replace("{name}", &name), t.secondary),
     ];
-    let mut rows = 0;
-    for (shown, file) in s.files.iter().enumerate() {
-        let file_lines = file_lines(app, file);
-        let more = s.files.len() - shown;
-        // The last row says how many are left, unless this is the last file and fits.
-        let room = if more == 1 { FILE_ROWS } else { FILE_ROWS - 1 };
-        if rows + file_lines.len() > room {
-            lines.push((tr("and {count} more").replace("{count}", &more.to_string()), t.dim));
-            break;
-        }
-        rows += file_lines.len();
-        lines.extend(file_lines);
+    let groups = s.groups("");
+    for group in groups.iter().take(GROUP_ROWS) {
+        let (mark, style) = if group.has_problem() { ("!", t.amber) } else { ("▸", t.text) };
+        lines.push((format!("{mark} {}  {}", group_title(app, group), group.summary()), style));
+    }
+    if groups.len() > GROUP_ROWS {
+        lines.push((tr("and {count} more").replace("{count}", &(groups.len() - GROUP_ROWS).to_string()), t.dim));
     }
     lines
 }
 
-/// One file's lines: its status, then what it needs or carries.
-fn file_lines(app: &App, file: &ProjectFile) -> Vec<(String, Style)> {
+/// "Claude Code · Skills".
+pub(super) fn group_title(app: &App, group: &Group<'_>) -> String {
+    format!("{} · {}", app.agent_name(group.agent), tr(group.category.label()))
+}
+
+/// What a file needs or carries, on the lines under it: the fix for an untrusted project, `.mcp.json`'s error or its
+/// servers.
+pub(super) fn file_notes(file: &ProjectFile) -> Vec<(String, Style)> {
     let t = theme();
-    let agent = app.agent_name(&file.agent);
-    let style = if matches!(file.status, FileStatus::Untrusted | FileStatus::Failed) { t.amber } else { t.text };
-    let mut lines = vec![(format!("{}  {agent}  {}", file.path, status_label(file)), style)];
+    let mut lines = Vec::new();
     if file.status == FileStatus::Untrusted {
         let fix = tr("Open the project once with Codex and trust it; Codync then trusts the bot's folder too.");
-        lines.push((format!("  {fix}"), t.dim));
+        lines.push((fix.into_owned(), t.dim));
     }
     if let Some(error) = &file.error {
-        lines.push((format!("  {error}"), t.red));
+        lines.push((error.clone(), t.red));
     } else if !file.servers.is_empty() {
         let servers: Vec<String> = file
             .servers
@@ -63,13 +62,13 @@ fn file_lines(app: &App, file: &ProjectFile) -> Vec<(String, Style)> {
                 None => server.name.clone(),
             })
             .collect();
-        lines.push((format!("  {}", servers.join(", ")), t.dim));
+        lines.push((servers.join(", "), t.dim));
     }
     lines
 }
 
 /// How a file reaches the chat.
-fn status_label(file: &ProjectFile) -> String {
+pub(super) fn status_label(file: &ProjectFile) -> String {
     match file.status {
         FileStatus::Linked => tr("Linked").into_owned(),
         FileStatus::Layered => match &file.at {
@@ -129,26 +128,45 @@ mod tests {
     }
 
     #[test]
-    fn the_files_say_how_each_reaches_the_chat() {
+    fn the_field_shows_a_line_per_group_with_its_summary_and_marks_problems() {
         let app = app("on");
         let s = app.bots["b"].project_settings.clone().expect("settings");
-        let lines: Vec<String> = detail_lines(&app, &s).into_iter().map(|(l, _)| l).collect();
+        let lines = detail_lines(&app, &s);
+        let text: Vec<String> = lines.iter().map(|(l, _)| l.clone()).collect();
         let agent = |id: &str| app.agent_name(id);
+        // From an older host: no categories, so each agent's files are one "Files" group.
         assert_eq!(
-            lines,
+            text,
             [
                 "Use the project's agent settings in the chat".to_owned(),
                 "From app".to_owned(),
-                format!("CLAUDE.md  {}  Under the bot's own · .claude/CLAUDE.md", agent("claude")),
-                format!("AGENTS.md  {}  Not used: the bot has its own", agent("codex")),
-                format!(".codex/config.toml  {}  Codex doesn't trust this project yet", agent("codex")),
-                "  Open the project once with Codex and trust it; Codync then trusts the bot's folder too.".to_owned(),
-                format!(".mcp.json  {}  Linked", agent("claude")),
-                "  db, memory · runs as project-memory".to_owned(),
-                format!(".cursor/mcp.json  {}  Linked", agent("cursor")),
-                "  bad JSON".to_owned(),
+                format!("▸ {} · Files  1 linked · 1 under the bot's own", agent("claude")),
+                format!("! {} · Files  1 not used · 1 not trusted", agent("codex")),
+                format!("! {} · Files  1 linked", agent("cursor")),
             ]
         );
+        let t = theme();
+        let styles: Vec<Style> = lines.iter().skip(2).map(|(_, s)| *s).collect();
+        assert_eq!(styles, [t.text, t.amber, t.amber], "a group with a problem in amber");
+    }
+
+    #[test]
+    fn a_file_notes_its_fix_servers_or_error() {
+        let app = app("on");
+        let s = app.bots["b"].project_settings.clone().expect("settings");
+        let notes = |path: &str| -> Vec<String> {
+            let file = s.files.iter().find(|f| f.path == path).expect("the file");
+            file_notes(file).into_iter().map(|(l, _)| l).collect()
+        };
+        assert_eq!(
+            notes(".codex/config.toml"),
+            ["Open the project once with Codex and trust it; Codync then trusts the bot's folder too."]
+        );
+        assert_eq!(notes(".mcp.json"), ["db, memory · runs as project-memory"]);
+        assert_eq!(notes(".cursor/mcp.json"), ["bad JSON"]);
+        assert_eq!(notes("AGENTS.md").len(), 0);
+        let layered = s.files.iter().find(|f| f.path == "CLAUDE.md").expect("the file");
+        assert_eq!(status_label(layered), "Under the bot's own · .claude/CLAUDE.md");
     }
 
     #[test]
@@ -187,24 +205,31 @@ mod tests {
             "Use the project's agent settings in the chat",
             "From app",
             "Live links: edits in the project",
+            "↵ files",
+            "Enter lists the files",
         ] {
             assert!(drawn.contains(shown), "{shown}: {drawn}");
         }
     }
 
     #[tokio::test]
-    async fn a_project_with_many_skills_keeps_the_form_in_its_box() {
+    async fn a_project_with_many_groups_keeps_the_form_in_its_box() {
         let mut app = app("on");
-        let skills: Vec<serde_json::Value> = (0..40)
-            .map(|n| json!({"path": format!(".claude/skills/skill-{n:02}"), "agent": "claude", "status": "linked"}))
+        // Forty skills are one group; fourteen agents' skills are fourteen.
+        let files: Vec<serde_json::Value> = (0..40)
+            .map(|n| {
+                json!({"path": format!(".claude/skills/skill-{n:02}"), "name": format!("skill-{n:02}"),
+                       "agent": format!("agent-{:02}", n % 14), "category": "skills", "status": "linked"})
+            })
             .collect();
         let bot = json!({"id": "b", "name": "B", "backend": "claude", "projects": ["/code/app"],
-            "projectSettings": {"project": "/code/app", "state": "on", "files": skills}});
+            "projectSettings": {"project": "/code/app", "state": "on", "files": files}});
         app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
         let s = app.bots["b"].project_settings.clone().expect("settings");
         let lines: Vec<String> = detail_lines(&app, &s).into_iter().map(|(l, _)| l).collect();
-        assert_eq!(lines.len(), 2 + FILE_ROWS, "{lines:?}");
-        assert_eq!(lines.last().map(String::as_str), Some("and 29 more"));
+        assert_eq!(lines.len(), 2 + GROUP_ROWS + 1, "{lines:?}");
+        assert_eq!(lines[2], "▸ agent-00 · Skills  3 linked");
+        assert_eq!(lines.last().map(String::as_str), Some("and 2 more"));
         app.selected = Some("b".into());
         app.edit_bot();
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
@@ -220,13 +245,16 @@ mod tests {
             .map(|y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect())
             .collect();
         let drawn = rows.join("\n");
-        for shown in
-            ["Project agent settings ◉ On   ○ Off", "skill-00", "and 29 more", "Live links: edits in the project"]
-        {
+        for shown in [
+            "Project agent settings ◉ On   ○ Off",
+            "agent-11 · Skills",
+            "and 2 more",
+            "Live links: edits in the project",
+        ] {
             assert!(drawn.contains(shown), "{shown}: {drawn}");
         }
         let help = rows.iter().position(|r| r.contains("Live links")).expect("the help");
-        let more = rows.iter().position(|r| r.contains("and 29 more")).expect("the count");
-        assert!(more < help, "the files stay above the help: {drawn}");
+        let more = rows.iter().position(|r| r.contains("and 2 more")).expect("the count");
+        assert!(more < help, "the groups stay above the help: {drawn}");
     }
 }

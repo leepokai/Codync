@@ -1,11 +1,6 @@
 //! A bot that manages the team, through a real host and its `manage` MCP process: the approval card that shows a
 //! change in full, the new bot's record of who made it, and a change the user denies.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -14,7 +9,7 @@ async fn wait(host: &Host, bot: &str, found: impl Fn(&Value) -> bool) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| found(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| found(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "{bot}: {history}");
@@ -26,11 +21,11 @@ async fn wait(host: &Host, bot: &str, found: impl Fn(&Value) -> bool) -> Value {
 async fn manage(host: &Host, lead: &str, tool: &str, args: &Value, option: &str, check: impl Fn(&str)) -> String {
     host.call("send", json!({"botId": lead, "text": format!("MANAGE {tool} {args}")})).await;
     let card = wait(host, lead, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
-    check(card["data"]["detail"].as_str().unwrap());
+    check(card["data"]["detail"].as_str().expect("detail is a string"));
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
     let reply =
         wait(host, lead, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
-    reply["data"]["text"].as_str().unwrap().to_owned()
+    reply["data"]["text"].as_str().expect("text is a string").to_owned()
 }
 
 #[tokio::test]

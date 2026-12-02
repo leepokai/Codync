@@ -24,7 +24,9 @@ import java.io.IOException
  * `ThreadModelChip`): the agent's logo and the thread's model. It opens the model panel on the thread's [agent] and
  * login, as a bot's chat's [ModelChip] does on the bot's: its agent row lists the installed agents' signed-in logins
  * ([AppState.switchesThreadAgents]; an older host keeps the thread's own), so another agent, or another login of the
- * same one, is picked there. A pick is sent a moment after it's made (`setThreadModel`) and changes only this thread.
+ * same one, is picked there. A pick is sent a moment after it's made (`setThreadModel`) and changes only this thread: it
+ * becomes the thread's own, a fallback's model included. On a fallback the chip shows ↪, and its panel's first row says why
+ * and offers Switch back; on a pick of its own, Follow the bot ([ThreadFallbackStatus]).
  */
 @Composable internal fun ThreadModelChip(botId: String, task: WorkTask, agent: String, state: AppState, store: AppStore) {
     var open by remember { mutableStateOf(false) }
@@ -66,7 +68,8 @@ import java.io.IOException
     val ready = readySeats(state, draft.login)
     val seats = if (state.switchesThreadAgents) ready else ready.filter { it.login == draft.login }
     // Switching needs the computer, as a bot's model chip does.
-    ModelChipLabel(agentRegistry(state, agent), saved.model.id, Modifier.testTag("thread-model"), enabled = online) { open = true }
+    ModelChipLabel(agentRegistry(state, agent), saved.model.id, Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
+        back = task.fallback?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
@@ -76,6 +79,9 @@ import java.io.IOException
             model = draft.model.id, options = draft.model.options,
             choose = { model, options -> draft = draft.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
             fast = null, setFast = null, bot = null,
-            seats = seats, pickSeat = { draft = draft.picked(it); failed = null }, notes = notes)
+            seats = seats, pickSeat = { draft = draft.picked(it); failed = null }, notes = notes,
+            // Switch back and Follow the bot close the panel, so the thread's row, not this pick, shows what it moves to.
+            status = { ThreadFallbackStatus(botId, task.id, task.fallback, task.pinned, state, store) { open = false } },
+            seatNote = seatNotes(state.bots.firstOrNull { it.id == botId }))
     }
 }

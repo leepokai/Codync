@@ -1,16 +1,11 @@
 //! Workflow create, save, conflict and a run that does not need an agent.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 fn graph() -> Value {
     let raw = include_str!("fixtures/workflow-graph.json");
-    serde_json::from_str(raw).unwrap()
+    serde_json::from_str(raw).expect("valid JSON")
 }
 
 #[tokio::test]

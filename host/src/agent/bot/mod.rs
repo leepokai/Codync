@@ -45,7 +45,7 @@ use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::listed as agent_commands;
 pub use compaction::{context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, owe_move, owe_switch};
+pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
@@ -281,10 +281,6 @@ enum Seg {
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "these flags describe independent actor concerns, not interchangeable states"
-)]
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.

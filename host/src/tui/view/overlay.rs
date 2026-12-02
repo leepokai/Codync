@@ -147,6 +147,7 @@ fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay, block: Op
             );
         }
         Overlay::Form(form) => form_view(buf, area, app, form),
+        Overlay::ProjectFiles(s) => super::project_files::project_files(buf, area, app, s),
         Overlay::Group(g) => group_view(buf, area, app, g),
         Overlay::Usage(scroll) => usage(buf, area, app, *scroll),
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),

@@ -52,6 +52,7 @@ pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routin
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
+pub use tasks::thread_of_task;
 pub use tasks::{
     Approval, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
     working_threads,
@@ -60,7 +61,7 @@ pub use tell::Passed;
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, upload_root, went_on, written,
 };
-pub use thread_model::{Agent as ThreadAgent, set_model as set_thread_model};
+pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -262,14 +263,11 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
-    // A thread keeps the agent it started on: it gets the chain that starts there (the threads' own in Advisor mode,
-    // else the chat's), and one that started on another keeps its own.
-    let chains = [crate::agent::fallback::threads(cfg), cfg.clone()];
-    let login = crate::agent::fallback::login::of;
+    // Each thread's chain is its head (what it was started on or switched to, else the bot's own) with the bot's
+    // chain behind it (`fallback::chain`): in Advisor mode the threads' own.
+    let chain = crate::agent::fallback::threads(cfg);
     for thread in &mut threads {
-        if let Some(chain) = chains.iter().find(|chain| login(chain) == login(thread)) {
-            thread.fallbacks.clone_from(&chain.fallbacks);
-        }
+        crate::agent::fallback::chain::follow(thread, &chain);
         follow(cfg, &tasks, thread);
     }
     if let Err(error) = hub.store.save_bots(&threads) {

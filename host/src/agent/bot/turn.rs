@@ -427,6 +427,7 @@ impl Actor {
         }
         let compacting = self.compacting.is_some();
         self.after_turn(done);
+        self.forget_tried();
         self.versions.after(&self.hub);
         // The bot's own edits to its memory files, checked and shown in the chat it made them from.
         memory::turns::scan_after_turn(self.hub.clone(), &self.cfg);

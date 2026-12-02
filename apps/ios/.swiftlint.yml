@@ -40,11 +40,12 @@ custom_rules:
     name: Hand-made turning spinner
     # A turn that never reverses is a spinner built by hand (an arc or symbol rotating forever).
     regex: 'repeatForever\s*\(\s*autoreverses\s*:\s*false'
+    excluded_match_kinds: [comment, doccomment, string]
     message: "Don't build a turning spinner: use Spinner (CodyncKit Design/) for loading, ThinkingOrb for a working mark."
     severity: error
   system_refresh:
     name: System pull to refresh
-    regex: '\.refreshable\s*\{'
+    regex: '\.refreshable\b'
     match_kinds: [identifier]
     # Allowed only on the native List screens (bot list, Usage, Manage computers, the model panel): .refreshable is
     # the only pull to refresh a system List has, and it can't take a custom view (docs/design/visual-language.md).

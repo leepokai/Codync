@@ -14,16 +14,20 @@ const staticStyleRule = {
   message: 'A style with only fixed values belongs in a CSS class with theme tokens (docs/guides/desktop-styles.md); style={{}} is for values computed at runtime.',
 }
 // Loading and working marks are the app's own (docs/design/visual-language.md): never a system, CSS-animated or hand-made
-// spinner, a <progress> or a pulsing dot. Controls.tsx owns Spinner and the determinate bars, so it is exempt.
+// spinner, a <progress> or a pulsing dot. Controls.tsx owns Spinner and the determinate bars, disabling these on those lines.
 const loading = "Loading draws Spinner (components/Controls.tsx), the app's thinking orb; a working or needs-you mark is WorkDot (views/chat/WorkMark.tsx) or ThinkingOrb; determinate progress is ProgressRing or ProgressBar. Never a system, CSS-animated or hand-made spinner or a pulsing dot."
-const loadingClass = '/(^|\\s)(spin|spinner|spinning|animate-spin|animate-pulse|pulse|pulsing|loader|throbber)(\\s|$)/'
+// A class word (hyphen-separated parts count, so `thread-spinner` and `animate-spin` match).
+const loadingClass = '/(^|[\\s-])(spin|spinner|spinning|pulse|pulsing|loader|throbber)([\\s-]|$)/'
+// A string compared inside the className expression (`kind === 'loader'`) is a value, not a class.
+const asClass = ':not(BinaryExpression > Literal)'
 const loadingRules = [
-  { selector: `JSXAttribute[name.name='className'] Literal[value=${loadingClass}]`, message: loading },
+  { selector: `JSXAttribute[name.name='className'] Literal[value=${loadingClass}]${asClass}`, message: loading },
   { selector: `JSXAttribute[name.name='className'] TemplateElement[value.raw=${loadingClass}]`, message: loading },
   { selector: "JSXOpeningElement[name.name='progress']", message: loading },
-  { selector: "JSXAttribute[name.name='role'][value.value='progressbar']", message: loading },
+  { selector: "JSXAttribute[name.name='role'] Literal[value='progressbar']", message: loading },
 ]
-const spinnerLibraries = { group: ['*spinner*', '*spinners*', '*spinkit*', 'react-loader*', 'react-loading*', '@mui/material/CircularProgress', '@mui/material/LinearProgress'], message: loading }
+// Packages only: the renderer's own modules (a components/Spinner.tsx) and skeleton libraries pass.
+const spinnerLibraries = { regex: '^(?![./])(.*(spinner|spinkit)|react-loading$|spin\\.js$|@mui/material/(Circular|Linear)Progress)', message: loading }
 const noFetch = 'Views and components hold no I/O: put the call in a store (src/renderer/store/) and render its state.'
 
 export default defineConfig([
@@ -38,15 +42,8 @@ export default defineConfig([
   },
   {
     files: ['src/renderer/**/*.tsx'],
-    ignores: ['src/renderer/components/Controls.tsx'],
     rules: {
       'no-restricted-syntax': ['error', ...emptyCatchRules, staticStyleRule, ...loadingRules],
-    },
-  },
-  {
-    files: ['src/renderer/components/Controls.tsx'],
-    rules: {
-      'no-restricted-syntax': ['error', ...emptyCatchRules, staticStyleRule],
     },
   },
   {

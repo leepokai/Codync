@@ -114,9 +114,12 @@ import com.codync.android.design.*
     }
 }
 
-/** A group's statuses counted, most problematic last: "11 linked · 1 not used". */
-@Composable private fun summary(group: ProjectSettingsGroup): String =
-    group.summary.joinToString(" · ") { (phrase, count) -> tr(phrase).replace("{count}", "$count") }
+/** A group's statuses counted, most problematic last: "11 linked · 1 not used". The translator is read here, since
+ *  `joinToString`'s lambda isn't composable. */
+@Composable private fun summary(group: ProjectSettingsGroup): String {
+    val translate = translator()
+    return group.summary.joinToString(" · ") { (phrase, count) -> translate(phrase).replace("{count}", "$count") }
+}
 
 /** One file: its name, then how the bot uses it, with what to do about it and `.mcp.json`'s servers or error. A long
  *  press copies its full path. */

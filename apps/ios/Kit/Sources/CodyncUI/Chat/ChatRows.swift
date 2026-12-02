@@ -68,6 +68,14 @@ struct ChatRow: View {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
             } else if let change = entry.data.agentSwitch {
                 AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
+            } else if let resend = entry.data.resend, let line = resend.line() {
+                ResendRow(entry: entry, resend: resend, line: line).padding(.top, 10)
+            } else if let line = entry.data.modelFallback?.line() {
+                Label(line, systemImage: "arrow.turn.down.right")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
             } else if entry.data.continueChain == true {
                 ContinueChainRow(entry: entry).padding(.top, 10)
             } else if entry.data.projectSettings != nil {

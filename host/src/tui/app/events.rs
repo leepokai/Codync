@@ -96,6 +96,7 @@ impl App {
                 }
             }
             Some("autoOrder") => self.auto_order = v["enabled"].as_bool(),
+            Some("autoResend") => self.auto_resend = v["enabled"].as_bool(),
             Some("threadKeepDays") => {
                 self.thread_keep_days = super::thread_keep::days(&v["days"]);
                 self.relist_older();
@@ -314,6 +315,7 @@ impl App {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
                 self.analytics_hello(&v);
                 self.auto_order = v["autoOrder"].as_bool();
+                self.auto_resend = v["autoResend"].as_bool();
                 self.thread_keep_days = super::thread_keep::days(&v["threadKeepDays"]);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 self.credentials_reset = v["credentialsReset"].as_bool().unwrap_or(false);
@@ -330,6 +332,7 @@ impl App {
             }
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),
+            After::AutoResend => self.auto_resend_set(&v),
             After::ThreadKeep => self.thread_keep_set(&v),
             After::CredentialsReset => {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();

@@ -296,3 +296,28 @@
 .model-picker-permissions[aria-expanded='true'] {
   background: var(--field);
 }
+/* On a fallback or a thread's own pick, the panel's first row: why it runs there, and the ways back. */
+.model-picker-status {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--group);
+}
+/* The chip's marks: ↪ on a fallback, and a small dot once the agent it stands in for is back. */
+.model-picker-mark {
+  display: inline-flex;
+  flex: none;
+}
+.model-picker-back {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+}
+/* A login that rests: dimmed in the rail, its reset said on hover. */
+.model-picker-agent.resting > :first-child {
+  opacity: 0.45;
+}

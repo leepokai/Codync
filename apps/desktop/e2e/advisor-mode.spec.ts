@@ -39,7 +39,9 @@ test("Advisor mode sets the threads' own agent and fallbacks, keeps them, and tu
 
     // + under Threads' fallbacks adds a step to their chain, not the chat's.
     const before = picked.threadFallbacks?.length ?? 0
+    // + offers the agents a step can take; the one picked is added.
     await panel.getByRole('button', { name: 'Add fallback' }).last().click()
+    await page.getByRole('menuitem').first().click()
     await expect.poll(async () => (await saved()).threadFallbacks?.length).toBe(before + 1)
     // The new step opens its model panel over the page; it closes as any panel does.
     await page.keyboard.press('Escape')

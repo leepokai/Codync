@@ -7,6 +7,7 @@ import SwiftUI
 /// ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
 /// agent doesn't list is offered as a model ID. Under them one card holds the model's effort (a slider) and its other
 /// settings, the approvals (where `approvals` can change them) and Fast mode (where the agent has it), then `notes`.
+/// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when it resets.
 /// Picking a model keeps the panel open, so its settings can follow; another model starts without settings.
 struct ModelPanel: View {
     let backend: String
@@ -22,6 +23,9 @@ struct ModelPanel: View {
     let seats: [LoginSeat]
     let pickSeat: (AgentLogin) -> Void
     var notes: [(text: String, tone: Color)] = []
+    var status: RunStatusRow?
+    /// The rests of the chain's logins and models (`Bot.resting`), shown beside them.
+    var resting: [AgentRest] = []
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -83,6 +87,7 @@ struct ModelPanel: View {
 
     private var content: some View {
         VStack(spacing: 0) {
+            if !searching, let status { status.transition(.opacity) }
             list
             // While searching, the list gets the room the keyboard leaves.
             if !searching { settings }
@@ -97,7 +102,9 @@ struct ModelPanel: View {
             }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
     }
+
 
     /// The agent in use, as the title's menu: the agents' logins, then adding a login profile to an agent that has them.
     @ViewBuilder private var agentMenu: some View {
@@ -105,7 +112,8 @@ struct ModelPanel: View {
         ForEach(seats) { seat in
             Toggle(isOn: Binding(get: { seat.login == current }, set: { if $0, seat.login != current { pickSeat(seat.login) } })) {
                 Text(verbatim: seat.agent)
-                if let account = seat.account { Text(verbatim: account) }
+                let subtitle = [seat.account, resting.rest(of: seat.login)?.resetsLine].compactMap(\.self).joined(separator: " · ")
+                if !subtitle.isEmpty { Text(verbatim: subtitle) }
             }
         }
         if let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) {
@@ -173,6 +181,7 @@ struct ModelPanel: View {
     private func row(_ choice: (id: String, name: String), pick: @escaping () -> Void) -> some View {
         let on = choice.id == value
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
+        let rest = resting.rest(of: current, model: choice.id)
         return Button(action: pick) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -182,6 +191,7 @@ struct ModelPanel: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if let rest { Text(rest.resetsLine).font(.caption).foregroundStyle(Palette.tertiary) }
                 Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).opacity(on ? 1 : 0)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)

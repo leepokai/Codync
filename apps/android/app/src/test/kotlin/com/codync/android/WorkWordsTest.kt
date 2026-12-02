@@ -117,6 +117,8 @@ class WorkWordsTest {
         assertEquals("Follows what it works on", text(WorkWait(WaitKind.After)))
         assertEquals("Waiting: Claude Code usage near limit", text(WorkWait(WaitKind.Usage, agent = "Claude Code")))
         assertEquals("Waiting: usage near limit", text(WorkWait(WaitKind.Usage)))
+        assertEquals("Waiting: resends at 3:00 PM", waitText(task(WorkStatus.Waiting, wait = WorkWait(WaitKind.LimitReset, at = 9000)), english) { "3:00 PM" })
+        assertEquals("Waiting for a usage limit to reset", text(WorkWait(WaitKind.LimitReset)))
         assertEquals("等待中：Codex 用量接近上限", text(WorkWait(WaitKind.Usage, agent = "Codex"), tr = traditional))
         assertEquals("Waiting", text(null))
         // One that gave way says so, whatever it waits for now.

@@ -10,6 +10,7 @@ import {
   type GroupDraft,
   type Hello,
   type LoginProfile,
+  type ModelPick,
   type ReplyQuote,
   type ScreenState,
   type SharedFile,
@@ -199,9 +200,21 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stop', { botId }), true)
   }
 
-  /** Back to the bot's own agent from a fallback: now if it's idle, else from its next turn. The host posts the chat line. */
-  switchBack(botId: string) {
-    this.perform((c) => c.call('switchBack', { botId }), true)
+  /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
+   *  idle, else from its next turn. The host posts the chat line. */
+  switchBack(botId: string, taskId?: string) {
+    this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
+  }
+
+  /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
+   *  on moves to the front of its fallbacks, and an idle bot moves to it now. */
+  setChatModel(botId: string, login: Login, model: ModelPick): Promise<boolean> {
+    return this.perform((c) => c.call('setChatModel', { botId, backend: login.backend, loginProfile: login.loginProfile ?? null, model }))
+  }
+
+  /** A turn waiting for a limit to reset stays as it is: its messages don't go out again. */
+  cancelResend(botId: string, taskId?: string) {
+    this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
   /** The bot's agent starts over with a fresh context; the chat stays. */
@@ -312,6 +325,16 @@ export class BotStore extends BotSync {
     return this.hello?.threadAgent === true
   }
 
+  /** A bot chat's message box picks the bot's own agent, login and model here (`setChatModel`). */
+  get picksChatModels() {
+    return this.hello?.chatModel === true
+  }
+
+  /** A thread picked onto its own agent can follow its bot again here (`setThreadModel` with `follow`). */
+  get threadsFollowBots() {
+    return this.hello?.threadFollow === true
+  }
+
   /** A thread can be renamed here (`renameWork`). */
   get renamesThreads() {
     return this.hello?.renameThreads === true
@@ -353,6 +376,18 @@ export class BotStore extends BotSync {
       await (await this.ready()).call('setAutoOrder', { enabled })
     } catch (e) {
       this.showAutoOrder(!enabled)
+      throw e
+    }
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setAutoResend(enabled: boolean) {
+    const before = this.autoResend
+    this.showAutoResend(enabled)
+    try {
+      await (await this.ready()).call('setAutoResend', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showAutoResend(before)
       throw e
     }
   }
@@ -855,12 +890,20 @@ export class BotStore extends BotSync {
    *  recap of it; another login of the same one reopens its session where it can). */
   setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
     const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
-    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, model, ...agent }))
+  }
+
+  /** One thread's saves reach the host in the order picked: a model picked right after an agent goes after it. */
+  private queueThreadSave(botId: string, taskId: string, op: (c: HostClient) => Promise<unknown>): Promise<boolean> {
     const key = `${botId}/${taskId}`
-    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
-      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true)).then(() => this.perform(op))
     this.threadSaves.set(key, saved)
     return saved
+  }
+
+  /** The thread follows its bot again: the agent, login and model picked for it go (`setThreadModel` with `follow`). */
+  followBot(botId: string, taskId: string): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
   }
 
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */

@@ -60,12 +60,14 @@ private const val NEWEST = 6
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
  * the model's effort (a slider) and its other settings, the approvals (where [approvals] is given) and Fast mode (where
  * [setFast] is given and the agent has it), then [notes]. Picking a model keeps the panel open, so its settings can follow;
- * another model starts without settings. [bot] is nil for a thread without one.
+ * another model starts without settings. [bot] is nil for a thread without one. [status] is its first row on a fallback or
+ * a thread's own pick ([ModelStatusRow]); [seatNote] says when a resting login of the agent row resets.
  */
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
-    approvals: BotDraft? = null, setApprovals: (BotDraft) -> Unit = {}, modifier: Modifier = Modifier) {
+    approvals: BotDraft? = null, setApprovals: (BotDraft) -> Unit = {}, status: (@Composable () -> Unit)? = null,
+    seatNote: (Login) -> String? = { null }, modifier: Modifier = Modifier) {
     val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
@@ -92,7 +94,8 @@ private const val NEWEST = 6
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
 
     Column(modifier.fillMaxSize()) {
-        PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, loadingFirst = models.loading && catalog == null,
+        status?.invoke()
+        PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             SearchField(query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), prompt = "Search or enter a model ID",
@@ -135,15 +138,18 @@ private const val NEWEST = 6
     }
 }
 
-/** The agent in use ([current]), a menu of the agents' logins and "Add login profile"; then a spinner while the first list loads, and search. */
+/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote]) and "Add login
+ *  profile"; then a spinner while the first list loads, and search. */
 @Composable private fun PanelTop(state: AppState, store: AppStore, backend: String, current: Login, seats: List<LoginSeat>, pickSeat: (Login) -> Unit,
-    loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
+    seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DropdownMenu({
-            seats.map { seat -> MenuItem(seat.name, selected = seat.login == current, verbatim = true) { if (seat.login != current) pickSeat(seat.login) } } +
+            seats.map { seat ->
+                MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
+            } +
                 listOfNotNull(addsLogin?.let { MenuItem("Add login profile", icon = "plus", divider = true) { adding = true } })
         }, Modifier.clip(Capsule()), label = "Agent") {
             ChipLabel {

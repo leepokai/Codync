@@ -36,17 +36,22 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
             case after
             /// The agent is near its usage limit.
             case usage
+            /// Every agent of its chain is out of usage: its messages go out again when the first limit resets (`at`).
+            case limitReset
         }
 
         public var kind: Kind
         public var ahead: Int
         /// For `usage`: the agent near its limit, by name (`Claude Code`). Nil from an older host.
         public var agent: String?
+        /// For `limitReset`: when the limit resets and the messages go again (ms).
+        public var at: Int64?
 
-        public init(_ kind: Kind, ahead: Int = 0, agent: String? = nil) {
+        public init(_ kind: Kind, ahead: Int = 0, agent: String? = nil, at: Int64? = nil) {
             self.kind = kind
             self.ahead = ahead
             self.agent = agent
+            self.at = at
         }
 
         public init(from decoder: Decoder) throws {
@@ -54,6 +59,55 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
             kind = try c.decode(Kind.self, forKey: .kind)
             ahead = (try? c.decodeIfPresent(Int.self, forKey: .ahead)) ?? 0
             agent = (try? c.decodeIfPresent(String.self, forKey: .agent)).flatMap { $0.isEmpty ? nil : $0 }
+            at = (try? c.decodeIfPresent(Int64.self, forKey: .at)) ?? nil
+        }
+    }
+
+    /// The fallback step its thread runs on (`runsOn`, `loginProfile` and `model` are already that step's), and the head of
+    /// its chain it goes back to: the thread's pick, else its bot's own agent.
+    public struct Fallback: Codable, Hashable, Sendable {
+        public struct Head: Codable, Hashable, Sendable {
+            public var agent: String
+            public var loginProfile: String?
+
+            public init(agent: String, loginProfile: String? = nil) {
+                self.agent = agent
+                self.loginProfile = loginProfile
+            }
+        }
+
+        /// 1 for the first fallback.
+        public var step: Int
+        public var agent: String
+        public var loginProfile: String?
+        public var model: String?
+        public var head: Head
+        /// Why the head rests and until when; nil once it doesn't.
+        public var headRest: HeadRest?
+        /// The head rests no more: the thread's next message goes back to it.
+        public var headBack: Bool
+
+        public init(step: Int, agent: String, loginProfile: String? = nil, model: String? = nil, head: Head,
+                    headRest: HeadRest? = nil, headBack: Bool = false) {
+            self.step = step
+            self.agent = agent
+            self.loginProfile = loginProfile
+            self.model = model
+            self.head = head
+            self.headRest = headRest
+            self.headBack = headBack
+        }
+
+        /// Lenient past which agent it runs and goes back to.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            step = (try? c.decodeIfPresent(Int.self, forKey: .step)) ?? 1
+            agent = try c.decode(String.self, forKey: .agent)
+            loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0?.isEmpty == false ? $0 : nil }
+            model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? nil
+            head = try c.decode(Head.self, forKey: .head)
+            headRest = (try? c.decodeIfPresent(HeadRest.self, forKey: .headRest)) ?? nil
+            headBack = (try? c.decodeIfPresent(Bool.self, forKey: .headBack)) ?? false
         }
     }
 
@@ -188,8 +242,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The agent its thread runs on now, or ran on last (a backend id); nil before a thread took it, and from an older host.
     public var runsOn: String?
-    /// The login profile of the fallback its thread runs on; nil on its own agent (whose login is `loginProfile`), on a
-    /// fallback on the default login, and from an older host.
+    /// The login profile of the fallback its thread runs on, from an older host, whose `loginProfile` left a fallback
+    /// out (a newer one puts the step's login there); nil otherwise.
     public var runsOnLogin: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
     public var startedBy: StartedBy?
@@ -214,12 +268,26 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// Its row's dot as the host says, which the tab and headings over it count; nil for none, and always for a
     /// thread a bot started.
     public var dot: NotificationDot?
+    /// Its thread runs on an agent, login or model the user picked for it (`setThreadModel`), not its bot's: it can
+    /// follow the bot again. False from an older host.
+    public var pinned: Bool
+    /// The fallback step its thread runs on; nil on the head of its chain, and from an older host.
+    public var fallback: Fallback?
+
+    /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
+    public var fallbackRun: FallbackRun? {
+        guard let fallback else { return nil }
+        return FallbackRun(on: AgentLogin(backend: fallback.agent, loginProfile: fallback.loginProfile),
+                           head: AgentLogin(backend: fallback.head.agent, loginProfile: fallback.head.loginProfile),
+                           headRest: fallback.headRest, headBack: fallback.headBack)
+    }
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
     /// of threads without a bot).
     public func agent(of bot: Bot) -> String? { runsOn ?? agent ?? (bot.plain ? nil : bot.backend) }
 
-    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one, else its own.
+    /// The login profile its thread runs on now, whose plan its usage reads: the fallback's while on one (an older
+    /// host's `runsOnLogin`), else `loginProfile`.
     public var runningLogin: String? { runsOnLogin ?? loginProfile }
 
     /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
@@ -229,7 +297,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
-                context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil) {
+                context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
+                fallback: Fallback? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -258,6 +327,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.context = context
         self.origin = origin
         self.dot = origin == .user ? dot : nil
+        self.pinned = pinned
+        self.fallback = fallback
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -296,6 +367,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         plan = (try? c.decodeIfPresent(PlanRing.self, forKey: .plan)).flatMap { $0 }
         origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
+        pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false
+        fallback = (try? c.decodeIfPresent(Fallback.self, forKey: .fallback)) ?? nil
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -360,6 +433,9 @@ public extension WorkTask {
         case .next, .behind: return tr("Next up")
         case .after: return tr("Follows what it works on")
         case .usage: return wait?.agent.map { L10n.fill(tr("Waiting: {agent} usage near limit"), ["agent": $0]) } ?? tr("Waiting: usage near limit")
+        case .limitReset:
+            return wait?.at.map { L10n.fill(tr("Waiting: resends at {time}"), ["time": RelativeTime.clock(Date(milliseconds: $0))]) }
+                ?? tr("Waiting for a usage limit to reset")
         case nil: return tr("Waiting")
         }
     }
@@ -467,7 +543,7 @@ public struct WorkSections: Equatable, Sendable {
     /// would start it (not one that follows unfinished work, or waits for usage).
     public func canCutIn(maxThreads: ThreadLimit?) -> Bool {
         guard let first = waiting.first else { return false }
-        return isFull(maxThreads: maxThreads) && !givingWay.isEmpty && first.wait?.kind != .after && first.wait?.kind != .usage
+        return isFull(maxThreads: maxThreads) && !givingWay.isEmpty && ![.after, .usage, .limitReset].contains(first.wait?.kind)
     }
 
     /// The Threads heading's `2 / 3`: the seats taken, of the most allowed (`2 / ∞` with no ceiling).

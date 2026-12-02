@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, planLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -546,4 +546,30 @@ test('a new thread without a bot starts on the last choice unless the user picke
   const login = { backend: 'claude', loginProfile: 'work' }
   assert.deepEqual(withLastChoice(login, last), login, "another login keeps none of another agent's")
   assert.deepEqual(withLastChoice({ model: { id: 'opus', options: {} } }, last), { model: { id: 'opus', options: {} } })
+})
+
+test('a task waiting for a limit to reset says when it resends', () => {
+  const at = new Date(2026, 9, 21, 15, 0).getTime()
+  const now = new Date(2026, 9, 21, 10, 0).getTime()
+  const [waiting] = normalizeWork([{ id: 'r', status: 'waiting', wait: { kind: 'limitReset', at } }])
+  assert.deepEqual(waiting?.wait, { kind: 'limitReset', ahead: 1, at })
+  const time = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  assert.equal(waitText(waiting!, same, now), `Waiting: resends at ${time}`)
+  assert.equal(waitText(task('n', 'waiting', { wait: { kind: 'limitReset', ahead: 1 } }), same, now), 'Waiting for a usage limit to reset', 'no time, no promise')
+})
+
+test("a thread on a fallback reads its step, head and the head's rest; a pick of its own reads as pinned", () => {
+  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
+  const [onStep, pinned, plain, broken] = normalizeWork([
+    { id: 'f', status: 'working', fallback },
+    { id: 'p', status: 'working', pinned: true },
+    { id: 'o', status: 'working' },
+    { id: 'b', status: 'working', fallback: { agent: 'codex' } },
+  ])
+  assert.deepEqual(onStep?.fallback, fallback)
+  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null }, head: { backend: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
+  assert.equal(pinned?.pinned, true)
+  assert.equal('pinned' in plain!, false)
+  assert.equal(threadFallback(plain!), null)
+  assert.equal('fallback' in broken!, false, 'one without its head is left out')
 })

@@ -49,9 +49,9 @@ private func catalog(_ json: String) throws -> AgentModels {
     #expect(asks.selected.label == "Ask me")
     #expect(ApprovalChoice.choices(permission: "ask", mode: "auto", catalog: nil).all.map(\.label) == ["Auto", "Ask me", "Approve automatically"])
 
-    // Another agent's ids mean nothing: a picked mode becomes its Auto mode.
+    // Another agent keeps the picked mode: one that lacks it runs its stand-in, never Auto for it.
     var draft = BotDraft(name: "Bot")
     draft.mode = "plan"
     draft.setAgent(AgentLogin(backend: "codex"))
-    #expect(draft.mode == "auto")
+    #expect(draft.mode == "plan")
 }

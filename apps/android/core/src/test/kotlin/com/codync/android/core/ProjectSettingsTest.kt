@@ -83,4 +83,62 @@ class ProjectSettingsTest {
         assertNull(projectSettingsOffer(offer(project = null), asking()))
         assertNull(projectSettingsOffer(offer(kind = "agent"), asking()))
     }
+
+    private fun settings(files: String) = requireNotNull(bot("""{"id":"b","name":"Scout","projectSettings":{"project":"/code/app","state":"on",
+        "files":[$files]}}""").projectSettings)
+
+    @Test fun `a file reads its category and name`() {
+        val files = settings("""{"path":".claude/skills/animate","agent":"claude","status":"linked","category":"skills","name":"animate"},
+            {"path":"CLAUDE.md","agent":"claude","status":"linked"},
+            {"path":"x.md","agent":"claude","status":"linked","category":"hooks","name":"x"}""").files
+        assertEquals(ProjectSettingsCategory.Skills, files[0].category)
+        assertEquals("animate", files[0].displayName)
+        assertEquals("an older host's file is unknown, shown by its path", ProjectSettingsCategory.Unknown, files[1].category)
+        assertEquals("CLAUDE.md", files[1].displayName)
+        assertEquals("a category a newer host adds is unknown", ProjectSettingsCategory.Unknown, files[2].category)
+    }
+
+    @Test fun `groups follow the agents' order, then the categories' fixed order`() {
+        val groups = settings("""{"path":"AGENTS.md","agent":"codex","status":"linked","category":"instructions","name":"AGENTS.md"},
+            {"path":".claude/skills/a","agent":"claude","status":"linked","category":"skills","name":"a"},
+            {"path":"old.md","agent":"claude","status":"linked"},
+            {"path":".mcp.json","agent":"claude","status":"linked","category":"mcp","name":".mcp.json"},
+            {"path":"CLAUDE.md","agent":"claude","status":"linked","category":"instructions","name":"CLAUDE.md"},
+            {"path":".claude/skills/b","agent":"claude","status":"linked","category":"skills","name":"b"}""").groups()
+        assertEquals(listOf("codex:instructions", "claude:instructions", "claude:mcp", "claude:skills", "claude:unknown"), groups.map { it.id })
+        assertEquals("Files", groups.last().category.title)
+        assertEquals(listOf("a", "b"), groups[3].files.map { it.displayName })
+    }
+
+    @Test fun `a summary counts statuses, most problematic last`() {
+        val group = settings("""{"path":"f","agent":"claude","status":"failed","category":"skills"},
+            {"path":"a","agent":"claude","status":"linked","category":"skills"},
+            {"path":"k","agent":"claude","status":"kept","category":"skills"},
+            {"path":"b","agent":"claude","status":"linked","category":"skills"},
+            {"path":"n","agent":"claude","status":"mirrored","category":"skills"}""").groups().single()
+        assertEquals(listOf("{count} linked" to 2, "{count} not used" to 1, "{count} couldn't link" to 1), group.summary)
+    }
+
+    @Test fun `a group has a problem when a file isn't used, trusted or linked, or has an error`() {
+        fun problem(file: String) = settings(file).groups().single().hasProblem
+        assertFalse(problem("""{"path":"a","agent":"claude","status":"linked"}"""))
+        assertFalse(problem("""{"path":"a","agent":"claude","status":"layered"}"""))
+        assertTrue(problem("""{"path":"a","agent":"claude","status":"kept"}"""))
+        assertTrue(problem("""{"path":"a","agent":"codex","status":"untrusted"}"""))
+        assertTrue(problem("""{"path":"a","agent":"claude","status":"failed"}"""))
+        assertTrue(problem("""{"path":".mcp.json","agent":"claude","status":"linked","error":"bad JSON"}"""))
+    }
+
+    @Test fun `the filter matches a name or path, case-insensitively, and drops empty groups`() {
+        val settings = settings("""{"path":"CLAUDE.md","agent":"claude","status":"linked","category":"instructions","name":"CLAUDE.md"},
+            {"path":".claude/skills/animate","agent":"claude","status":"linked","category":"skills","name":"animate"},
+            {"path":".claude/skills/review","agent":"claude","status":"linked","category":"skills","name":"review"}""")
+        assertEquals(listOf("animate"), settings.groups("ANIM").flatMap { it.files }.map { it.displayName })
+        assertEquals("a path matches too", listOf("claude:skills"), settings.groups("skills/").map { it.id })
+        assertTrue("nothing matching shows no groups", settings.groups("zzz").isEmpty())
+        assertEquals(2, settings.groups("").size)
+        assertFalse("six files or fewer need no filter", settings.searchable)
+        val many = settings((1..7).joinToString(",") { """{"path":"s$it","agent":"claude","status":"linked"}""" })
+        assertTrue("past six files the card filters", many.searchable)
+    }
 }

@@ -29,6 +29,11 @@ const loadingRules = [
 // Packages only: the renderer's own modules (a components/Spinner.tsx) and skeleton libraries pass.
 const spinnerLibraries = { regex: '^(?![./])(.*(spinner|spinkit)|react-loading$|spin\\.js$|@mui/material/(Circular|Linear)Progress)', message: loading }
 const noFetch = 'Views and components hold no I/O: put the call in a store (src/renderer/store/) and render its state.'
+// A fixed sleep in an e2e spec waits for a state on time alone: long enough on this Mac, too short on a loaded CI runner.
+const fixedSleep = {
+  selector: "CallExpression[callee.property.name='waitForTimeout']",
+  message: "Wait for the condition, not a time: expect(locator).toHave…, expect.poll, expect(…).toPass, or an element's getAnimations() finished (docs/guides/test-stack.md#flaky-specs). Only a check that something does NOT happen within a time, or a duration the app itself needs, sleeps: disable the line with a \"-- reason\".",
+}
 
 export default defineConfig([
   { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
@@ -38,6 +43,14 @@ export default defineConfig([
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
       'no-restricted-syntax': ['error', ...emptyCatchRules],
+    },
+  },
+  {
+    files: ['e2e/**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+    rules: {
+      'no-restricted-syntax': ['error', fixedSleep],
     },
   },
   {

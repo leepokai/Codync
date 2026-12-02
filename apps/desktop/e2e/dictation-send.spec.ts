@@ -37,7 +37,8 @@ test('Send while dictating sends the typed text with the words said so far', asy
     await page.locator('.composer .composer-input').fill('A')
     await page.getByRole('button', { name: 'Dictate' }).click()
     await expect(page.locator('.composer-recording')).toBeVisible()
-    await page.waitForTimeout(1500) // Past the half second a recording needs to be sent.
+    // eslint-disable-next-line no-restricted-syntax -- a recording must last half a second to be sent: a duration the app needs.
+    await page.waitForTimeout(1500)
     await page.locator('.composer-send').click()
 
     await expect(page.locator('.message.user').last()).toHaveText('A and the follow-up', { timeout: 20_000 })

@@ -1,11 +1,17 @@
-import { test, expect } from '@playwright/test'
-import { attach } from './sandbox.ts'
+import { test, expect, chromium } from '@playwright/test'
+import { attach, sandbox } from './sandbox.ts'
 
-/** Whether the window shows the app; a crashed page doesn't answer. */
+/**
+ * Whether the window shows the app; a crashed page doesn't answer. It only connects and looks, each step bounded, so
+ * one try never outlasts the wait around it: `attach()` would also set prefs on the page, which waits as long as the
+ * page takes to load again (on CI, longer than the whole wait).
+ */
 async function showsTheApp(): Promise<boolean> {
-  const { browser, page } = await attach()
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${sandbox().cdp}`, { timeout: 5_000 }).catch(() => null)
+  if (!browser) return false
   try {
-    return await page.locator('.nav-rail').waitFor({ timeout: 2000 }).then(() => true, () => false)
+    const page = browser.contexts().flatMap((context) => context.pages()).find((p) => !p.url().startsWith('devtools://'))
+    return page ? await page.locator('.nav-rail').waitFor({ timeout: 2_000 }).then(() => true, () => false) : false
   } finally {
     await browser.close()
   }
@@ -20,5 +26,6 @@ test('a window whose page crashed loads it again', async () => {
   void cdp.send('Page.crash').catch(() => {})
   await crashed
   await browser.close()
-  await expect.poll(showsTheApp, { timeout: 20_000 }).toBe(true)
+  // The reload loads the whole renderer again, which took a CI runner up to 8 s.
+  await expect.poll(showsTheApp, { timeout: 40_000 }).toBe(true)
 })

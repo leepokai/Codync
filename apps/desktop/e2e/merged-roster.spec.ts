@@ -4,6 +4,20 @@ import { api, attach, openPage, standIn, steerBot, withPrefs } from './sandbox.t
 /** The roster rows' titles ("<bot> · <computer>"), top to bottom. */
 const rows = (page: Page) => page.locator('[data-roster-row]').evaluateAll((all) => all.map((row) => row.getAttribute('title') ?? ''))
 
+/**
+ * Selects the row `label` as a click does. A reorder slides the rows into place (`useSlide`, 420 ms): clicked
+ * mid-slide, the pointer can land on the row sliding past it, and Alt+↑/↓ then moves that one. So the click waits
+ * for the list to hold still, and the row must read selected before any key.
+ */
+async function select(page: Page, label: string) {
+  const row = page.locator(`[data-roster-row][title="${label}"]`)
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => ((a.effect as KeyframeEffect | null)?.target as Element | null)?.closest('[data-roster-row]'))
+    .map((a) => a.finished)))
+  await row.click()
+  await expect(row).toHaveAttribute('aria-current', 'true')
+}
+
 /** Drags row `held` onto row `target` with the pointer, as a person would. */
 async function drag(page: Page, held: string, target: string) {
   const from = (await page.locator(`[data-roster-row][title="${held}"]`).boundingBox())!
@@ -42,11 +56,11 @@ test('with Group by computer off, a bot drags between another computer\'s bots a
     await expect.poll(order).toEqual(merged)
 
     // Alt+↓ and Alt+↑ move the selected bot one place among the merged list's bots, past the other computer's.
-    await page.locator(`[data-roster-row][title="${otherSecond}"]`).click()
+    await select(page, otherSecond)
     await page.keyboard.press('Alt+ArrowDown')
     await expect.poll(order).toEqual([localFirst, otherFirst, localSecond, otherSecond])
     // The moved row lost focus with its place: select it again.
-    await page.locator(`[data-roster-row][title="${otherSecond}"]`).click()
+    await select(page, otherSecond)
     await page.keyboard.press('Alt+ArrowUp')
     await expect.poll(order).toEqual(merged)
 

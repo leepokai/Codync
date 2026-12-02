@@ -94,10 +94,39 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
     const notNow = sheet.getByRole('button', { name: 'Not now' })
     if (await notNow.isVisible()) await notNow.click()
   }
+  // A spec that failed or timed out may never have reached its own cleanup: a menu, model panel, sheet or sign-in it
+  // left open would take every later spec's clicks. Only then is the page loaded again, which closes them all.
+  if (await page.locator(LEFT_OPEN).count()) {
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+  }
   // A spec starts on the Bots page, whichever page the last one left open (on Bots itself the entry would fold the list).
   await page.evaluate(() => document.querySelector<HTMLElement>('.nav-rail [data-page="bots"]:not([aria-current])')?.click())
   return { browser, page }
 }
+
+/** What a spec opens and closes again itself: still open when the next one attaches, an earlier spec stopped midway. */
+const LEFT_OPEN = ['[role="menu"]', '[role="dialog"]', '[role="alertdialog"]', '.model-picker', '.market-screen-header', '.setup-terminal-surface'].join(', ')
+
+/**
+ * Whether this process may drive other apps through System Events (macOS Accessibility, granted per app in System
+ * Settings › Privacy & Security › Accessibility). Without it `osascript` fails with -1719 / -25211 ("not allowed
+ * assistive access"), so a spec that needs it skips with `ACCESSIBILITY_SKIP` instead of failing. Any other error is real.
+ */
+export function systemEventsAllowed(): boolean {
+  if (process.platform !== 'darwin') return false
+  try {
+    // A process's windows are what the specs read, and what Accessibility guards (a process's name needs no grant).
+    execFileSync('osascript', ['-e', 'tell application "System Events" to get count of windows of first process'], { encoding: 'utf8', stdio: 'pipe' })
+    return true
+  } catch (error) {
+    const said = `${(error as { stderr?: string }).stderr ?? ''} ${(error as Error).message}`
+    if (/-1719|-25211|assistive access/i.test(said)) return false
+    throw error
+  }
+}
+
+export const ACCESSIBILITY_SKIP = 'needs macOS Accessibility (System Events) for the process running Playwright: grant it in System Settings › Privacy & Security › Accessibility'
 
 /** Sets a `pref` in the running window, which hears it as if another window had written it. */
 export async function setPref(page: Page, key: string, value: unknown) {
@@ -317,24 +346,47 @@ export function api<T>(page: Page, method: string, body: unknown): Promise<T> {
   }, [method, body] as const) as Promise<T>
 }
 
-type Store = { computer: { id: string }; hostName: string }
+type Store = { computer: { id: string }; hostName: string; rev: number; bots: Map<string, { id: string; name: string; lead?: boolean }> }
 type App = { computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void }
 export const other = 'e2e-other-computer'
 
+/** Gives the page `window.e2eApp()`: the app model, from the React context provider that holds it. */
+async function exposeApp(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { e2eApp?: () => unknown }
+    w.e2eApp ??= () => {
+      const root = document.querySelector('#root') as unknown as Record<string, { child: unknown }>
+      type Fiber = { memoizedProps?: { value?: { stores?: unknown; computers?: unknown } }; child?: Fiber; sibling?: Fiber }
+      const queue = [Object.entries(root).find(([k]) => k.startsWith('__reactContainer'))?.[1] as Fiber | undefined]
+      while (queue.length) {
+        const fiber = queue.shift()
+        const value = fiber?.memoizedProps?.value
+        if (value && value.stores instanceof Map && Array.isArray(value.computers)) return value
+        for (let f = fiber?.child; f; f = f.sibling) queue.push(f)
+      }
+      return undefined
+    }
+  })
+}
+
+/** The bots (and groups) this computer's host has, once the app has caught up with the host's events. */
+export async function localBots(page: Page) {
+  await exposeApp(page)
+  const { rev } = await api<{ rev: number }>(page, 'hello', {})
+  const read = () => page.evaluate(() => {
+    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
+    if (!app?.local) throw new Error('No app model with a local computer.')
+    return { rev: app.local.rev, bots: [...app.local.bots.values()].map(({ id, name, lead }) => ({ id, name, lead: Boolean(lead) })) }
+  })
+  await expect.poll(async () => (await read()).rev, { timeout: 30_000 }).toBeGreaterThanOrEqual(rev)
+  return (await read()).bots
+}
+
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
 export async function standIn(page: Page, on: boolean) {
+  await exposeApp(page)
   await page.evaluate(([on, other]) => {
-    // The app model, from the React context provider that holds it.
-    const root = document.querySelector('#root') as unknown as Record<string, { child: unknown }>
-    let fiber = Object.entries(root).find(([k]) => k.startsWith('__reactContainer'))?.[1] as { memoizedProps?: { value?: unknown }; child?: unknown } | undefined
-    let app: App | undefined
-    const queue = [fiber]
-    while (queue.length && !app) {
-      fiber = queue.shift()
-      const value = fiber?.memoizedProps?.value as App | undefined
-      if (value && value.stores instanceof Map && Array.isArray(value.computers)) app = value
-      else if (fiber) for (let f = fiber.child as typeof fiber | undefined; f; f = (f as { sibling?: typeof fiber }).sibling) queue.push(f)
-    }
+    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     if (!app?.local) throw new Error('No app model with a local computer.')
     const local = app.local
     if (on) {

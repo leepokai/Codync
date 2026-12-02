@@ -36,10 +36,6 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
-    // So do modes, to one agent: on another, a picked mode becomes its Auto mode, as the apps do it.
-    if cfg.backend != stored.backend && patch.get("mode").is_none() {
-        cfg.mode = codync_agent::modes::on_other_agent(cfg.mode.as_deref());
-    }
     // An older app sends the bool it knows: on keeps Always, off is Off.
     if patch.get("worktreeMode").is_none()
         && let Some(on) = patch.get("threadWorktrees").and_then(Value::as_bool)
@@ -136,12 +132,12 @@ mod tests {
     }
 
     #[test]
-    fn another_agent_works_in_its_auto_mode_unless_the_patch_picks_one() {
+    fn another_agent_keeps_the_picked_mode_unless_the_patch_picks_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "mode": "plan"}))
                 .expect("a bot config");
         let mode = |patch| patched(&stored, &patch).expect("a valid patch").mode;
-        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("auto"), "plan is Claude's");
+        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("plan"), "Codex runs it as its stand-in");
         assert_eq!(mode(json!({"backend": "codex", "mode": "read-only"})).as_deref(), Some("read-only"));
         assert_eq!(mode(json!({"name": "b"})).as_deref(), Some("plan"));
     }

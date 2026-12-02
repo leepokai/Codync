@@ -3,11 +3,6 @@
 //! its turn is resumed as before.
 
 #![cfg(unix)]
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -24,7 +19,7 @@ async fn kept_bot(host: &Host) -> (String, PathBuf) {
         "name": "Kept", "backend": "custom", "command": common::fixture_command("kept_agent.py", ""),
         "permission": "ask", "notify": false,
     });
-    let id = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     (id, common::folder(&host.home, "Kept"))
 }
 
@@ -34,7 +29,7 @@ fn starts(folder: &Path) -> Vec<String> {
 }
 
 async fn entries(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId": bot})).await["entries"].as_array().unwrap().clone()
+    host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("entries is a list").clone()
 }
 
 async fn wait_for(host: &Host, bot: &str, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
@@ -44,7 +39,7 @@ async fn wait_for(host: &Host, bot: &str, what: &str, pred: impl Fn(&Value) -> b
         found.is_some()
     })
     .await;
-    found.unwrap()
+    found.expect("eventually returned only once it was found")
 }
 
 fn says(text: &'static str) -> impl Fn(&Value) -> bool {

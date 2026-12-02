@@ -64,7 +64,6 @@ pub struct ProjectChoice {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-#[expect(clippy::struct_excessive_bools, reason = "independent user settings stored as plain JSON flags")]
 pub struct BotConfig {
     pub id: String,
     #[serde(default)]
@@ -253,7 +252,7 @@ pub const MAX_THREADS: u8 = 6;
 /// The threads a bot runs at once unless the user changed it.
 pub const DEFAULT_THREADS: u8 = 3;
 
-#[expect(clippy::unnecessary_wraps, reason = "serde's default for an Option field")]
+#[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
 fn default_max_threads() -> Option<u8> {
     Some(DEFAULT_THREADS)
 }

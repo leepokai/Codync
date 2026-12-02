@@ -112,5 +112,10 @@ internal suspend fun AppStore.lastPlainThread(): ThreadSetup? =
     catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { null }
 
+/** [botId]'s task [taskId] drops the pick of its own and runs on its bot's agent, login and model again (`setThreadModel`
+ *  with `follow`, Follow the bot); sync brings its row with it. */
+internal fun AppStore.followBot(botId: String, taskId: String) =
+    command("setThreadModel", buildJsonObject { put("botId", botId); put("taskId", taskId); put("follow", true) }, threadModelKey(botId, taskId))
+
 /** Busy while [botId]'s task [taskId] is being switched to another model. */
 internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

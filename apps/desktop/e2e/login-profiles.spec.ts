@@ -126,13 +126,12 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     await expect(chosen).toContainText(`${agent.name} · ${WORK}`)
     const seat = (login: string) => page.locator(`.model-picker .model-picker-agent[aria-label="${agent.name} · ${login}"]`)
 
-    // + adds a step, open in place, that can be the bot's own agent again, on a login the chain doesn't have: with the
-    // bot on the new login profile, that is the default one.
-    await page.locator('.details-panel').getByRole('button', { name: 'Add fallback' }).click()
+    // A step can be the bot's own agent again, on a login the chain doesn't have: with the bot on the new login
+    // profile, that is the default one. (The stand-in's default login reads signed out by now, which the editor's +
+    // and rail don't offer; + itself is fallback-resend.spec.ts's.)
+    await api(page, 'updateBot', { id: botId, fallbacks: [{ backend: agent.id, loginProfile: null, model: null, modelOptions: {} }] })
     const adding = page.locator('.details-panel .fallback-number').locator('..')
-    await seat(OWN).click()
     await expect(adding.locator('.model-picker-field')).toContainText(`${agent.name} · ${OWN}`)
-    await page.keyboard.press('Escape')
     const saved = async () => (await api<{ bot: { fallbacks: { backend: string; loginProfile?: string | null }[] } }>(page, 'updateBot', { id: botId })).bot.fallbacks
     await expect.poll(async () => (await saved()).map((f) => [f.backend, f.loginProfile ?? null])).toEqual([[agent.id, null]])
 

@@ -124,12 +124,17 @@ default project, or when it has no agent config and isn't on):
 
 ```json
 {"project": "/code/app", "state": "ask | on | off",
- "files": [{"path": "CLAUDE.md", "agent": "claude", "status": "linked | layered | kept | untrusted | failed",
+ "files": [{"path": "CLAUDE.md", "name": "CLAUDE.md", "agent": "claude",
+            "category": "instructions | settings | mcp | skills | agents | commands | rules",
+            "status": "linked | layered | kept | untrusted | failed",
             "at": ".claude/CLAUDE.md", "servers": [{"name": "memory", "as": "project-memory"}], "error": "…"}]}
 ```
 
-`at` only when it is linked somewhere else (layered); `servers` / `error` only on `.mcp.json`. Additive: older apps
-ignore it, and `updateBot` ignores what they send back.
+`category` is what the file is for (`project_config::Category`, an agent fact) and `name` its name within it: a
+folder's entry by its own name (`animate` for `.claude/skills/animate`), a file by its path. `at` only when it is
+linked somewhere else (layered); `servers` / `error` only on `.mcp.json`. Additive: older apps ignore it, and
+`updateBot` ignores what they send back; an app reading a host without `category` puts every file in one *Files*
+group under its path.
 
 Building it scans the project and reads config files, and a bot's snapshot is built under the hub's event lock, so
 the host keeps each bot's value in memory (`project_settings::Cache`) and snapshots only read it. It is rebuilt off
@@ -146,11 +151,34 @@ All four show the same things:
   UI: the notice, and `p` / `n` keys on it (or the settings field).
 - **Bot settings → Workspace → Project agent settings**, under Projects, shown when `projectSettings` isn't null: a
   switch *Use the project's agent settings in the chat* (on = `state` `on`), the default project's name, and the
-  files, each with its agent and status: *Linked*, *Under the bot's own* (layered), *Not used: the bot has its own*
-  (kept), *Codex doesn't trust this project yet* (untrusted, with the fix in a line under it), *Couldn't link it*
-  (failed; a status a client doesn't know shows none), and for `.mcp.json`
-  its servers (`name → as` where renamed) or its `error`. Turning it off removes the links; the files stay in the
-  project. The terminal UI shows the files in up to 12 rows, then "and N more", so the field stays inside its form.
+  files, grouped so a project with dozens of skills stays easy to scan (below). Each file shows its status:
+  *Linked*, *Under the bot's own* (layered), *Not used: the bot has its own* (kept), *Codex doesn't trust this
+  project yet* (untrusted, with the fix in a line under it), *Couldn't link it* (failed; a status a client doesn't
+  know shows none), and for `.mcp.json` its servers (`name → as` where renamed) or its `error`. Turning it off
+  removes the links; the files stay in the project.
+- **Groups**: by agent (its icon and name, in the order the host lists them), then by `category` in a fixed order
+  (Instructions, Settings, MCP servers, Skills, Subagents, Commands, Rules; a category a client doesn't know, or none,
+  is *Files*). A group's heading is foldable: its title, its count, and a summary of its statuses, most problematic
+  last (*12 linked*, *11 linked · 1 not used*; also *under the bot's own*, *not trusted*, *couldn't link*). Groups
+  are **folded** by default; a group with a problem (kept, untrusted, failed, or an `error`) starts **open** and its
+  summary shows in the attention color. The user's own fold or unfold wins for as long as the screen is open, also
+  across a filter that hides the group for a while. Inside
+  a group a file shows by its `name` (no repeated `.claude/skills/`), on one line, truncated at the end; its full
+  path is the tooltip (desktop), a long press that offers *Copy path* (iPhone, Android), or the line itself (terminal).
+  The shared logic (groups, order, summary, filter) is a pure function each client tests: desktop
+  `views/bots/project-settings.ts`, CodyncKit `ProjectSettings.swift`, Android core `ProjectSettings.kt`, terminal
+  `tui/app/project_groups.rs`.
+- **Filter**: past 6 files a search field *Filter files* sits above the groups. It matches a file's name or path,
+  case-insensitively; while it has text every group with a match shows open with only its matches, the others hide,
+  and nothing matching shows *No files match*. Leading and trailing spaces don't count, and once a live update leaves
+  6 files or fewer the field goes and its text no longer filters.
+- **Motion**: folding animates (`Motion`/`Reveal` on desktop, `Motion.layout` on iPhone, `Motion` on Android), and
+  the chevron turns.
+- **Terminal UI**: the form field shows the switch's lines, then one line per group (`▸ Claude Code · Skills  12
+  linked`, `!` and the amber color on a group with a problem), at most 12, then "and N more". Enter on the field
+  opens the files on a sheet of their own: ↑/↓ move, Enter or → opens a group, ← closes it (or goes to its heading),
+  typing or a paste filters (Backspace erases, Esc clears the filter, then closes), and a file's line shows its full
+  path.
 - **An answer** the terminal UI shows at once; when `setProjectSettings` fails, it shows the answer before again (an
   offer's keys come back) with the error.
 

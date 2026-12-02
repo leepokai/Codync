@@ -203,7 +203,8 @@ fn file_wire(
 ) -> Value {
     let item = planned.found.item;
     let status = FileStatus::of(planned, failed, untrusted);
-    let mut v = json!({"path": planned.found.path, "agent": item.agent, "status": status});
+    let mut v = json!({"path": planned.found.path, "name": planned.found.name(), "agent": item.agent,
+        "category": item.category, "status": status});
     if let Some(link) = planned.link.as_ref().filter(|link| **link != planned.found.path) {
         v["at"] = link.clone().into();
     }

@@ -174,7 +174,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
             val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
-            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy) { store.continueChain(entry) }
+            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
+                resendCancel = ResendCancel(cancelResendKey(entry.botId) in state.busy) { store.cancelResend(entry.botId) }) { store.continueChain(entry) }
         }
     }
 }
@@ -423,9 +424,15 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
     }
 }
 
+/** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
+private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
+
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, continueChain: () -> Unit) {
+ *  chain stopped at its handoff limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
+ *  with Cancel ([resendCancel]), and after that whether it did. */
+@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
+    val resend = entry.resend
+    val modelFallback = entry.modelFallback
     val text = tr(entry.text)
     val length = callLength(entry)
     when {
@@ -440,15 +447,40 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
+                resend?.let { ResendLine(it, resendCancel) }
                 if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
             }
+        }
+        modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Symbol("arrow.turn.down.right", size = 13.dp, tint = Palette.secondary)
+            Spacer(Modifier.width(6.dp))
+            Text(modelFallback.phrase.let { fill(tr(it.key), it.values) }, style = Type.footnote, color = Palette.secondary)
         }
         entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr(text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             if (continuing) Spinner(14.dp) else SecondaryButton("Continue", action = continueChain)
         }
-        else -> Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+        else -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+            resend?.let { ResendLine(it, resendCancel) }
+        }
+    }
+}
+
+/** When a turn waiting for a usage limit to reset goes out again ("Will resend at 3:00 PM") with Cancel, then "Resent at
+ *  3:00 PM" or "Resend cancelled" (iOS `ResendRow`). */
+@Composable private fun ResendLine(resend: ResendNotice, cancel: ResendCancel) {
+    val time = RelativeTime.clock(resend.at)
+    val line = when (resend.state) {
+        ResendState.Pending -> fill(tr("Will resend at {time}"), "time" to time)
+        ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)
+        ResendState.Cancelled -> tr("Resend cancelled")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
+        Text(line, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+        if (resend.state == ResendState.Pending) { if (cancel.busy) Spinner(14.dp) else SecondaryButton("Cancel", action = cancel.cancel) }
     }
 }
 

@@ -33,9 +33,11 @@ const { values: flags } = parseArgs({
   },
 })
 
-/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its environment to every agent it runs. */
+/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its
+ *  environment to every agent it runs. So does the login profile mark of an agent this was started from
+ *  (`CODYNC_AGENT_ACCOUNT`): passed on, the sandbox's agents on their default login would take it for a profile's. */
 function childEnv() {
-  const { CODYNC_CLERK_SECRET_KEY: _key, ...env } = process.env
+  const { CODYNC_CLERK_SECRET_KEY: _key, CODYNC_AGENT_ACCOUNT: _profile, ...env } = process.env
   return env
 }
 

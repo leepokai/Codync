@@ -154,7 +154,7 @@ pub(in crate::tui) fn work_row(
     }
     let end = right.saturating_sub(1);
     let title = if selected { t.bold } else { t.text };
-    let x = put(
+    let mut x = put(
         buf,
         x,
         y,
@@ -162,6 +162,10 @@ pub(in crate::tui) fn work_row(
         &truncate(&task.title, usize::from(end.saturating_sub(x))),
         title.patch(base),
     );
+    // Its thread runs on a fallback: `b` on the thread page switches back.
+    if task.fallback.is_some() && end > x + 2 {
+        x = put(buf, x, y, 2, " ↪", t.dim.patch(base));
+    }
     let room = usize::from(end.saturating_sub(x + 3));
     if room > 3 {
         put(buf, x, y, 3, " · ", t.dim.patch(base));
@@ -268,7 +272,8 @@ mod tests {
             &mut app,
             &json!([
                 {"id": "n", "title": "Fix login", "status": "needsYou", "thread": "thread-n"},
-                {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files"},
+                {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files",
+                    "fallback": {"step": 1, "agent": "codex", "head": {"agent": "claude"}}},
                 {"id": "q", "title": "Refactor", "status": "waiting", "wait": {"kind": "behind", "ahead": 1}},
                 {"id": "d", "title": "Old", "status": "done", "startedAt": 1000, "endedAt": 66_000, "result": "All good."},
                 {"id": "f", "title": "Broken", "status": "failed", "result": "it could not start: no agent\nmore"},
@@ -303,7 +308,7 @@ mod tests {
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
         assert_eq!(lines[0], "◆ Fix login · Run tests", "what its card asks");
-        assert_eq!(lines[1], "● Write docs · Reading files");
+        assert_eq!(lines[1], "● Write docs ↪ · Reading files", "a thread on a fallback");
         assert_eq!(lines[2], "2 Refactor · 1 ahead");
         assert!(lines[3].starts_with("○ Old · Done") && lines[3].ends_with("1m05s"), "{lines:?}");
         assert_eq!(lines[4], "! Broken · it could not start: no agent", "why, on one line");

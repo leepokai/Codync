@@ -79,3 +79,71 @@ private actor Recorder: HostTransport {
     let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
     #expect(body["botId"] as? String == "b" && body["on"] as? Bool == true && body["via"] as? String == "offer")
 }
+
+@Test func projectSettingsFilesDecodeTheirNameAndCategory() throws {
+    let s = try #require(try bot("""
+    {"id":"b","projectSettings":{"project":"/p","state":"on","files":[
+      {"path":".claude/skills/animate","name":"animate","category":"skills","agent":"claude","status":"linked"},
+      {"path":"x","agent":"claude","status":"linked","category":"hooks"},
+      {"path":"AGENTS.md","agent":"codex","status":"linked"}
+    ]}}
+    """).projectSettings)
+    #expect(s.files.map(\.name) == ["animate", "x", "AGENTS.md"])
+    #expect(s.files.map(\.category) == [.skills, .unknown, .unknown])
+}
+
+private func file(_ path: String, _ category: ProjectSettingsFile.Category, _ status: ProjectSettingsFile.Status = .linked,
+                  agent: String = "claude", error: String? = nil) -> ProjectSettingsFile {
+    ProjectSettingsFile(path: path, agent: agent, status: status, name: path.split(separator: "/").last.map(String.init),
+                        category: category, error: error)
+}
+
+@Test func projectSettingsGroupByAgentThenCategoryInOrder() {
+    let s = ProjectSettings(project: "/p", state: .on, files: [
+        file(".claude/skills/animate", .skills),
+        file("AGENTS.md", .instructions, agent: "codex"),
+        file("CLAUDE.md", .instructions),
+        file("odd", .unknown),
+        file(".mcp.json", .mcp),
+        file(".claude/skills/review", .skills),
+        file(".claude/agents/critic.md", .agents),
+        file(".codex/config.toml", .settings, agent: "codex"),
+    ])
+    let groups = s.groups()
+    #expect(groups.map(\.id) == ["claude:instructions", "claude:mcp", "claude:skills", "claude:agents", "claude:unknown",
+                                 "codex:instructions", "codex:settings"])
+    #expect(groups[2].files.map(\.name) == ["animate", "review"])
+    #expect(ProjectSettingsGroup.byAgent(groups).map(\.agent) == ["claude", "codex"])
+    #expect(ProjectSettingsGroup.byAgent(groups).map(\.groups.count) == [5, 2])
+    #expect(s.isSearchable)
+    #expect(!ProjectSettings(project: "/p", state: .on, files: Array(s.files.prefix(6))).isSearchable)
+    #expect(s.activeFilter(" anim ") == "anim")
+    #expect(ProjectSettings(project: "/p", state: .on, files: Array(s.files.prefix(6))).activeFilter("anim").isEmpty)
+}
+
+@Test func projectSettingsGroupSummaryPutsProblemsLast() {
+    let s = ProjectSettings(project: "/p", state: .on, files: [
+        file("a", .skills, .failed), file("b", .skills, .kept), file("c", .skills, .linked),
+        file("d", .skills, .unknown), file("e", .skills, .layered), file("f", .skills, .linked), file("g", .skills, .untrusted),
+        file("CLAUDE.md", .instructions), file(".mcp.json", .mcp, error: "bad json"),
+    ])
+    let groups = s.groups()
+    let skills = groups[2]
+    #expect(skills.summary.map(\.key) == ["{count} linked", "{count} under the bot's own", "{count} not used",
+                                          "{count} not trusted", "{count} couldn't link"])
+    #expect(skills.summary.map(\.count) == [2, 1, 1, 1, 1])
+    #expect(groups.map(\.hasProblem) == [false, true, true])
+    #expect(groups[0].summary.map(\.key) == ["{count} linked"])
+}
+
+@Test func projectSettingsFilterMatchesNameOrPathAnyCase() {
+    let s = ProjectSettings(project: "/p", state: .on, files: [
+        file("CLAUDE.md", .instructions), file(".claude/skills/animate", .skills), file(".claude/skills/review", .skills),
+        file(".claude/commands/ship.md", .commands),
+    ])
+    #expect(s.groups(filter: "ANIM").map { $0.files.map(\.name) } == [["animate"]])
+    #expect(s.groups(filter: "skills/").map(\.id) == ["claude:skills"])
+    #expect(s.groups(filter: "claude").count == 3)
+    #expect(s.groups(filter: "nothing").isEmpty)
+    #expect(s.groups(filter: "  ").count == 3)
+}

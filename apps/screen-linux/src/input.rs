@@ -241,7 +241,6 @@ pub async fn open_app(backend: &Backend, name: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
     use serde_json::json;
 

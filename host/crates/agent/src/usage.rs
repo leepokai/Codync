@@ -122,15 +122,14 @@ fn finite_i64(n: f64) -> Option<i64> {
         return None;
     }
     let rounded = n.round();
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "the bounds only need to be near i64's range; the range check catches the rest"
-    )]
     let (min, max) = (i64::MIN as f64, i64::MAX as f64);
     if !(min..=max).contains(&rounded) {
         return None;
     }
-    #[expect(clippy::cast_possible_truncation, reason = "`rounded` was checked to be within i64's range")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "float to integer, which std can't check: `rounded` is within i64's range just above"
+    )]
     Some(rounded as i64)
 }
 

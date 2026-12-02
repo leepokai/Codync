@@ -48,8 +48,9 @@ test('a fallback row is picked in place and keeps its place in the chain', async
     await page.keyboard.press('Escape')
     await expect.poll(async () => (await saved()).map((f) => f.backend)).toEqual(['codex', expect.not.stringMatching(/^(codex|gemini|kimi)$/)])
 
-    // + adds a step at the end, already open on its model panel.
+    // + offers the agents a step can take; the one picked is added at the end, already open on its model panel.
     await panel.getByRole('button', { name: 'Add fallback' }).click()
+    await page.getByRole('menuitem').first().click()
     await expect(rows).toHaveCount(3)
     await expect(field(2)).toHaveAttribute('aria-expanded', 'true')
     await expect(picker.locator('.model-picker-rail')).toBeVisible()

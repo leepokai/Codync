@@ -8,7 +8,7 @@
 //! shim waits [`UNATTENDED`] for an app to attach again, then stops the agent too.
 
 // Windows has no shim: only its public face ([`kill`], [`serve`], [`sockets`]) is there, for apps to call alike.
-#![cfg_attr(not(unix), expect(dead_code, unused_imports, reason = "only the Unix shim uses them"))]
+#![cfg_attr(not(unix), expect(dead_code, unused_imports, reason = "Windows build: only the Unix shim uses them"))]
 
 #[cfg(unix)]
 mod serve;
@@ -226,12 +226,12 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 
 /// Windows has no shim: an app's agents end with it there.
 #[cfg(not(unix))]
-#[expect(clippy::unused_async, reason = "the same signature as on Unix")]
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix shim's async signature")]
 pub async fn kill(_socket: &Path) {}
 
 /// Windows has no shim.
 #[cfg(not(unix))]
-#[expect(clippy::unused_async, reason = "the same signature as on Unix")]
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix shim's async signature")]
 pub async fn serve(_socket: PathBuf) -> Result<()> {
     anyhow::bail!("agent shims run on macOS and Linux")
 }

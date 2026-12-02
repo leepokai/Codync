@@ -21,7 +21,7 @@ async function checkRow(page: Page, dialog: Locator, answer: string, shot: strin
   if (dir) {
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
-      await page.waitForTimeout(200)
+      await page.waitForTimeout(200) // The buttons' fill fades between schemes (`--hover`).
       await dialog.locator('.dialog-card').screenshot({ path: join(dir, `${shot}-${scheme}.png`) })
     }
     await page.emulateMedia({ colorScheme: null })
@@ -48,6 +48,39 @@ test("A confirmation dialog's answers share one row, Cancel first, each filled",
     await expect(row, 'Cancel deleted nothing').toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("A dialog's text and fields keep it 340 wide; the workflow Script dialog keeps its own width", async () => {
+  const { browser, page } = await attach()
+  type Listed = { workflows: { id: string }[] }
+  const ids = async () => (await api<Listed>(page, 'workflows', {})).workflows.map((w) => w.id)
+  const before = new Set(await ids())
+  const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0
+  try {
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    const list = page.locator('aside.sidebar')
+    if ((await width(list)) < 50) await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).click()
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New workflow', exact: true }).click()
+
+    await page.locator('.workflow-title[aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+    const rename = page.getByRole('alertdialog', { name: 'Rename' })
+    await rename.getByRole('textbox', { name: 'Name' }).fill('A workflow name long enough to wrap the card if it could widen it')
+    const card = rename.locator('.dialog-card')
+    expect(await width(card), 'the card stays at its narrowest').toBeCloseTo(340, 0)
+    expect(await width(rename.getByRole('textbox', { name: 'Name' })), 'the field fills it').toBeCloseTo(340 - 40, 0)
+    await rename.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(rename).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Script', exact: true }).click()
+    const script = page.getByRole('alertdialog', { name: 'Script' })
+    expect(await width(script.locator('.dialog-card')), 'wider than a confirm').toBeGreaterThan(440)
+    await script.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(script).toHaveCount(0)
+  } finally {
+    for (const id of await ids().catch(() => [])) if (!before.has(id)) await api(page, 'deleteWorkflow', { id }).catch(() => {})
     await browser.close()
   }
 })

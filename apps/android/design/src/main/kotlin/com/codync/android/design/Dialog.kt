@@ -87,29 +87,48 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
 }
 
 /**
- * A dialog's answers in one row of equal buttons, Cancel first; when a label doesn't fit its share of the row,
- * they stack full width instead, the actions on top and Cancel ([cancelFirst], the first child) last.
+ * A dialog's answers in one row, Cancel first ([DialogRow.widths]); only when the labels don't fit side by side do
+ * they stack full width, the actions on top and Cancel ([cancelFirst], the first child) last.
  */
 @Composable private fun DialogButtons(cancelFirst: Boolean, content: @Composable () -> Unit) =
     Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
         val gap = 8.dp.roundToPx()
         val width = constraints.maxWidth
-        val count = measurables.size.coerceAtLeast(1)
-        val share = (width - gap * (count - 1)) / count
-        if (measurables.all { it.maxIntrinsicWidth(Constraints.Infinity) <= share }) {
-            val placeables = measurables.map { it.measure(Constraints.fixedWidth(share)) }
+        val widths = DialogRow.widths(measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }, width, gap)
+        if (widths != null) {
+            val placeables = measurables.zip(widths) { measurable, share -> measurable.measure(Constraints.fixedWidth(share)) }
             layout(width, placeables.maxOfOrNull { it.height } ?: 0) {
-                placeables.forEachIndexed { index, placeable -> placeable.place(index * (share + gap), 0) }
+                var x = 0
+                for (placeable in placeables) { placeable.placeRelative(x, 0); x += placeable.width + gap }
             }
         } else {
-            val stacked = if (cancelFirst && measurables.isNotEmpty()) measurables.drop(1) + measurables.first() else measurables
-            val placeables = stacked.map { it.measure(Constraints.fixedWidth(width)) }
+            val placeables = DialogRow.stackOrder(measurables.size, cancelFirst).map { measurables[it].measure(Constraints.fixedWidth(width)) }
             layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1).coerceAtLeast(0)) {
                 var y = 0
                 for (placeable in placeables) { placeable.place(0, y); y += placeable.height + gap }
             }
         }
     }
+
+/** Where a dialog's answers go, apart from Compose so it can be tested. */
+internal object DialogRow {
+    /**
+     * Each button's width in one row of [width]: equal shares when every label ([natural] widths) fits one, else each
+     * label's own width plus an equal part of what's left; null when they don't fit side by side.
+     */
+    fun widths(natural: List<Int>, width: Int, gap: Int): List<Int>? {
+        if (natural.isEmpty()) return null
+        val room = width - gap * (natural.size - 1)
+        val share = room / natural.size
+        if (natural.all { it <= share }) return List(natural.size) { share }
+        val left = room - natural.sum()
+        return if (left >= 0) natural.map { it + left / natural.size } else null
+    }
+
+    /** The order the buttons stack in: Cancel (the first, when there is one) moves to the bottom. */
+    fun stackOrder(count: Int, cancelFirst: Boolean): List<Int> =
+        if (cancelFirst && count > 0) (1 until count) + 0 else (0 until count).toList()
+}
 
 @Composable private fun DialogButton(title: String, destructive: Boolean, prominent: Boolean, enabled: Boolean = true, action: () -> Unit) {
     val (source, pressed) = rememberPress()

@@ -190,45 +190,55 @@ private struct DialogButtonStyle: ButtonStyle {
     }
 }
 
-/// A dialog's answers in one row of equal buttons, Cancel first; when a label doesn't fit its share of the
-/// row, they stack full width instead, the actions on top and Cancel last.
-private struct DialogButtons: Layout {
+/// A dialog's answers in one row, Cancel first: equal buttons when every label fits its share, else each label's own
+/// width plus an equal part of what's left; only when the labels don't fit side by side do they stack full width,
+/// the actions on top and Cancel last.
+struct DialogButtons: Layout {
     /// The first subview is Cancel: the stack moves it to the bottom.
     let cancelFirst: Bool
     let spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +)
-            + spacing * CGFloat(max(subviews.count - 1, 0))
-        if let share = rowShare(width, subviews) {
-            return CGSize(width: width, height: subviews.map { $0.sizeThatFits(.init(width: share, height: nil)).height }.max() ?? 0)
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let width = proposal.width ?? natural.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0))
+        if let widths = Self.row(natural, width: width, spacing: spacing) {
+            let heights = zip(subviews, widths).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }
+            return CGSize(width: width, height: heights.max() ?? 0)
         }
         let heights = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        if let share = rowShare(bounds.width, subviews) {
-            for (index, subview) in subviews.enumerated() {
-                let x = bounds.minX + CGFloat(index) * (share + spacing)
-                subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: share, height: bounds.height))
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }
+        if let widths = Self.row(natural, width: bounds.width, spacing: spacing) {
+            var x = bounds.minX
+            for (subview, width) in zip(subviews, widths) {
+                subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: width, height: bounds.height))
+                x += width + spacing
             }
             return
         }
-        var stacked = Array(subviews)
-        if cancelFirst, !stacked.isEmpty { stacked.append(stacked.removeFirst()) }
         var y = bounds.minY
-        for subview in stacked {
-            let size = subview.sizeThatFits(.init(width: bounds.width, height: nil))
-            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: size.height))
+        for index in Self.stackOrder(subviews.count, cancelFirst: cancelFirst) {
+            let size = subviews[index].sizeThatFits(.init(width: bounds.width, height: nil))
+            subviews[index].place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: size.height))
             y += size.height + spacing
         }
     }
 
-    /// Each button's width in one row, or nil when a label needs more than that.
-    private func rowShare(_ width: CGFloat, _ subviews: Subviews) -> CGFloat? {
-        guard !subviews.isEmpty else { return nil }
-        let share = (width - spacing * CGFloat(subviews.count - 1)) / CGFloat(subviews.count)
-        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= share } ? share : nil
+    /// Each button's width in one row of `width`, from the labels' own widths; nil when they don't fit side by side.
+    static func row(_ natural: [CGFloat], width: CGFloat, spacing: CGFloat) -> [CGFloat]? {
+        guard !natural.isEmpty else { return nil }
+        let count = CGFloat(natural.count)
+        let room = width - spacing * (count - 1)
+        if natural.allSatisfy({ $0 <= room / count }) { return Array(repeating: room / count, count: natural.count) }
+        let left = room - natural.reduce(0, +)
+        return left >= 0 ? natural.map { $0 + left / count } : nil
+    }
+
+    /// The order the buttons stack in: Cancel (the first, when there is one) moves to the bottom.
+    static func stackOrder(_ count: Int, cancelFirst: Bool) -> [Int] {
+        cancelFirst && count > 0 ? Array(1..<count) + [0] : Array(0..<count)
     }
 }

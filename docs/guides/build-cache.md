@@ -15,13 +15,17 @@ build is cold. Two layers make it warm:
 
 `git worktree add` runs `post-checkout` with the null SHA as the old HEAD; every other checkout returns at once, and
 the hook never fails (its status would fail `git worktree add`). It needs `core.hooksPath=.githooks`
-([pre-commit checks](development.md#pre-commit-checks)) and `python3` (the Command Line Tools'). In the new worktree:
+([pre-commit checks](development.md#pre-commit-checks)) and `python3` (the Command Line Tools'). The script and
+`.worktreeinclude` are the ones of the checkout git runs in (where the hook lives), never the new worktree's: a branch
+under review can't run its own code or name other files to copy before its diff is read. In the new worktree:
 
 - **`.worktreeinclude`**, at the repository's top: gitignore syntax, the file Claude Code reads to copy gitignored
   files into its worktrees. As there, only paths that match a pattern and that git ignores count (`git ls-files -o -i
   --directory --exclude-from=.worktreeinclude`, then `git check-ignore`), a matching folder whole. Codync's own
-  worktree filling copies the paths it lists literally ([filling a new worktree](../features/work.md#filling-a-new-worktree));
-  it runs after the hook and passes over what is already there.
+  worktree filling ([filling a new worktree](../features/work.md#filling-a-new-worktree)) reads the same file as
+  literal paths and copies them file by file, so this repository's lines start with `/` (the same pattern in gitignore
+  syntax), which the filler passes over as not a plain relative path; a build folder the hook didn't clone stays cold
+  instead of becoming a slow copy cargo can't trust.
 - **Source**: among the repository's checkouts (`git worktree list`: the main one and every worktree), the one that has
   a path a pattern names and shares the most tracked files with the new worktree (the same blob, unchanged on disk;
   `git --no-optional-locks`, so nobody working there meets a locked index). Not only the main checkout: on this Mac it
@@ -32,12 +36,17 @@ the hook never fails (its status would fail `git worktree add`). It needs `core.
   volume: nothing is copied.
 - **Busy builds**: a folder whose cargo locks (`.cargo-lock`, `.cargo-build-lock`, `.cargo-artifact-lock`) are held
   is passed over; the locks are held while it clones, so no build starts there meanwhile.
-- **Mtimes**: each shared file gets the source's mtime, so cargo finds its output up to date; the index is refreshed
-  after (`git update-index --refresh`).
-- **Paths cargo doesn't fingerprint**: cargo doesn't track `CARGO_MANIFEST_DIR`, so a reused test binary would read
-  the other checkout's fixtures through `env!("CARGO_MANIFEST_DIR")`. A unit whose rustc dep-info records an
-  environment value naming the source checkout outside the cloned folder has its `.fingerprint` dropped and builds
-  again. Paths into the cloned folder (`OUT_DIR`) move with it, as cargo supports.
+- **Mtimes**: each shared file gets the source's mtime, so cargo finds its output up to date; the other tracked files
+  get the time of the clone, after anything it holds was built. Which files are shared is checked again after the
+  clone, so a file edited and built in the source meanwhile isn't trusted. The index is refreshed after
+  (`git update-index --refresh`).
+- **Paths into the other checkout**: cargo doesn't track `CARGO_MANIFEST_DIR`, so a reused test binary would read
+  the other checkout's fixtures through `env!("CARGO_MANIFEST_DIR")`; and it keeps an input outside the package
+  (the host's `include_str!` of the iPhone app's translations and the update key) as an absolute path of the
+  checkout that built it, so the clone would keep watching that checkout's copy. A unit whose rustc dep-info records
+  an environment value naming the source checkout outside the cloned folder, or whose `.fingerprint/<unit>/dep-*`
+  names a file there, has its `.fingerprint` dropped and builds again. Paths into the cloned folder (`OUT_DIR`) move
+  with it, as cargo supports.
 
 Tests: `python3 tools/seed-worktree-test.py` (the pre-commit hook runs it when the hook or the script changes).
 
@@ -78,6 +87,10 @@ The host `npm run dev` builds (`native-host.mjs dev`: `dev-app` profile, `aarch6
 | --- | --- | --- |
 | Before: fresh worktree | 341 s | 12 s |
 | **Clone + aligned (shipped)** | **1.5 s** (+ 4 s seeding) | 170 s once, then 15 s |
+
+The A column was measured before units with inputs outside their package were dropped too: the `codync-host` bin
+embeds the iPhone app's translations, so it now builds again in a seeded worktree (44 s for `target/debug`, the
+library crates still reused); a one-line change after that is the B column's.
 
 `apps/desktop/node_modules` isn't listed: a clone took 4 s and `npm ci` 5 s from npm's cache, and a clone from a
 checkout with another `package-lock.json` would hold the wrong packages.

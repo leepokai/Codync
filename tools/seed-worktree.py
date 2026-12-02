@@ -2,17 +2,19 @@
 """Seeds a new git worktree with build output: docs/guides/build-cache.md.
 
 .githooks/post-checkout runs it when `git worktree add` checks out a new worktree (Codync's, an agent's or one made
-by hand). The gitignored paths `.worktreeinclude` names (gitignore syntax, as Claude Code reads it) are cloned
+by hand), from the checkout git runs in, never the new one's copy (which a branch under review could change). The
+gitignored paths that checkout's `.worktreeinclude` names (gitignore syntax, as Claude Code reads it) are cloned
 copy-on-write from the checkout of this repository that shares the most tracked files with the new one, and each
-tracked file whose content is the same there gets that checkout's mtime, so cargo, which goes by mtimes, finds its
-output up to date and rebuilds only what differs.
+tracked file whose content is the same there gets that checkout's mtime (the others the time of the clone), so cargo,
+which goes by mtimes, finds its output up to date and rebuilds only what differs.
 
 - Clone, never copy: APFS clonefile(2) on each path at once (a 66 GB target/debug in about a second, no disk used
   until either side writes). Where it can't clone (not macOS, not APFS, another volume) nothing is copied.
 - A folder cargo is building (its lock held) is passed over; its locks are held while it is cloned.
-- A cargo unit whose rustc dep-info records an environment value naming the other checkout outside the cloned folder
-  (`# env-dep:CARGO_MANIFEST_DIR=...`, which cargo doesn't fingerprint) has its fingerprint dropped, so it builds again
-  with this worktree's path. Paths into the cloned folder (OUT_DIR) move with it, as cargo supports.
+- A cargo unit that names the other checkout outside the cloned folder has its fingerprint dropped, so it builds again
+  with this worktree's files and path: an environment value in its rustc dep-info (`# env-dep:CARGO_MANIFEST_DIR=...`,
+  which cargo doesn't fingerprint) or an input cargo keeps as an absolute path (`include_str!` of a file outside the
+  package, in `.fingerprint/<unit>/dep-*`). Paths into the cloned folder (OUT_DIR) move with it, as cargo supports.
 - It never fails the checkout: anything wrong is one line on stderr.
 """
 
@@ -20,24 +22,21 @@ import ctypes
 import errno
 import fcntl
 import os
+import shutil
 import subprocess
 import sys
 
-INCLUDE = ".worktreeinclude"
+HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+INCLUDE = os.path.join(HERE, ".worktreeinclude")
 CARGO_LOCKS = (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock")
 GLOB = set("*?[\\")
 # Git sets these for its hooks; they would point every git run here at the new worktree.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
-def git(cwd, *args):
-    out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, check=True, env=ENV)
-    return out.stdout.decode(errors="surrogateescape")
-
-
-def git_input(cwd, data, *args):
-    out = subprocess.run(["git", "-C", cwd, *args], input=data.encode(errors="surrogateescape"),
-                         capture_output=True, env=ENV)
+def git(cwd, *args, stdin="", check=True):
+    out = subprocess.run(["git", "-C", cwd, *args], input=stdin.encode(errors="surrogateescape"),
+                         capture_output=True, check=check, env=ENV)
     return out.stdout.decode(errors="surrogateescape")
 
 
@@ -92,9 +91,9 @@ def same_files(checkout, wanted):
     return [p for p, blob in wanted.items() if have.get(p) == blob and p not in dirty]
 
 
-def best_source(new, prefixes):
-    """The other checkout that has a path a pattern names and shares the most files with `new`, with those files."""
-    wanted = blobs(git(new, "ls-files", "-s", "-z"))
+def best_source(new, wanted, prefixes):
+    """The other checkout that has a path a pattern names and shares the most of the files `wanted` (`new`'s), with
+    those files."""
     best = None
     for checkout in checkouts(git(new, "worktree", "list", "--porcelain", "-z")):
         if os.path.realpath(checkout) == os.path.realpath(new) or not os.path.isdir(checkout):
@@ -114,8 +113,12 @@ def matches(source, include):
     """The untracked paths of `source` the patterns in `include` match that git also ignores, each folder whole."""
     listed = git(source, "ls-files", "-o", "-i", "--directory", "-z", f"--exclude-from={include}")
     paths = [p for p in listed.split("\0") if p]
-    ignored = git_input(source, "\0".join(paths), "check-ignore", "-z", "--stdin")
-    return [p.rstrip("/") for p in ignored.split("\0") if p]
+    # check-ignore exits 1 when none is ignored.
+    ignored = git(source, "check-ignore", "-z", "--stdin", stdin="\0".join(paths), check=False)
+    found = [p for p in ignored.split("\0") if p]
+    # ls-files also lists a folder the repository ignores whole that holds a match (`target/` for `/target/debug/`):
+    # a folder a pattern matched whole is listed alone, so one with a listed path in it is only on the way.
+    return [p.rstrip("/") for p in found if not any(q != p and q.startswith(p) for q in found)]
 
 
 def linked(new, path):
@@ -186,88 +189,127 @@ def profiles(folder):
     return found
 
 
+def dep_infos(profile):
+    """The rustc dep-info files (`.d`) of a cargo profile folder: in `deps`, `examples` and each `build/<unit>`."""
+    folders = [os.path.join(profile, "deps"), os.path.join(profile, "examples")]
+    build = os.path.join(profile, "build")
+    if os.path.isdir(build):
+        folders += [e.path for e in os.scandir(build) if e.is_dir(follow_symlinks=False)]
+    return [e.path for d in folders if os.path.isdir(d) for e in os.scandir(d) if e.name.endswith(".d")]
+
+
+def foreign_hashes(infos, source, cloned):
+    """The unit hashes (`<name>-<hash>.d`) of the dep-info files `infos` that name `source` outside `cloned`."""
+    hashes = set()
+    for info in infos:
+        try:
+            with open(info, encoding="utf-8", errors="replace") as f:
+                if names_source(f.read(), source, cloned):
+                    hashes.add(os.path.basename(info)[:-2].rpartition("-")[2])
+        except OSError:
+            continue
+    return hashes
+
+
+def tracks_source(unit, source, cloned):
+    """Whether the `dep-*` files of the fingerprint folder `unit` (the inputs cargo checks, absolute for a file outside
+    the package) name a file of `source` outside `cloned`."""
+    inside, outside = os.fsencode(cloned), os.fsencode(source + "/")
+    for entry in os.scandir(unit):
+        if entry.name.startswith("dep-"):
+            with open(entry.path, "rb") as f:
+                if outside in f.read().replace(inside, b""):
+                    return True
+    return False
+
+
 def drop_foreign_units(to, source, cloned):
-    """Drops the fingerprint of each cargo unit in `to` whose dep-info names `source` outside `cloned`. How many."""
+    """Drops the fingerprint of each cargo unit in `to` that names `source` outside `cloned`. How many."""
     dropped = 0
     for profile in profiles(to):
-        infos = []
-        for sub in ("deps", "examples"):
-            d = os.path.join(profile, sub)
-            infos += [e.path for e in os.scandir(d)] if os.path.isdir(d) else []
-        build = os.path.join(profile, "build")
-        if os.path.isdir(build):
-            for unit in os.scandir(build):
-                if unit.is_dir(follow_symlinks=False):
-                    infos += [e.path for e in os.scandir(unit.path)]
-        hashes = set()
-        for info in (p for p in infos if p.endswith(".d")):
-            try:
-                with open(info, encoding="utf-8", errors="replace") as f:
-                    if names_source(f.read(), source, cloned):
-                        hashes.add(os.path.basename(info)[:-2].rpartition("-")[2])
-            except OSError:
-                continue
-        fingerprints = os.path.join(profile, ".fingerprint")
-        for unit in os.scandir(fingerprints):
-            if unit.name.rpartition("-")[2] in hashes:
-                subprocess.run(["rm", "-rf", unit.path], check=False)
+        hashes = foreign_hashes(dep_infos(profile), source, cloned)
+        for unit in os.scandir(os.path.join(profile, ".fingerprint")):
+            if unit.name.rpartition("-")[2] in hashes or tracks_source(unit.path, source, cloned):
+                shutil.rmtree(unit.path)
                 dropped += 1
     return dropped
 
 
-def align(source, new, same):
-    """Gives each of the `same` files in `new` the mtime of the file at that path in `source`. How many."""
+def align(source, new, tracked, same):
+    """Gives each of the `same` files in `new` the mtime of the file at that path in `source`, and the other `tracked`
+    files the time now, after anything the clone holds was built. How many got the source's."""
     count = 0
-    for path in same:
+    for path in tracked:
         try:
-            st = os.stat(os.path.join(source, path), follow_symlinks=False)
-            os.utime(os.path.join(new, path), ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
-            count += 1
+            if path in same:
+                st = os.stat(os.path.join(source, path), follow_symlinks=False)
+                os.utime(os.path.join(new, path), ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
+                count += 1
+            else:
+                os.utime(os.path.join(new, path), follow_symlinks=False)
         except OSError:
             pass
     return count
 
 
-def seed(new):
-    """Seeds the worktree `new`. What it did, as one line, or None when there was nothing to do."""
-    include = os.path.join(new, INCLUDE)
+def clone_path(source, new, path):
+    """Clones `path` of `source` into `new` with cargo's locks on it held. The cargo units dropped, or None when it was
+    passed over (there already, reached through a link, or being built)."""
+    src, dst = os.path.join(source, path), os.path.join(new, path)
+    if os.path.lexists(dst) or linked(new, path) or os.path.islink(src):
+        return None
+    locks = idle(src)
+    if locks is None:
+        print(f"seed-worktree: {path} is being built in {source}: not cloned", file=sys.stderr)
+        return None
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        clone(src, dst)
+    finally:
+        for lock in locks:
+            lock.close()
+    if not os.path.isdir(dst):
+        return 0
+    try:
+        return drop_foreign_units(dst, source, src)
+    except OSError:
+        shutil.rmtree(dst, ignore_errors=True)  # a clone keeping a stale unit would build the other checkout's code
+        raise
+
+
+def seed(new, include=INCLUDE):
+    """Seeds the worktree `new` with what `include` names. What it did, as one line, or None when it cloned nothing."""
     try:
         with open(include, encoding="utf-8") as f:
-            wanted = patterns(f.read())
+            prefixes = [p for p in map(prefix, patterns(f.read())) if p is not None]
     except OSError:
         return None
-    prefixes = [p for p in map(prefix, wanted) if p is not None]
     if not prefixes:
         return None
-    best = best_source(new, prefixes)
+    tracked = blobs(git(new, "ls-files", "-s", "-z"))
+    best = best_source(new, tracked, prefixes)
     if best is None:
         return None
     source, same = best
     cloned, dropped = [], 0
     for path in matches(source, include):
-        src, dst = os.path.join(source, path), os.path.join(new, path)
-        if os.path.lexists(dst) or linked(new, path) or os.path.islink(src):
-            continue
-        locks = idle(src)
-        if locks is None:
-            print(f"seed-worktree: {path} is being built in {source}: not cloned", file=sys.stderr)
-            continue
         try:
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            clone(src, dst)
+            units = clone_path(source, new, path)
         except Unsupported:
-            return None
-        finally:
-            for lock in locks:
-                lock.close()
-        cloned.append(path)
-        if os.path.isdir(dst):
-            dropped += drop_foreign_units(dst, source, src)
+            break
+        except OSError as e:
+            print(f"seed-worktree: {path} not cloned ({e})", file=sys.stderr)
+            continue
+        if units is not None:
+            cloned.append(path)
+            dropped += units
     if not cloned:
         return None
-    aligned = align(source, new, same)
+    # A file changed in the source since it was compared may be what the clone was built from.
+    same = set(same) & set(same_files(source, tracked))
+    aligned = align(source, new, tracked, same)
     # The index's stat data no longer matches the new mtimes: refreshed now, not on the first `git status`.
-    subprocess.run(["git", "-C", new, "update-index", "-q", "--refresh"], capture_output=True, env=ENV)
+    git(new, "update-index", "-q", "--refresh", check=False)
     return (f"seed-worktree: cloned {', '.join(cloned)} from {source} "
             f"({aligned} files at its mtimes, {dropped} cargo units to rebuild)")
 

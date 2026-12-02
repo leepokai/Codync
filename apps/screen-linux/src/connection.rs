@@ -35,7 +35,6 @@ async fn changed(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
     use crate::stream::Session;
     use tokio::sync::{Mutex, mpsc};

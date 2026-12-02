@@ -16,6 +16,11 @@ fn test_cloud_key() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.as_bytes())
 }
 
+/// The `codync-host` binary under test: Cargo and nextest name it at run time for the host's integration tests.
+pub fn host_binary() -> std::ffi::OsString {
+    std::env::var_os("CARGO_BIN_EXE_codync-host").expect("run under cargo test or nextest, which name the host binary")
+}
+
 /// Runs `codync-host serve` for `home` until it answers: the process and its base URL. A port
 /// picked here is only free for a moment; when something else takes it before the host binds, the
 /// host exits and this starts it again on another one.
@@ -33,7 +38,7 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
     loop {
         let port = std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port();
         let base = format!("http://127.0.0.1:{port}");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_codync-host"))
+        let mut child = Command::new(host_binary())
             .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
             .env("CODYNC_HOME", home)
             .env("CODYNC_CLOUD", "off")
@@ -115,12 +120,12 @@ pub fn kill(pid: &str) {
     } else {
         command.args(["-KILL", pid])
     };
-    command.status().unwrap();
+    command.status().expect("run the kill command");
 }
 
 /// Whether process `pid` still runs.
 pub fn alive(pid: &str) -> bool {
-    Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
+    Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().expect("run kill").success()
 }
 
 /// Waits until `done` holds, checking every 100 ms; fails naming `what` after `within`.
@@ -159,7 +164,7 @@ pub fn python_agent(script: &Path) -> String {
 
 /// The agent command that runs the Python fixture `fixture` (in `tests/fixtures`) with `args`.
 pub fn fixture_command(fixture: &str, args: &str) -> String {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures").join(fixture);
     format!("{} {args}", python_agent(&script))
 }
 

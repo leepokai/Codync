@@ -36,12 +36,34 @@ enum class WorkStatus(val title: String) {
 }
 
 @Serializable
-enum class WaitKind { @SerialName("next") Next, @SerialName("behind") Behind, @SerialName("after") After, @SerialName("usage") Usage }
+enum class WaitKind {
+    @SerialName("next") Next, @SerialName("behind") Behind, @SerialName("after") After, @SerialName("usage") Usage,
+    @SerialName("limitReset") LimitReset,
+}
 
-/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, or the usage limit of the
- *  [agent] it names (null from an older host). */
+/** Why a task waits: a thread to come free, tasks ahead of it ([ahead]), the task it follows, the usage limit of the
+ *  [agent] it names (null from an older host), or every agent of its chain resting until [at] (ms), when its messages go
+ *  out again. */
 @Serializable
-data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null)
+data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null, val at: Long? = null)
+
+/**
+ * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the
+ * login it fell back from ([head]) and how that rests ([headRest]); [headBack]: that login rests no more, so the thread's
+ * next turn goes back to it.
+ */
+@Serializable
+data class ThreadFallback(val step: Int = 0, val agent: String = "", val loginProfile: String? = null, val model: String? = null,
+    val head: Head = Head(), val headRest: Rest? = null, val headBack: Boolean = false) {
+    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null) {
+        val login: Login get() = Login(agent, loginProfile)
+    }
+    @Serializable data class Rest(val until: Long = 0, val reason: String = "")
+
+    val login: Login get() = Login(agent, loginProfile)
+    /** [headRest] as a model menu's status row reads it. */
+    val rest: HeadRest? get() = headRest?.let { HeadRest(it.until, it.reason) }
+}
 
 @Serializable
 enum class SourceKind { @SerialName("routine") Routine, @SerialName("request") Request }
@@ -122,14 +144,14 @@ data class WorkTask(
     val seat: Boolean? = null,
     /** The agent its thread runs on now, or ran on last (a backend id); null before a thread took it, and from an older host. */
     val runsOn: String? = null,
-    /** The login profile of the fallback its thread runs on; null on its own agent (whose login is [loginProfile]), on a
-     *  fallback on the default login, and from an older host. */
+    /** The login profile of the fallback its thread runs on, from an older host, whose [loginProfile] left a fallback out
+     *  (a newer one puts the step's login there); null otherwise. */
     val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
     val model: ThreadSetup.Model? = null,
-    /** The login of the agent its thread runs on; null for that agent's default login. */
+    /** The login of the agent its thread runs on (a fallback's while on one); null for that agent's default login. */
     val loginProfile: String? = null,
     /** What its thread's agent runs in the background, oldest first: the task waits on it. Empty from an older host, and for an agent that doesn't say. */
     val background: List<BackgroundTask> = emptyList(),
@@ -142,6 +164,11 @@ data class WorkTask(
     val plan: PlanRing? = null,
     /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
     val origin: ThreadOrigin? = null,
+    /** Its thread runs on an agent, login or model the user picked for it, not its bot's: it can follow the bot again. */
+    val pinned: Boolean = false,
+    /** The fallback step its thread runs on; null on its own (and from an older host). Its [runsOn], [model] and
+     *  [loginProfile] are that step's then. */
+    val fallback: ThreadFallback? = null,
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
      *  thread a bot started (the decoding drops one). */
     val dot: NotificationDot? = null,
@@ -282,11 +309,16 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val dot = NotificationDot.of((fields["dot"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
                 ?.takeIf { origin == ThreadOrigin.User }
+            // One this app can't read shows the thread as on its own agent rather than failing the row.
+            val fallback = fields["fallback"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(ThreadFallback.serializer(), JsonObject(it)) }.getOrNull() }
+                ?.takeIf { it.agent.isNotEmpty() }
+            val pinned = (fields["pinned"] as? JsonPrimitive)?.booleanOrNull == true
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
+                    - "fallback" - "pinned")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context, plan = plan)
+                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned)
         }
     }
 }
@@ -504,7 +536,7 @@ fun givesWay(task: WorkTask): Boolean = task.status.live && task.source == null 
  * one that follows unfinished work or waits for usage: a free thread wouldn't start it.
  */
 fun canCutIn(work: List<WorkTask>, maxThreads: Int?): Boolean {
-    val held = work.firstOrNull { it.status == WorkStatus.Waiting }?.wait?.kind.let { it == WaitKind.After || it == WaitKind.Usage }
+    val held = work.firstOrNull { it.status == WorkStatus.Waiting }?.wait?.kind.let { it == WaitKind.After || it == WaitKind.Usage || it == WaitKind.LimitReset }
     val full = maxThreads != UNLIMITED_THREADS && work.count { it.takesSeat } >= (maxThreads ?: DEFAULT_MAX_THREADS)
     return !held && work.any(::givesWay) && full
 }

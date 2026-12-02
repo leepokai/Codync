@@ -3,6 +3,7 @@
 //! (`.mcp.json`). An app that starts an agent somewhere else (its own folder for the agent) can [`find`] them in the
 //! project and link them in, so the agent reads the project's as if it started there.
 
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The most entries a folder of them (`.claude/skills`) gives; past it the rest are left out.
@@ -21,6 +22,25 @@ pub enum Kind {
     McpServers,
 }
 
+/// What a project's agent file is for, so an app can group them (an agent's skills apart from its instructions); on
+/// the wire by its lowercase name (`skills`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Category {
+    /// `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`.
+    Instructions,
+    /// `.claude/settings.json`, `.codex/config.toml`, `opencode.json`.
+    Settings,
+    /// MCP servers: `.mcp.json`, `.cursor/mcp.json`.
+    Mcp,
+    Skills,
+    /// Subagents (`.claude/agents`).
+    Agents,
+    /// Slash commands (`.claude/commands`).
+    Commands,
+    Rules,
+}
+
 /// A file or folder of a project's agent config.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -29,6 +49,7 @@ pub struct Item {
     /// The agent whose file it is (the ids in [`crate::backends`]); `AGENTS.md` names Codex, the first of many.
     pub agent: &'static str,
     pub kind: Kind,
+    pub category: Category,
     /// Where the agent also reads a file like it, under the starting folder's own: when that folder has its own
     /// file at `path`, the project's goes here and the agent reads both (Claude Code reads `./CLAUDE.md` and
     /// `./.claude/CLAUDE.md`). That place can be an item of its own too (the project's `.claude/CLAUDE.md`): an app
@@ -38,30 +59,30 @@ pub struct Item {
     pub needs_trust: bool,
 }
 
-const fn item(path: &'static str, agent: &'static str, kind: Kind) -> Item {
-    Item { path, agent, kind, layer: None, needs_trust: false }
+const fn item(path: &'static str, agent: &'static str, kind: Kind, category: Category) -> Item {
+    Item { path, agent, kind, category, layer: None, needs_trust: false }
 }
 
 /// Every project file or folder an agent reads from the folder it starts in, in the order they are shown.
 pub const ITEMS: &[Item] = &[
-    Item { layer: Some(".claude/CLAUDE.md"), ..item("CLAUDE.md", "claude", Kind::File) },
-    item(".claude/CLAUDE.md", "claude", Kind::File),
-    item("CLAUDE.local.md", "claude", Kind::File),
-    item(".mcp.json", "claude", Kind::McpServers),
-    item(".claude/settings.json", "claude", Kind::File),
-    item(".claude/settings.local.json", "claude", Kind::File),
-    item(".claude/skills", "claude", Kind::Entries),
-    item(".claude/agents", "claude", Kind::Entries),
-    item(".claude/commands", "claude", Kind::Entries),
-    item(".claude/rules", "claude", Kind::Entries),
-    item("AGENTS.md", "codex", Kind::File),
-    Item { needs_trust: true, ..item(".codex/config.toml", "codex", Kind::File) },
-    item(".agents/skills", "codex", Kind::Entries),
-    item("GEMINI.md", "gemini", Kind::File),
-    item(".gemini/settings.json", "gemini", Kind::File),
-    item(".cursor/mcp.json", "cursor", Kind::File),
-    item(".cursor/rules", "cursor", Kind::Entries),
-    item("opencode.json", "opencode", Kind::File),
+    Item { layer: Some(".claude/CLAUDE.md"), ..item("CLAUDE.md", "claude", Kind::File, Category::Instructions) },
+    item(".claude/CLAUDE.md", "claude", Kind::File, Category::Instructions),
+    item("CLAUDE.local.md", "claude", Kind::File, Category::Instructions),
+    item(".mcp.json", "claude", Kind::McpServers, Category::Mcp),
+    item(".claude/settings.json", "claude", Kind::File, Category::Settings),
+    item(".claude/settings.local.json", "claude", Kind::File, Category::Settings),
+    item(".claude/skills", "claude", Kind::Entries, Category::Skills),
+    item(".claude/agents", "claude", Kind::Entries, Category::Agents),
+    item(".claude/commands", "claude", Kind::Entries, Category::Commands),
+    item(".claude/rules", "claude", Kind::Entries, Category::Rules),
+    item("AGENTS.md", "codex", Kind::File, Category::Instructions),
+    Item { needs_trust: true, ..item(".codex/config.toml", "codex", Kind::File, Category::Settings) },
+    item(".agents/skills", "codex", Kind::Entries, Category::Skills),
+    item("GEMINI.md", "gemini", Kind::File, Category::Instructions),
+    item(".gemini/settings.json", "gemini", Kind::File, Category::Settings),
+    item(".cursor/mcp.json", "cursor", Kind::File, Category::Mcp),
+    item(".cursor/rules", "cursor", Kind::Entries, Category::Rules),
+    item("opencode.json", "opencode", Kind::File, Category::Settings),
 ];
 
 /// One file or folder entry of a project's agent config that is there now.
@@ -74,6 +95,15 @@ pub struct Found {
 }
 
 impl Found {
+    /// Its name among its category's: a folder's entry by its own name (`review` for `.claude/skills/review`), a
+    /// file by its path.
+    pub fn name(&self) -> &str {
+        match self.item.kind {
+            Kind::Entries => self.path.strip_prefix(self.item.path).map_or(&self.path, |n| n.trim_start_matches('/')),
+            Kind::File | Kind::McpServers => &self.path,
+        }
+    }
+
     /// Where it is in `project`.
     pub fn source(&self, project: &Path) -> PathBuf {
         project.join(&self.path)
@@ -125,7 +155,18 @@ mod tests {
         ] {
             std::fs::write(project.join(file), "x").expect("file");
         }
-        let found: Vec<(String, &str)> = find(&project).into_iter().map(|f| (f.path, f.item.agent)).collect();
+        let all = find(&project);
+        let named: Vec<(&str, Category)> = all.iter().map(|f| (f.name(), f.item.category)).collect();
+        assert_eq!(
+            named[..4],
+            [
+                ("CLAUDE.md", Category::Instructions),
+                (".claude/CLAUDE.md", Category::Instructions),
+                (".mcp.json", Category::Mcp),
+                ("deploy", Category::Skills),
+            ]
+        );
+        let found: Vec<(String, &str)> = all.into_iter().map(|f| (f.path, f.item.agent)).collect();
         assert_eq!(
             found,
             [

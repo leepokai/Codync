@@ -1,13 +1,6 @@
 //! Drawing. Black and white: color comes only from the bots; amber means
 //! "needs you" and red means an error. Every state also has its own glyph.
 
-#![expect(clippy::unreadable_literal, reason = "colors are written as #RRGGBB, like the apps' Theme.swift")]
-#![expect(
-    clippy::many_single_char_names,
-    clippy::similar_names,
-    reason = "drawing code reads best with x / y / w / t (theme) / r (rect)"
-)]
-
 mod activity;
 mod analytics;
 mod bot_chat;
@@ -29,6 +22,7 @@ mod new_bot;
 mod overlay;
 mod pair;
 mod permission;
+mod project_files;
 mod project_settings;
 mod queue;
 mod roster;
@@ -46,7 +40,7 @@ mod workflows;
 pub(super) use buffer::{centered, frame_box, hline, put, restyle, rput, u, window};
 pub(super) use chat::composer_lines;
 #[cfg(test)]
-pub(super) use fallbacks::{rest_note, step_item};
+pub(super) use fallbacks::{rest_note, step_item, step_label};
 #[cfg(test)]
 pub(in crate::tui) use fallbacks::{rest_phrase, using_phrase};
 pub(super) use lead_agent::lead_agent_scroll_max;

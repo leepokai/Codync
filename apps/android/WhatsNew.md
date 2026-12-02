@@ -9,9 +9,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.57.0
 ### zh-Hant
+- 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 「依狀態排序」改成「依狀態分組」：Bots 與 Threads 依「需要你、未讀、正在工作」等標題分組並顯示數量。
-- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
-- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
+- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等），設定裡依種類分組收合、可篩選。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開。
 - Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
 - 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
 - bot 設定新增「接近用量上限時放慢」，預設關閉；讀不到或已重置不再誤卡。
@@ -20,18 +21,19 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
 - 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入。
-- 很長的訊息改顯示短佔位、不整則載入，以免用盡記憶體；點一下看前段，全文仍在裝置上。
+- 很長的訊息改顯示短佔位；點一下看前段。
 ### en-US
-- Group by status replaces Sort by status.
-- Chats link .mcp.json and CLAUDE.md live.
-- Bot threads hide status; toggle in Threads.
-- Threads: usage ring, Try again, Rename.
-- Limit waits say why, with Start anyway.
+- Fallbacks: marked, Switch back, resend at reset.
+- Group by status.
+- Project settings: live links, grouped, filterable.
+- Bot threads hide status (Threads filter).
+- Threads: usage ring, Try again, … menu.
+- Tasks near a limit say why.
 - New setting: Slow down near limit.
-- Effort slider: visible track and haptics.
-- Android ≤12 artifacts open; updates keep bots up.
-- Smaller tab dots, orb loader, cross-computer drag.
-- Removed connectors and skills lose Added.
+- Effort slider track and haptics.
+- Android ≤12 artifacts open; bots stay up.
+- Smaller dots, new loader, drag across computers.
+- Removed extensions lose Added.
 - Tap a long message placeholder to read its start.
 
 ## 2.56.0

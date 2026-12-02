@@ -33,10 +33,11 @@ async fn what_an_agent_leaves_running_shows_and_can_be_stopped() {
 fn breakable_ps() -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let folder = std::env::temp_dir().join(format!("codync-ps-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).expect("create the test folder");
     let script = format!("#!/bin/sh\n[ -e '{}/broken' ] && exit 1\nexec /bin/ps \"$@\"\n", folder.display());
-    std::fs::write(folder.join("ps"), script).unwrap();
-    std::fs::set_permissions(folder.join("ps"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(folder.join("ps"), script).expect("write the test file");
+    std::fs::set_permissions(folder.join("ps"), std::fs::Permissions::from_mode(0o755))
+        .expect("make the script executable");
     folder
 }
 

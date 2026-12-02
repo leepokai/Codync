@@ -9,8 +9,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+mod local;
 mod push;
 mod remote;
+pub use local::serve_local;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -401,42 +403,6 @@ pub(crate) async fn host_call(
             res => return res,
         }
     }
-}
-
-/// Inject secrets into the connector process, never the agent's MCP definition.
-pub async fn serve_local(connector: String, port: u16) -> Result<()> {
-    use std::process::Stdio;
-    let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await?;
-    let res = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/connectorRuntime"))
-        .bearer_auth(token.trim())
-        .json(&json!({"id":connector}))
-        .send()
-        .await?;
-    if !res.status().is_success() {
-        anyhow::bail!("Connector credentials unavailable; check Credentials in Codync");
-    }
-    let v: Value = res.json().await?;
-    let command = v["command"].as_str().ok_or_else(|| anyhow::anyhow!("Not a local connector"))?;
-    let mut child = tokio::process::Command::new(codync_agent::shell::program(command));
-    child.args(v["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
-    for (k, v) in v["env"].as_object().into_iter().flatten() {
-        if let Some(v) = v.as_str() {
-            child.env(k, v);
-        }
-    }
-    let status = child
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?
-        .wait()
-        .await?;
-    if !status.success() {
-        anyhow::bail!("Connector exited unsuccessfully");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

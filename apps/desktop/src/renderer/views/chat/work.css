@@ -37,20 +37,23 @@
   min-width: 0;
 }
 
-/* A task's mark: a dot for what goes on or went wrong, a ring for what waits or is done. */
+/* The slot every task mark sits in: the needs-you orb's size (`SLOT` in WorkMark.tsx). */
+.work-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+/* A task's mark: the coral dot for what went wrong, a ring for what waits or is done (needs you and working are
+   orbs). */
 .work-dot {
   flex: none;
   box-sizing: border-box;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-.work-dot.attention {
-  background: var(--warning);
-}
-.work-dot.live {
-  background: var(--text);
-  animation: work-dot-live 1.4s var(--ease) infinite;
 }
 .work-dot.waiting {
   border: 1.5px solid var(--tertiary);
@@ -61,17 +64,6 @@
 /* What failed or was stopped: the coral of the failed notification dot, on every thread's mark. */
 .work-dot.failed {
   background: var(--dot-failed);
-}
-@keyframes work-dot-live {
-  50% {
-    opacity: 0.3;
-    transform: scale(0.75);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .work-dot.live {
-    animation: none;
-  }
 }
 
 .work-row {

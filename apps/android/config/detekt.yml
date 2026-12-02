@@ -6,6 +6,17 @@ style:
   ForbiddenImport:
     active: true
     forbiddenPatterns: 'androidx\.compose\.material3?\.(?!Text$|LocalContentColor$).*'
+    # Loading and working indicators, named so the error says what to use instead (the pattern above forbids them
+    # too, without a reason).
+    imports:
+      - value: 'androidx.compose.material*.*ProgressIndicator*'
+        reason: 'No system loading indicator: use Spinner (design module), the thinking orb; ThinkingOrb for a working mark.'
+      - value: 'androidx.compose.material*.pull*refresh*'
+        reason: 'No Material pull to refresh: use PullToRefresh (design module), which shows Spinner.'
+      - value: 'androidx.swiperefreshlayout*'
+        reason: 'No system pull to refresh: use PullToRefresh (design module), which shows Spinner.'
+      - value: 'android.widget.ProgressBar'
+        reason: 'No system loading indicator: use Spinner (design module), the thinking orb.'
 
 console-reports:
   exclude:

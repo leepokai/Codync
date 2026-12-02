@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { addAccount, api, appPage, attach, dropLoginProfile, openDetails, openPage, sandbox, standInAgent } from './sandbox.ts'
+import { api, appPage, attach, dropLoginProfile, openDetails, openPage, sandbox, signedInAccount, standInAgent } from './sandbox.ts'
 
 // The scripted agent that fails with a usage limit while `<name>.limit` is in its folder (host/tests/fixtures/relay_agent.py).
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
@@ -65,10 +65,11 @@ test("the fallback editor's + suggests the bot's own agent on its other logins f
   let botId: string | undefined
   let profile: string | undefined
   try {
+    // The bot runs on Devin's default login; another, signed in, is the login + suggests.
     const devin = await standInAgent(page, 'devin')
-    const id = await addAccount(page, devin, (made) => { profile = made })
+    await signedInAccount(page, devin, 'E2E suggested', (made) => { profile = made })
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'devin', loginProfile: id, connectors: [], skills: [], notify: false,
+      name, backend: 'devin', connectors: [], skills: [], notify: false,
     })
     botId = bot.id
     await openPage(page, 'Bots')
@@ -80,10 +81,12 @@ test("the fallback editor's + suggests the bot's own agent on its other logins f
     await expect(about).toContainText('picks up the same session')
     await about.getByRole('button', { name: 'OK' }).click()
 
+    // The bot's agent on its other login comes first, labelled Suggested, then the other agents.
     await panel.getByRole('button', { name: 'Add fallback' }).click()
     const items = page.getByRole('menuitem')
-    await expect(items.first()).toContainText(devin.name)
+    await expect(items.first()).toContainText(`${devin.name} (E2E suggested)`)
     await expect(items.first()).toContainText('Suggested')
+    await expect(items.nth(1)).not.toContainText('Suggested')
     await page.keyboard.press('Escape')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

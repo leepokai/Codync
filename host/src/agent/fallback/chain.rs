@@ -18,6 +18,13 @@ pub fn own_step(chain: &BotConfig) -> Fallback {
     }
 }
 
+/// The command `chain`'s fallback step on `backend` and login `profile` runs (none: the agent's own way to start), so
+/// a pick of an agent the chain only runs on a command of the user's runs on that command too.
+pub fn step_command(chain: &BotConfig, backend: &str, profile: Option<&str>) -> Option<String> {
+    let on = |f: &&Fallback| f.backend == backend && f.login_profile.as_deref() == profile;
+    chain.fallbacks.iter().find(on).and_then(|f| f.command.clone())
+}
+
 /// The steps behind `head` on `chain`: every step of `chain` (its own agent first, then its fallbacks) but the one
 /// on `head`'s login. For a head that is `chain`'s own login, its fallbacks.
 pub fn behind(head: &BotConfig, chain: &BotConfig) -> Vec<Fallback> {

@@ -38,6 +38,8 @@ test("the message box's model chip shows the fallback in use, and a model picked
     await expect(chip).toContainText('e2e-step-model')
     await expect(chip.locator('.model-picker-mark')).toHaveCount(0)
   } finally {
+    // A model panel a failure left open would take the next spec's clicks.
+    await page.keyboard.press('Escape').catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
@@ -70,6 +72,8 @@ test("another agent picked in the message box on a fallback becomes the bot's ow
     await expect(panel.locator('.model-picker-status')).toHaveCount(0)
     await page.keyboard.press('Escape')
   } finally {
+    // A model panel a failure left open would take the next spec's clicks.
+    await page.keyboard.press('Escape').catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
@@ -123,6 +127,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     await panel.locator('.model-picker-status').getByRole('button', { name: 'Follow the bot' }).click()
     await expect.poll(async () => Boolean((await task())?.pinned)).toBe(false)
   } finally {
+    await page.keyboard.press('Escape').catch(() => {})
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})

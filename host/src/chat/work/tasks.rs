@@ -193,16 +193,21 @@ impl Setup {
         let chain = cfg;
         let mut cfg = cfg.clone();
         // Another agent runs on its own login and model, without the bot's command or Fast mode.
-        if let Some(backend) = self.backend.as_ref().filter(|b| **b != cfg.backend) {
+        let other = self.backend.as_ref().filter(|b| **b != cfg.backend);
+        if let Some(backend) = other {
             backend.clone_into(&mut cfg.backend);
             cfg.login_profile = None;
-            cfg.command = None;
             cfg.fast_mode = false;
             cfg.model = None;
             cfg.model_options.clear();
         }
         if let Some(profile) = &self.login_profile {
             cfg.login_profile = Some(profile.clone()).filter(|p| !p.is_empty());
+        }
+        // Its command is the one its step on the chain runs, if any (a fallback on a command of the user's).
+        if other.is_some() {
+            cfg.command =
+                crate::agent::fallback::chain::step_command(chain, &cfg.backend, cfg.login_profile.as_deref());
         }
         if self.pinned() {
             crate::agent::fallback::chain::follow(&mut cfg, chain);

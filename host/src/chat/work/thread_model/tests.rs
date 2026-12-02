@@ -175,6 +175,25 @@ fn a_pick_heads_the_thread_through_its_bots_changes() {
 }
 
 #[test]
+fn a_pick_of_an_agent_the_chain_runs_on_a_command_keeps_that_command() {
+    let hub = box_with_a_thread();
+    let step =
+        crate::store::Fallback { backend: "codex".into(), command: Some("my-codex acp".into()), ..Default::default() };
+    let mut owner = hub.store.bot("b1").expect("read").expect("there").config;
+    owner.fallbacks = vec![step.clone()];
+    hub.store.save_bot(&owner).expect("saved");
+    crate::chat::work::bot_changed(&hub, &owner);
+    // Codex isn't installed: it runs only on the step's command, which the pick keeps (no install check).
+    let agents = [json!({"id": "codex", "available": false})];
+    let o4 = Model { id: Some("o4".into()), options: BTreeMap::new() };
+    set_on(&hub, "b1", "i1", &Pick::Model(o4, Some(on("codex", None))), &agents).expect("picked");
+    let cfg = thread(&hub).config;
+    assert_eq!((cfg.backend.as_str(), cfg.command.as_deref()), ("codex", Some("my-codex acp")));
+    let behind: Vec<&str> = cfg.fallbacks.iter().map(|f| f.backend.as_str()).collect();
+    assert_eq!(behind, ["claude"], "the step it heads leaves the chain behind it");
+}
+
+#[test]
 fn a_thread_on_a_fallback_names_the_login_it_runs_on() {
     let hub = hub();
     hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");

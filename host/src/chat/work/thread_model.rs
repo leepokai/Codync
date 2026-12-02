@@ -204,8 +204,9 @@ fn leave_offline(
 /// with `chain` behind it.
 fn head(thread: &BotConfig, setup: &Setup, chain: &BotConfig) -> BotConfig {
     let mut cfg = if setup.pinned() {
-        // Over the thread's own setup, so another agent's mode and Fast mode settle as it starts there.
-        let base = BotConfig { fallbacks: Vec::new(), ..thread.clone() };
+        // Over the thread's own setup, so another agent's mode and Fast mode settle as it starts there, and an agent
+        // its chain runs on a command of the user's starts on that command (`Setup::over`).
+        let base = thread.clone();
         let picked = Setup {
             backend: setup.backend.clone(),
             login_profile: setup.login_profile.clone(),

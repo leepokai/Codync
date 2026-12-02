@@ -87,8 +87,6 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             if !no_recent {
                 field_line(buf, Rect::new(x, inner.y, inner.right().saturating_sub(x), 1), inner.y, &p.query, "", true);
             }
-            let list_h = usize::from(inner.height.saturating_sub(5));
-            let off = p.cursor.saturating_sub(list_h.saturating_sub(1));
             let mut y = inner.y + 2;
             if let Some(e) = &p.error {
                 put(buf, inner.x, y, inner.width, e, t.red.patch(t.panel));
@@ -98,6 +96,9 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
                 y += 1;
             }
+            // The rows fill what the error and loading lines leave above the footer, never past it.
+            let list_h = usize::from((inner.bottom() - 3).saturating_sub(y));
+            let off = p.cursor.saturating_sub(list_h.saturating_sub(1));
             for (i, d) in matches.iter().enumerate().skip(off).take(list_h) {
                 let sel = i == p.cursor;
                 let base = if sel { t.sel } else { t.panel };

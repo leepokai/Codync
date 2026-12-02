@@ -67,8 +67,8 @@ desktop) is 6.6:1 and 6.0:1, `#C4503E` on white 4.6:1.
     stopped. Once seen, done shows nothing and failed or stopped shows the coral mark dimmed (45% opacity).
   - A thread a bot started: nothing by default. With **Show bot threads' status** on, its plain status mark, with no
     seen or unseen state at all (failed or stopped: the coral mark, never dimmed; done: nothing). By default it isn't
-    in **Needs you** either: it sits in its group or under Recent like any other row, and sorting by status treats it
-    as done.
+    in **Needs you** either: it sits in its group or under Recent like any other row, and Group by status puts it
+    under Done.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The

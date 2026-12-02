@@ -164,7 +164,7 @@ export class FakeHost {
 
   private settle(botId: string) {
     const waiting = this.pending(botId)
-    if (waiting) this.setStatus(botId, 'needsInput', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
+    if (waiting) this.setStatus(botId, 'needsYou', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
     else this.setStatus(botId, 'idle')
   }
 

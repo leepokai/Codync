@@ -68,6 +68,7 @@ data class Bot(
     val workingChat: String? = null,
     val lastMessage: String? = null,
     val lastAt: Long = 0,
+    @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
     val backend: String = "",
@@ -171,7 +172,7 @@ data class Bot(
     val outsideStartedAt: Long? get() = if (outside != null) outside.startedAt else startedAt
 
     /** Working anywhere: its own chat, a room or a routine. */
-    val isWorking: Boolean get() = status in listOf("working", "needsInput")
+    val isWorking: Boolean get() = status in listOf("working", "needsYou")
     /** Working right now in this chat (its own, or a group it's in). */
     fun isWorking(chat: String): Boolean = isWorking && (workingChat ?: id) == chat
 }

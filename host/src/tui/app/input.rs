@@ -219,7 +219,7 @@ impl App {
                 let i = (c as usize) - ('1' as usize);
                 // Only a card the bot waits on, or the picked one: a choice card left open by an idle bot keeps its
                 // F-keys, so 1–9 still jump to a bot.
-                let waits = self.bot().is_some_and(|b| b.status == Status::NeedsInput);
+                let waits = self.bot().is_some_and(|b| b.status == Status::NeedsYou);
                 let pending = self
                     .pending()
                     .filter(|e| !roster_page && (waits || self.pick.as_ref() == Some(&e.id)))
@@ -355,7 +355,7 @@ impl App {
             KeyCode::Char('N') => self.open_network(),
             KeyCode::Char('s') => {
                 if let Some(b) = self.bot() {
-                    if matches!(b.status, Status::Working | Status::NeedsInput) {
+                    if matches!(b.status, Status::Working | Status::NeedsYou) {
                         let id = b.id.clone();
                         self.call("stop", json!({"botId": id}), After::Nothing);
                         self.flash("Stopping…");

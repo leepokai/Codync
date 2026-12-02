@@ -6,7 +6,7 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.57.0
 ### zh-Hant
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
 - bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案。
@@ -19,6 +19,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
 - 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧。
 - 關閉「依電腦分組」時，Bots 列表就是一份跨電腦的清單：可以把一台電腦的 bot 拖到另一台電腦的 bot 之間，同名的區段也合成一個。每台電腦自己的 bot 順序照樣同步到你的所有裝置。
+- 「依狀態排序」改成「依狀態分組」：Bots 列表裡不在任何區段的 bot 會分在「需要你」、「未讀」、「正在工作」、「閒置」標題下並顯示數量，各組內保持你自己的順序，也可以在同一組內拖曳排序；釘選和自訂區段裡的 bot 不受影響。Threads 的篩選選單也多了「依狀態分組」，與依資料夾、bot、電腦分組四選一，會把 thread 分成需要你、未讀、正在工作、等待中和完成。
+- 在「擴充功能」的「已安裝」裡移除連接器或技能後，回到列表它就不再顯示已加入的勾勾。
 
 ### en-US
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
@@ -32,6 +34,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
 - Loading indicators are now Codync's own dot orb instead of a turning arc.
 - With Group by computer off, Bots is one list across your computers: drag a bot in among another computer's bots, and same-named sections become one. Each computer's own bot order still syncs to all your devices.
+- Sort by status is now Group by status: in Bots, the bots in no section sit under Needs you, Unread, Working and Idle, each with a count and in your own order, and you can drag them within their group; pinned bots and your own sections stay as they are. Threads gets Group by status too, beside grouping by folder, bot or computer, sorting threads into Needs you, Unread, Working, Waiting and Done.
+- After you remove a connector or skill in Extensions > Installed, its catalog row no longer shows the Added check.
 
 ## 2.56.0
 ### zh-Hant

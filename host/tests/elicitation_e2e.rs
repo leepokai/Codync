@@ -69,7 +69,7 @@ async fn an_agents_question_waits_for_the_user_whatever_the_approval_setting() {
     let asked = card(&host, &bot).await;
     assert_eq!(asked["data"]["question"], "Which database?", "{asked}");
     assert_eq!(asked["data"]["choices"], json!([]));
-    assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "needsInput");
+    assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "needsYou");
     let init = host.requests(&bot, "initialize");
     assert_eq!(init[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}}), "{init:?}");
     tokio::time::sleep(Duration::from_millis(500)).await;

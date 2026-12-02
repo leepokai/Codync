@@ -243,7 +243,7 @@ impl Actor {
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
-        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsInput {
+        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsYou {
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
                 r.activity.clear();
@@ -549,7 +549,7 @@ impl Actor {
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() { BotStatus::NeedsInput } else { BotStatus::Error };
+            r.status = if needs.is_some() { BotStatus::NeedsYou } else { BotStatus::Failed };
             r.activity = needs.unwrap_or_else(|| "Couldn't start".into());
             r.started_at = None;
             r.lane = None;

@@ -35,15 +35,15 @@ pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
-/// What a bot is doing right now (wire values: `idle` / `working` / `needsInput` / `error`).
+/// What a bot is doing right now (wire values: `idle` / `working` / `needsYou` / `failed`; a task's `Status` and a `Dot` use the same two words).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BotStatus {
     #[default]
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -196,7 +196,7 @@ fn entry_event(e: &Entry) -> Value {
 
 impl Hub {
     pub fn busy(&self) -> bool {
-        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsInput))
+        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsYou))
             || self.terms.busy()
     }
 
@@ -460,7 +460,7 @@ impl Hub {
         }
         // Waiting on the user (a card, a choice, a sign-in) can last hours: it gives the computer back meanwhile, and
         // takes it again at its next computer call (`screen::lock`).
-        if before.status != after.status && after.status == BotStatus::NeedsInput {
+        if before.status != after.status && after.status == BotStatus::NeedsYou {
             self.screen.release(id);
         }
         if before.status != after.status && crate::store::is_room_id(id) {

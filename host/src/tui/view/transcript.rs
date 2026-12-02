@@ -99,7 +99,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         // Busy in a group it's in.
         let place = app.author_name(Some(group));
         gap(&mut out);
-        let line = if b.status == Status::NeedsInput {
+        let line = if b.status == Status::NeedsYou {
             Span::styled(format!(" ◆ Needs you in {place} · ! opens it"), t.amber)
         } else {
             Span::styled(format!(" {} Working in {place}", spin(app)), t.secondary)

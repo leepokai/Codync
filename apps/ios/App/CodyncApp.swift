@@ -16,6 +16,7 @@ struct CodyncApp: App {
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
     @AppStorage(AppLanguage.storageKey, store: AppLanguage.defaults) private var appLanguageRaw = AppLanguage.system.rawValue
     init() {
+        ListLayout.moveThreadsByStatus()
         // A tapped widget bot arrives as an intent, not a URL.
         OpenBotIntent.open = { AppStore.shared.open($0) }
         MuteCallIntent.run = { CallActivity.toggleMute(botId: $0) }

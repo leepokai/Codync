@@ -159,12 +159,12 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         match b.status {
             Status::Working if here && b.group => "goes in after this reply",
             Status::Working if here => "sends after this turn",
-            Status::NeedsInput if here => "sends after the approval",
+            Status::NeedsYou if here => "sends after the approval",
             _ => "",
         }
     } else if app.pick.is_some() {
         if draft.text.is_empty() { "" } else { "↵ replies to it · esc cancels" }
-    } else if matches!(b.status, Status::Working | Status::NeedsInput) {
+    } else if matches!(b.status, Status::Working | Status::NeedsYou) {
         "s stops"
     } else {
         "i to type · r reply"

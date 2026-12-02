@@ -176,7 +176,7 @@ internal object LiveUpdates {
     }
 }
 
-private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working"; TaskPhase.NeedsInput -> "needsInput"; else -> "idle" }
+private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working"; TaskPhase.NeedsInput -> "needsYou"; else -> "idle" }
 
 /** The Lock Screen Live update: app and time, the bot in its mood, its step, a progress line, Review when it needs you. */
 @Composable private fun LiveUpdatePreview(phase: TaskPhase, started: Long) {

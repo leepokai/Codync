@@ -121,7 +121,7 @@ mod tests {
         app.selected = Some("a".into());
         app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE));
         assert!(app.answering.is_empty(), "a card left open by an idle bot doesn't take a jump key");
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "status": "needsInput"}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "status": "needsYou"}})));
         app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE));
         assert_eq!(app.answering.get("choice").map(String::as_str), Some("B"));
     }

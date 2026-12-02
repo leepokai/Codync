@@ -1,0 +1,49 @@
+# A catalog row in Extensions reads Added from what's installed now: a skill removed from Installed shows Add again as
+# soon as Installed closes, without reopening Extensions (the reported case was GitHub under Connectors; skills and
+# connectors share the rule, and a skill needs no keys). The script adds the skill through the host first.
+# The phone must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes),
+# so run it apart from `welcome`; it needs the host online to reach the skills catalog.
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runScript: catalog-added.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- openLink: codync-dev://plugins
+- extendedWaitUntil:
+    visible: "Extensions"
+    timeout: 20000
+- tapOn: "Skills"
+- tapOn: "Search agents, connectors and skills"
+- inputText: ${output.skill}
+- extendedWaitUntil:
+    visible: ${output.skill}
+    timeout: 20000
+- assertVisible: "Added"
+- tapOn: "\\d+ installed"
+- tapOn: "Remove ${output.skill}"
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible: "Remove ${output.skill}"
+    timeout: 10000
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: ${output.skill}
+    timeout: 10000
+- assertNotVisible: "Added"
+- assertVisible: "Add"

@@ -93,6 +93,7 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
             switch line {
             case let .header(section): "\(section.folded ? "▸" : "▾") \(section.name) \(section.count) \(section.dot?.rawValue ?? "-")"
             case .label: "BOTS"
+            case let .status(group, count): "\(group.rawValue) \(count)"
             case let .bot(item): item.id
             }
         }
@@ -127,6 +128,7 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
         switch line {
         case let .header(section): "▾ \(section.name) \(section.count)"
         case .label: "BOTS"
+        case let .status(group, count): "\(group.rawValue) \(count)"
         case let .bot(bot): bot.id
         }
     }

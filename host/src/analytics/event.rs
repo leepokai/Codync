@@ -290,7 +290,7 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
-    /// Group by computer or Sort by status was switched on the desktop's Bots or Threads list.
+    /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,

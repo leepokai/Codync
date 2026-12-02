@@ -79,3 +79,26 @@ struct RosterBotsLabel: View {
             .accessibilityAddTraits(.isHeader)
     }
 }
+
+/// A Group by status heading over the bots in no section, set like a section heading: the group's name and how many
+/// bots it has; it folds nothing and doesn't move.
+struct RosterStatusLabel: View {
+    let group: StatusGroup
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(L10n.tr(group.title(bots: true)))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.secondary)
+            Text("\(count)")
+                .font(.footnote)
+                .foregroundStyle(Palette.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}

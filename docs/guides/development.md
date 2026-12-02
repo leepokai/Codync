@@ -177,10 +177,15 @@ sides (resolved conflicts, or both sides' changes put together); what the merge 
 when it landed.
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY; the tests that wait out a deadline start first, beside the rest), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
+Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
+saves them on `dev` when `host/Cargo.lock`, the toolchain or the build changes, so every PR into `dev`
+starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
+(`gh workflow run rust-cache.yml --ref dev` saves them again by hand). The desktop e2e builds its host once
+and runs the specs in two shards ([in CI](test-stack.md#in-ci)). Superseded runs of the same PR are cancelled.
 
 Left to CI: the iOS Kit tests (an iPhone simulator) and the platform builds (Linux screen
 helper: GStreamer development packages; macOS: the `Screen` Xcode target against WebRTC).

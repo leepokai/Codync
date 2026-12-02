@@ -14,3 +14,14 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 [profile.precommit]
 inherits = "ci"
 default-filter = "not test(/270_second_call|the_open_card/)"
+
+# The tests that wait out the 270-second choice deadline start first, so they sleep beside the rest of the
+# run instead of after it (CI gives the run six slots more than the runner's cores for them and the one below: host.yml).
+[[profile.ci.overrides]]
+filter = "test(/270_second_call|the_open_card/)"
+priority = 100
+
+# The one that waits out a minute, next.
+[[profile.ci.overrides]]
+filter = "test(an_answer_after_the_minute_comes_to_the_bot_as_a_turn_of_its_own)"
+priority = 50

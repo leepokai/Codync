@@ -32,9 +32,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
+      # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
+      # crowd the repository's 10 GB of caches with a copy each (a PR's own copy evicted the shared one).
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: host
+          shared-key: host-test
+          save-if: false
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -50,7 +54,14 @@ jobs:
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      - run: cargo nextest run --workspace --profile ci
+      # Six slots more than the runner's cores: the profile starts the six tests that wait out a deadline
+      # (five the 270-second choice deadline, one a minute) first, and they sleep through it beside the
+      # rest instead of holding the cores' slots for nine minutes.
+      - name: cargo nextest run
+        shell: bash
+        run: |
+          cores=$(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
+          cargo nextest run --workspace --profile ci --test-threads $((cores + 6))
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

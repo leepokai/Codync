@@ -9,7 +9,9 @@ check and stop it as soon as the check is done.
 Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
-reported as FLAKY instead of failing the run: fix it rather than lean on the retry.
+reported as FLAKY instead of failing the run: fix it rather than lean on the retry. The tests that wait out a
+deadline (the 270-second choice cards, a minute) start first, and CI runs six more tests at once than
+the runner has cores, so they sleep beside the rest of the run instead of holding its slots.
 
 Desktop release CI builds x64 on `windows-latest` and ARM64 on `windows-11-arm`, then smoke-tests
 each installed host after running the installer and checking the native app/host executable headers.

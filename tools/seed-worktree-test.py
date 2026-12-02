@@ -46,7 +46,10 @@ def commit(cwd, message):
     run(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message)
 
 
-mtime = lambda p: os.stat(p).st_mtime_ns  # noqa: E731
+def mtime(p):
+    return os.stat(p).st_mtime_ns
+
+
 base = pathlib.Path(tempfile.mkdtemp(prefix="seed-worktree-")).resolve()
 try:
     main = base / "main"
@@ -68,7 +71,8 @@ try:
     (main / "scratch").mkdir()
     (main / "scratch/notes").write_text("untracked, not ignored")
     debug = main / "target/debug"
-    for d in (".fingerprint/tests-aaa", ".fingerprint/lib-bbb", ".fingerprint/bin-ccc", ".fingerprint/bin-eee", "deps",
+    for d in (".fingerprint/tests-aaa", ".fingerprint/lib-bbb", ".fingerprint/bin-ccc", ".fingerprint/bin-eee",
+              ".fingerprint/bin-fff", ".fingerprint/bin-ggg", "deps",
               "build/x-1"):
         (debug / d).mkdir(parents=True)
     (debug / "deps/tests-aaa.d").write_text(f"# env-dep:CARGO_MANIFEST_DIR={main}\n")
@@ -82,6 +86,11 @@ try:
     assert mod.parse_dep_info(encoded) == (reads, [(b"CARGO_PKG_VERSION", b"1.0"), (b"UNSET", None)])
     assert mod.parse_dep_info(encoded + b"x") is None and mod.parse_dep_info(encoded[:-1]) is None
     (debug / ".fingerprint/bin-eee/dep-bin-eee").write_bytes(encoded)
+    os.utime(debug / ".fingerprint/bin-eee/dep-bin-eee", (time.time() - 7200,) * 2)
+    # The same with an env value naming the checkout outside the cloned folder, and one inside it.
+    (debug / ".fingerprint/bin-fff/dep-bin-fff").write_bytes(mod.dump_dep_info(reads, [(b"DIR", f"{main}/host".encode())]))
+    (debug / ".fingerprint/bin-ggg/dep-bin-ggg").write_bytes(
+        mod.dump_dep_info(reads, [(b"OUT_DIR", f"{debug}/build/g/out".encode())]))
     (debug / "build/x-1/build_script_build-ddd.d").write_text(f"# env-dep:CARGO_MANIFEST_DIR={main}\n")
     (debug / ".cargo-lock").write_text("")
     old = time.time() - 3600
@@ -118,6 +127,11 @@ try:
     assert eee and eee[0][1][1] == f"{new}/src/../data.txt".encode(), "a file of the other checkout: this one's now"
     assert eee[0][0] == reads[0] and eee[0][1][2] == reads[1][2]
     assert mod.parse_dep_info((debug / ".fingerprint/bin-eee/dep-bin-eee").read_bytes())[0] == reads, "source untouched"
+    assert mtime(new / "target/debug/.fingerprint/bin-eee/dep-bin-eee") == mtime(
+        debug / ".fingerprint/bin-eee/dep-bin-eee"), "rewritten with the build's time, which cargo compares inputs to"
+    assert not (new / "target/debug/.fingerprint/bin-fff").exists(), "an env value naming the other checkout: again"
+    ggg = mod.parse_dep_info((new / "target/debug/.fingerprint/bin-ggg/dep-bin-ggg").read_bytes())
+    assert ggg and ggg[0][1][1] == f"{new}/src/../data.txt".encode(), "an env value in the cloned folder stays"
     assert (new / "target/debug/.fingerprint/lib-bbb").is_dir(), "one whose paths moved with the folder stays fresh"
     assert (debug / ".fingerprint/tests-aaa").is_dir(), "the other checkout's own build is untouched"
     assert not (new / "scratch").exists(), "an untracked path git doesn't ignore isn't cloned"

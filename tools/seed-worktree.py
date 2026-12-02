@@ -11,10 +11,12 @@ which goes by mtimes, finds its output up to date and rebuilds only what differs
 - Clone, never copy: APFS clonefile(2) on each path at once (a 66 GB target/debug in about a second, no disk used
   until either side writes). Where it can't clone (not macOS, not APFS, another volume) nothing is copied.
 - A folder cargo is building (its lock held) is passed over; its locks are held while it is cloned.
-- A cargo unit that names the other checkout outside the cloned folder has its fingerprint dropped, so it builds again
-  with this worktree's files and path: an environment value in its rustc dep-info (`# env-dep:CARGO_MANIFEST_DIR=...`,
-  which cargo doesn't fingerprint) or an input cargo keeps as an absolute path (`include_str!` of a file outside the
-  package, in `.fingerprint/<unit>/dep-*`). Paths into the cloned folder (OUT_DIR) move with it, as cargo supports.
+- A cargo unit whose environment names the other checkout outside the cloned folder has its fingerprint dropped, so it
+  builds again with this worktree's path: a value in its rustc dep-info (`# env-dep:CARGO_MANIFEST_DIR=...`, which
+  cargo doesn't fingerprint) or in the env list of `.fingerprint/<unit>/dep-*`; so does one whose `dep-*` is in a
+  format this doesn't know. Inputs `dep-*` keeps as absolute paths into the other checkout (`include_str!` of a file
+  outside the package) are rewritten to the new worktree's, keeping the file's times. Paths into the cloned folder
+  (OUT_DIR) move with it, as cargo supports.
 - It never fails the checkout: anything wrong is one line on stderr.
 """
 
@@ -231,8 +233,12 @@ def parse_dep_info(data):
         at += n
         return data[at - n : at]
 
-    u32 = lambda: struct.unpack("<I", take(4))[0]  # noqa: E731
-    flag = lambda: {0: False, 1: True}[take(1)[0]]  # noqa: E731
+    def u32():
+        return struct.unpack("<I", take(4))[0]
+
+    def flag():
+        return {0: False, 1: True}[take(1)[0]]
+
     try:
         files = []
         for _ in range(u32()):
@@ -286,8 +292,11 @@ def retarget(unit, source, new, cloned):
         if parsed is None or any(v and outside in v.replace(inside, b"") for _, v in parsed[1]):
             return False
         files = [(k, to + p[len(outside) :] if p.startswith(outside) else p, c) for k, p, c in parsed[0]]
+        st = entry.stat()
         with open(entry.path, "wb") as f:
             f.write(dump_dep_info(files, parsed[1]))
+        # Cargo compares its inputs' mtimes against this file's: it keeps the time of the build that wrote it.
+        os.utime(entry.path, ns=(st.st_atime_ns, st.st_mtime_ns))
     return True
 
 

@@ -47,8 +47,9 @@ under review can't run its own code or name other files to copy before its diff 
   an environment value naming the source checkout outside the cloned folder has its `.fingerprint` dropped and builds
   again. A unit that only reads files there gets those paths in its `.fingerprint/<unit>/dep-*` rewritten to the new
   worktree's copies (cargo's encoded dep-info, parsed strictly: a format it doesn't know drops the unit instead), so
-  cargo watches this worktree's file, which has the same content and mtime or a newer mtime that rebuilds it. Paths into the cloned folder (`OUT_DIR`) move
-  with it, as cargo supports.
+  cargo watches this worktree's file, which has the same content and mtime or a newer mtime that rebuilds it; the
+  rewritten `dep-*` keeps its own mtime, the build time cargo compares inputs against. Paths into the cloned folder
+  (`OUT_DIR`) move with it, as cargo supports.
 
 Tests: `python3 tools/seed-worktree-test.py` (the pre-commit hook runs it when the hook or the script changes).
 

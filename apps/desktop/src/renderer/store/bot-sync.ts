@@ -146,6 +146,7 @@ export class BotSync extends BotMirror {
 
   retire() {
     this.retired = true
+    this.artifacts.reset()
     this.composerDrafts.retire()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
@@ -616,6 +617,7 @@ export class BotSync extends BotMirror {
 
   protected clearSyncedChats(_restoredThrough?: number) {
     this.mirrorEpoch++
+    this.artifacts.reset()
     this.bots = new Map()
     this.threadTranscripts.clearHostEntries()
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))

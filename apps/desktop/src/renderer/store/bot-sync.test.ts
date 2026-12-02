@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import ts from 'typescript'
 import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
+import type { ArtifactChunk } from '@shared/artifacts'
 import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
 import type { Bot, Entry } from '@shared/models'
@@ -486,6 +488,81 @@ test('a restored host discards the abandoned stream and rebuilds the bot and cha
   await connect(25, 0)
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.deepEqual(requests, [0, 128, 0, 25], 'a normal reconnect keeps its cursor')
+})
+
+function artifactVersion(title: string, updatedAt: number): ArtifactChunk {
+  const bytes = Buffer.from(`<p>${title}</p>`)
+  const artifact = { botId: 'a', id: 'report', title, updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+  return { artifact, size: bytes.length, data: bytes.toString('base64') }
+}
+
+function recordArtifactOpens(t: TestContext) {
+  const opened: string[] = []
+  Object.defineProperty(window, 'codync', { configurable: true, value: { artifacts: {
+    openInBrowser: async (_id: string, bytes: Uint8Array) => { opened.push(new TextDecoder().decode(bytes)) },
+  } } })
+  t.after(() => Reflect.deleteProperty(window, 'codync'))
+  return opened
+}
+
+test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
+  const backup = artifactVersion('Before the edit', 21)
+  let current = artifactVersion('After the edit', 129)
+  const opened = recordArtifactOpens(t)
+  const { store, send, connect, update } = storeWithStream(t, async (method) => method === 'readArtifact' ? current : hostHello)
+  t.after(() => storage.clear())
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  send({ type: 'artifact', artifact: current.artifact })
+  await store.artifacts.openInBrowser(store.client, current.artifact)
+  assert.deepEqual(opened, ['<p>After the edit</p>'])
+
+  current = backup
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  await store.artifacts.openInBrowser(store.client, backup.artifact)
+  assert.deepEqual({ title: store.artifacts.byId.get('report')?.title, opened }, {
+    title: 'Before the edit', opened: ['<p>After the edit</p>', '<p>Before the edit</p>'],
+  })
+})
+
+test('a rewind ignores old artifact reads, list results and rename replies', { timeout: 5000 }, async (t) => {
+  const previous = artifactVersion('Abandoned title', 129)
+  const backup = artifactVersion('Restored title', 21)
+  const opened = recordArtifactOpens(t)
+  const calls = new Map<string, (answer: unknown) => void>()
+  const { store, send, connect, update } = storeWithStream(t, async (method) => {
+    if (method === 'readArtifact' || method === 'library' || method === 'renameArtifact') {
+      return new Promise((resolve) => calls.set(method, resolve))
+    }
+    return hostHello
+  })
+  t.after(() => storage.clear())
+  await connect(130, 1)
+  update('a', 128, 'idle')
+  const pending = Promise.allSettled([
+    store.artifacts.openInBrowser(store.client, previous.artifact),
+    store.artifacts.library(store.client, 'a'),
+    store.artifacts.rename(store.client, 'a', 'report', previous.artifact.title),
+  ])
+  await nextTurn()
+
+  await connect(24, 0)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 1 })
+  update('a', 23, 'idle')
+  send({ type: 'artifact', artifact: backup.artifact })
+  calls.get('readArtifact')!(previous)
+  calls.get('library')!({ items: [{ kind: 'artifact', at: 129, artifact: previous.artifact }] })
+  calls.get('renameArtifact')!({ artifact: previous.artifact })
+  assert.deepEqual({ outcomes: (await pending).map(({ status }) => status), title: store.artifacts.byId.get('report')?.title, opened }, {
+    outcomes: ['rejected', 'rejected', 'rejected'], title: 'Restored title', opened: [],
+  })
+  assert.equal(store.artifacts.html.has('report'), false)
+  assert.equal(store.artifacts.failed.has('report'), false)
 })
 
 test('restoring a thread drops old history and late replies but keeps the unsent files', async (t) => {
@@ -2094,35 +2171,43 @@ for (const echoFirst of [true, false]) {
   })
 }
 
-test('a restore at the event cursor recovers the files of an RPC-confirmed send', { timeout: 5000 }, async (t) => {
-  const { store, startSend, disconnect, reopen, send, update, nextStream, requests, uploads, sends } = storeWithDeferredSend(t)
-  const { local, entry, reply } = await startSend()
-  reply({ entry })
-  await nextTurn()
-  assert.deepEqual(store.allEntries('a'), [entry])
-  const epoch = store.syncEpoch
+for (const confirmedBy of ['RPC', 'history']) {
+  test(`a restore at the event cursor recovers the files of a send confirmed by ${confirmedBy}`, { timeout: 5000 }, async (t) => {
+    const { store, startSend, disconnect, reopen, send, update, nextStream, requests, uploads, sends, historyCalls } = storeWithDeferredSend(t)
+    const { local, entry, reply } = await startSend()
+    if (confirmedBy === 'history') {
+      const page = store.loadOlder('a')
+      historyCalls[0]!.reply({ entries: [entry] })
+      await page
+    } else {
+      reply({ entry })
+      await nextTurn()
+    }
+    assert.deepEqual(store.allEntries('a'), [entry])
+    const epoch = store.syncEpoch
 
-  await disconnect()
-  await reopen()
-  const rebuild = nextStream()
-  send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 0 })
-  assert.equal(store.syncEpoch, epoch + 1, 'the acknowledged send was newer than the restored host')
-  await rebuild
-  assert.deepEqual(requests, [0, 128, 0], 'the RPC receipt did not advance the event cursor')
-  send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 1 })
-  update('a', 127, 'idle')
-  const [failed] = store.allEntries('a')
-  assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
-  assert.equal(sends.length, 1, 'recovery does not automatically resend')
+    await disconnect()
+    await reopen()
+    const rebuild = nextStream()
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 0 })
+    assert.equal(store.syncEpoch, epoch + 1, 'the acknowledged send was newer than the restored host')
+    await rebuild
+    assert.deepEqual(requests, [0, 128, 0], 'the receipt did not advance the event cursor')
+    send({ type: 'hello', hostId: 'host', rev: 128, catchUp: 1 })
+    update('a', 127, 'idle')
+    const [failed] = store.allEntries('a')
+    assert.deepEqual(failed, { ...local, data: { ...local.data, status: 'failed' } })
+    assert.equal(sends.length, 1, 'recovery does not automatically resend')
 
-  store.retry(failed!)
-  await nextTurn()
-  assert.equal(uploads.length, 2)
-  assert.equal(sends.length, 2)
-  const uploadId = uploads[1]?.uploadId
-  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
-  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
-})
+    store.retry(failed!)
+    await nextTurn()
+    assert.equal(uploads.length, 2)
+    assert.equal(sends.length, 2)
+    const uploadId = uploads[1]?.uploadId
+    assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
+    assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
+  })
+}
 
 test('a new host hello rejects a send success from the previous host', { timeout: 5000 }, async (t) => {
   const { store, startSend, disconnect, reopen, send, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)

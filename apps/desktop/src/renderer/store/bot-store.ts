@@ -252,10 +252,12 @@ export class BotStore extends BotSync {
     this.confirmSend(first === undefined || entry.seq >= first ? entry : undefined, local)
   }
 
-  private confirmPagedSend(nonce: string, botId: string, { entryId, seq }: PagedSend) {
+  private confirmPagedSend(nonce: string, botId: string, { stream, entryId, seq }: PagedSend) {
     const saved = this.entries.get(botId)?.find((e) => e.id === entryId && e.seq === seq && e.data.clientNonce === nonce)
-    const local = saved && this.pendingSendFor(saved)
+    if (!saved) return false
+    const local = this.pendingSendFor(saved)
     if (!local) return false
+    this.keepUnstreamedSend(saved, local, stream)
     this.confirmSend(undefined, local)
     return true
   }

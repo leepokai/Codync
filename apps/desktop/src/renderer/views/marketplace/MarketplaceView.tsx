@@ -76,7 +76,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const installedSkillPreview = plugins.installedSkills.slice(0, Math.max(0, 3 - installedConnectorPreview.length))
 
   useEffect(() => {
-    void plugins.refresh()
+    // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+    void store.ready().then(() => plugins.refresh(), () => undefined)
     // Picks up CLIs installed or signed in outside Codync.
     void store.refreshBackends()
     void connectors.load('')
@@ -197,6 +198,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             <ConnectorsPanel
               catalog={connectors}
               query={query}
+              isAdded={(c) => plugins.hasConnector(c.name)}
               onAddConnector={() => setAddingConnector(true)}
               onInstall={setInstalling}
               onView={setViewingConnector}
@@ -206,7 +208,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               skills={shownSkills}
               loading={loadingSkills}
               query={query}
-              installedSkillIds={plugins.installedSkills.map((s) => s.id)}
+              isAdded={(s) => plugins.hasSkill(s)}
               busySkill={busySkill}
               onWriteSkill={() => setWritingSkill(true)}
               onInstallSkill={(s) => void installSkill(s)}

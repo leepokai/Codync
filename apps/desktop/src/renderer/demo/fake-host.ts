@@ -164,7 +164,7 @@ export class FakeHost {
 
   private settle(botId: string) {
     const waiting = this.pending(botId)
-    if (waiting) this.setStatus(botId, 'needsInput', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
+    if (waiting) this.setStatus(botId, 'needsYou', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
     else this.setStatus(botId, 'idle')
   }
 
@@ -283,6 +283,20 @@ export class FakeHost {
         const lead = str('botId')
         for (const bot of this.bots.values()) if (bot.lead !== (bot.id === lead)) this.emitBot(Object.assign(bot, { lead: bot.id === lead }))
         return {}
+      }
+      case 'setProjectSettings': {
+        const bot = this.bots.get(str('botId'))
+        const settings = bot?.projectSettings
+        if (!bot || !settings) throw fail("This bot's default project has no agent settings.")
+        const on = b.on === true
+        bot.projectSettings = { ...settings, state: on ? 'on' : 'off' }
+        for (const e of this.entries) {
+          if (e.botId !== bot.id || e.data.projectSettings !== settings.project || e.data.projectSettingsAnswer) continue
+          e.data = { ...e.data, projectSettingsAnswer: on ? 'on' : 'off' }
+          this.emitEntry(e)
+        }
+        this.emitBot(bot)
+        return { bot: this.botJSON(bot) }
       }
       case 'deleteBot': {
         const id = str('botId')

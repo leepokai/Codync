@@ -28,7 +28,6 @@ custom_rules:
     name: ProgressView
     regex: '\bProgressView\s*\('
     match_kinds: [identifier]
-    excluded: 'FolderPicker\.swift$'
     message: "Use Spinner (CodyncKit Design/) so every loading state looks the same."
     severity: error
   content_unavailable:

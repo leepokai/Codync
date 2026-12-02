@@ -303,7 +303,7 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
             >
               <span className="flex-1">{o.label}</span>
               {p.answering === o.outcome && (
-                <span className="size-[14px] animate-spin rounded-full border-2 border-black/15 border-t-black/60 motion-reduce:animate-none" />
+                <Orb color={palette.secondary} size={14} />
               )}
             </button>
           ))}

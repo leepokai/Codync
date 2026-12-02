@@ -165,6 +165,12 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             // A fresh conversation starts at the left, as on the iPhone.
             HandoffCardRow(entry, entry.data["handoff"] as JsonObject, state, store)
+        } else if (entry.projectSettingsProject != null) Box(Modifier.padding(top = 10.dp)) {
+            // An offer to use the default project's agent settings, answered for the chat's own bot.
+            val bot = state.bots.firstOrNull { it.id == entry.botId }
+            ProjectSettingsNotice(entry, projectSettingsOffer(entry, bot), busy = bot != null && projectSettingsKey(bot) in state.busy) { on ->
+                bot?.let { store.setProjectSettings(it, on, fromOffer = true) }
+            }
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
             val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
@@ -468,7 +474,7 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 
 /** The bot's current activity and elapsed time; with thinking `details` on (Settings), a tap unfolds the turn's steps. */
 @Composable internal fun WorkingIndicator(bot: Bot, steps: List<Entry>, details: Boolean) {
-    val needs = bot.status == "needsInput"
+    val needs = bot.status == "needsYou"
     // Each turn starts folded.
     var expanded by remember(bot.startedAt) { mutableStateOf(false) }
     val open = details && expanded

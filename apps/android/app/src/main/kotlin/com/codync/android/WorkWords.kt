@@ -68,11 +68,11 @@ internal data class BotLine(val kind: BotLineKind, val text: String)
  * usual (its last message).
  */
 internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
-    val needsInput = bot.status == "needsInput"
+    val needsYou = bot.status == "needsYou"
     val working = bot.work.count { it.status == WorkStatus.Working }
     val waiting = bot.work.count { it.status == WorkStatus.Waiting }
     return when {
-        needsInput -> BotLine(BotLineKind.NeedsYou, tr(bot.activity.ifEmpty { "Needs approval" }))
+        needsYou -> BotLine(BotLineKind.NeedsYou, tr(bot.activity.ifEmpty { "Needs approval" }))
         bot.work.any { it.status == WorkStatus.NeedsYou } -> BotLine(BotLineKind.NeedsYou, tr(WorkStatus.NeedsYou.title))
         bot.status == "working" -> BotLine(BotLineKind.Working, tr(bot.activity.ifEmpty { "Working…" }))
         working > 0 -> BotLine(BotLineKind.Working, workCounts(bot.work, tr))
@@ -80,17 +80,6 @@ internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
         else -> null
     }
 }
-
-/** Where a bot stands when the roster is sorted by status (desktop `rosterRank`): needs you, working, waiting work, the rest. */
-internal fun statusRank(bot: Bot): Int = when {
-    bot.status == "needsInput" || bot.work.any { it.status == WorkStatus.NeedsYou } -> 0
-    bot.status == "working" -> 1
-    bot.work.any { it.status == WorkStatus.Working || it.status == WorkStatus.Waiting } -> 2
-    else -> 3
-}
-
-/** [roster] sorted by [statusRank], keeping its order within each rank. */
-internal fun sortedByStatus(roster: List<Bot>): List<Bot> = roster.sortedBy(::statusRank)
 
 /**
  * A bot's line outside the chat (the ongoing notification), in the roster row's order: `Needs you` when a task waits

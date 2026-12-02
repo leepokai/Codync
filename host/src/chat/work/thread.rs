@@ -241,7 +241,7 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     if !hub.has_actor(&thread.id) {
         hub.spawn_bot(thread.clone());
     }
-    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsInput);
+    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 

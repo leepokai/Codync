@@ -22,6 +22,7 @@ import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { canReplyToPart, useSelectedPart } from './selected-part'
 import { DecisionCard } from './DecisionCard'
+import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, UserSwitchNotice } from './HandoffNotice'
@@ -300,6 +301,7 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
       )
     default:
       if (entry.data.continueChain) return <ContinueChainNotice entry={entry} text={text} />
+      if (entry.data.projectSettings) return <ProjectSettingsOffer entry={entry} text={text} />
       return <Text as="div" size="footnote" tone="secondary" className="chat-notice">{text}</Text>
   }
 }
@@ -312,6 +314,27 @@ function ContinueChainNotice({ entry, text }: { entry: Entry; text: string }) {
     <VStack gap={8} align="center">
       <Text as="div" size="footnote" tone="secondary" className="chat-notice">{text}</Text>
       {store.answering.has(entry.id) ? <Spinner size={14} /> : <Button kind="secondary" onClick={() => store.continueChain(entry)}>{tr('Continue')}</Button>}
+    </VStack>
+  )
+}
+
+/** An offer of the default project's agent settings: Use project settings / Not now while the bot is still asked,
+ * then the answer. */
+function ProjectSettingsOffer({ entry, text }: { entry: Entry; text: string }) {
+  const tr = useTr()
+  const store = useLiveStore()
+  const bot = store.bots.get(entry.botId)
+  const offer = offerOf(entry.data, bot)
+  const actions = store.answering.has(entry.id) ? <Spinner size={14} /> : bot && offer === 'ask' ? (
+    <HStack gap={8}>
+      <Button onClick={() => store.setProjectSettings(bot, true, entry)}>{tr('Use project settings')}</Button>
+      <Button kind="secondary" onClick={() => store.setProjectSettings(bot, false, entry)}>{tr('Not now')}</Button>
+    </HStack>
+  ) : offer === 'on' || offer === 'off' ? <Text size="caption" tone="tertiary">{tr(answerLine(offer))}</Text> : null
+  return (
+    <VStack gap={8} align="center">
+      <Text as="div" size="footnote" tone="secondary" className="chat-notice selectable">{text}</Text>
+      {actions}
     </VStack>
   )
 }

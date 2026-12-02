@@ -246,6 +246,131 @@ async fn a_failed_workflow_start_leaves_the_chat_ready_to_retry() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_failed_workflow_reopen_leaves_the_loaded_chat_usable() {
+    use sha2::{Digest as _, Sha256};
+    use std::fmt::Write as _;
+
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let args = "load without-close";
+    let bot = host.fixture_bot("Loads", "resume_agent.py", args).await;
+    let fallback = common::fixture_command("mode_agent.py", "");
+    host.call(
+        "updateBot",
+        json!({"id": bot, "model": "fixture", "fallbacks": [{"backend": "codex", "command": fallback}]}),
+    )
+    .await;
+    host.reply(&bot, "open the chat").await;
+    let [opening]: [Value; 1] = host.requests(&bot, "session/prompt").try_into().unwrap();
+    let workspace = host.workspace(&bot);
+    std::fs::write(workspace.join("model.refused"), "").unwrap();
+    std::fs::write(workspace.join("background.start"), "").unwrap();
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER load_workflow_session AFTER INSERT ON workflow_steps
+         WHEN NEW.kind = 'agent' AND NEW.bot_id IS NOT NULL
+         BEGIN
+             INSERT INTO kv VALUES('lane.session.' || NEW.bot_id || '@' || NEW.bot_id || '/workflow-' || NEW.id,
+                                   'workflow-reopen-fixture');
+         END;",
+    )
+    .unwrap();
+    let workflow = host.call("createWorkflow", json!({"title": "Failed reopen"})).await;
+    let id = &workflow["workflow"]["id"];
+    let graph = json!({
+        "nodes": [{"id": "agent", "kind": "agent", "at": {"x": 80, "y": 80},
+            "fields": {"botId": bot, "task": "Workflow work"}}],
+        "edges": []
+    });
+    let saved = host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    assert_eq!(saved["ok"], true);
+    let started =
+        host.call("runWorkflowStep", json!({"id": id, "nodeId": "agent", "requestId": "failed-reopen"})).await;
+    let step = &started["step"]["id"];
+    common::eventually("the workflow model to be rejected", Duration::from_secs(15), async || {
+        let state = host.call("workflowStep", json!({"stepId": step})).await;
+        state["step"]["status"] == "failed"
+            && state["step"]["error"].as_str().is_some_and(|error| error.contains("unknown model option"))
+    })
+    .await;
+    let [load]: [Value; 1] = host.requests(&bot, "session/load").try_into().unwrap();
+    assert_eq!(load["params"]["sessionId"], "workflow-reopen-fixture");
+    assert_eq!(load["pid"], opening["pid"], "the workflow reused the agent process");
+    assert!(workspace.join("background.ready").exists());
+
+    let text = "use the loaded chat while the background work runs";
+    host.call("send", json!({"botId": bot, "text": text})).await;
+    common::eventually("a reply on the loaded chat or a rejection", Duration::from_secs(10), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"].as_array().unwrap().iter().any(|e| {
+            e["data"]["text"]
+                .as_str()
+                .is_some_and(|value| value.contains("Try again after its background work finishes"))
+        }) || host.requests(&bot, "session/prompt").len() > 1
+    })
+    .await;
+    let [_, resumed]: [Value; 2] = host
+        .requests(&bot, "session/prompt")
+        .try_into()
+        .expect("the chat's prepared session accepted the next message");
+    assert_eq!(resumed["params"]["sessionId"], opening["params"]["sessionId"]);
+    assert_eq!(resumed["pid"], opening["pid"]);
+    assert!(resumed["params"]["prompt"][0]["text"].as_str().unwrap().contains(text));
+    assert!(!workspace.join("background.finished").exists());
+
+    common::eventually("both chat replies to finish", Duration::from_secs(10), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+            .count()
+            == 2
+    })
+    .await;
+    let command = common::fixture_command("resume_agent.py", args);
+    let mut rest = String::from("rest.custom#");
+    for byte in &Sha256::digest(command.trim())[..6] {
+        write!(rest, "{byte:02x}").unwrap();
+    }
+    db.execute(
+        "INSERT INTO kv VALUES(?1, ?2)",
+        [rest, json!({"until": i64::MAX, "reason": "usageLimit", "failures": 1}).to_string()],
+    )
+    .unwrap();
+    host.call("send", json!({"botId": bot, "text": "try the fallback while background work runs"})).await;
+    let fallback_started = || workspace.join("calls.jsonl").exists();
+    common::eventually("the fallback decision to reach the chat", Duration::from_secs(10), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        fallback_started()
+            || history["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| {
+                    e["data"]["text"]
+                        .as_str()
+                        .is_some_and(|value| value.contains("Try again after its background work finishes"))
+                })
+                .count()
+                == 1
+    })
+    .await;
+    std::fs::write(workspace.join("background.release"), "").unwrap();
+    assert!(!fallback_started(), "the fallback must wait for the original agent's background work");
+    common::eventually("the original background work to finish", Duration::from_secs(5), async || {
+        workspace.join("background.finished").exists()
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_failed_load_keeps_background_work_when_the_session_cannot_close() {
     if common::python_missing() {
         return;

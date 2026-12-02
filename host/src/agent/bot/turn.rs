@@ -71,25 +71,27 @@ impl Actor {
         if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
-        let mut resend_skills = instructions == Instructions::SystemPrompt && snapshot.needs_resend();
-        if snapshot.unprompted && instructions == Instructions::FirstMessage {
-            prompt = format!("<bot-profile>\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
-        } else if resend {
+        let resend_system_update = instructions == Instructions::SystemPrompt && snapshot.needs_resend();
+        let mut resend_skills = resend_system_update;
+        if instructions == Instructions::FirstMessage && (snapshot.unprompted || resend) {
+            let previously_announced = snapshot.announced.clone();
             let intro = if as_bot {
                 snapshot.announced = snapshot.system_identity.clone();
                 PROFILE_AGAIN
             } else {
                 let opening_skills = &snapshot.system_identity.skills_brief;
-                // An empty opening can leave previously announced skills in effect.
                 resend_skills = opening_skills.is_empty() && !snapshot.announced.skills_brief.is_empty();
                 snapshot.announced.skills_brief.clone_from(opening_skills);
                 TASK_AGAIN
             };
-            self.announce = Some((snapshot.clone(), snapshot.announced.clone()));
-            prompt = format!("<bot-profile>\n{intro}\n\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
+            if resend || snapshot.announced != previously_announced {
+                self.announce = Some((snapshot.clone(), snapshot.announced.clone()));
+            }
+            let intro = if snapshot.unprompted { String::new() } else { format!("{intro}\n\n") };
+            prompt = format!("<bot-profile>\n{intro}{}\n</bot-profile>\n\n{prompt}", snapshot.system);
         }
         let update = if as_bot {
-            context::profile_update(&self.hub.store, &snapshot, &self.cfg)
+            context::profile_update(&self.hub.store, &snapshot, &self.cfg, resend_system_update)
         } else {
             context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills)
         };
@@ -179,15 +181,10 @@ impl Actor {
             crate::chat::team::Turn::Chat(self.reply_hops.unwrap_or(0))
         };
         self.hub.team.start_turn(&self.cfg.id, team_turn);
-        if !self.retire_unprepared_reopen().await {
-            return Err(anyhow!(
-                "The agent couldn't prepare its session. Try again after its background work finishes."
-            ));
-        }
         if hidden {
             self.hidden_turn();
         } else {
-            self.relay_turn(&lane, entry_ids, text).await;
+            self.relay_turn(&lane, entry_ids, text).await?;
         }
         // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
         // that sends them again from their notices, and resuming as well would hand them over twice.
@@ -208,7 +205,7 @@ impl Actor {
             r.message = message;
         });
 
-        self.leave_gone_folder().await;
+        self.leave_gone_folder().await?;
         // A new thread that works beside another in one repository does so in a worktree of its own.
         let text = &self.enter_worktree(text).await;
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
@@ -377,20 +374,24 @@ impl Actor {
     /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now
     /// (`work::thread::back_to_folder`): its agent starts again there, resuming its session where the agent can
     /// (`work::went_on` tells a new one what came before).
-    async fn leave_gone_folder(&mut self) {
+    async fn leave_gone_folder(&mut self) -> Result<()> {
         if !self.cfg.is_thread() || tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir()) {
-            return;
+            return Ok(());
         }
         let row = match self.hub.store.bot(&self.cfg.id) {
             Ok(row) => row,
             Err(error) => {
                 tracing::warn!(thread = %self.cfg.id, error = format!("{error:#}"), "couldn't read a thread's folder");
-                return;
+                return Ok(());
             }
         };
-        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return Ok(()) };
+        if !self.retire_unprepared_reopen().await {
+            return Err(anyhow!(super::lifecycle::REOPEN_BUSY));
+        }
         self.work_in(&cwd);
         self.kill_agent().await;
+        Ok(())
     }
 
     /// This actor's agent works in `cwd` from its next start.

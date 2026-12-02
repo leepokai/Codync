@@ -229,12 +229,14 @@ impl Actor {
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
-        // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
-        // its next new session gets the new tools.
-        if std::mem::take(&mut self.restart_before_turn)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some())
-        {
-            self.kill_agent().await;
+        let reopen_still_held = !self.retire_unprepared_reopen().await;
+        let restart = self.restart_before_turn && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some());
+        // An agent that can't resume keeps its process and session until the next new session gets the new tools.
+        if !reopen_still_held {
+            self.restart_before_turn = false;
+            if restart {
+                self.kill_agent().await;
+            }
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
@@ -292,17 +294,24 @@ impl Actor {
             _ => None,
         };
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
-        if let Some(sid) = current {
-            let prompt_current =
-                claude_snapshot.as_ref().is_none_or(|s| self.applied_system.get(&sid).is_some_and(|t| *t == s.system));
-            if conn.loaded.contains_key(&sid) && prompt_current {
-                if !self.servers_dropped().await {
-                    self.turn_session = Some(sid);
-                    return Ok(());
-                }
+        if let Some(sid) = &current
+            && conn.loaded.contains_key(sid)
+            && !restart
+            && claude_snapshot.as_ref().is_none_or(|s| self.applied_system.get(sid).is_some_and(|t| *t == s.system))
+        {
+            if !self.servers_dropped().await {
+                self.turn_session = current;
+                return Ok(());
+            }
+            if !reopen_still_held {
                 self.retire(Retired::ServersLost).await;
                 return Box::pin(self.ensure_session(slot)).await;
             }
+        }
+        if reopen_still_held {
+            bail!(super::lifecycle::REOPEN_BUSY);
+        }
+        if let Some(sid) = current {
             let Some(reopen) = conn.sessions.reopen() else {
                 tracing::info!(bot = %self.cfg.id, "the agent can't resume sessions; starting a fresh one");
                 self.set_session(slot, None);

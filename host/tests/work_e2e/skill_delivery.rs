@@ -149,6 +149,73 @@ async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
 }
 
 #[tokio::test]
+async fn a_standard_chat_repeats_a_confirmed_revocation_after_later_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "open with B").await;
+    let [opening] = host.log(&bot, "standard_sessions.jsonl").try_into().unwrap();
+    assert!(opening["system"].as_str().unwrap().contains(SKILL));
+
+    disable_skills(&host, &bot).await;
+    host.reply(&bot, "revoke B before summarizing").await;
+    let revoked = prompt(&host, &bot, "revoke B before summarizing").await;
+    assert!(text(&revoked).contains("\nSkills: none.\n"), "{revoked}");
+    host.reply(&bot, "summarize after revocation COMPACT_AGAIN").await;
+    let compacted = prompt(&host, &bot, "summarize after revocation COMPACT_AGAIN").await;
+    assert!(!text(&compacted).contains("<agent_profile_update>"), "the revocation was already confirmed");
+    let [dropped]: [Value; 1] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
+    assert!(dropped["dropped"].as_str().unwrap().contains("\nSkills: none.\n"), "{dropped}");
+
+    host.reply(&bot, "continue after summarizing").await;
+    let retried = prompt(&host, &bot, "continue after summarizing").await;
+    assert_eq!(retried["session"], opening["session"]);
+    assert!(text(&retried).contains("\nSkills: none.\n"), "the retained system prompt still lists B: {retried}");
+    host.reply(&bot, "continue after profile refresh").await;
+    let next = prompt(&host, &bot, "continue after profile refresh").await;
+    assert!(!text(&next).contains("<agent_profile_update>"), "{next}");
+}
+
+#[tokio::test]
+async fn a_retried_first_prompt_revokes_a_skill_added_to_its_opening() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction").await;
+    let first = "reject the initial prompt FAIL_SKILL_PROMPT COMPACT_AGAIN";
+    host.call("send", json!({"botId": bot, "text": first})).await;
+    entry(&host, &bot, "the rejected prompt", |e| {
+        e["data"]["text"].as_str().is_some_and(|text| text.contains("Fixture rejected the prompt"))
+    })
+    .await;
+    let rejected = prompt(&host, &bot, first).await;
+    assert!(text(&rejected).contains("<bot-profile>") && !text(&rejected).contains(SKILL), "{rejected}");
+    enable_skill(&host, &bot).await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER disable_skill_after_render AFTER UPDATE OF v ON kv
+         WHEN CASE WHEN NEW.k GLOB 'context.*' AND json_valid(NEW.v)
+              THEN json_extract(NEW.v, '$.epoch') = 1
+               AND json_extract(NEW.v, '$.systemIdentity.skills_brief') LIKE '%Release steps.%' END
+         BEGIN
+             UPDATE bots SET config = json_set(config, '$.skills', json('[]'))
+             WHERE NEW.k = 'context.' || id || '.' || session_id;
+         END;",
+    )
+    .unwrap();
+    let retry = "retry after the rejected opening";
+    host.reply(&bot, retry).await;
+    let retried = prompt(&host, &bot, retry).await;
+    assert_eq!(retried["session"], rejected["session"]);
+    let (opening, rest) = text(&retried).split_once("</bot-profile>").unwrap();
+    assert!(opening.contains(SKILL), "the opening rendered while B was enabled: {opening}");
+    assert!(rest.contains("<agent_profile_update>") && rest.contains("\nSkills: none.\n"), "{rest}");
+    host.reply(&bot, "continue without the revoked skill").await;
+    let next = prompt(&host, &bot, "continue without the revoked skill").await;
+    assert!(!text(&next).contains("<agent_profile_update>") && !text(&next).contains(SKILL), "{next}");
+}
+
+#[tokio::test]
 async fn a_compacted_task_clears_its_last_disabled_skill() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;

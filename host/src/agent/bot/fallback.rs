@@ -106,7 +106,7 @@ impl Actor {
     }
 
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
-    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
+    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) -> anyhow::Result<()> {
         if !std::mem::take(&mut self.relay.retrying) {
             self.relay.tried.clear();
             self.relay.failed.clear();
@@ -121,12 +121,17 @@ impl Actor {
         self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
         let now = now_ms();
         let target = self.next_step(now).unwrap_or(0);
-        self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
-        if fallback::login(&self.base, target) != fallback::login::of(&from) {
+        let switching = fallback::login(&self.base, target) != fallback::login::of(&from);
+        if switching && !self.retire_unprepared_reopen().await {
+            anyhow::bail!(super::lifecycle::REOPEN_BUSY);
+        }
+        self.left_signed_out_before(target, now);
+        if switching {
             self.switch_to(target).await;
             self.relay.line = self.tell_switch(&from, target);
         }
+        Ok(())
     }
 
     /// A message that joined the running turn (`steer`) goes with it to the next agent.

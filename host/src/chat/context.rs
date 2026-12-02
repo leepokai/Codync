@@ -579,11 +579,10 @@ fn workspace_origin(cfg: &BotConfig) -> &'static str {
     }
 }
 
-/// The `<agent_profile_update>` block to append to the next message when the
-/// bot's identity changed since the agent last heard it.
-pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Option<(String, Identity)> {
+/// The `<agent_profile_update>` block for a changed identity or one that a summary may have dropped.
+pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig, resend: bool) -> Option<(String, Identity)> {
     let identity = Identity::of(store, cfg);
-    if identity == snapshot.announced && snapshot.pending_announcement.is_none() {
+    if !resend && identity == snapshot.announced && snapshot.pending_announcement.is_none() {
         return None;
     }
     let or_none = |s: &str, none: &str| if s.is_empty() { none.to_owned() } else { s.to_owned() };
@@ -848,10 +847,10 @@ mod tests {
 
         let identity = Identity::of(&store, &original);
         let first = adopt(&store, &original, "s1", "SYSTEM".into(), identity, String::new()).expect("adopt");
-        let (text, _) = profile_update(&store, &first, &bot).expect("its projects changed");
+        let (text, _) = profile_update(&store, &first, &bot, false).expect("its projects changed");
         assert!(text.contains("/code/app (your default)"), "{text}");
         let renamed = thread_of(&cfg("Fixer 2", ""));
-        let (text, _) = profile_update(&store, &first, &renamed).expect("its name changed");
+        let (text, _) = profile_update(&store, &first, &renamed, false).expect("its name changed");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
     }
 
@@ -901,15 +900,15 @@ mod tests {
             adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         // Frozen: resolving again returns the same text, even though a live render differs.
         assert_eq!(resolve(&store, &a, "s1", true).expect("resolve").system, "SYSTEM v1");
-        assert!(profile_update(&store, &first, &a).is_none());
+        assert!(profile_update(&store, &first, &a, false).is_none());
 
         let b = cfg("Fixer", "Fix bugs and write tests");
-        let (text, identity) = profile_update(&store, &first, &b).expect("changed");
+        let (text, identity) = profile_update(&store, &first, &b, false).expect("changed");
         assert!(text.contains("Current description: Fix bugs and write tests"));
         mark_announced(&store, &a.id, &first, identity).expect("mark");
         let snap = resolve(&store, &b, "s1", true).expect("resolve");
         assert_eq!(snap.system, "SYSTEM v1");
-        assert!(profile_update(&store, &snap, &b).is_none());
+        assert!(profile_update(&store, &snap, &b, false).is_none());
 
         // A compaction folds the new identity into a fresh render.
         assert!(bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
@@ -933,9 +932,9 @@ mod tests {
         a.skills = vec!["release".into()];
         let first =
             adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
-        assert!(profile_update(&store, &first, &a).is_none());
+        assert!(profile_update(&store, &first, &a, false).is_none());
         skill("When shipping a release or a hotfix");
-        let (text, _) = profile_update(&store, &first, &a).expect("the description changed");
+        let (text, _) = profile_update(&store, &first, &a, false).expect("the description changed");
         assert!(text.contains("- Release: When shipping a release or a hotfix"), "{text}");
     }
 
@@ -948,7 +947,7 @@ mod tests {
         invalidate(&store, &a.id).expect("invalidate");
         let snap = resolve(&store, &b, "s1", true).expect("resolve");
         assert!(snap.system.contains("Description: Fix bugs and write tests"), "re-rendered");
-        assert!(profile_update(&store, &snap, &b).is_some(), "the agent never heard the new description");
+        assert!(profile_update(&store, &snap, &b, false).is_some(), "the agent never heard the new description");
     }
 
     #[test]
@@ -966,16 +965,16 @@ mod tests {
         }
         store.kv_set(&k, &old.to_string()).expect("save");
         let snap = resolve(&store, &lead, "s1", true).expect("resolve");
-        assert!(profile_update(&store, &snap, &lead).is_none(), "it heard its role in its instructions");
+        assert!(profile_update(&store, &snap, &lead, false).is_none(), "it heard its role in its instructions");
 
         let mut other = lead.clone();
         other.lead = false;
-        let (text, identity) = profile_update(&store, &snap, &other).expect("the role moved");
+        let (text, identity) = profile_update(&store, &snap, &other, false).expect("the role moved");
         assert!(text.contains(NOT_LEAD) && !text.contains(crate::chat::lead::BRIEF), "{text}");
         mark_announced(&store, &lead.id, &snap, identity).expect("mark");
         let snap = resolve(&store, &other, "s1", true).expect("resolve");
-        assert!(profile_update(&store, &snap, &other).is_none(), "told once");
-        let (text, _) = profile_update(&store, &snap, &lead).expect("it leads again");
+        assert!(profile_update(&store, &snap, &other, false).is_none(), "told once");
+        let (text, _) = profile_update(&store, &snap, &lead, false).expect("it leads again");
         assert!(text.contains(crate::chat::lead::BRIEF), "{text}");
     }
 
@@ -1028,7 +1027,7 @@ mod tests {
         let bot = cfg("Fixer", "Fix bugs");
         let mut sent = resolve(&store, &bot, "s1", false).expect("snapshot");
         let updated = cfg("Fixer", "Fix bugs and write tests");
-        let (_, identity) = profile_update(&store, &sent, &updated).expect("profile update");
+        let (_, identity) = profile_update(&store, &sent, &updated, false).expect("profile update");
         mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("record the update");
         let snapshot_key = key(&bot.id, &sent.session);
         let pending = store.kv_get(&snapshot_key).expect("pending snapshot");
@@ -1048,11 +1047,11 @@ mod tests {
         let sid = "s1";
         let mut grant = resolve(&store, &bot, sid, true).expect("snapshot");
         let lead = BotConfig { lead: true, ..bot.clone() };
-        let (_, granted) = profile_update(&store, &grant, &lead).expect("grant the role");
+        let (_, granted) = profile_update(&store, &grant, &lead, false).expect("grant the role");
         mark_announcement_pending(&store, &bot.id, &mut grant, &granted, true).expect("record the grant");
 
         let mut revoke = resolve(&store, &bot, sid, true).expect("snapshot with the pending grant");
-        let (text, revoked) = profile_update(&store, &revoke, &bot).expect("revoke the role");
+        let (text, revoked) = profile_update(&store, &revoke, &bot, false).expect("revoke the role");
         assert!(text.contains(NOT_LEAD), "{text}");
         mark_announcement_pending(&store, &bot.id, &mut revoke, &revoked, true).expect("record the revocation");
         acknowledge_announcement(&store, &bot.id, &grant, granted).expect("late receipt");
@@ -1062,7 +1061,7 @@ mod tests {
 
         acknowledge_announcement(&store, &bot.id, &revoke, revoked).expect("current receipt");
         let settled = resolve(&store, &bot, sid, true).expect("snapshot after the current receipt");
-        assert!(profile_update(&store, &settled, &bot).is_none());
+        assert!(profile_update(&store, &settled, &bot, false).is_none());
     }
 
     #[test]
@@ -1075,14 +1074,15 @@ mod tests {
         thread.thread_of = Some(owner.id.clone());
         let (system, identity) = render_with_identity(&store, &thread.as_owner());
         let snap = adopt(&store, &thread, "s-thread", system, identity, String::new()).expect("adopt");
-        assert!(profile_update(&store, &snap, &thread.as_owner()).is_none());
+        assert!(profile_update(&store, &snap, &thread.as_owner(), false).is_none());
 
         let list = serde_json::json!([{"id": "deploy", "name": "Deploy", "description": "Ship releases"}]);
         store.kv_set("skills", &list.to_string()).expect("save skills");
         owner.skills = vec!["deploy".into()];
         store.save_bot(&owner).expect("save owner with skill");
 
-        let (update, _) = profile_update(&store, &snap, &thread.as_owner()).expect("thread hears parent's new skill");
+        let (update, _) =
+            profile_update(&store, &snap, &thread.as_owner(), false).expect("thread hears parent's new skill");
         assert!(update.contains("- Deploy: Ship releases"), "{update}");
         assert!(render(&store, &thread.as_owner()).contains("- Deploy: Ship releases"));
     }
@@ -1102,7 +1102,7 @@ mod tests {
         store.save_bot(&owner).expect("save owner with skill");
 
         let snap = adopt(&store, &owner, "s-new", system, identity, String::new()).expect("adopt");
-        let (update, _) = profile_update(&store, &snap, &owner).expect("new skill must still be announced");
+        let (update, _) = profile_update(&store, &snap, &owner, false).expect("new skill must still be announced");
         assert!(update.contains("- Deploy: Ship releases"), "{update}");
     }
 }

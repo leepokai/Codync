@@ -91,10 +91,10 @@ impl Store {
         write_bot(&self.db.locked(), cfg)
     }
 
-    /// Turns on one legacy skill and saves its new owner together if the parent can adopt it.
-    pub(crate) fn adopt_thread_skill(&self, parent: &str, skill: &str, skills: &str) -> Result<bool> {
+    /// Saves the skill registry and enables the skill for its owner together.
+    pub(crate) fn save_enabled_skill(&self, owner: &str, skill: &str, skills: &str) -> Result<bool> {
         self.with_immediate(|tx| {
-            let Some(row) = read_bot(tx, parent)? else { return Ok(false) };
+            let Some(row) = read_bot(tx, owner)? else { return Ok(false) };
             let mut cfg = row.config;
             if row.deleted || cfg.is_group() || cfg.is_thread() {
                 return Ok(false);
@@ -276,7 +276,7 @@ mod tests {
             s.kv_set("skills", old).unwrap();
             s.db.locked().execute_batch(trigger).unwrap();
 
-            assert!(s.adopt_thread_skill("parent", "legacy", adopted).is_err());
+            assert!(s.save_enabled_skill("parent", "legacy", adopted).is_err());
             let parent = s.bot("parent").unwrap().unwrap();
             assert_eq!(parent.config.skills, Vec::<String>::new());
             assert_eq!(parent.rev, rev);
@@ -284,7 +284,7 @@ mod tests {
             assert_eq!(s.kv_get("skills").as_deref(), Some(old));
 
             s.db.locked().execute_batch("DROP TRIGGER reject_skill").unwrap();
-            assert!(s.adopt_thread_skill("parent", "legacy", adopted).unwrap());
+            assert!(s.save_enabled_skill("parent", "legacy", adopted).unwrap());
             let parent = s.bot("parent").unwrap().unwrap();
             assert_eq!(parent.config.skills, ["legacy"]);
             assert_eq!(parent.rev, rev + 1);

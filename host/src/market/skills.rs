@@ -5,6 +5,7 @@ use crate::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::fmt;
+use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -292,26 +293,76 @@ pub fn add_custom_skill(
     body: &str,
     written_by: Option<&str>,
 ) -> Result<Skill> {
+    add_custom_skill_with(store, name, description, body, written_by, |_, all| save(store, "skills", all))
+}
+
+pub(crate) fn add_enabled_custom_skill(
+    store: &crate::store::Store,
+    bot: &str,
+    name: &str,
+    description: &str,
+    body: &str,
+) -> Result<Skill> {
+    add_custom_skill_with(store, name, description, body, Some(bot), |skill, all| {
+        let list = serde_json::to_string(all)?;
+        let enabled = store.save_enabled_skill(bot, &skill.id, &list).map_err(SkillSaveError::Enable)?;
+        if !enabled {
+            return Err(SkillSaveError::Enable(anyhow!("unknown bot")).into());
+        }
+        Ok(())
+    })
+}
+
+fn add_custom_skill_with(
+    store: &crate::store::Store,
+    name: &str,
+    description: &str,
+    body: &str,
+    written_by: Option<&str>,
+    record: impl FnOnce(&Skill, &[Skill]) -> Result<()>,
+) -> Result<Skill> {
     let name = name.trim();
     if name.is_empty() {
         bail!("`name` is required");
     }
-    update_skills(store, |all| {
-        // A folder the list doesn't have yet (a download in progress) is taken too.
-        let folders = std::fs::read_dir(skills_dir()).into_iter().flatten().flatten();
-        let taken: Vec<String> =
-            all.iter().map(|s| s.id.clone()).chain(folders.filter_map(|f| f.file_name().into_string().ok())).collect();
-        let s = Skill {
-            id: unique_id(name, &taken),
-            name: one_line(name),
-            description: one_line(description),
-            source: CUSTOM.into(),
-            written_by: written_by.map(str::to_owned),
-        };
-        write_skill_md(&s, body)?;
-        all.push(s.clone());
-        Ok(s)
-    })
+    let _guard = SKILLS_LOCK.locked();
+    let mut all = skills(store);
+    let root = skills_dir();
+    std::fs::create_dir_all(&root)?;
+    let folders = std::fs::read_dir(&root)?;
+    let taken: Vec<String> = all
+        .iter()
+        .map(|s| s.id.clone())
+        .chain(folders.flatten().filter_map(|f| f.file_name().into_string().ok()))
+        .collect();
+    let skill = Skill {
+        id: unique_id(name, &taken),
+        name: one_line(name),
+        description: one_line(description),
+        source: CUSTOM.into(),
+        written_by: written_by.map(str::to_owned),
+    };
+    let dir = skill.dir();
+    let path = dir.join("SKILL.md");
+    std::fs::create_dir(&dir)?;
+    let mut file = match std::fs::File::create_new(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(error.into());
+        }
+    };
+    let written = file.write_all(skill_markdown(&skill, body).as_bytes());
+    drop(file);
+    all.push(skill.clone());
+    let result = written.map_err(anyhow::Error::from).and_then(|()| record(&skill, &all));
+    if result.is_err()
+        && let Err(error) = std::fs::remove_file(&path).and_then(|()| std::fs::remove_dir(&dir))
+    {
+        tracing::warn!(skill = %skill.id, %error, "couldn't clean up a skill that failed to save");
+    }
+    result?;
+    Ok(skill)
 }
 
 #[derive(Debug)]
@@ -385,12 +436,13 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn skill_markdown(s: &Skill, body: &str) -> String {
+    format!("---\nname: {}\ndescription: {}\n---\n\n{}\n", s.name, s.description, body.trim())
+}
+
 fn write_skill_md(s: &Skill, body: &str) -> Result<()> {
     std::fs::create_dir_all(s.dir())?;
-    std::fs::write(
-        s.dir().join("SKILL.md"),
-        format!("---\nname: {}\ndescription: {}\n---\n\n{}\n", s.name, s.description, body.trim()),
-    )?;
+    std::fs::write(s.dir().join("SKILL.md"), skill_markdown(s, body))?;
     Ok(())
 }
 
@@ -499,7 +551,7 @@ fn adopt_thread_skills_with(
         let previous = all[index].written_by.replace(owner.clone());
         let saved = serde_json::to_string(&all)
             .map_err(anyhow::Error::from)
-            .and_then(|list| store.adopt_thread_skill(&owner, &all[index].id, &list));
+            .and_then(|list| store.save_enabled_skill(&owner, &all[index].id, &list));
         match saved {
             Ok(true) => continue,
             Ok(false) => {}
@@ -695,7 +747,7 @@ mod tests {
         #[derive(Clone, Default)]
         struct Log(Arc<Mutex<Vec<u8>>>);
 
-        impl std::io::Write for Log {
+        impl Write for Log {
             fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
                 self.0.locked().extend_from_slice(bytes);
                 Ok(bytes.len())

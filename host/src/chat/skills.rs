@@ -3,6 +3,7 @@
 //! bot can't put instructions in front of other bots; passing an `id` rewrites a skill the same bot saved. A notice
 //! in the bot's chat shows each save.
 
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::market;
 use crate::store::{EntryKind, Lane};
@@ -55,8 +56,11 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
             let skill = market::update_custom_skill(&hub.store, &bot, &id, &name, &description, &instructions)?;
             (skill, "Updated the skill")
         } else {
-            let skill = market::add_custom_skill(&hub.store, &name, &description, &instructions, Some(&bot))?;
-            hub.enable_skills(&bot, std::slice::from_ref(&skill.id)).map_err(market::SkillSaveError::Enable)?;
+            let skill = {
+                let _guard = hub.emit_lock.locked();
+                market::add_enabled_custom_skill(&hub.store, &bot, &name, &description, &instructions)?
+            };
+            hub.emit_bot(&bot);
             (skill, "Saved the skill")
         };
         let notice = json!({"text": format!("{notice} {}", skill.name)});
@@ -145,6 +149,51 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[tokio::test]
+    async fn a_failed_enable_does_not_leave_a_duplicate_on_retry() {
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let dir = std::env::temp_dir().join(format!("codync-skill-retry-{tag}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let cfg: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "A", "backend": "claude", "cwd": &dir})).unwrap();
+        store.save_bot(&cfg).unwrap();
+        store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TRIGGER reject_enable BEFORE UPDATE OF config ON bots
+                     BEGIN SELECT RAISE(FAIL, 'fixture refused to enable the skill'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let hub = Hub::new(store, "skills-retry".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let name = format!("Retry {tag}");
+        let args = json!({"name": name, "description": "When trying again.", "instructions": "Try again."});
+        let err = call(&hub, "a", &args).await.unwrap_err();
+        assert!(err.to_string().contains("fixture refused to enable the skill"), "{err:#}");
+        let after_failure = market::list_skills(&hub.store);
+        let enabled_after_failure = hub.store.bot("a").unwrap().unwrap().config.skills;
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch("DROP TRIGGER reject_enable")?;
+                Ok(())
+            })
+            .unwrap();
+
+        let skill = call(&hub, "a", &args).await.unwrap()["skill"].clone();
+        let id = market::slug(&name);
+        let skills = hub.store.bot("a").unwrap().unwrap().config.skills;
+        let installed = market::list_skills(&hub.store);
+        market::remove_skill(&hub.store, skill["id"].as_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(enabled_after_failure, Vec::<String>::new());
+        assert_eq!(after_failure["items"], json!([]), "a failed save left a skill behind");
+        assert_eq!(skill["id"], id);
+        assert_eq!(skills, [id.as_str()]);
+        assert_eq!(installed["items"], json!([skill]));
     }
 
     #[tokio::test]
@@ -250,8 +299,8 @@ mod tests {
         assert!(skills_of("b").is_empty(), "other bots stay untouched");
 
         // The saving thread itself sees the skill on its next message (both in-session and when reopened).
-        let (update, _) =
-            crate::chat::context::profile_update(&hub.store, &thread_snap, &thread_cfg.as_owner()).expect("updated");
+        let (update, _) = crate::chat::context::profile_update(&hub.store, &thread_snap, &thread_cfg.as_owner(), false)
+            .expect("updated");
         assert!(update.contains(&format!("- {first_name}: Deploy steps.")), "{update}");
         let reopened = crate::chat::context::render(&hub.store, &thread_cfg.as_owner());
         assert!(reopened.contains(&format!("- {first_name}: Deploy steps.")), "{reopened}");

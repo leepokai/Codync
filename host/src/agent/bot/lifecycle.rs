@@ -19,6 +19,9 @@ const IDLE: Duration = Duration::from_mins(30);
 /// How often an idle bot looks for something to give back.
 const CHECK_EVERY: Duration = Duration::from_mins(1);
 
+pub(super) const REOPEN_BUSY: &str =
+    "The agent couldn't prepare its session. Try again after its background work finishes.";
+
 /// What a keeper restart does to an agent, whose grants went with the keeper that gave them.
 #[derive(Debug, PartialEq)]
 enum AfterKeeper {

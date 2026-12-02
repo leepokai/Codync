@@ -33,6 +33,7 @@ export function modelChoices(catalog: AgentModels | null, selection: string | nu
 /**
  * Models come from the selected computer's agent, never a bundled provider list. The list the computer gave last shows
  * at once (`store.modelsFor`, which the host's `models` events keep current); `reload` asks it to read the agent again.
+ * A custom command lists no models, only Codync's modes (Ask me, Approve automatically) for its permission control.
  */
 export function useAgentModels(backend: string, loginProfile?: string | null): AgentModelsState {
   const store = useStore()
@@ -48,10 +49,9 @@ export function useAgentModels(backend: string, loginProfile?: string | null): A
   useEffect(() => {
     setFailure(null)
     setLoading(false)
-    if (custom) return
     const client = store.client
     if (!online || !client) {
-      setFailure(trNow('Connect to this computer to load its models. You can still enter a model ID.'))
+      if (!custom) setFailure(trNow('Connect to this computer to load its models. You can still enter a model ID.'))
       return
     }
     const refresh = retry !== asked.current
@@ -61,7 +61,8 @@ export function useAgentModels(backend: string, loginProfile?: string | null): A
     client
       .call<AgentModels>('agentModels', agentModelsRequest(backend, profile, refresh), 300_000)
       .then((res) => !cancelled && store.keepModels(backend, profile, res))
-      .catch((e: unknown) => !cancelled && setFailure(`Couldn't load models: ${errorText(e)}`))
+      // A host before Codync's modes for a custom command has no list for it: its picker stays as it was, no failure.
+      .catch((e: unknown) => !cancelled && !custom && setFailure(`Couldn't load models: ${errorText(e)}`))
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true

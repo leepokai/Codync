@@ -101,9 +101,24 @@ enum Keys {
     Reading { lines: bool },
 }
 
+/// What the page's keys do about its fallback: `X` cancels a resend that waits for a limit to reset (instead of
+/// stopping), `b` switches back while it runs on a fallback, `F` follows the bot while it's pinned.
+#[derive(Clone, Copy, Default)]
+struct FallbackKeys {
+    resend: bool,
+    back: bool,
+    follow: bool,
+}
+
+impl FallbackKeys {
+    fn of(task: &WorkTask) -> Self {
+        Self { resend: task.limit_reset().is_some(), back: task.fallback.is_some(), follow: task.pinned }
+    }
+}
+
 /// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
-/// names it anew.
-fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys) -> String {
+/// names it anew; `fallback`: what it does about its fallback.
+fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -113,12 +128,16 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys) -> String {
         }
         Keys::Reading { lines } => lines,
     };
-    let stop = live.then(|| tr("X stops"));
+    let stop = if fallback.resend { Some(tr("X cancels the resend")) } else { live.then(|| tr("X stops")) };
+    let back = fallback.back.then(|| tr("b switches back"));
+    let follow = fallback.follow.then(|| tr("F follows the bot"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
     let pr = pr.then(|| tr("p opens the PR"));
     let rename = renames.then(|| tr("R renames"));
     let keys: Vec<_> = stop
         .into_iter()
+        .chain(back)
+        .chain(follow)
         .chain(tab)
         .chain(pr)
         .chain(rename)
@@ -196,6 +215,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         let x = put(buf, inner.x, inner.y + 1, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
         let secondary = t.secondary.patch(t.panel);
         let mut line = vec![Span::styled(standing(task), secondary)];
+        // On a fallback: what it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
+        if let Some(title) = super::fallbacks::thread_step_title(app, task) {
+            line.push(Span::styled(format!(" · {title}"), t.amber.patch(t.panel)));
+        }
         if let Some(app) = &task.started_by {
             line.push(Span::styled(
                 format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
@@ -245,7 +268,13 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         inner.x,
         foot,
         inner.width,
-        &thread_keys(live, s.pr(task).is_some(), task.is_some_and(|t| app.renames(t)), keys),
+        &thread_keys(
+            live,
+            s.pr(task).is_some(),
+            task.is_some_and(|t| app.renames(t)),
+            keys,
+            task.map(FallbackKeys::of).unwrap_or_default(),
+        ),
         t.dim.patch(t.panel),
     );
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
@@ -367,9 +396,31 @@ mod tests {
         assert_eq!(words(State::Merged, Some(Checks::Passing)), ("#7".into(), "Merged ✓".into()));
         assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
         assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
-        assert!(thread_keys(false, true, false, Keys::Reading { lines: false }).contains("p opens the PR"));
-        assert!(!thread_keys(false, false, false, Keys::Reading { lines: false }).contains("PR"));
-        assert!(thread_keys(false, false, true, Keys::Reading { lines: false }).contains("R renames"));
+        assert!(
+            thread_keys(false, true, false, Keys::Reading { lines: false }, FallbackKeys::default())
+                .contains("p opens the PR")
+        );
+        assert!(
+            !thread_keys(false, false, false, Keys::Reading { lines: false }, FallbackKeys::default()).contains("PR")
+        );
+        assert!(
+            thread_keys(false, false, true, Keys::Reading { lines: false }, FallbackKeys::default())
+                .contains("R renames")
+        );
+    }
+
+    #[test]
+    fn a_thread_on_a_fallback_or_pinned_or_waiting_for_a_limit_hints_its_keys() {
+        let reading = Keys::Reading { lines: false };
+        let plain = thread_keys(true, false, false, reading, FallbackKeys::default());
+        assert!(plain.starts_with(" X stops") && !plain.contains("b switches") && !plain.contains("F follows"));
+        let on = FallbackKeys { resend: false, back: true, follow: true };
+        assert!(
+            thread_keys(true, false, false, reading, on).starts_with(" X stops · b switches back · F follows the bot")
+        );
+        let waits = FallbackKeys { resend: true, back: false, follow: false };
+        let keys = thread_keys(true, false, false, reading, waits);
+        assert!(keys.starts_with(" X cancels the resend") && !keys.contains("X stops"), "{keys}");
     }
 
     /// Bot `a` with this `work`.

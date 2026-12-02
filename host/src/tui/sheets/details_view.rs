@@ -226,7 +226,7 @@ mod tests {
         let at = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap_or_else(|| panic!("{text}"));
         let threads = at("Threads  2 / 3");
         assert_eq!(at("◆ Fix login · Needs you"), threads + 1, "what needs you first");
-        assert_eq!(at("● Write docs · Reading files"), threads + 2);
+        assert_eq!(at("⠋ Write docs · Reading files"), threads + 2);
         assert_eq!(at("· Free"), threads + 3, "one faint row for the place not in use");
         let waiting = at("Event box  3");
         assert_eq!(waiting, threads + 5);

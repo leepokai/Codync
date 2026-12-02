@@ -74,20 +74,20 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
     })
     botId = (await echoBot(page, name)).id
     await page.locator('.roster-row', { hasText: name }).click()
-    await page.locator('.composer textarea').fill('Please')
+    await page.locator('.composer .composer-input').fill('Please')
 
     // Stop: the words land in the box and nothing is sent.
     await dictateByShortcut(page)
-    await expect(page.locator('.composer textarea')).toHaveValue('Please check the parser')
+    await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', 'Please check the parser')
     await page.waitForTimeout(500)
     await expect(page.locator('.message.user')).toHaveCount(0)
 
     // Send: the same tap sends what was said.
     await setPref(page, 'voiceShortcutTap', 'send')
-    await page.locator('.composer textarea').fill('Also')
+    await page.locator('.composer .composer-input').fill('Also')
     await dictateByShortcut(page)
     await expect(page.locator('.message.user').last()).toHaveText('Also check the parser', { timeout: 20_000 })
-    await expect(page.locator('.composer textarea')).toHaveValue('')
+    await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', '')
   } finally {
     await setPref(page, 'voiceShortcutTap', 'send')
     await setPref(page, 'dictationEngine', 'device')

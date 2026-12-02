@@ -152,6 +152,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["keepsWork"] = crate::agent::shim::shim().is_some().into();
             // Whether the Threads lists show bot-started threads' status marks (`setBotThreadStatus`).
             hello["botThreadStatus"] = hub.bot_thread_status().into();
+            // Fallbacks: a turn every agent rests for waits for the first to recover; picks in a chat
+            // (`setChatModel`) and a thread's Follow the bot (`setThreadModel` with `follow`).
+            hello["autoResend"] = hub.auto_resend().into();
+            hello["chatModel"] = true.into();
+            hello["threadFollow"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -249,6 +254,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             };
             json!({"term": term})
         }
+        "agentModels" if b["backend"] == "custom" => crate::agent::auth::custom_models(),
         "agentModels" => {
             use crate::agent::auth::ModelListWanted;
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
@@ -392,6 +398,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "setBotThreadStatus" => {
             hub.set_bot_thread_status(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
             json!({"enabled": hub.bot_thread_status()})
+        }
+        "setAutoResend" => {
+            hub.set_auto_resend(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
+            json!({"enabled": hub.auto_resend()})
         }
         "setScreenEnabled" => {
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;

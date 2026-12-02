@@ -16,6 +16,8 @@ export interface ThreadMenuActions {
   stop: () => void
   /** Asks which task gives way (`CutInDialog`). */
   cutIn: () => void
+  /** Back to the head of its chain from the fallback it runs on (`switchBack` with `taskId`). */
+  switchBack: () => void
   /** Starts one the usage guard holds, beside what runs (`workStartAnyway`). */
   startAnyway: () => void
   /** Opens the bot's settings, where the usage guard is turned off. */
@@ -32,7 +34,7 @@ export interface ThreadMenuActions {
  * A thread's menu on the Threads page, from its `…` button or a right-click (the phones' `ThreadMenu` /
  * `threadMenuItems`): where it goes (the thread, its pull request in the browser, its bot's chat, another thread with
  * the bot) and renaming it, what its bot's box does with it (the actions its bot's Details offers on the row: Stop
- * while it runs; First, Cut in and Drop while it waits, and first Start anyway and the usage guard's setting for one it
+ * while it runs, and Switch back while it runs on a fallback; First, Cut in and Drop while it waits, and first Start anyway and the usage guard's setting for one it
  * holds; Try again and Drop once it ended), then what can be copied.
  * `canStart`: the bot can start another thread now. Only what applies is listed.
  */
@@ -52,6 +54,7 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
     ...(waitsForUsage(bot, task)
       ? [{ title: 'Start anyway', icon: 'play.fill', action: act.startAnyway }, { title: 'Slow down near usage limit', icon: 'gearshape', action: act.openSettings }]
       : []),
+    ...(task.fallback ? [{ title: 'Switch back', icon: 'arrow.uturn.backward', action: act.switchBack }] : []),
     ...(isLive(task) ? [{ title: 'Stop', icon: 'stop.circle', action: act.stop }] : []),
     ...(at > 0 ? [{ title: 'First', icon: 'arrow.up.to.line', action: act.first }] : []),
     ...(at === 0 && canCutIn(bot.work, bot.maxThreads) ? [{ title: 'Cut in', icon: 'arrow.turn.down.right', action: act.cutIn }] : []),

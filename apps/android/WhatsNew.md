@@ -7,30 +7,36 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.0
+## 2.57.1
 ### zh-Hant
-- 「依狀態排序」改成「依狀態分組」：Bots 與 Threads 依「需要你、未讀、正在工作」等標題分組並顯示數量。
-- 聊天又能即時連結專案的 agent 設定（.mcp.json、CLAUDE.md 等）。
-- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選選單打開，整個帳號共用。
-- Thread 右上角：方案用量圓環（點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
-- 因接近用量上限而等待的工作會寫原因，附「仍然開始」和設定。
-- bot 設定新增「接近用量上限時放慢」，預設關閉；讀不到或已重置不再誤卡。
-- 「推理強度」滑桿軌道看得見了，每級有觸感回饋。
+- 模型按鈕標出備援、可切回；用量重置時自動重送。
+- 連接器有自己的頁面，按「連線」才連。
+- 「依狀態分組」取代「依狀態排序」，標題附數量。
+- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
+- Thread 右上角：用量圓環、「再試一次」和「…」選單。
+- 接近用量上限而等待的工作會寫原因，附「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，預設關閉。
+- 「推理強度」滑桿看得見了，有觸感回饋。
 - Android 12 以下打開 artifact 不再閃退。
-- Mac/Linux 更新註明 bot 不斷線；分頁通知點變小；載入改用 Codync 點陣圖示。
-- 關閉「依電腦分組」時，可跨電腦拖曳排序 bot。
+- 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入。
+- 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
+- 權限只剩 agent 的模式，在模型面板右下角選。
+- 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
 ### en-US
-- Group by status replaces Sort by status.
-- Chats link project agent settings (.mcp.json, CLAUDE.md…) live again.
-- Bot threads hide status by default; toggle in Threads filter.
-- Threads: plan usage ring, Try again, … menu with Rename.
-- Tasks near a limit say why, with Start anyway.
-- New setting: Slow down near limit.
-- Effort slider: visible track, haptic ticks.
-- Android ≤12 artifact fix; Mac/Linux updates keep bots running.
-- Smaller tab dots, dot orb loader, cross-computer bot drag.
-- Removed connectors and skills lose Added.
+- Fallbacks: marked, Switch back, resend.
+- Group by status replaces Sort.
+- Agent settings: live, grouped, filterable.
+- Bot threads hide status.
+- Threads: usage ring, Try again, … menu.
+- Near limits: tasks say why; Slow down.
+- Effort slider haptics; Android ≤12 artifact fix.
+- Smaller dots, new loader, cross-computer bot drag.
+- Removed extensions lose Added.
+- Connectors: own page, Connect, runtime needs.
+- Permissions: one menu, model panel.
+- Skills show as tags; / works mid-text.
 
 ## 2.56.0
 ### zh-Hant

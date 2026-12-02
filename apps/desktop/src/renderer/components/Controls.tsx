@@ -35,6 +35,7 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 /** Loading indicator: the app's own thinking orb, working, in the quiet ink unless `color` says otherwise. */
 export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- Spinner is the app's one loading mark; its class sizes the orb
     <span className="spinner" role="img" aria-label={useTr()('Loading')}>
       <ThinkingOrb size={size} color={color} />
     </span>
@@ -340,18 +341,20 @@ export function SearchField({
   )
 }
 
-/** A row that expands to show more: the replacement for `DisclosureGroup`. */
-export function Disclosure({ expanded, onToggle, label, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; children: ReactNode }) {
+/** A row that expands to show more, folding open and shut (`Reveal`): the replacement for `DisclosureGroup`. An
+ * `accessory` sits at the row's end, before the chevron. */
+export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
     <VStack gap={8}>
       <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
         {label}
         <Spacer min={8} />
+        {accessory}
         <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       </button>
-      {expanded ? children : null}
+      <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
     </VStack>
   )
 }
@@ -379,6 +382,7 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
     <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
     </div>

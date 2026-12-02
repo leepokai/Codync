@@ -23,7 +23,6 @@ pub enum OwnMemory {
 }
 
 #[derive(Clone, Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "mirrors the host's bot JSON")]
 pub struct Bot {
     pub id: String,
     pub name: String,
@@ -35,8 +34,8 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
-    pub auto: bool,
-    /// The agent mode it works in (`codync_agent::modes`); none for the agent's default.
+    /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
+    /// agent's default.
     pub mode: Option<String>,
     pub model: Option<String>,
     /// The model's own settings (effort, fast…): option id → value.
@@ -82,6 +81,8 @@ pub struct Bot {
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
     pub step_login_profile: Option<String>,
+    /// On a fallback, its own login rests no more: the next message goes back to it (`agentStep.headBack`).
+    pub head_back: bool,
     /// Agents of its chain resting now.
     pub resting: Vec<Rest>,
     /// What it keeps running.
@@ -142,6 +143,9 @@ pub struct Rest {
     pub login_profile: Option<String>,
     pub until: i64,
     pub reason: Reason,
+    /// A model family ("fable", "opus") resting on that login only; none: the whole login rests.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// A status as the wire names it; none for one this terminal doesn't know.
@@ -279,7 +283,6 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
-            auto: v["permission"] == "auto",
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -315,6 +318,7 @@ impl Bot {
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
+            head_back: v["agentStep"]["headBack"] == true,
             resting: serde_json::from_value(v["resting"].clone()).unwrap_or_default(),
             dev_servers: serde_json::from_value(v["devServers"].clone()).unwrap_or_default(),
             connectors: strs(&v["connectors"]),
@@ -370,9 +374,17 @@ impl Bot {
         u8::from(!self.pinned)
     }
 
-    /// The rest of agent `agent` on `login_profile`, while it lasts at `now`.
+    /// The rest of agent `agent` on `login_profile`, while it lasts at `now`; a rest of one of its models only isn't
+    /// the login's.
     pub fn rests(&self, agent: &str, login_profile: Option<&str>, now: i64) -> Option<&Rest> {
-        self.resting.iter().find(|r| r.agent == agent && r.login_profile.as_deref() == login_profile && r.until > now)
+        self.resting.iter().find(|r| {
+            r.agent == agent && r.login_profile.as_deref() == login_profile && r.model.is_none() && r.until > now
+        })
+    }
+
+    /// It runs on a fallback step now (`agentStep`): `b` switches back to its own login.
+    pub fn on_fallback(&self) -> bool {
+        self.agent_step.is_some()
     }
 
     /// A turn is running: working, or waiting on the user.

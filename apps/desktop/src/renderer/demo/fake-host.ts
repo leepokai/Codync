@@ -1,3 +1,4 @@
+import { AUTO_MODE } from '@shared/agent-mode'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
 import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
@@ -25,6 +26,7 @@ export class FakeHost {
   private analytics = true
   private threadKeepDays = 0
   private botThreadStatus = false
+  private autoResend = true
 
   constructor(
     readonly version: string,
@@ -34,7 +36,7 @@ export class FakeHost {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
       const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
-      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, permission: b.permission ?? 'auto' }))
+      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
     this.seedThreads(computer.threads ?? [], now)
@@ -206,7 +208,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
@@ -344,6 +346,9 @@ export class FakeHost {
       case 'setBotThreadStatus':
         this.botThreadStatus = b.enabled === true
         return { enabled: this.botThreadStatus }
+      case 'setAutoResend':
+        this.autoResend = b.enabled === true
+        return { enabled: this.autoResend }
       case 'threadEntries':
         return { entries: this.threadEntries.filter((e) => e.botId === str('threadId')) }
       case 'olderThreads':

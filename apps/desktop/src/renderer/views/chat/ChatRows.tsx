@@ -22,10 +22,12 @@ import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { canReplyToPart, useSelectedPart } from './selected-part'
 import { DecisionCard } from './DecisionCard'
+import { SkillText } from './SkillText'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, UserSwitchNotice } from './HandoffNotice'
+import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -81,6 +83,8 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
         const change = entry.data.agentSwitch
         return <div className="chat-row notice">{change.manual ? <UserSwitchNotice change={change} /> : <AgentSwitchNotice entry={entry} carried={change.carried} />}</div>
       }
+      if (entry.data.resend) return <div className="chat-row notice"><ResendNotice entry={entry} resend={entry.data.resend} /></div>
+      if (entry.data.modelFallback) return <div className="chat-row notice"><ModelFallbackNotice change={entry.data.modelFallback} /></div>
       return <div className="chat-row notice"><NoticeRow entry={entry} addFallback={entry.data.addFallback && openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
   }
 })
@@ -199,7 +203,7 @@ export function UserBubble({ entry, reply }: { entry: Entry; reply?: () => void 
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
-            <span data-find-text>{entry.data.text}</span>
+            {entry.data.text?.includes('/') ? <SkillText botId={entry.botId} text={entry.data.text} written={entry.data.from === 'host' || !!entry.data.mcp} /> : <span data-find-text>{entry.data.text}</span>}
           </Bubble>
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}

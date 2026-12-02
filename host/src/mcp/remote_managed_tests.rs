@@ -1,4 +1,3 @@
-#![expect(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
 //! Managed remotes use a different short grant on every target lookup.
 use super::*;
 use crate::LockExt;

@@ -2,11 +2,6 @@
 //! routines, the marketplace (agents, connectors, skills), agent sign-in with its setup
 //! terminal, and the pieces of a message you can act on (reactions, sent files).
 
-#![expect(
-    clippy::many_single_char_names,
-    reason = "key handlers read best with k (key), m / l / f / a (the sheet), n (rows)"
-)]
-
 mod agent;
 mod all_work;
 mod analytics;
@@ -47,6 +42,7 @@ pub use gear::{Gear, GearRow};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
+pub(in crate::tui) use market::{choice_label, missing_runtime};
 pub use mcp_access::{
     DraftField as McpDraftField, GROUPS as MCP_GROUPS, McpReply, McpSheet, McpStep, RuleDraft,
     days_left as mcp_days_left,
@@ -132,6 +128,8 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `installConnector` from a connector's form (its Connect): saved like `FieldsSaved`, and how it ended is reported.
+    ConnectorInstalled,
     /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
     ThreadRenamed {
         bot: String,

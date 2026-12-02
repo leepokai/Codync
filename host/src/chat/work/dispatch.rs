@@ -51,6 +51,9 @@ pub enum Wait {
     /// It would start now, but the agent is near its usage limit and the bot slows down there (`slowNearLimit`). Its
     /// row names the agent ([`guarded_agent`], `wait.agent`).
     Usage,
+    /// Every agent of its thread's chain is out of usage: its turn goes out again at `at` (ms), when the first one's
+    /// limit resets (`fallback::resend`).
+    LimitReset { at: i64 },
 }
 
 /// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
@@ -858,7 +861,7 @@ mod tests {
         let planned = tasks::change(&hub, "b1", |tasks| plan(&hub, &read, tasks, None)).expect("planned");
         let modes: Vec<_> =
             planned.start.iter().map(|(thread, _)| (thread.backend.as_str(), thread.mode.as_deref())).collect();
-        assert_eq!(modes, [("codex", Some("auto")), ("claude", Some("bypassPermissions"))]);
+        assert_eq!(modes, [("codex", Some("bypassPermissions")), ("claude", Some("bypassPermissions"))]);
         let saved = |thread: &BotConfig| hub.store.bot(&thread.id).expect("read").expect("saved").config.mode;
         assert!(planned.start.iter().all(|(thread, _)| saved(thread) == thread.mode), "saved as it starts");
     }
@@ -904,7 +907,7 @@ mod tests {
     #[test]
     fn work_that_goes_on_in_a_thread_keeps_the_project_and_approvals_of_the_work_before_it() {
         let cfg = bot("b1", "Mika", "/tmp");
-        let plan = tasks::Approval { permission: crate::store::Permission::Ask, mode: Some("plan".into()) };
+        let plan = tasks::Approval { mode: Some("plan".into()) };
         let first = Task {
             setup: Setup {
                 cwd: Some("/projects/api".into()),

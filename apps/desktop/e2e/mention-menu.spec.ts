@@ -19,13 +19,13 @@ async function inGroup(members: [string, string][], body: (page: Page, groupId: 
   try {
     const ids: string[] = []
     for (const [name, description] of members) {
-      ids.push(await create({ name, description, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' }))
+      ids.push(await create({ name, description, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' }))
     }
     const name = `Mention Group ${Date.now()}`
     const groupId = await create({ name, kind: 'group', members: ids })
     await page.locator('.roster-row', { hasText: name }).click()
     await body(page, groupId)
-    await page.locator('.composer textarea').fill('')
+    await page.locator('.composer .composer-input').fill('')
   } finally {
     for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -39,7 +39,7 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
   const alpha = `Mention Alpha ${stamp()}`
   const beta = `Mention Beta ${stamp()}`
   await inGroup([[alpha, 'Reviews the code'], [beta, 'Writes the docs']], async (page, groupId) => {
-    const field = page.locator('.composer textarea')
+    const field = page.locator('.composer .composer-input')
     const list = page.getByRole('listbox', { name: 'Members' })
     const rows = list.getByRole('option')
 
@@ -65,25 +65,25 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
 
     // Return picks it and sends nothing; the next Return sends.
     await field.press('Enter')
-    await expect(field).toHaveValue(`@${beta} `)
+    await expect(field).toHaveAttribute('data-value', `@${beta} `)
     await expect(list).toHaveCount(0)
     expect(await sent(page, groupId)).toBe(0)
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(() => sent(page, groupId)).toBe(1)
 
     // Return picks even with the whole name typed.
     await field.fill(`@${alpha}`)
     await expect(rows).toHaveCount(1)
     await field.press('Enter')
-    await expect(field).toHaveValue(`@${alpha} `)
+    await expect(field).toHaveAttribute('data-value', `@${alpha} `)
     expect(await sent(page, groupId)).toBe(1)
 
     // Typing filters the list, after earlier words too, and Tab picks.
     await field.fill('hello @alp')
     await expect(rows).toHaveCount(1)
     await field.press('Tab')
-    await expect(field).toHaveValue(`hello @${alpha} `)
+    await expect(field).toHaveAttribute('data-value', `hello @${alpha} `)
 
     // Off the `@partial` (caret moved away, or text selected), the keys edit the draft and Return sends.
     await field.fill('hello @')
@@ -93,13 +93,13 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await field.press('Home')
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(() => sent(page, groupId)).toBe(2)
     await field.fill('hello @alp')
     await expect(rows).toHaveCount(1)
     await field.press('Shift+ArrowLeft')
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(() => sent(page, groupId)).toBe(3)
 
     // Escape there still hides the list first, and keeps the reply being written.
@@ -121,13 +121,13 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
     await field.fill('@')
     await expect(rows).toHaveCount(2)
     await field.evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })))
-    await expect(field).toHaveValue('@')
+    await expect(field).toHaveAttribute('data-value', '@')
     await expect(rows).toHaveCount(2)
 
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.press('Escape')
     await expect(list).toHaveCount(0)
-    await expect(field).toHaveValue('@')
+    await expect(field).toHaveAttribute('data-value', '@')
     await field.fill('')
     await field.fill('@')
     await expect(rows).toHaveCount(2)
@@ -136,7 +136,7 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
     await rows.nth(1).hover()
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await rows.nth(1).click()
-    await expect(field).toHaveValue(`@${beta} `)
+    await expect(field).toHaveAttribute('data-value', `@${beta} `)
     await expect(field).toBeFocused()
   })
 })
@@ -145,7 +145,7 @@ test('Return sends once the mention is whole, even with a longer name or @all in
   const nest = `Nest ${stamp()}`
   const allen = `Allen ${stamp()}`
   await inGroup([[nest, ''], [`${nest} Two`, ''], [allen, '']], async (page, groupId) => {
-    const field = page.locator('.composer textarea')
+    const field = page.locator('.composer .composer-input')
     const list = page.getByRole('listbox', { name: 'Members' })
     const rows = list.getByRole('option')
 
@@ -153,10 +153,10 @@ test('Return sends once the mention is whole, even with a longer name or @all in
     await field.fill(`@${nest}`)
     await expect(rows).toHaveCount(2)
     await field.press('Enter')
-    await expect(field).toHaveValue(`@${nest} `)
+    await expect(field).toHaveAttribute('data-value', `@${nest} `)
     await expect(list).toHaveCount(0)
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(() => sent(page, groupId)).toBe(1)
 
     // Typing on can still reach the longer name.
@@ -167,11 +167,11 @@ test('Return sends once the mention is whole, even with a longer name or @all in
     await field.fill('thanks @all')
     await expect(rows).toHaveCount(1)
     await field.press('Tab')
-    await expect(field).toHaveValue(`thanks @${allen} `)
+    await expect(field).toHaveAttribute('data-value', `thanks @${allen} `)
     await field.fill('thanks @all')
     await expect(rows).toHaveCount(1)
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(() => sent(page, groupId)).toBe(2)
 
     // An @ and a space is ordinary text.

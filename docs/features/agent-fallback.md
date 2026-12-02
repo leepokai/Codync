@@ -4,13 +4,20 @@ When a bot's agent can't answer (its usage ran out, it's rate limited or overloa
 next agent in the bot's list carries the same turn on, in the same chat, with the same memory, workspace and tools.
 The bot goes back to its own agent once that one recovers ([#184](https://github.com/leepokai/Codync/issues/184)).
 
-The chain is of **agents** (Claude Code → Codex → Gemini CLI), not of models. Falling back between one agent's models
-stays that agent's own setting (Claude Code's `fallbackModel`). Only Codync can move a conversation from one agent to
-another. A step can also be the same agent on another of its [login profiles](login-profiles.md) (Claude Code → Claude
+The chain is of **agents** (Claude Code → Codex → Gemini CLI). Within one login, a model whose own limit is used up
+gives way to the next model of that agent (Claude Code: Fable → Opus → Sonnet, Opus → Sonnet;
+[model limits](#a-models-own-limit)). Only Codync can move a conversation from one agent to another. A step can also be the same agent on another of its [login profiles](login-profiles.md) (Claude Code → Claude
 Code on a second login profile): the chain has each login once, and steps, parked sessions and rests go by login.
 
-Code: `host/src/agent/fallback/` (the chain, `login`, `reason`, `rest`, `carry`), `host/src/agent/bot/fallback.rs` (the
-actor's side; each agent's parked session in `fallback/park.rs`), `host/src/chat/fallbacks.rs` (the bot's own tools).
+Who owns what: a login's **rest** is the computer's (every bot, chat, thread and routine on it); the **chain** is the
+bot's setting; where a conversation **is** on it (its head, the step it runs on, each login's parked session) is that
+conversation's own, the bot's chat or one thread.
+
+Code: `host/src/agent/fallback/` (the chain, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
+`resend`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
+`fallback/park.rs`), `host/src/chat/chat_model.rs` (a pick in the bot's chat), `host/src/chat/work/thread_model.rs` (a
+pick in a thread), `host/src/chat/fallbacks.rs` (the bot's own tools), `codync_agent::models_chain` (each agent's
+models, in the order they stand in for each other).
 
 ## What other projects taught
 
@@ -49,12 +56,23 @@ What their issues taught, and the answer here:
   from the list (`fallback::tidy`).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode
   where the step's agent has it (`fallback::effective`). Its mode too ([agent modes](marketplace.md#agent-modes)):
-  `auto` is each step's own Auto mode. A fallback step whose agent lacks any other mode runs in its stand-in
-  (`Modes::stand_in`): the most permissive of its modes that is no more permissive than the bot's, ranked read-only
-  and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass and full access, a mode it can't place counting as
-  the most permissive (never a stand-in; a bot mode it can't place gets no stand-in at all), with an info notice
-  naming it. Without one, or when the agent refuses the
-  switch, the turn moves on (`modeMissing`). The bot's own agent (step 0) without its mode fails the turn instead.
+  the picked mode carries as is to every agent (a change of the bot's agent keeps it too), with one ranking everywhere. `auto` is each step's own Auto mode (on an
+  agent without one, the mode it's in, but never one ranked freer than Auto where it has one that isn't: Gemini's
+  YOLO gives way to Auto Edit), and `ask` and `approveAll` keep each step's opening mode. Any agent, the bot's own or a
+  step's, that lacks any other mode runs in its stand-in
+  (`Modes::stand_in`): the most permissive of its modes that is no more permissive than the bot's, the same rank
+  included (Claude's `bypassPermissions` runs as Codex's Full access, Plan as its Read-only, never Auto review),
+  ranked read-only and plan < ask, manual and default (Claude's Manual) < auto-edit < Auto < bypass and full access, a
+  mode it can't place counting as the most permissive (never a stand-in; a bot mode it can't place gets no stand-in at
+  all), with an info notice naming it. Without one, or when the agent refuses the switch, a fallback step's turn
+  moves on (`modeMissing`); the bot's own agent (step 0) fails the turn instead.
+
+- **A conversation's chain** (`fallback::chain`): its **head**, then the bot's chain behind it (its own agent first,
+  then its fallbacks; in Advisor mode the threads' chain), each login once, the head's login left out. The bot's chat is
+  headed by the bot's own agent. A thread is headed by what the user picked in it (`setThreadModel`, kept in its task's
+  setup across restarts, a model alone being a pick of the login it runs on), else by the bot's own; **Follow the bot**
+  (`setThreadModel` with `follow`) drops the pick. A thread whose head the chain doesn't have carries the whole chain
+  behind it (up to four steps). The bot's changes reach every thread at once, its head kept (`work::bot_changed`).
 
 ## When the bot moves on (`fallback::reason`)
 
@@ -85,7 +103,26 @@ round. A login's usage limit rests until the reset its own windows give ([usage 
 A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Extensions, a turn of it
 finishing, a re-check), on that login: the computer's own (with the custom commands of the agent), or the one login
 profile; a usage rest stays.
-Usage windows only time a usage limit's rest; they never skip an agent on their own (extra usage can go past 100%).
+Usage windows time a usage limit's rest. They never skip an agent on their own (extra usage can go past 100%), with
+one exception: going **back** to a login whose rest has ended (`rest::returning`), its windows are read first, and one
+still used up rests until its reset instead. Going back is noted (`kv` `back.<login>`): failing again within 10 minutes
+of it rests twice as long as the rest before (at most 7 days, `rest.flapped`, `fallback_flapped`), so a conversation
+doesn't swing between two agents. A minute's tick tells the apps when a rest ended (`fallback::watch_rests`), which marks
+a conversation on a fallback whose head is back (`headBack`): it doesn't move until its next turn.
+
+### A model's own limit
+
+Claude Code's plans have a weekly limit per model on top of the login's (`seven_day_fable`, `seven_day_opus`,
+`seven_day_sonnet`). When a turn hits its usage limit and its model's own window is the one used up (the login's other
+windows aren't, `models_chain::model_limited`), that model rests on that login (`kv` `rest_model.<login>.<model>`, until
+that window resets) and the same login goes on with the agent's next model that isn't resting (`Family::next`:
+Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; other agents' limits aren't per model). The chat says
+"Fable reached its weekly limit; Opus carries on (resets in 2 d)." (`modelFallback` on the notice), the agent starts
+again on that model, and `agentStep` names it, also on the bot's own login. Its own model comes back once that rest
+ends, at a turn's start; Switch back ends it now. A settings change that leaves the step's own model as it was keeps
+the model it moved to. `resting` lists such a rest with its `model`. Only the login's own windows, and the window of the
+model a step would run, time the login's rest (`rest::reset_time`): another model's weekly limit never holds the whole
+login back, nor stretches its rest when the usage is read again.
 
 ## Carrying the turn over
 
@@ -134,12 +171,28 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   bot's chat and a thread alike.
 - **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
   answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). The turn's messages wait on the sign-in card
-  of the first agent it left signed out, and go out again once that agent is signed in. A routine run's 1/5/15-minute retries still
-  follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets `addFallback` on the
-  notice.
-- **Going back.** Each turn starts on the first step that isn't resting, so the bot goes back on its first turn after
-  the reset, never mid-turn; after signing in to a signed-out agent, on its next message. Switch back (`switchBack`)
-  clears its own agent's rest and moves an idle bot now.
+  of the first agent it left signed out, and go out again once that agent is signed in. Otherwise, when every agent that
+  rests does so for a limit (usage, rate, overload) and **Resend when the limit resets** is on (the computer's setting,
+  `setAutoResend`, on by default), they wait for the earliest of those rests to end and go out again by themselves
+  (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
+  {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
+  waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
+  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
+  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. No push.
+  A sign-in, credits or an agent that won't start need the user, so they never wait. A routine run's 1/5/15-minute
+  retries still follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets
+  `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not
+  the bot's own. The agents a turn failed on are kept (`kv` `fallback.tried.<bot>`) only while it runs, so the same
+  messages sent again after a host restart cut the turn off don't try them again; any end of the turn lets them go, so a
+  resend or a sign-in that sends them again starts from the top of the chain.
+- **Going back.** Each turn starts from the top of the conversation's chain on the first step that isn't resting, so it
+  goes back to its head on its first turn after the reset (its usage read again first), never mid-turn and never while
+  idle (the apps only mark the head as back); after signing in to a signed-out agent, on its next message. **Switch
+  back** (`switchBack {botId}`, or `{botId, taskId}` for a thread) ends the head's rest (its model's too) and moves an
+  idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
+  only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
+  first among its fallbacks (nothing the user set up is dropped). Either way a picked login that rests stops resting and
+  an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
 
 ## The handover ledger
 
@@ -189,7 +242,9 @@ step's login profile ("Fallbacks set: Claude Code (Work)").
 ## Threads
 
 A bot's [threads](work.md#fallbacks-and-sign-in) run the same chain (in [Advisor mode](work.md#advisor-mode) their
-own, which starts at the threads' agent), and get a change to it at once. Their sign-in cards and offers to add a fallback go to the bot's chat, marked as the task's; a task whose
+own, which starts at the threads' agent) behind their own head ([the chain](#the-chain)), and get a change to it at
+once. Each thread is on the chain by itself: the bot's chat on a fallback leaves a thread alone, and each looks at the
+rests when its own turn starts. Their sign-in cards and offers to add a fallback go to the bot's chat, marked as the task's; a task whose
 agents can't take its turn until the user signs in waits for that (needs you) instead of failing, and goes on in
 the same thread once they have.
 
@@ -200,12 +255,16 @@ phrase with `{to}`, `{own}` and `{time}` slots, translated before the names go i
 traveling" stays whole; a rest line holds only a time, so the apps translate the filled line through the catalog's
 `{time}` templates, and the terminal fills its phrase the way it fills the banner):
 
-- **Settings → Agent card** (the Settings page of the bot's details): while on a fallback, a first row "Using Codex until Claude Code resets at 3:00 PM"
-  (only a usage limit gives a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code
-  is signed out", and none says "… can't answer") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
+- **Settings → Agent card** (the Settings page of the bot's details): while on a fallback, a first row worded as the
+  message box's status row, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
+  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none says
+  "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
+  it") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
   computer's own, "Claude Code (Default login profile)"); under Model and Fast mode, **Fallbacks** with an info button and
   **+** (adds a step at the end on the first installed agent with a login the chain doesn't have yet, signed in, and its
-  default model, open on its pickers); a row per fallback, edited in place with the same picker as the bot's own agent:
+  default model, open on its pickers; when the bot's own agent has other signed-in logins, **+** offers them first,
+  labelled **Suggested**, with an ⓘ: another login of the same agent picks up the same session, so nothing of the
+  conversation is lost); a row per fallback, edited in place with the same picker as the bot's own agent:
   its number, the "Agent · Model" summary ("Agent (login profile) · Model" on one) that opens on the Agent and Model
   pickers and, for an agent with login profiles, a Login profile picker (the agents and logins the rest of the chain
   doesn't have, so the bot's own agent is offered on its other login profiles and an agent with no login left is left out;
@@ -222,11 +281,24 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   signed-out agent also posts its sign-in card (`connectionRequest` kind `agent`), whose Sign in opens the agent's
   sign-in sheet. A failure with
   `addFallback` offers **Add a fallback**, which opens the bot's Settings at the Agent card.
+- **Message box**: the model chip of the bot's chat (`agentStep`) and of a thread (its row's `model`, `loginProfile`,
+  `fallback`) shows the agent actually running, its logo, login and model, with ↪ while on a fallback and a small
+  **Recovered** dot when its head is back (`headBack`). Its panel opens, on a fallback or a thread's own pick, with a
+  status row ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM" / "Claude Code has recovered; your
+  next message goes back to it") and **Switch back to Claude Code**, plus **Follow the bot** on a thread with a pick of
+  its own; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
+  The bot's chat panel leaves out Permissions and Fast mode on a fallback, which stay with its own agent in Settings.
+- **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
+- **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
+  the phones, the command palette in the terminal), on by default.
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next free agent or cycles a fallback's model,
   `a` changes its agent, `c` changes its login profile, `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
   then Advisor mode (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
-  Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use ("Using Codex until Claude Code resets at 15:00", "Using Codex while Claude Code is signed out"),
-  and `b` on its Agent field switches back; in the chat `↪` lines, and `⇄` for a switch the user made, unfold with `o`, and `A` on a picked failure opens that bot's Fallbacks field
+  Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
+  and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude
+  Code reached its usage limit, resets 15:00", the recovered line as it is), a thread on a fallback has ↪ after its title
+  in the work lists, and `b` there switches back, `F` on a thread page follows the bot, `s` (chat) or `X` (thread) cancels a waiting
+  resend; in the chat `↪` lines, and `⇄` for a switch the user made, unfold with `o`, and `A` on a picked failure opens that bot's Fallbacks field
   (in a group, the member whose agent failed).
 
 ## Wire
@@ -240,9 +312,17 @@ All additive (no `minApp` change):
 - A fallback's `loginProfile` is always sent by the apps, `null` for none. A step that comes without the key (a
   bot's own tools name each step's agent alone) keeps its saved login profile, the n-th step of an agent taking the
   n-th saved one's (`hub::patch`), so such a list never clears one.
-- Method: `switchBack {botId}`.
-- Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true`.
-- Analytics: `agent_fell_back {agent, reason}`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+- Bot `agentStep` also has `modelOptions` and `headBack`; `resting[]` entries a `model` for a model's own rest.
+- Work row: `pinned` (a pick of its own heads its chain), `fallback: {step, agent, loginProfile, model, head: {agent,
+  loginProfile}, headRest: {until, reason} | null, headBack}` while on a fallback step, `wait: {kind: "limitReset", at}`.
+- Methods: `switchBack {botId, taskId?}`, `setChatModel {botId, backend, loginProfile?, model}` (`hello.chatModel`),
+  `setThreadModel {botId, taskId, follow: true}` (`hello.threadFollow`), `cancelResend {botId, taskId?}`,
+  `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
+- Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
+  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}`.
+- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback}`; `agent_returned {agent,
+  trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `resend {outcome: scheduled | sent |
+  cancelled}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

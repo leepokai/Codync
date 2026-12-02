@@ -3,6 +3,7 @@
 use super::{Event, capture};
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -107,6 +108,58 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
+pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
+    capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+}
+
+/// How a conversation went back to the agent heading its chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Returned {
+    /// At a turn's start, its rest over.
+    Auto,
+    /// Switch back, or a pick of it.
+    Manual,
+}
+
+/// `agent_returned`: a conversation left a fallback for `agent`, the head of its chain.
+pub fn agent_returned(hub: &Hub, agent: &str, trigger: Returned) {
+    let trigger = match trigger {
+        Returned::Auto => "auto",
+        Returned::Manual => "manual",
+    };
+    capture(hub, Event::AgentReturned, obj(json!({"agent": agent, "trigger": trigger})));
+}
+
+/// `fallback_flapped`: `agent` failed again soon after a conversation went back to it; its rest doubled.
+pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::Reason) {
+    capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `model_fell_back`: model family `from`'s own limit moved a turn to `to` on the same login of `agent`.
+pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
+    capture(hub, Event::ModelFellBack, obj(json!({"agent": agent, "from": from, "to": to})));
+}
+
+/// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
+/// waits), `sent` or `cancelled`.
+pub fn resend(hub: &Hub, state: crate::agent::fallback::resend::State) {
+    use crate::agent::fallback::resend::State;
+    let outcome = match state {
+        State::Pending => "scheduled",
+        State::Sent => "sent",
+        State::Cancelled => "cancelled",
+    };
+    capture(hub, Event::Resend, obj(json!({"outcome": outcome})));
+}
+
+fn obj(v: Value) -> serde_json::Map<String, Value> {
+    match v {
+        Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    }
+}
+
 /// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
 /// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
@@ -194,6 +247,13 @@ pub enum Steer {
 pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     let p = json!({"agent": agent, "how": how});
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
+/// composer chip), and how many. Never which skills: a custom one's name can be the user's own.
+pub fn skill_command_sent(hub: &Hub, place: crate::market::SkillPlace, skills: usize) {
+    let p = json!({"place": place, "skills": skills});
+    capture(hub, Event::SkillCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `agent_command_sent`: the user sent one of the agent's own `/` commands, which went to it as typed. Only which

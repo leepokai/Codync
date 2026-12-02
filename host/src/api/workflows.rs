@@ -58,7 +58,7 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "restoreWorkflowVersion" => {
             crate::workflows::restore(&hub.workflows, hub, str_arg(&b, "id")?, str_arg(&b, "versionId")?)?
         }
-        "startWorkflowRun" => hub.workflows.start_run(
+        "startWorkflowRun" => crate::workflows::start_run(
             hub,
             str_arg(&b, "id")?,
             str_arg(&b, "requestId")?,
@@ -88,7 +88,7 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         }
         "workflowStep" => hub.workflows.step(hub, str_arg(&b, "stepId")?)?,
         "stopWorkflowStep" => hub.workflows.stop_step(hub, str_arg(&b, "stepId")?)?,
-        "retryWorkflowStep" => hub.workflows.retry_step(hub, str_arg(&b, "stepId")?)?,
+        "retryWorkflowStep" => crate::workflows::retry_step(hub, str_arg(&b, "stepId")?)?,
         _ => return Ok(ControlFlow::Continue(b)),
     };
     Ok(ControlFlow::Break(answer))

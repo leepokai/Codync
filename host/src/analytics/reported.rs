@@ -98,6 +98,23 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<ImageFailure>,
     },
+    /// A connector's detail sheet opened; nothing connects until Connect.
+    ConnectorDetailOpened {
+        from: ConnectorFrom,
+        state: ConnectorState,
+    },
+    /// Connect tapped on a connector's detail sheet: `step` says what the tap did.
+    ConnectorConnectTapped {
+        from: ConnectorFrom,
+        step: ConnectStep,
+    },
+    /// How a Connect ended; `error` only when it failed.
+    ConnectorConnectFinished {
+        from: ConnectorFrom,
+        outcome: ConnectOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<ConnectFailure>,
+    },
     /// Find in a conversation opened (desktop ⌘F, terminal `/` or ^f).
     ConversationFindOpened,
     ConversationFindSearched {
@@ -225,6 +242,11 @@ pub enum Reported {
     DesktopNotificationsSet {
         on: bool,
     },
+    /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
+    /// Where it stood (`start` | `text`); never which skill.
+    SkillChipRemoved {
+        place: ChipPlace,
+    },
     DesktopNotificationOpened {
         kind: AlertKind,
     },
@@ -269,6 +291,16 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a removed skill chip stood in the message box (`market::SkillPlace`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChipPlace {
+    Start,
+    Text,
     #[serde(other)]
     Other,
 }
@@ -367,6 +399,62 @@ pub enum ImageAction {
 pub enum ImageFrom {
     Viewer,
     Menu,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a connector's detail sheet was opened: Extensions' catalog, or a connection request in a chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorFrom {
+    Extensions,
+    Chat,
+    #[serde(other)]
+    Other,
+}
+
+/// What a connector's detail sheet showed as it opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorState {
+    NotConnected,
+    Connected,
+    NeedsSignIn,
+    NeedsRuntime,
+    #[serde(other)]
+    Other,
+}
+
+/// What a Connect tap did: showed the way to run and keys to fill in, installed, or started the sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectStep {
+    Setup,
+    Install,
+    SignIn,
+    #[serde(other)]
+    Other,
+}
+
+/// How a Connect ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOutcome {
+    Connected,
+    /// The sign-in was cancelled; the sheet stays as it was.
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Which step of a Connect failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectFailure {
+    Install,
+    SignIn,
+    Verify,
     #[serde(other)]
     Other,
 }
@@ -807,6 +895,19 @@ mod tests {
                 Event::VoiceCallQuality,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded"}), Event::WindowRecovery),
+            (
+                json!({"event": "connector_detail_opened", "app": "desktop", "from": "chat", "state": "needs_runtime"}),
+                Event::ConnectorDetailOpened,
+            ),
+            (
+                json!({"event": "connector_connect_tapped", "app": "tui", "from": "extensions", "step": "setup"}),
+                Event::ConnectorConnectTapped,
+            ),
+            (
+                json!({"event": "connector_connect_finished", "app": "desktop", "from": "extensions", "outcome": "failed",
+                    "error": "sign_in"}),
+                Event::ConnectorConnectFinished,
+            ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
@@ -839,6 +940,7 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

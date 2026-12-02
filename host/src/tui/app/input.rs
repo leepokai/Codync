@@ -27,7 +27,9 @@ impl App {
             sheet.files.extend(paths);
             return;
         }
-        if let Some(ed) = self.top_editor() {
+        if let Some(Overlay::ProjectFiles(sheet)) = self.overlays.last_mut() {
+            sheet.paste(&s);
+        } else if let Some(ed) = self.top_editor() {
             ed.insert(&s);
         } else if !self.paste_find(&s)
             && let Some(key) = self.selected.clone()
@@ -104,7 +106,7 @@ impl App {
             self.typing = false;
             return;
         };
-        if self.slash_key(k) {
+        if self.slash_key(k) || self.chip_key(k) {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
@@ -176,6 +178,8 @@ impl App {
                 draft.key(k);
             }
         }
+        self.keep_off_chip();
+        self.slash_reopen();
         self.slash_typed();
     }
 
@@ -338,6 +342,12 @@ impl App {
                 self.focus = Focus::Trace;
             }
             KeyCode::Char('f') => self.open_workflows(),
+            // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
+            KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
+                if let Some(id) = self.selected.clone() {
+                    self.switch_back(&id, None);
+                }
+            }
             KeyCode::Char('b') => self.compact = !self.compact,
             KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
             KeyCode::Char('M') => self.open_memory(),
@@ -360,7 +370,11 @@ impl App {
                         self.call("stop", json!({"botId": id}), After::Nothing);
                         self.flash("Stopping…");
                     } else {
-                        self.flash("Not working right now");
+                        // A turn waiting for a limit to reset is the one to stop.
+                        let id = b.id.clone();
+                        if !self.cancel_resend(&id) {
+                            self.flash("Not working right now");
+                        }
                     }
                 }
             }

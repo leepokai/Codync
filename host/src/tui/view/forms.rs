@@ -104,10 +104,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
-        Field::Approvals => {
-            let choice = app.approval(f);
-            [choice.note.unwrap_or_default(), tr(choice.detail).into_owned()].join(" ").trim().to_owned()
-        }
+        Field::Permissions => app.mode_choice(f).note.unwrap_or_default(),
         Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
         Field::Compaction => {
             let about = tr(
@@ -126,9 +123,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
         }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
-        Field::ProjectSettings => {
-            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay.").into_owned()
-        }
+        Field::ProjectSettings => [
+            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay."),
+            tr("Enter lists the files"),
+        ]
+        .join(" · "),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -198,7 +197,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
-            Field::Approvals => "Approvals",
+            Field::Permissions => "Permissions",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
             Field::Computer => "Use computer",
@@ -345,7 +344,15 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut items: Vec<String> =
                     list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat)).collect();
                 if list.len() < crate::agent::fallback::MAX_FALLBACKS {
-                    items.push("+ add".into());
+                    // The bot's own agent on another login first: it resumes the same session.
+                    let suggested = app.suggested_step(f).filter(|_| active);
+                    items.push(suggested.map_or_else(
+                        || "+ add".to_owned(),
+                        |step| {
+                            let label = super::fallbacks::step_label(app, &step);
+                            format!("+ add {label} · {}", tr("suggested · same session"))
+                        },
+                    ));
                 }
                 let mut x = vx;
                 for (j, item) in items.iter().enumerate() {
@@ -492,9 +499,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
-            Field::Approvals => {
-                let label = app.approval(f).label;
-                put(buf, vx, y, vw, &format!("‹ {} ›", tr(&label)), t.text.patch(base));
+            Field::Permissions => {
+                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f).label), t.text.patch(base));
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {
@@ -599,16 +605,16 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
-        | Field::ProjectSettings
         | Field::Color
         | Field::Shape
-        | Field::Approvals
+        | Field::Permissions
         | Field::Compaction
         | Field::Notify
         | Field::Computer
         | Field::Team
         | Field::Network
         | Field::Assistants => "←→ change · tab next field",
+        Field::ProjectSettings => "←→ change · ↵ files · tab next field",
         Field::Instructions => "⇧↵ new line · tab next field",
         Field::Name => "tab next field · ^s save",
     };

@@ -95,7 +95,7 @@ async fn catch_up(host: &Host) -> Vec<Value> {
         .bearer_auth(&host.token)
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     let mut body = res.bytes_stream();
     let (mut buf, mut events) = (String::new(), vec![]);
     while let Ok(Some(Ok(chunk))) = tokio::time::timeout(Duration::from_millis(1500), body.next()).await {
@@ -131,7 +131,7 @@ async fn wire_shape_matches_the_snapshot() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -151,7 +151,7 @@ async fn wire_shape_matches_the_snapshot() {
         .call(
             "createBot",
             json!({"name": "Lead", "backend": "custom", "command": common::python_agent(&lead), "connectors": [],
-                "permission": "auto", "manageTeam": true}),
+                "mode": "approveAll", "manageTeam": true}),
         )
         .await["bot"]["id"]
         .as_str()

@@ -146,7 +146,7 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
     name, backend, command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
   })
-  await api(page, 'updateBot', { id: bot.id, permission: 'ask' })
+  await api(page, 'updateBot', { id: bot.id, mode: 'ask' })
   return bot
 }
 
@@ -243,6 +243,25 @@ export async function addAccount(page: Page, agent: Agent, made: (id: string) =>
 }
 
 /**
+ * [`addAccount`], then signed in from its row as the user would (the stand-in's sign-in waits for Enter) and named
+ * `label`: a signed-in login profile of the stand-in `agent`, whatever its default login reads. Returns its id.
+ */
+export async function signedInAccount(page: Page, agent: Agent, label: string, made: (id: string) => void) {
+  const id = await addAccount(page, agent, made)
+  const card = page.locator(`[data-agent="${agent.id}"]`)
+  await card.locator('.login-profile', { hasText: 'New login profile' }).getByRole('button', { name: 'Rename login profile' }).click()
+  await page.getByRole('textbox', { name: 'Login profile name' }).fill(label)
+  await page.getByRole('textbox', { name: 'Login profile name' }).press('Enter')
+  const row = card.locator('.login-profile', { hasText: label })
+  await row.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('.setup-terminal-surface')).toContainText('press Enter to sign in')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(row).toContainText('Signed in')
+  return id
+}
+
+/**
  * Removes a login profile a test made, once nothing holds it: a sign-in sheet still open is left first (its Back ends
  * the sign-in's terminal), and the host refuses while an agent on it or its sign-in still runs ("Try again once it's
  * done"), so it is asked until it agrees. Left behind, the profile would fail the next run's `addAccount`.
@@ -259,7 +278,7 @@ const signInBack = (page: Page) => page.locator('.market-screen-header').getByRo
 
 /** Sends `text` from the open chat's composer (not the box of a thread open in the inspector). */
 export async function typeMessage(page: Page, text: string) {
-  const box = page.locator('.composer:not(.thread-chat .composer) textarea')
+  const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
   await box.fill(text)
   await box.press('Enter')
 }

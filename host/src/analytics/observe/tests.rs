@@ -214,7 +214,7 @@ fn a_failed_connector_install_has_its_own_event_and_category() {
     };
     assert_eq!(reported(crate::market::InstallRefused::UNDESCRIBED_PART.into()), expected("undescribed_argument"));
     assert_eq!(reported(anyhow::anyhow!("token is required")), expected("other"));
-    // Add again that rebuilt an install left with its `{name}` parts unfilled says so.
+    // Connect again that rebuilt an install left with its `{name}` parts unfilled says so.
     let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p.get("outcome").cloned());
     assert_eq!(outcome(json!({"connector": {"id": "github"}})), Some(None));
     assert_eq!(outcome(json!({"connector": {"id": "github", "rebuilt": true}})), Some(Some(json!("rebuilt"))));
@@ -424,8 +424,8 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (hub, dir) = temp_hub();
     let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap();
     hub.store.save_bot(&cfg).unwrap();
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "permission": "auto"})).unwrap();
-    assert_eq!(p["fields"], json!(["permission"]));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "plan"})).unwrap();
+    assert_eq!(p["fields"], json!(["mode"]));
     assert!(p.get("compaction").is_none());
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "compaction": 120_000})).unwrap();
     assert_eq!((&p["fields"], &p["compaction"]), (&json!(["compaction"]), &json!("tokens")), "the kind, not the size");
@@ -543,10 +543,10 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let b = json!({"botId": "b1", "taskId": "t1", "model": {"id": "secret-model", "options": {"effort": "high"}}});
     let (event, p) = observe(&Caller::Local, "setThreadModel", &b).expect("tracked");
     assert_eq!(event, Event::ThreadModelSwitched);
-    let answer = json!({"agentChanged": true, "loginChanged": true});
+    let answer = json!({"agentChanged": true, "loginChanged": true, "onFallback": "left"});
     let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
     let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
-        "loginChanged": true});
+        "loginChanged": true, "onFallback": "left", "follow": false});
     assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");

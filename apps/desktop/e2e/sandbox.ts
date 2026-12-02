@@ -1,4 +1,4 @@
-import { chromium, expect, type Browser, type Locator, type Page } from '@playwright/test'
+import { chromium, expect, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -372,4 +372,11 @@ export async function standIn(page: Page, on: boolean) {
     }
     app.changed()
   }, [on, other] as const)
+}
+
+/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's
+    resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+export async function setViewport(cdp: CDPSession, width: number, height: number, settleMs = 250) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  await new Promise((done) => setTimeout(done, settleMs))
 }

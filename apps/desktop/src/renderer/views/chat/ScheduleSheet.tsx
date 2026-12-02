@@ -4,7 +4,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { sheetAfter, sheetDismiss, type SheetAnswer } from './schedule-sheet'
+import { sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce, type SheetAnswer } from './schedule-sheet'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -39,6 +39,8 @@ export function ScheduleSheet({
   const tr = useTr()
   const ref = useRef<HTMLInputElement>(null)
   const pastedRef = useRef<string[]>(pasted)
+  // One new Schedule send, including a press after the link dropped. An edit names the row instead.
+  const attemptNonce = useRef<string | null>(null)
   const held = entry !== null && entry.data.status === 'scheduled'
   const [text, setText] = useState(entry?.data.text ?? draft)
   const [time, setTime] = useState(() => defaultTime(entry?.data.notBefore))
@@ -47,7 +49,7 @@ export function ScheduleSheet({
   // The host's answer to the last Save, Clear the time or Schedule send: the sheet waits for it, and a refusal
   // leaves the sheet and its words where they are instead of closing over them.
   const [answer, setAnswer] = useState<SheetAnswer>({ pending: false, accepted: null })
-  const busy = sheetAfter(answer) === 'busy'
+  const busy = sheetInputsLocked(answer)
   const invalid = useMemo(() => {
     const at = parseLocal(time)
     if (at === null) return tr('Pick a time')
@@ -76,6 +78,7 @@ export function ScheduleSheet({
         <textarea
           className="schedule-text"
           value={text}
+          disabled={busy}
           placeholder={tr('Message')}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -91,6 +94,7 @@ export function ScheduleSheet({
           type="datetime-local"
           aria-label={tr('Schedule for')}
           value={time}
+          disabled={busy}
           onChange={(e) => {
             setTouched(true)
             setTime(e.target.value)
@@ -120,11 +124,15 @@ export function ScheduleSheet({
             onClick={() => {
               const at = parseLocal(time)
               if (at === null) return
-              settle(
-                entry
-                  ? store.updateScheduled(entry, { text: text.trim(), notBefore: at })
-                  : store.scheduleSend(text, botId, at, { replyTo, pasted: pastedRef.current }),
-              )
+              // An existing row is named by its id. A new send reuses this sheet's nonce, so a retry cannot
+              // schedule a second message when the first ask had already landed.
+              if (entry) {
+                settle(store.updateScheduled(entry, { text: text.trim(), notBefore: at }))
+                return
+              }
+              const nonce = sheetNonce(attemptNonce.current, () => crypto.randomUUID())
+              attemptNonce.current = nonce
+              settle(store.scheduleSend(text, botId, at, { nonce, replyTo, pasted: pastedRef.current }))
             }}
           >
             {held ? tr('Save') : tr('Schedule send')}

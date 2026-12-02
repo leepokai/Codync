@@ -15,3 +15,16 @@ export function sheetAfter({ pending, accepted }: SheetAnswer): 'busy' | 'close'
 export function sheetDismiss(busy: boolean): boolean {
   return !busy
 }
+
+/**
+ * One new Schedule send keeps the nonce it first minted. The host saves one message per nonce, so a press
+ * after a dropped link, or a second press before the sheet has rendered busy, is the same attempt.
+ */
+export function sheetNonce(current: string | null, mint: () => string): string {
+  return current ?? mint()
+}
+
+/** The words and the time are the draft the save is made of, so they rest with the buttons while the host has it. */
+export function sheetInputsLocked(answer: SheetAnswer): boolean {
+  return sheetAfter(answer) === 'busy'
+}

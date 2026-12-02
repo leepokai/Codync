@@ -117,13 +117,19 @@ fn schedule_send(hub: &Hub, b: &Value) -> Result<Value> {
         data["replyTo"] = crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?;
     }
     // One message per nonce. A retry whose answer was lost finds that row; a draft corrected since then
-    // is written onto it instead of being thrown away when the first save comes back.
+    // is written onto it instead of being thrown away when the first save comes back - but a retry is
+    // read-only unless the correction carries the revision it was based on, so a newer edit from another
+    // window can never be overwritten by a stale draft.
     if !nonce.is_empty()
         && let Some(e) = hub.store.find_by_nonce(bot, nonce)
     {
-        return Ok(json!({"entry": crate::chat::messages::reconcile_nonce_schedule(hub, e, &data, not_before)?}));
+        return Ok(
+            json!({"entry": crate::chat::messages::reconcile_nonce_schedule(hub, e, &data, not_before, b["expectedRev"].as_i64())?}),
+        );
     }
-    Ok(json!({"entry": crate::chat::messages::save_scheduled(hub, &row.config, data, not_before)?}))
+    Ok(
+        json!({"entry": crate::chat::messages::save_scheduled(hub, &row.config, data, not_before, b["expectedRev"].as_i64())?}),
+    )
 }
 
 /// Edits a message that hasn't gone out (`updateScheduled`): one held for a later time takes a new text and/or time;

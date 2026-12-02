@@ -184,6 +184,7 @@ mod tests {
                 &self.hub.store.bot("b").unwrap().unwrap().config,
                 json!({"text": text, "clientNonce": uuid::Uuid::new_v4().to_string()}),
                 crate::store::now_ms() + 60_000,
+                None,
             )
             .unwrap();
             // The sweep's clock is what these tests exercise, not the floor: move the fire time to where the
@@ -233,6 +234,7 @@ mod tests {
             &cfg,
             json!({"text": "later", "clientNonce": "n"}),
             crate::store::now_ms() + 60_000,
+            None,
         )
         .unwrap();
         assert_eq!(e.data["status"], "scheduled");
@@ -291,8 +293,14 @@ mod tests {
         .unwrap();
         hub.store.save_bot(&cfg).unwrap();
         assert!(
-            crate::chat::messages::save_scheduled(&hub, &cfg, json!({"text": "later"}), crate::store::now_ms() - 1,)
-                .is_err()
+            crate::chat::messages::save_scheduled(
+                &hub,
+                &cfg,
+                json!({"text": "later"}),
+                crate::store::now_ms() - 1,
+                None
+            )
+            .is_err()
         );
         // The floor is exactly the constant: at it the save is refused (it is a send by then); a hair
         // past it lands.
@@ -302,6 +310,7 @@ mod tests {
                 &cfg,
                 json!({"text": "later"}),
                 crate::store::now_ms() + crate::chat::messages::SOONEST,
+                None,
             )
             .is_err()
         );
@@ -311,6 +320,7 @@ mod tests {
                 &cfg,
                 json!({"text": "later"}),
                 crate::store::now_ms() + crate::chat::messages::SOONEST + 5_000,
+                None,
             )
             .is_ok()
         );
@@ -324,6 +334,7 @@ mod tests {
                 &group,
                 json!({"text": "later"}),
                 crate::store::now_ms() + 60_000,
+                None,
             )
             .is_err()
         );
@@ -1141,7 +1152,7 @@ mod tests {
             &f.hub,
             &crate::api::devices::Caller::Local,
             "scheduleSend",
-            json!({"botId": "b", "text": "second", "clientNonce": nonce, "notBefore": second_at, "pasted": ["second"]}),
+            json!({"botId": "b", "text": "second", "clientNonce": nonce, "notBefore": second_at, "pasted": ["second"], "expectedRev": first["entry"]["rev"]}),
         )
         .await
         .unwrap();
@@ -1151,6 +1162,81 @@ mod tests {
         assert_eq!(saved.data["notBefore"].as_i64(), Some(second_at));
         assert_eq!(saved.data["pasted"], json!(["second"]));
         assert_eq!(f.hub.store.scheduled_due("b", crate::store::now_ms() + 1_000_000).unwrap().len(), 1);
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// A corrected schedule retry must not overwrite a newer edit that landed in another window while
+    /// the first answer was lost. A retry is read-only unless the correction carries the revision it was
+    /// based on - so a correction based on a stale revision, or with no revision at all, returns the row
+    /// as it stands instead of rewriting it.
+    #[tokio::test]
+    async fn a_stale_retry_cannot_overwrite_a_newer_edit() {
+        let f = Fixture::new();
+        let nonce = "stale-retry";
+        let first_at = crate::store::now_ms() + 120_000;
+        let first = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "original", "clientNonce": nonce, "notBefore": first_at}),
+        )
+        .await
+        .unwrap();
+        let id = first["entry"]["id"].as_str().unwrap().to_owned();
+        let base_rev = first["entry"]["rev"].as_i64().unwrap();
+        // Another window edits the same row before the first answer is lost and the retry lands.
+        let newer = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": id, "text": "newer words", "expectedRev": base_rev}),
+        )
+        .await
+        .unwrap();
+        let newer_rev = newer["entry"]["rev"].as_i64().unwrap();
+        // A retry based on the stale revision is refused: the newer edit stands.
+        let stale = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "stale words", "clientNonce": nonce,
+                   "notBefore": first_at + 60_000, "expectedRev": base_rev}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stale["entry"]["id"].as_str().unwrap(), id, "the retry returns the row, not a second one");
+        let current = f.hub.store.entry(&id).unwrap();
+        assert_eq!(current.data["text"], "newer words", "the stale retry must not overwrite the newer edit");
+        assert_eq!(current.rev, newer_rev, "the retry is read-only: the revision does not move");
+        // A retry with no base revision is read-only too.
+        let bare = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "bare retry", "clientNonce": nonce, "notBefore": first_at + 60_000}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bare["entry"]["id"].as_str().unwrap(), id);
+        let current = f.hub.store.entry(&id).unwrap();
+        assert_eq!(current.data["text"], "newer words", "a retry with no base revision never writes");
+        assert_eq!(current.rev, newer_rev, "the retry is read-only: the revision does not move");
+        // A retry whose correction carries the revision it was based on lands.
+        let fresh = crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "scheduleSend",
+            json!({"botId": "b", "text": "corrected words", "clientNonce": nonce,
+                   "notBefore": first_at + 60_000, "expectedRev": newer_rev}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fresh["entry"]["id"].as_str().unwrap(), id);
+        let corrected = f.hub.store.entry(&id).unwrap();
+        assert_eq!(corrected.data["text"], "corrected words");
+        assert_eq!(corrected.data["notBefore"].as_i64(), Some(first_at + 60_000));
+        assert!(corrected.rev > newer_rev, "the correction flips at the base revision");
         f.hub.shutdown().await;
         let _ = std::fs::remove_dir_all(&f.dir);
     }

@@ -514,25 +514,20 @@ export class BotStore extends BotSync {
     this.changed()
     return (async () => {
       try {
+        // The host owns the retry and the correction: a nonce with a saved row is answered with that row,
+        // corrected only when the retry carries the revision the correction was based on. The desktop shows
+        // what the host says, and reports whether the host took - it never re-does host logic.
         const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks), true)
-        // The host answers a nonce with the row it first saved. A draft corrected after that answer was
-        // lost is written onto the same row; closing on the first draft would schedule the wrong words.
-        const covers = (row: Entry) =>
-          row.data.status === 'scheduled'
-          && row.data.text === trimmed
-          && row.data.notBefore === notBefore
-          && blocks.every((block) => (row.data.pasted ?? []).includes(block))
-        let saved = e
-        if (!covers(e)) {
-          if (e.data.status !== 'scheduled') return false
-          const applied = await this.withLink((c) => c.updateScheduled(e.botId, e.id, {
-            text: trimmed, notBefore, ...(blocks.length ? { pasted: blocks } : {}), expectedRev: e.rev,
-          }), true)
-          if (!applied) return false
-          saved = applied
-        }
-        this.upsert(saved)
+        this.upsert(e)
         this.changed()
+        // The answer counts as taken only when it is the draft as asked: a schedule carrying these words,
+        // time and pasted blocks. Anything else is the host answering read-only, so the sheet stays open.
+        const accepted =
+          e.data.status === 'scheduled' &&
+          e.data.text === trimmed &&
+          e.data.notBefore === notBefore &&
+          blocks.every((block) => (e.data.pasted ?? []).includes(block))
+        if (!accepted) return false
         noteActiveDay()
         return true
       } catch (error) {

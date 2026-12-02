@@ -144,7 +144,13 @@ pub fn merge_pasted(data: &mut Value, incoming: &[&str]) {
 /// press is not a second message. Words the user changed after the answer was lost are written onto the
 /// row while it is still scheduled, so the sheet cannot close over the first draft. A row that already
 /// fired is not rewritten.
-pub fn reconcile_nonce_schedule(hub: &Hub, existing: Entry, data: &Value, not_before_ms: i64) -> Result<Entry> {
+pub fn reconcile_nonce_schedule(
+    hub: &Hub,
+    existing: Entry,
+    data: &Value,
+    not_before_ms: i64,
+    expected_rev: Option<i64>,
+) -> Result<Entry> {
     let text = data["text"].as_str().unwrap_or_default();
     let mut requested = data.clone();
     requested["text"] = text.into();
@@ -165,6 +171,13 @@ pub fn reconcile_nonce_schedule(hub: &Hub, existing: Entry, data: &Value, not_be
     if not_before_ms <= crate::store::now_ms() + SOONEST {
         return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));
     }
+    // A corrected retry only lands when it carries the revision the correction was based on. Without it -
+    // or with a stale one - the retry is read-only: the row keeps what a newer window wrote, never the
+    // old draft. A lost answer is exactly this case, so the retry must not rewrite the newer words.
+    let base = expected_rev.filter(|rev| *rev == existing.rev);
+    let Some(base) = base else {
+        return Ok(existing);
+    };
     let mut updated = existing.data.clone();
     updated["text"] = text.into();
     updated["notBefore"] = not_before_ms.into();
@@ -177,14 +190,20 @@ pub fn reconcile_nonce_schedule(hub: &Hub, existing: Entry, data: &Value, not_be
     } else {
         updated["pasted"] = marks.into_iter().map(Into::into).collect::<Vec<Value>>().into();
     }
-    hub.flip_scheduled(&existing.id, None, &updated, existing.rev)?
+    hub.flip_scheduled(&existing.id, None, &updated, base)?
         .ok_or_else(|| anyhow!("that message changed underneath you; take another look"))
 }
 
 /// A scheduled send (`scheduleSend`): the message is saved now, shown in the chat as scheduled, and delivered
 /// later by the sweep (`chat::schedule`) through the ordinary [`post`] path. A group's sends are immediate, so
 /// they can't be scheduled; the time must be at least half a minute out.
-pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms: i64) -> Result<Entry> {
+pub fn save_scheduled(
+    hub: &Hub,
+    cfg: &BotConfig,
+    mut data: Value,
+    not_before_ms: i64,
+    expected_rev: Option<i64>,
+) -> Result<Entry> {
     if cfg.is_group() {
         return Err(anyhow!("a group's messages send immediately; there is nothing to schedule"));
     }
@@ -208,7 +227,7 @@ pub fn save_scheduled(hub: &Hub, cfg: &BotConfig, mut data: Value, not_before_ms
     // A retry finds the message the first call saved: it is not a second one, so nothing is marked read again.
     // A draft the user corrected after the answer was lost is written onto that same row.
     if !saved {
-        return reconcile_nonce_schedule(hub, e, &data, not_before_ms);
+        return reconcile_nonce_schedule(hub, e, &data, not_before_ms, expected_rev);
     }
     if let Err(error) = hub.mark_read(&cfg.id) {
         tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after scheduling a send");

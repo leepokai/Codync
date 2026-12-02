@@ -117,34 +117,26 @@ test('scheduleSend sends pasted blocks with the held message', async () => {
   store.retire()
 })
 
-test('a corrected retry writes the new draft onto the row the first schedule saved', async () => {
+test('a corrected retry shows the row the host saved, and never corrects it itself', async () => {
   const calls: { method: string; body: unknown }[] = []
-  const first: Entry = {
-    id: 'saved', seq: 2, botId: 'b', rev: 1, kind: 'user', turn: 1,
-    data: { text: 'original', status: 'scheduled', notBefore: 1_000, clientNonce: 'n1' },
-    createdAt: 0, updatedAt: 0,
-  }
+  // The host answers the nonce with the corrected row (the retry is owned by the host, not the desktop).
   const corrected: Entry = {
-    ...first, rev: 2,
-    data: { ...first.data, text: 'corrected', notBefore: 9_999_999_999_999 },
+    id: 'saved', seq: 2, botId: 'b', rev: 2, kind: 'user', turn: 1,
+    data: { text: 'corrected', status: 'scheduled', notBefore: 9_999_999_999_999, clientNonce: 'n1' },
+    createdAt: 0, updatedAt: 0,
   }
   const transport: HostTransport = {
     call: (method, body) => {
       calls.push({ method, body })
-      if (method === 'scheduleSend') return Promise.resolve({ entry: first })
-      if (method === 'updateScheduled') return Promise.resolve({ entry: corrected })
+      if (method === 'scheduleSend') return Promise.resolve({ entry: corrected })
       return Promise.reject(new Error(method))
     },
     stream: () => () => {},
   }
   const store = storeWith(transport)
   assert.equal(await store.scheduleSend('corrected', 'b', 9_999_999_999_999, { nonce: 'n1' }), true)
-  assert.deepEqual(calls.map((call) => call.method), ['scheduleSend', 'updateScheduled'])
-  const patch = calls[1]?.body as { text?: string; notBefore?: number; expectedRev?: number }
-  assert.equal(patch.text, 'corrected')
-  assert.equal(patch.notBefore, 9_999_999_999_999)
-  assert.equal(patch.expectedRev, 1)
-  assert.equal(store.entries.get('b')?.[0]?.data.text, 'corrected', 'the sheet closes on the corrected row')
+  assert.deepEqual(calls.map((call) => call.method), ['scheduleSend'], 'the desktop makes no second call: host logic lives in the host')
+  assert.equal(store.entries.get('b')?.[0]?.data.text, 'corrected', 'the returned row is shown as the host says it')
   store.retire()
 })
 

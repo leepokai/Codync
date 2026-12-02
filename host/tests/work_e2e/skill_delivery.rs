@@ -234,6 +234,37 @@ async fn a_compacted_task_clears_its_last_disabled_skill() {
 }
 
 #[tokio::test]
+async fn a_first_message_task_repeats_a_confirmed_revocation_after_compaction() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release").await;
+    let mut done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    let session = &opening["session"];
+    assert!(text(&opening).contains(SKILL), "{opening}");
+    disable_skills(&host, &bot).await;
+
+    let mut updates = Vec::new();
+    for message in
+        ["revoke B", "summarize after revocation COMPACT_AGAIN", "continue after the summary", "continue again"]
+    {
+        assert_eq!(tell(&host, &bot, &done, message).await["reopened"], true);
+        done = result(&host, &bot, TITLE, &format!("Thread {message}:")).await;
+        let received = prompt(&host, &bot, message).await;
+        assert_eq!(&received["session"], session);
+        updates.push(text(&received).matches("\nSkills: none.\n</skills_update>").count());
+    }
+    let dropped = host
+        .log(&bot, "compacted_skills.jsonl")
+        .into_iter()
+        .find(|event| &event["session"] == session)
+        .expect("compaction dropped the task's skill update");
+    assert!(dropped["dropped"].as_str().unwrap().ends_with("\nSkills: none."), "{dropped}");
+    assert_eq!(updates, [1, 0, 1, 0], "repeat the revocation once after compaction");
+}
+
+#[tokio::test]
 async fn a_compacted_task_gets_a_skill_reenabled_after_its_opening_was_rendered() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "report-compaction track-skills").await;

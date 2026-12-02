@@ -80,7 +80,7 @@ impl Actor {
                 PROFILE_AGAIN
             } else {
                 let opening_skills = &snapshot.system_identity.skills_brief;
-                resend_skills = opening_skills.is_empty() && !snapshot.announced.skills_brief.is_empty();
+                resend_skills = opening_skills.is_empty() && (resend || !snapshot.announced.skills_brief.is_empty());
                 snapshot.announced.skills_brief.clone_from(opening_skills);
                 TASK_AGAIN
             };

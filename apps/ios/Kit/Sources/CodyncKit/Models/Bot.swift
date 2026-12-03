@@ -36,9 +36,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var fallbacks: [BotFallback]?
     /// The bot may set its own fallbacks. Nil from an older host.
     public var selfFallbacks: Bool?
-    /// Advisor mode: the agent its threads run on; nil while they run on the bot's own.
+    /// Thread settings: the agent its threads run on; nil while they run on the bot's own.
     public var threadAgent: BotFallback?
-    /// In Advisor mode, the threads' fallbacks. Nil from an older host: no Advisor mode there.
+    /// With Thread settings on, the threads' fallbacks. Nil from an older host: no Thread settings there.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool
     /// The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it.
@@ -203,7 +203,7 @@ extension Bot {
         // A chain that doesn't decode stays unknown (nil), so saving the settings never sends an empty one.
         fallbacks = try? c.decodeIfPresent([BotFallback].self, forKey: .fallbacks)
         selfFallbacks = try? c.decodeIfPresent(Bool.self, forKey: .selfFallbacks)
-        // Advisor mode that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
+        // Thread settings that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
         do {
             threadAgent = try c.decodeIfPresent(BotFallback.self, forKey: .threadAgent)
             threadFallbacks = try c.decodeIfPresent([BotFallback].self, forKey: .threadFallbacks)

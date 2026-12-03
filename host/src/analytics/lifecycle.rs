@@ -55,6 +55,30 @@ pub enum KeeperState {
     Missing,
 }
 
+/// When the host reads the login shell's PATH for its agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStage {
+    /// As the host starts.
+    Startup,
+    /// After an install, or a client's `refreshBackends`.
+    Refresh,
+}
+
+/// `login_path_unreadable` (and a warning) when `state` says the login shell's PATH couldn't be read.
+pub fn login_path_checked(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
+    if state == codync_agent::backends::LoginPath::Read {
+        return;
+    }
+    tracing::warn!(?stage, "couldn't read the login shell's PATH: agents may miss the user's tools");
+    let stage = match stage {
+        PathStage::Startup => "startup",
+        PathStage::Refresh => "refresh",
+    };
+    let mut p = Map::new();
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::LoginPathUnreadable, p);
+}
+
 /// `cloud_keeper_checked`, once per start of a cloud computer's host: how its keeper stood, and whether `sudo` still
 /// worked for its agents (which would leave the keeper's secrets open to them).
 pub fn cloud_keeper_checked(hub: &Hub, state: KeeperState, sudo: bool) {
@@ -176,14 +200,32 @@ impl Analytics {
     }
 }
 
-/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, and how long
-/// it lasted from `screenPrepare`.
+/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, how long
+/// it lasted from `screenPrepare`, and what the helper measured: the selected pair's path, median RTT, packet
+/// loss, average frame rate and the smallest frame sent (never an address).
 pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::EndedViewer) {
     let mut p = Map::new();
     p.insert("platform".into(), platform_of(hub, key).into());
     p.insert("outcome".into(), ended.outcome.into());
     p.insert("relay".into(), ended.relay.into());
     p.insert("seconds".into(), ended.seconds.into());
+    let s = &ended.summary;
+    if let Some(path) = s.path {
+        p.insert("path".into(), path.as_str().into());
+    }
+    if let Some(rtt) = s.median_rtt_ms() {
+        p.insert("rtt_ms".into(), rtt.round().into());
+    }
+    if let Some(loss) = s.loss() {
+        p.insert("loss_pct".into(), ((loss * 1000.0).round() / 10.0).into());
+    }
+    if let Some(fps) = s.avg_fps() {
+        p.insert("avg_fps".into(), ((fps * 10.0).round() / 10.0).into());
+    }
+    if let Some((w, h)) = s.min_size {
+        p.insert("min_width".into(), w.into());
+        p.insert("min_height".into(), h.into());
+    }
     capture(hub, Event::RemoteScreenFinished, p);
 }
 
@@ -229,6 +271,24 @@ mod tests {
             "a host from before this was kept"
         );
         assert_eq!(started(None, "2.20.0", true, true)["loopback"], json!(true));
+    }
+
+    #[test]
+    fn an_unreadable_login_path_is_reported_with_its_stage() {
+        use codync_agent::backends::LoginPath;
+        let sent = queued(|hub| {
+            login_path_checked(hub, LoginPath::Read, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Refresh);
+        });
+        let own = |e: &Value| json!({"event": e["event"], "stage": e["properties"]["stage"]});
+        assert_eq!(
+            sent.iter().map(own).collect::<Vec<_>>(),
+            [
+                json!({"event": "login_path_unreadable", "stage": "startup"}),
+                json!({"event": "login_path_unreadable", "stage": "refresh"}),
+            ]
+        );
     }
 
     #[test]

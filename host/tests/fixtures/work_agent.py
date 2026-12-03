@@ -14,7 +14,8 @@ turn while that command still runs: asked by the host to wait for what it left r
 and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
-(`AFTER:<seconds>` in the brief: it ends after that long; `STOP`: the workflow is stopped instead, and no such turn
+(`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
+after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `JOIN`: the workflow ends as its
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
@@ -253,8 +254,10 @@ def work(text, session):
             threading.Thread(target=send_updates, args=(session, ended[2:], 0.5), daemon=True).start()
         else:
             after = re.search(r"AFTER:(\d+)", brief)
+            gap = re.search(r"GAP:(\d+)", brief)
             threading.Thread(target=run_workflow, daemon=True, args=(
-                session, workflow.group(1), title, "STOP" in brief, int(after.group(1)) if after else None)).start()
+                session, workflow.group(1), title, "STOP" in brief, int(after.group(1)) if after else None,
+                int(gap.group(1)) if gap else 0)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -319,12 +322,15 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, stopped, after):
-    """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds."""
+def run_workflow(session, name, title, stopped, after, gap):
+    """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
+    agent's own turn begins `gap` seconds after its end."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
-    send_updates(session, workflow_end(title, stopped))
+    ended = workflow_end(title, stopped)
+    send_updates(session, ended[:1])
+    send_updates(session, ended[1:], gap)
 
 
 def workflow_end(title, stopped, fails=False):
@@ -405,6 +411,8 @@ def answer(text, session):
         return waited()
     if "[Codync: your background work" in text:
         return "Report after the stop"
+    if "[Codync: nothing you started in the background" in text:
+        return "Report at the idle stop"
     if ASKED in text:
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + text.split("\n\n" + ASKED, 1)[0].strip().splitlines()[-1]

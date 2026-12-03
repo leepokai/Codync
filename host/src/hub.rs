@@ -69,6 +69,13 @@ pub struct Runtime {
     pub background: Vec<BackgroundTask>,
 }
 
+impl Runtime {
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
+    pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
+        self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
+    }
+}
+
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -492,6 +499,11 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
+    pub fn running_agent(&self, cfg: &BotConfig) -> String {
+        self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()
     }
 
     /// A bot's runtime as what shows it outside its chat reads it (a Live Activity, an ongoing notification): its

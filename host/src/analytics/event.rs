@@ -15,6 +15,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
+    /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).
+    LoginPathUnreadable,
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
@@ -85,6 +88,10 @@ pub enum Event {
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
     /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
     Resend,
+    /// A turn failed while the computer was offline, so the chain didn't move on and it waits for the network
+    /// (`outcome`: `waiting`, with the `reason` the agent's error would have moved on for; `resent` once back online, with
+    /// `restsEnded`; `cancelled`): `agent::fallback::network`.
+    NetworkWait,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -200,6 +207,10 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
+    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
+    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
+    /// ended, in minutes, or none if it reported none).
+    ThreadIdleReport,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -323,6 +334,9 @@ pub enum Event {
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
     BotDragRefused,
+    /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
+    HiddenSectionToggled,
+    BotUnhidden,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -366,6 +380,7 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
@@ -414,6 +429,7 @@ impl Event {
             Self::FallbackFlapped => "fallback_flapped",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
+            Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
@@ -470,6 +486,7 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::ThreadIdleReport => "thread_idle_report",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",
@@ -543,6 +560,8 @@ impl Event {
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::BotDragRefused => "bot_drag_refused",
+            Self::HiddenSectionToggled => "hidden_section_toggled",
+            Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

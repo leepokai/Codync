@@ -227,6 +227,24 @@ import Testing
     #expect(analytics.pending.isEmpty)
 }
 
+@Test func hangReportsAreAppHangErrorsWithTheirStack() {
+    // A hang's stack is the main thread where it stood still (the folder picker's relayout in 2.57.2).
+    let json = #"{"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Codync","binaryUUID":"d97c7f78-3fcc-389d-9047-deafc1d7bdc3","offsetIntoBinaryTextSegment":5,"address":4370464773}]}]}"#
+    let p = CrashReports.hangProperties(callStack: Data(json.utf8), seconds: 7.6, appVersion: "2.57.3")
+    guard case .array(let list) = p["$exception_list"], case .object(let exception) = list.first,
+          case .object(let stack) = exception["stacktrace"], case .array(let frames) = stack["frames"] else {
+        Issue.record("no exception")
+        return
+    }
+    #expect(exception["type"] == .string("AppHang"))
+    #expect(exception["value"] == .string(""))
+    #expect(frames.count == 1)
+    #expect(p["$exception_level"] == .string("error"))
+    #expect(p["hang_seconds"] == .int(8))
+    #expect(p["app_version"] == .string("2.57.3"))
+    #expect(p["process"] == .string("ios"))
+}
+
 @MainActor
 @Test func eventsShareASessionAndACrashGoesToTheLaunchItEnded() throws {
     let defaults = try #require(UserDefaults(suiteName: "AnalyticsSessionTests-\(UUID())"))

@@ -61,8 +61,9 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 
 `agent/bot/adopt.rs`. As the host stops, every bot whose agent runs under a shim leaves it running, mid-turn or idle,
 unless something below ties it to this process; each one logs `left the agent running for the next host` or
-`the agent stops with the host`. An agent that runs without a shim (one didn't start) stops with the host and is
-reported (`turn_kept` `failed`, `unshimmed`).
+`the agent stops with the host` with `why` (`shim::Tie`, or `unshimmed` / `no_mark` / `not_saved`), which is also
+reported (`turn_kept` `failed`, `error`: the same name). An agent that runs without a shim (one didn't start) stops
+with the host (`unshimmed`).
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
@@ -77,8 +78,12 @@ reported (`turn_kept` `failed`, `unshimmed`).
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
   no card or question, request, group or routine turn, compaction, steer, turn of the agent's own, and no restart it
   is due for (`restart_before_turn` / `restart_after_turn`). Its record has no prompt or turn. A thread's idle agent is
-  left only while it runs work in the background (reported, or detached), which its task waits on: the next host
-  starts that thread's actor for it (`work::pick_up`), and no other idle thread.
+  left whenever its task still works (`work::works_on`), else `no_task`: whatever it still runs in the background
+  (reported in `runtime.background`, a command beside a server it left listening too, or detached), or nothing, its
+  report still to come. The restart is the host's, not the work's end, so what decides whether a turn's end ends the
+  task (`waits_on_background`, which lets a server alone end it) doesn't decide this: on 2026-12-03 a thread whose list
+  held a command beside a dev server after its workflow dropped off it stopped with the host there, and its task failed
+  as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
 - The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
   it and a thread's task still waits on it.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
@@ -98,9 +103,10 @@ reported (`turn_kept` `failed`, `unshimmed`).
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
 listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
 
-`turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why:
-`unshimmed` for one stopped with the host because it ran without a shim), with `idle` for an agent no turn ran on, and
-a host whose bots' agents run without shims (`unavailable`).
+`turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
+an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
+turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
+with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
 
 `codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
 bot's agent goes on until a host is back, or for `UNATTENDED` after it.
@@ -115,6 +121,8 @@ switch waiting for the turn to end stopping the agent with the host, an idle age
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
 agent with nothing in the background starting again before its next turn), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `mcp`'s `host_call` tests, plus
-`work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`.
+`work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
+`a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
+`a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.
 
 Not carried over: the host's dev servers stop with it, as before; the agent sees them gone.

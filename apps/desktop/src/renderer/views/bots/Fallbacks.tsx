@@ -40,7 +40,7 @@ export function AgentStepBanner({ bot }: { bot: Bot }) {
 }
 
 /** The Agent card's Fallbacks: the agents that carry on in order, each picked in place like the bot's own, added with +,
- * moved and removed from its menu, saved with the form. `threads`: Advisor mode's, after the threads' own agent. */
+ * moved and removed from its menu, saved with the form. `threads`: Thread settings', after the threads' own agent. */
 export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft: BotDraft; bot: Bot; onChange: (update: (d: BotDraft) => BotDraft) => void; threads?: boolean }) {
   const store = useStore()
   const tr = useTr()
@@ -60,7 +60,7 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
   // The head's agent on its other logins first (it picks up the same session), then the other agents.
   const choices = addChoices(backends, (threads ? draft.threadAgent : null) ?? draft, takenBut(list.length))
   const update = (change: (list: Fallback[]) => Fallback[]) => onChange((d) => ({ ...d, [key]: change(d[key] ?? []) }))
-  // The chat's step; Advisor mode's threads each run their own.
+  // The chat's step; Thread settings' threads each run their own.
   const step = threads ? null : stepLogin(bot)
   // Another agent opens on its pickers, for its model; another login of the head's keeps the head's model.
   const add = ({ step, suggested }: AddChoice) => {

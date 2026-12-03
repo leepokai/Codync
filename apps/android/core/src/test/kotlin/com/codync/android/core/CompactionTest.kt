@@ -31,6 +31,17 @@ class CompactionTest {
         assertEquals(emptyList<Long>(), small.compactionTokens!!.presets)
     }
 
+    @Test fun `a model panel shows the choice short and its menu in full`() {
+        assertEquals(CompactionText("350K", verbatim = true), Compaction.Tokens(350_000).shortValue(null))
+        assertEquals("Auto shows the agent's own size", CompactionText("400K", verbatim = true), Compaction.Off.shortValue(400_000))
+        assertEquals(CompactionText("Auto"), Compaction.Off.shortValue(null))
+        assertEquals(CompactionText("Near the limit"), Compaction.NearLimit.shortValue(400_000))
+        assertEquals(CompactionText("Default", own = "400K"), Compaction.Off.fullLabel(400_000))
+        assertEquals(CompactionText("Auto (default)"), Compaction.Off.fullLabel(null))
+        assertEquals(CompactionText("Early"), Compaction.Early.fullLabel(null))
+        assertEquals(CompactionText("120K", verbatim = true), Compaction.Tokens(120_000).fullLabel(400_000))
+    }
+
     @Test fun `a typed size reads in thousands of tokens`() {
         assertEquals(350_000L, Compaction.typed("350"))
         assertEquals(350_000L, Compaction.typed("350k"))

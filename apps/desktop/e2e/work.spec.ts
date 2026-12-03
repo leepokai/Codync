@@ -90,6 +90,9 @@ const section = (details: Locator, title: string) =>
 /** A task's row in a section. */
 const row = (details: Locator, title: string, task: string) => section(details, title).locator('.work-row[data-work-status]', { hasText: task })
 
+/** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
+const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })
+
 /** The thread the inspector shows in a tab, in the chat's form. */
 const threadPanel = (details: Locator) => details.locator('.thread-chat')
 
@@ -102,18 +105,18 @@ async function openThread(details: Locator, taskRow: Locator) {
   const thread = threadPanel(details)
   await expect(thread).toBeVisible()
   // A thread's tab carries its task's name as its tip; the views' tabs have none.
-  await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).toHaveAttribute('title', /.+/)
   await expect(details.page().getByRole('dialog')).toHaveCount(0)
   return thread
 }
 
 /** Closes the thread's tab (the pane shows the tab beside it), then back to Details. */
 async function closeThread(details: Locator) {
-  const tab = details.getByRole('tab', { selected: true })
+  const tab = shownTab(details)
   const name = (await tab.getAttribute('title')) ?? ''
   await details.getByRole('button', { name: `Close ${name}` }).click()
   await expect(threadPanel(details)).toHaveCount(0)
-  await expect(details.getByRole('tab', { selected: true })).not.toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).not.toHaveAttribute('title', /.+/)
   await details.getByRole('tab', { name: 'Details', exact: true }).click()
 }
 
@@ -183,7 +186,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     // status and time on top, what it was told folded under one line, and the chat's box to write to it, which stops
     // it while empty and shows the agent it runs on. The chat stays beside it.
     const thread = await openThread(details, working)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Audit the repo')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Audit the repo')
     const header = threadStatus(details)
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
@@ -286,7 +289,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     const done = row(details, 'Recent', 'Quick look')
     await expect(done).toHaveAttribute('data-work-status', 'done')
     await openThread(details, done)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Quick look')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Quick look')
     await typeInThread(details, 'look again')
     await expect(thread.locator('.work-thread-mine', { hasText: 'look again' })).toBeVisible()
     await expect(thread).toContainText(/Thread look again: (same session|picked up)/)

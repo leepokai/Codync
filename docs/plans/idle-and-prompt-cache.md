@@ -167,7 +167,10 @@ a warm one as a write the size of the new message.
   (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
   life plus 5 minutes (10 or 65 minutes; `CacheLife` learned from turns, or Claude's from its sign-in;
   `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
-  runs, waits or is queued, sessions that can't reopen, detached background work.
+  runs, waits or is queued, sessions that can't reopen, detached background work. Reported background work that ends
+  restarts the count, and a thread whose task still works at its stop is asked for its report instead
+  ([work](../features/work.md#background-work-its-agent-reports)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
+  minutes (and checks every second) for tests.
 - **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
   still has an idle compaction ahead (over 100k on a one-hour cache, Early or a set size) waits past its stop until
   that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of

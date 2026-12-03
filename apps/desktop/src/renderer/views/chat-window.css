@@ -172,6 +172,10 @@
 .roster-row.selected {
   background: var(--roster-selected);
 }
+/* A hidden bot's row (the Hidden section) shows faded; its hover and selection don't. */
+.roster-row.dimmed > * {
+  opacity: 0.5;
+}
 /* Rows the pointer passes over while dragging don't light up. */
 .pointer-dragging .roster-row.hovered:not(.selected) {
   background: none;

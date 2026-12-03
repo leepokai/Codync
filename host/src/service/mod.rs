@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod addresses;
-pub use addresses::{addresses, interface_addresses, public_addresses};
+pub use addresses::{addresses, interface_addresses, is_tailscale, public_addresses};
 pub mod bind;
 
 #[cfg(unix)]

@@ -100,8 +100,8 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::SelfFallbacks => {
             tr("Let the bot change its fallbacks: it can set this list itself, for example when you ask it to.").into_owned()
         }
-        Field::Advisor => {
-            tr("The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.").into_owned()
+        Field::ThreadSettings => {
+            tr("Threads run on an agent, model and fallbacks of their own, apart from the chat's.").into_owned()
         }
         Field::ThreadFallbacks => {
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
@@ -188,7 +188,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Fast => "Fast mode",
             Field::Fallbacks => "Fallbacks",
             Field::SelfFallbacks => "Bot edits",
-            Field::Advisor => "Advisor mode",
+            Field::ThreadSettings => "Thread settings",
             Field::ThreadAgent => "Threads' agent",
             Field::ThreadFallbacks => "Threads' fallbacks",
             Field::Projects => "Projects",
@@ -341,7 +341,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::Fallbacks | Field::ThreadFallbacks => {
                 let bot = app.bots.get(&f.bot_id);
-                // "In use" is the chat's step: Advisor mode's threads each run their own.
+                // "In use" is the chat's step: Thread settings' threads each run their own.
                 let chat = *field == Field::Fallbacks;
                 let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
                 let mut items: Vec<String> =
@@ -370,7 +370,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::SelfFallbacks => {
                 put(buf, vx, y, vw, switch(f.self_fallbacks), t.text.patch(base));
             }
-            Field::Advisor => {
+            Field::ThreadSettings => {
                 put(buf, vx, y, vw, switch(f.thread_agent.is_some()), t.text.patch(base));
             }
             Field::ThreadAgent => {
@@ -603,7 +603,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::ThreadAgent => "←→ agent · space model · c login profile · tab next",
         Field::Fast
         | Field::SelfFallbacks
-        | Field::Advisor
+        | Field::ThreadSettings
         | Field::MaxThreads
         | Field::SlowNearLimit
         | Field::ThreadWorktrees

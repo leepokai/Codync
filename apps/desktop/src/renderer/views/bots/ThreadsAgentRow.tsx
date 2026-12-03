@@ -8,7 +8,7 @@ import { ModelPicker } from './ModelPicker'
 import { loginSeats } from './seats'
 import { useAgentModels } from './agent-models'
 
-/** Advisor mode's agent for the bot's threads: its login and model picked in the model panel, as the bot's own. */
+/** Thread settings' agent for the bot's threads: its login and model picked in the model panel, as the bot's own. */
 export function ThreadsAgentRow({ agent, bot, onChange }: { agent: Fallback; bot: Bot; onChange: (update: (d: BotDraft) => BotDraft) => void }) {
   const tr = useTr()
   const store = useStore()

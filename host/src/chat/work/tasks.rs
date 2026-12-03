@@ -1299,7 +1299,7 @@ mod tests {
             (Some("o4"), Some("codex-work")),
             "that step's model and login, which its model panel switches"
         );
-        // Waiting for a seat, without a thread yet: the agent its thread will start on, in Advisor mode the threads'.
+        // Waiting for a seat, without a thread yet: the agent its thread will start on, with Thread settings on the threads'.
         cfg.thread_agent = Some(crate::store::Fallback { backend: "gemini".into(), ..Default::default() });
         let tasks = json!([{"id": "w", "title": "w", "brief": "x", "status": "waiting", "order": 1, "createdAt": 1}]);
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");

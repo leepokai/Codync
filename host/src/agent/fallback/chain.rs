@@ -1,6 +1,6 @@
 //! A conversation's chain: its head, then the bot's chain behind it. The head is what the conversation runs on first:
 //! for a bot's chat its own agent, for a thread the agent, login and model the user picked in it (`setThreadModel`),
-//! else the bot's own. Behind the head come the bot's steps in order (in Advisor mode the threads' chain), its own
+//! else the bot's own. Behind the head come the bot's steps in order (with Thread settings on the threads' chain), its own
 //! agent included, each login once: the step on the head's login goes. So a pick changes only the head, and a pick
 //! that hits a limit still falls back along the bot's chain and comes back to the pick when it recovers.
 

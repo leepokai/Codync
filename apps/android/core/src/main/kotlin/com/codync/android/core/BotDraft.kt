@@ -55,9 +55,9 @@ data class BotDraft(
     val worktreeMode: WorktreeMode? = null,
     /** Per project, the folders linked into each new worktree of it ([Bot.sharedFolders]); null where the host has none, so it isn't sent. */
     val sharedFolders: Map<String, List<String>>? = null,
-    /** Advisor mode's agent for its threads ([Bot.threadAgent]); null, sent as null, turns it off. */
+    /** Thread settings' agent for its threads ([Bot.threadAgent]); null, sent as null, turns it off. */
     val threadAgent: Fallback? = null,
-    /** The threads' fallbacks; null where the host has no Advisor mode, so neither this nor [threadAgent] is sent. */
+    /** The threads' fallbacks; null where the host has no Thread settings, so neither this nor [threadAgent] is sent. */
     val threadFallbacks: List<Fallback>? = null,
 ) {
     /** A saved bot keeps a name; only a new one goes without (the host names it after its first conversations). */
@@ -72,9 +72,9 @@ data class BotDraft(
         else -> copy(backend = login.backend, loginProfile = login.loginProfile, model = null, modelOptions = emptyMap(),
             fallbacks = fallbacks?.filter { it.login != login })
     }
-    /** Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
+    /** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
      *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]); off: none. */
-    fun withAdvisor(on: Boolean, backends: List<AgentBackend>): BotDraft = when {
+    fun withThreadSettings(on: Boolean, backends: List<AgentBackend>): BotDraft = when {
         !on -> copy(threadAgent = null, threadFallbacks = emptyList())
         backend != "custom" -> copy(threadAgent = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile),
             threadFallbacks = fallbacks.orEmpty())
@@ -102,7 +102,7 @@ data class BotDraft(
     fun body(): JsonObject {
         val normalized = if (backend == "custom") this else copy(command = null)
         // updateBot merges a patch: null clears model, command or the connector choice, but an unset
-        // switch or fallback list must stay out (the host's booleans and lists don't take null). Advisor mode's agent goes
+        // switch or fallback list must stay out (the host's booleans and lists don't take null). Thread settings' agent goes
         // as null (off) only to a host that has it.
         val fields = WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
             value == JsonNull && key in UNSET || key == "threadAgent" && threadFallbacks == null ||

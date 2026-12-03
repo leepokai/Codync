@@ -148,15 +148,52 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
 }
 
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
-/// waits), `sent` or `cancelled`.
-pub fn resend(hub: &Hub, state: crate::agent::fallback::resend::State) {
-    use crate::agent::fallback::resend::State;
-    let outcome = match state {
-        State::Pending => "scheduled",
-        State::Sent => "sent",
-        State::Cancelled => "cancelled",
+/// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
+/// `sent` or `cancelled`.
+pub fn resend(hub: &Hub, state: Resend) {
+    let p = match state {
+        Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
+        Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
+        Resend::Sent => json!({"outcome": "sent"}),
+        Resend::Cancelled => json!({"outcome": "cancelled"}),
     };
-    capture(hub, Event::Resend, obj(json!({"outcome": outcome})));
+    capture(hub, Event::Resend, obj(p));
+}
+
+/// How a turn waiting for an agent's limit to reset stands (`resend`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resend {
+    /// It waits; `past_sign_in`: it stopped on a fallback that needs a sign-in, and waits for an agent above it.
+    Scheduled {
+        past_sign_in: bool,
+    },
+    Sent,
+    Cancelled,
+}
+
+/// How a turn the network went down under stands (`network_wait`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkWait<'a> {
+    /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
+    Waiting {
+        agent: &'a str,
+        reason: crate::agent::fallback::Reason,
+    },
+    /// The network came back and it went out again; `rests_ended` rests the outage caused ended with it.
+    Resent {
+        rests_ended: usize,
+    },
+    Cancelled,
+}
+
+/// `network_wait`: a turn waiting for the network.
+pub fn network_wait(hub: &Hub, state: NetworkWait) {
+    let p = match state {
+        NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
+        NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
+    };
+    capture(hub, Event::NetworkWait, obj(p));
 }
 
 fn obj(v: Value) -> serde_json::Map<String, Value> {
@@ -256,6 +293,16 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
+/// report (`background`: minutes since its last reported background work ended, if any did).
+pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {
+    let mut p = json!({"agent": agent});
+    if let Some(minutes) = background {
+        p["background"] = json!(minutes);
+    }
+    capture(hub, Event::ThreadIdleReport, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
 /// which of the user's thresholds.
 pub fn context_compacted(hub: &Hub, agent: &str, idle: bool, threshold: codync_mem::compaction::Threshold) {
@@ -287,9 +334,16 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
 }
 
 /// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
-/// composer chip), and how many. Never which skills: a custom one's name can be the user's own.
-pub fn skill_command_sent(hub: &Hub, place: crate::market::SkillPlace, skills: usize) {
-    let p = json!({"place": place, "skills": skills});
+/// composer chip), and how many: Codync's (`skills`), the agent's own named later in the text (`agent_skills`), and
+/// those of the agent's whose file was gone, so they went as plain text (`agent_skills_missing`).
+/// Never which skills: a custom one's name can be the user's own.
+pub fn skill_command_sent(hub: &Hub, asked: crate::market::SkillsAsked) {
+    let p = json!({
+        "place": asked.place,
+        "skills": asked.skills,
+        "agent_skills": asked.agent_skills,
+        "agent_skills_missing": asked.agent_skills_missing,
+    });
     capture(hub, Event::SkillCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 

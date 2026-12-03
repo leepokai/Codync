@@ -39,24 +39,6 @@ struct ComputersView: View {
                     }
                 }
             }
-            if !hiddenBots.isEmpty {
-                CardSection("Hidden bots") {
-                    ForEach(hiddenBots) { item in
-                        let store = item.store, bot = item.bot
-                        HStack {
-                            CharacterAvatar(bot: bot, size: 28, animated: false)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(bot.name)
-                                Text(store.hostName).font(.caption).foregroundStyle(Palette.tertiary)
-                            }
-                            Spacer()
-                            IconButton("Unhide", systemImage: "eye") {
-                                withAnimation(Motion.layout) { store.setHidden(bot, false) }
-                            }
-                        }
-                    }
-                }
-            }
             CardSection(footer: app.account.isSignedIn
                         ? "Computers in your account need your OK on the computer before this iPhone can use them."
                         : "Each bot runs on its own computer. Sign in to see the computers in your account.") {
@@ -121,18 +103,6 @@ struct ComputersView: View {
     /// Account computers this iPhone isn't set up for yet.
     private var accountOnly: [CloudComputer] {
         accounts.cloudComputers.filter { c in !accounts.computers.contains { $0.id == c.computerId } }
-    }
-
-    private struct HiddenBot: Identifiable {
-        let store: BotStore
-        let bot: Bot
-        let id: String
-    }
-
-    private var hiddenBots: [HiddenBot] {
-        accounts.computers.compactMap { accounts.store(for: $0.id) }.flatMap { store in
-            store.hiddenBots.map { HiddenBot(store: store, bot: $0, id: "\(store.computer.id)/\($0.id)") }
-        }
     }
 
     /// The marketplace and screen open over the app, once this sheet has slid away.

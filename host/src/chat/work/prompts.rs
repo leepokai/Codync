@@ -70,6 +70,12 @@ pub(super) fn report_after_stop(name: &str) -> String {
     )
 }
 
+pub(super) fn report_when_idle() -> String {
+    "[Codync: nothing you started in the background still runs, and your task hasn't ended. If it is done, end with \
+     your report: what you did and what it found. If not, go on with it.]"
+        .to_owned()
+}
+
 /// The prompt of the turn the watchdog starts in the bot's chat for `task`, which looks stuck (`evidence`: what
 /// shows it).
 pub(super) fn stuck(task: &Task, evidence: &str) -> String {

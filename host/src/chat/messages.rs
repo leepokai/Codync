@@ -62,14 +62,24 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     Ok(())
 }
 
-/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on.
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on, or its
+/// agent's own skills later in the text (a warning too when one's file is gone).
 fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
     if e.data["from"] == "host" {
         return;
     }
-    let enabled = if cfg.is_group() { crate::chat::group::members_skills(hub, cfg) } else { cfg.skills.clone() };
     let text = e.data["text"].as_str().unwrap_or_default();
-    if let Some((place, skills)) = crate::market::asked_skills(&enabled, text, crate::market::Words::of(&e.data)) {
-        crate::analytics::skill_command_sent(hub, place, skills);
+    let (enabled, agent) = if cfg.is_group() {
+        (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
+    } else {
+        (cfg.skills.clone(), crate::agent::bot::agent_skills(hub, cfg, text))
+    };
+    let skills = crate::market::Askable { enabled: &enabled, agent: &agent.found };
+    let Some(asked) = crate::market::asked_skills(skills, &agent.gone, text, crate::market::Words::of(&e.data)) else {
+        return;
+    };
+    if asked.agent_skills_missing > 0 {
+        tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
     }
+    crate::analytics::skill_command_sent(hub, asked);
 }

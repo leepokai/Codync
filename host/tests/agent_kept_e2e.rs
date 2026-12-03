@@ -202,6 +202,9 @@ async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
     idle(&host, &bot).await;
     assert!(!common::alive(&pid), "the old agent stopped with the host");
     assert_eq!(starts(&folder).len(), 2);
+    let log = std::fs::read_to_string(host.home.join("host.log")).unwrap();
+    let stopped = log.lines().find(|l| l.contains("the agent stops with the host")).unwrap_or_default();
+    assert!(stopped.contains("\"restart\""), "the host said why the agent stopped with it: {stopped}");
 }
 
 #[tokio::test]

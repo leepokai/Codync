@@ -51,3 +51,14 @@ private func bot(_ extra: String) throws -> Bot {
         #expect(TokenRange.typed(bad) == nil, "\(bad)")
     }
 }
+
+@Test func aModelPanelShowsTheChoiceShortAndItsMenuInFull() {
+    #expect(CompactionThreshold.tokens(350_000).value(own: nil) == CompactionText("350K", verbatim: true))
+    #expect(CompactionThreshold.off.value(own: 400_000) == CompactionText("400K", verbatim: true), "Auto shows the agent's own size")
+    #expect(CompactionThreshold.off.value(own: nil) == CompactionText("Auto"))
+    #expect(CompactionThreshold.nearLimit.value(own: 400_000) == CompactionText("Near the limit"))
+    #expect(CompactionThreshold.off.label(own: 400_000) == CompactionText("Default", own: "400K"))
+    #expect(CompactionThreshold.off.label(own: nil) == CompactionText("Auto (default)"))
+    #expect(CompactionThreshold.early.label(own: nil) == CompactionText("Early"))
+    #expect(CompactionThreshold.tokens(120_000).label(own: 400_000) == CompactionText("120K", verbatim: true))
+}

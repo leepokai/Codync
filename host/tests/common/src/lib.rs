@@ -16,6 +16,10 @@ fn test_cloud_key() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.as_bytes())
 }
 
+/// The variable whose folders lead a test host's search path, ahead of the login shell's PATH (which leads its own
+/// PATH): a stub CLI goes in a folder named here, or a real one of the same name on the computer wins over it.
+pub const PATH_FIRST: &str = "CODYNC_PATH_FIRST";
+
 /// The `codync-host` binary under test: Cargo and nextest name it at run time for the host's integration tests.
 pub fn host_binary() -> std::ffi::OsString {
     std::env::var_os("CARGO_BIN_EXE_codync-host").expect("run under cargo test or nextest, which name the host binary")
@@ -50,6 +54,9 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_VAULT", "folder")
             // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
             .env("CODYNC_AGENT_SHIMS", "off")
+            // And reads itself as online, so an agent's failure never depends on the machine's network
+            // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
+            .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))

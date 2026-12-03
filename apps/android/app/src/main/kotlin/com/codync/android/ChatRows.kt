@@ -223,7 +223,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         // A stored stub shows its short label, so the chip is taken from that label and a tap still opens the stored row.
         val commands = if ('/' in shown) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
         val chip = SlashCommands.chip(shown, commands)
-        val marks = SlashCommands.skillWords(shown, commands.filter { it.isSkill }.mapTo(HashSet()) { it.name },
+        val marks = SlashCommands.skillWords(shown, SlashCommands.chipSkills(commands),
             later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
@@ -363,11 +363,11 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
             val busy = download is FileDownloadState.Downloading
             val save = { store.toggleFile(entry.id, entry.botId, voiceNote) }
             // Its Download follows Copy, as on desktop and iPhone.
-            val downloadItem = MenuItem(if (busy) "Cancel download" else "Download", icon = if (busy) "xmark" else "arrow.down.to.line", action = save)
             Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = bubbleClick,
                     preview = { VoiceNoteMessage(shown, voiceNote, player, download, save, selectable = true) },
-                    items = { menu.textItems(textCopyItem(context, shown), listOf(downloadItem)) })) {
+                    items = { menu.textItems(textCopyItem(context, shown),
+                        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(entry.id, entry.botId, voiceNote) }) })) {
                 VoiceNoteMessage(shown, voiceNote, player, download, save, selectable = false)
             }
         }

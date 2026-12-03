@@ -624,8 +624,12 @@ impl Actor {
             }
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
+        // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
+        let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() {
+            r.status = if waits_alone {
+                BotStatus::Working
+            } else if needs.is_some() {
                 BotStatus::NeedsYou
             } else if failed {
                 BotStatus::Failed

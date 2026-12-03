@@ -43,7 +43,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 - **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
-- **Advisor mode:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
+- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
@@ -112,7 +112,7 @@ Before this version a bot could live in a project folder. The first time Codync 
 
 ## Permissions
 
-**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel, after **Standard | Fast** and, for a Claude Code or Codex bot, **Summarize long chats**: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
+**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel (**Standard | Fast** at the left and, for a Claude Code or Codex bot, **Summarize long chats** in the middle): open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
 
 | Setting | What happens |
 | --- | --- |
@@ -138,7 +138,7 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
 ## Summarize long chats
 
-For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the Agent section, under the agent and its fallbacks (on the Settings page of a chat's details), and in the bottom right of the chat's model panel, beside the permissions (desktop, iPhone and Android).
+For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. A thread follows the bot's choice; its own model panel doesn't have it.
 
 | Setting | When Codync summarizes |
 | --- | --- |
@@ -147,7 +147,7 @@ For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes 
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 
-With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A size of 100K or more is also where the agent itself summarizes, in every conversation the bot runs, its threads included. The bot's size wins over your own agent setting, the way the panel's Effort wins over your `effortLevel`: it replaces Claude Code's `autoCompactWindow` (your `settings.json`, the `modelSettings` entry for the model too) or Codex's `model_auto_compact_token_limit` for this bot, whether it is smaller or larger, so a size above your own setting lets the chat grow past it. Auto and the other choices leave the agent's own setting as you set it; for Claude Code, once the bot has replied, Auto shows as **Default** with the size your own setting gives the model (**Default · 400K**), and as **Auto (default)** when your setting is `"auto"` or unset. A change takes effect with the bot's next message, which restarts its agent in the same conversation. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits right under Permissions: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A size of 100K or more is also where the agent itself summarizes, in every conversation the bot runs, its threads included. The bot's size wins over your own agent setting, the way the panel's Effort wins over your `effortLevel`: it replaces Claude Code's `autoCompactWindow` (your `settings.json`, the `modelSettings` entry for the model too) or Codex's `model_auto_compact_token_limit` for this bot, whether it is smaller or larger, so a size above your own setting lets the chat grow past it. Auto and the other choices leave the agent's own setting as you set it; for Claude Code, once the bot has replied, Auto shows as the size your own setting gives the model (**400K**; hovering it on the desktop says **Default · 400K**), and as **Auto** when your setting is `"auto"` or unset. A change takes effect with the bot's next message, which restarts its agent in the same conversation. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits between Fast mode and Permissions in the bot's agent fields: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
 
 ## Activity
 
@@ -176,10 +176,10 @@ Each bot keeps a long-term memory across sessions, which you can read on its **M
 - **Search:** iPhone and Android: tap the magnifying glass at the top right of the Bots tab and type part of a name. The list shows the matching bots of every computer it shows, without headings, folded ones included; **Cancel** brings the list back. Desktop: ⌘K (Ctrl+K on Linux and Windows).
 - **Name a computer:** every app shows a computer by its hostname until you name it, which helps when two computers share one. iPhone and Android: in **Manage computers**, touch and hold the computer's card, then **Rename…**. Desktop: the pencil on the computer on the Computers page. Terminal UI: **Computer name** in the command palette. Leave the name empty to go back to the hostname. A Codync Cloud computer is renamed from its **⋯** menu instead.
 - **Computers:** with more than one computer, each has a heading above its bots (unless **Group by computer** is off). Drag a heading (iPhone and Android: touch and hold it first) to move that computer and its bots up or down; this order stays on the device. Click or tap a heading to fold its bots away.
-- **Hide:** iPhone: touch and hold the bot, then **Hide from list**. Desktop: right-click it, then **Hide from sidebar**. A hidden bot sends no notifications. To bring it back:
-  - **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap the eye button (**Unhide**) beside the bot under **Hidden bots**.
-  - **Desktop:** open **Settings → General** and click the eye button (**Unhide**) beside the bot under **Hidden bots**.
-  - **Terminal UI:** press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
+- **Hide:** iPhone and Android: touch and hold the bot, then **Hide from list**. Desktop: right-click it, then **Hide from sidebar**. A hidden bot sends no notifications. Hidden bots move to the **Hidden** section at the bottom of the Bots list (at the bottom of their computer's bots when the list is grouped by computer), folded until you open it; it shows how many there are, and whether it's open stays on each device (in the terminal UI, until you quit). Open a hidden bot's chat from there as usual. To bring one back:
+  - **iPhone and Android:** open **Hidden**, touch and hold the bot, then **Unhide**.
+  - **Desktop:** open **Hidden**, right-click the bot, then **Unhide**.
+  - **Terminal UI:** open **Hidden** (click its heading, or press `z` on it), select the bot and press `H`, or press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
 - **Mark as read:** clears a bot's [dot](/docs/conversations#dots), from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting keeps it amber until you answer it.
 
 ### Sections

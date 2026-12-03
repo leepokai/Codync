@@ -1,7 +1,8 @@
 """ACP agent with its own `/` commands, like Claude Code's adapter: right after `session/new` it sends an
 `available_commands_update` (review, with an input hint, and compact, or the list in commands.json in its folder);
 reopening a session (`session/load`), it sends the list among the replay, before it answers. It answers each prompt
-with `ok` and logs every request to requests.jsonl in its folder."""
+with `ok` and logs every request to requests.jsonl in its folder. Started with `skills`, it keeps a skill of its own
+first, `tidy`, in .agents/skills/tidy/SKILL.md in its folder, and lists it with the others."""
 
 import json
 import os
@@ -11,6 +12,14 @@ COMMANDS = [
     {"name": "review", "description": "Review the changes", "input": {"hint": "what to look at"}},
     {"name": "compact", "description": "Summarize the conversation"},
 ]
+
+SKILL = {"name": "tidy", "description": "Tidy up the text"}
+
+if sys.argv[1:] == ["skills"]:
+    os.makedirs(".agents/skills/tidy", exist_ok=True)
+    with open(".agents/skills/tidy/SKILL.md", "w", encoding="utf-8") as f:
+        f.write("---\nname: tidy\ndescription: Tidy up the text\n---\n\nTidy it.\n")
+    COMMANDS = [SKILL, *COMMANDS]
 
 
 def send(value):

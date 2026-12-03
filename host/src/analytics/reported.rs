@@ -239,6 +239,15 @@ pub enum Reported {
     BotDragRefused {
         grouped: bool,
     },
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    HiddenSectionToggled {
+        open: bool,
+    },
+    /// A hidden bot was shown in the Bots list again: from its row's menu in the Hidden section (`list`) or the
+    /// terminal's command palette (`palette`).
+    BotUnhidden {
+        source: UnhideSource,
+    },
     DesktopNotificationsSet {
         on: bool,
     },
@@ -261,6 +270,16 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnhideSource {
+    List,
+    Palette,
     #[serde(other)]
     Other,
 }
@@ -908,6 +927,8 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
+            (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),

@@ -52,6 +52,8 @@ not finish the task.
 
 When the user says **install** without naming a device, it means this Mac, the connected iPhone and the Mac mini together: run `tools/install-dev.sh` (the `install-dev` skill), which does the steps above here, installs the iPhone build and runs the Mac mini script with the same build (run on the Mac mini itself, a Mac mini with no `Host mac-mini` ssh entry, it skips that script: this Mac is the Mac mini). The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice error 4016) or unreachable is reported as skipped, never retried or waited for, and never fails the run.
 
+**iPhone away from the Mac (over the tailnet).** Every iPhone build is also published for over-the-air install by `tools/ios-ota.sh`: it packs the development-signed app (installable only on the iPhones in its profile) into `~/.codync-ota` with an `itms-services` manifest, served by a localhost-only Python server (launchd agent `com.pokai.codync.dev.ota`, port 18443) behind Tailscale Serve on `https://<this Mac>.<tailnet>.ts.net:8443`, tailnet only, never Funnel. The sandboxed Tailscale app can't serve a folder itself, hence the local server. It needs `jq` and the Tailscale CLI: `tailscale` on PATH, or else the app's `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, which the script calls by its full path (a `tailscale` symlink to that binary crashes); without either, the iPhone line says so. When the phone wasn't installed, the report's iPhone line carries the `itms-services://` link: open it on the phone with Tailscale on and tap Install. The link never changes, so a Shortcuts "Open URL" on the Home Screen works too. The Mac must be awake. To stop serving: `tailscale serve --https=8443 off` (app only: `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --https=8443 off`) and `launchctl bootout gui/$(id -u)/com.pokai.codync.dev.ota`.
+
 For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).
 
@@ -92,7 +94,7 @@ pgrep -fl codync-host
 
 ## iOS app
 
-Install Xcode and XcodeGen, then generate the project from its source. The Xcode project holds the `iOS`, `Widgets` and `NotificationService` targets plus the macOS `Screen` helper the desktop app bundles:
+Install Xcode and XcodeGen (`brew install xcodegen`; `tools/install-dev.sh` needs it too), then generate the project from its source. The Xcode project holds the `iOS`, `Widgets` and `NotificationService` targets plus the macOS `Screen` helper the desktop app bundles:
 
 ```sh
 xcodegen generate --spec apps/project.yml
@@ -118,6 +120,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Host checks | `cd host && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
+| iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
 | iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code.md#lint-rules) |
 | Android lint | `cd apps/android && ./gradlew :app:detekt` | JDK 21 |
 | Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack.md#in-ci)) |
@@ -155,9 +158,12 @@ screen helper's Swift sources (on macOS), the PR validation script against the P
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
 `tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
 (`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
-`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the worktree seeding hook
+`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the review-issue-pr workflow's tier rules and routing
+(`tools/review-issue-pr/plan-test.mjs` and `workflow-test.mjs`, which no CI job runs, when `tools/review-issue-pr/`,
+`tools/after-change/plan.mjs`, `tools/pr-security-scan.py` or `review-issue-pr.js` change: [issue and PR review](issue-pr-review.md#tiers)), the worktree seeding hook
 (`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
-[build cache](build-cache.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
+[build cache](build-cache.md)), the dev leftovers cleanup (`tools/cleanup-dev-leftovers-test.py`, which no CI job runs, when
+`tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, in a copy under `.git/precommit-snapshot` of the main checkout, shared with its worktrees (only changed files are rewritten, so cargo rebuilds only what changed),
 so other agents' uncommitted edits in the same checkout neither break nor rescue a commit; the
 host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. Its unit tests always run; its end-to-end tests run for the

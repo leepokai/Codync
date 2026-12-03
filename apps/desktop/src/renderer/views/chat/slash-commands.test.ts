@@ -23,8 +23,17 @@ test('a slash later in the text offers only the skills', () => {
 test('each skill on shows as a chip with its name and description, on a host that reads skills mid-text', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
-  assert.deepEqual([...chipSkills(all)], [['pdf', { title: 'PDF', detail: 'PDFs' }]])
+  assert.deepEqual([...chipSkills(all)], [['pdf', { title: 'PDF', detail: 'PDFs', source: 'codync' }]])
   assert.equal(chipSkills(all, '2.56.2').size, 0)
+})
+
+test('the agent\'s own skills the host hands over by file are offered later in the text and drawn as chips', () => {
+  const agentCommands = [{ name: 'eli5', description: 'Explain simply', skill: true }, { name: 'compact', description: '' }]
+  const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
+  const all = slashCommands(bot, '', installed)
+  assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf', 'eli5'], 'not the agent\'s other commands')
+  assert.deepEqual([...chipSkills(all)].map(([id, chip]) => [id, chip.source]), [['pdf', 'codync'], ['eli5', 'agent']])
+  assert.deepEqual(offeredAt(all, 'midText', '2.56.2'), [])
 })
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {
@@ -42,11 +51,11 @@ test('a bot\'s agent commands follow its skills, matched by name, and fill in li
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
   const listed = slashCommands(bot, '', installed)
   assert.deepEqual(listed.map((c) => c.name), ['side', 'pdf', 'review', 'compact'])
-  assert.deepEqual(listed[2].action, { kind: 'agent', agent: 'claude' })
+  assert.deepEqual(listed[2].action, { kind: 'agent', agent: 'claude', skill: false })
   assert.equal(listed[3].detail, 'what to keep', 'the hint stands in for a missing description')
   assert.deepEqual(slashCommands(bot, 'rev', installed).map((c) => c.name), ['review'])
   const onFallback = normalizeBot({ ...bot, agentStep: { step: 1, agent: 'codex', model: null, since: 0, reason: null } })
-  assert.deepEqual(slashCommands(onFallback, 'rev', installed)[0].action, { kind: 'agent', agent: 'codex' }, 'the agent answering now')
+  assert.deepEqual(slashCommands(onFallback, 'rev', installed)[0].action, { kind: 'agent', agent: 'codex', skill: false }, 'the agent answering now')
   assert.equal(returnRuns(listed[2], 'rev'), true)
   assert.equal(returnRuns(listed[2], 'review'), false, 'typed out, Return sends it')
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'], agentCommands })

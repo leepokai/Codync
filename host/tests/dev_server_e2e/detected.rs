@@ -45,11 +45,7 @@ fn breakable_ps() -> PathBuf {
 #[tokio::test]
 async fn stopping_what_an_agent_left_running_fails_while_its_processes_cant_be_read() {
     let folder = breakable_ps();
-    let path = std::env::join_paths(
-        std::iter::once(folder.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-    )
-    .unwrap();
-    let host = Host::start_with(&[("PATH", path.as_os_str())]).await;
+    let host = Host::start_with(&[(common::PATH_FIRST, folder.as_os_str())]).await;
     let port = free_low_port();
     let bot = agent_bot(&host, port).await;
     host.reply(&bot, "run it").await;

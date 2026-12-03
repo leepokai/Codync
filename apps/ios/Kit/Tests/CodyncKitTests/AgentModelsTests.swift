@@ -197,6 +197,6 @@ import Testing
     var bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
     #expect(bot.threadsAgent == BotFallback(backend: "claude", loginProfile: "work", model: "opus", modelOptions: ["effort": "high"]))
     bot.threadAgent = BotFallback(backend: "codex", model: "gpt-5")
-    #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Advisor mode: the threads' agent")
+    #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Thread settings: the threads' agent")
     #expect(ThreadSetup.Model(of: bot.threadsAgent) == ThreadSetup.Model(id: "gpt-5"))
 }

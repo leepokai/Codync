@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, seatRest, stepAgents, stepBannerPhrase, stepLogins, stepOn, withAdvisor, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, seatRest, stepAgents, stepBannerPhrase, stepLogins, stepOn, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -103,20 +103,20 @@ test('making a fallback the bot\'s own agent drops it from the list', () => {
   assert.deepEqual(next.fallbacks?.map((f) => f.backend), ['gemini'])
 })
 
-test('Advisor mode starts the threads on the bot\'s own agent and chain, and another threads\' agent drops its login from theirs', () => {
+test('Thread settings starts the threads on the bot\'s own agent and chain, and another threads\' agent drops its login from theirs', () => {
   const codex = { backend: 'codex', model: null, modelOptions: {} }
   const draft = draftOf(normalizeBot({ id: 'b', backend: 'claude', model: 'opus', fallbacks: [codex], threadAgent: null, threadFallbacks: [] }))
-  assert.equal(draft.threadAgent, null, 'a host with Advisor mode: off is sent as null')
-  const on = withAdvisor(draft, true, [])
+  assert.equal(draft.threadAgent, null, 'a host with Thread settings: off is sent as null')
+  const on = withThreadSettings(draft, true, [])
   assert.deepEqual(on.threadAgent, { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: {} })
   assert.deepEqual(on.threadFallbacks, [codex])
   const moved = withThreadBackend(on, { backend: 'codex' })
   assert.deepEqual([moved.threadAgent?.backend, moved.threadAgent?.model, moved.threadFallbacks], ['codex', null, []])
   assert.equal(withThreadBackend(moved, { backend: 'codex' }), moved)
   assert.deepEqual(moved.fallbacks, [codex], 'the chat\'s chain is its own')
-  assert.deepEqual([withAdvisor(moved, false, []).threadAgent, withAdvisor(moved, false, []).threadFallbacks], [null, []])
+  assert.deepEqual([withThreadSettings(moved, false, []).threadAgent, withThreadSettings(moved, false, []).threadFallbacks], [null, []])
   const installed = { id: 'gemini', name: 'Gemini', available: true } as Backend
-  assert.equal(withAdvisor({ ...draft, backend: 'custom' }, true, [installed]).threadAgent?.backend, 'gemini', 'the picker has no custom command')
+  assert.equal(withThreadSettings({ ...draft, backend: 'custom' }, true, [installed]).threadAgent?.backend, 'gemini', 'the picker has no custom command')
 })
 
 test('an older host has no fallbacks to show or send', () => {
@@ -124,7 +124,7 @@ test('an older host has no fallbacks to show or send', () => {
   assert.equal(bot.selfFallbacks, null)
   assert.equal(draftOf(bot).selfFallbacks, undefined)
   assert.equal(bot.threadFallbacks, null)
-  assert.equal('threadAgent' in draftOf(bot), false, 'nor Advisor mode')
+  assert.equal('threadAgent' in draftOf(bot), false, 'nor Thread settings')
   assert.equal(normalizeBot({ id: 'b', selfFallbacks: false }).selfFallbacks, false)
 })
 
@@ -148,7 +148,7 @@ test('a login of the chain picked for the bot or its threads leaves the chain, a
   assert.deepEqual([onWork.backend, onWork.loginProfile, onWork.fallbacks], ['codex', 'w', [home]])
   const sameAgent = withBackend({ ...draft, backend: 'codex', model: 'gpt' }, { backend: 'codex', loginProfile: 'w' })
   assert.deepEqual([sameAgent.model, sameAgent.loginProfile, sameAgent.fallbacks], ['gpt', 'w', [home]])
-  const threads = withThreadBackend(withAdvisor(draft, true, []), { backend: 'codex', loginProfile: 'w' })
+  const threads = withThreadBackend(withThreadSettings(draft, true, []), { backend: 'codex', loginProfile: 'w' })
   assert.deepEqual([threads.threadAgent?.loginProfile, threads.threadFallbacks], ['w', [home]])
 })
 

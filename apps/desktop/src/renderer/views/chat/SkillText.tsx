@@ -19,7 +19,7 @@ export function SkillText({ botId, text, written }: { botId: string; text: strin
   const skills = chipSkills(slashCommands(bot, '', plugins.installedSkills, members, hostVersion), hostVersion)
   return (
     <span data-find-text>
-      {sentPieces(text, new Set(skills.keys()), written).map((piece, i) => {
+      {sentPieces(text, skills, written).map((piece, i) => {
         if (piece.kind === 'text') return piece.text
         const shown = chipShows(piece.id, skills.get(piece.id))
         return (

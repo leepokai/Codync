@@ -497,9 +497,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host has none (an older one), so it isn't sent.
     public var fallbacks: [BotFallback]?
     public var selfFallbacks: Bool?
-    /// Advisor mode's agent for the threads; nil turns it off (sent as null by `BotUpdate`).
+    /// Thread settings' agent for the threads; nil turns it off (sent as null by `BotUpdate`).
     public var threadAgent: BotFallback?
-    /// Nil where the host has no Advisor mode (an older one), so neither it nor `threadAgent` is sent.
+    /// Nil where the host has no Thread settings (an older one), so neither it nor `threadAgent` is sent.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool?
     public var hidden: Bool?

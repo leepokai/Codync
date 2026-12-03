@@ -5,7 +5,7 @@
 mod kept;
 
 pub use kept::Adoptions;
-pub(crate) use kept::{Keeping, Kept, OpenSeg, Unkept, left_running, report, save, stop};
+pub(crate) use kept::{Keeping, Kept, OpenSeg, Tie, Unkept, left_running, report, save, stop};
 
 use crate::hub::Hub;
 use codync_agent::acp::Acp;

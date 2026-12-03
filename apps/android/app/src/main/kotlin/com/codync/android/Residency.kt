@@ -28,6 +28,13 @@ internal const val PAYLOAD_HEAD_CHARS = 2_048
 internal const val PAYLOAD_TAIL_CHARS = 128
 
 /**
+ * Characters read from the end of an oversized payload so a voice note's file still fits on the stub.
+ * The 128-character tail is only the times. One shared file (a name of 200 bytes, a 64-character sha256) plus
+ * `voiceNote` and a quote of 500 characters sits further forward than that. This slice is not the tail.
+ */
+internal const val STUB_MEDIA_CHARS = 2_048
+
+/**
  * How much of each chat [MirrorDatabase.snapshot] loads. The open chat keeps its
  * newest [window] chat rows ([com.codync.android.core.Entry.isChat]), more while the reader pages back
  * (see [windows]) up to [MAX_WINDOW]. Tool and thought rows between those chat rows come along, so they do not
@@ -87,6 +94,11 @@ internal class StoredRow(
      * the room one that is still pending needs. Null when the row holds none.
      */
     val resolvedStatus: String? = null,
+    /**
+     * The last [STUB_MEDIA_CHARS] of an oversized payload. [trailingDataFields] reads `files` and `voiceNote` from it.
+     * The short [tail] is still only the times. Null when the row was not stubbed.
+     */
+    val mediaSuffix: String? = null,
 )
 
 /** A row the window kept, and the characters it counted toward the budget. [routingThread] is the route the structural
@@ -163,6 +175,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             offerAnswers = !row.routingAmbiguous,
             controlFlags = row.controlFlags,
             author = row.author,
+            mediaSuffix = row.mediaSuffix,
         )?.threadNamed() ?: return false
         decoded += KeptRow(
             entry.outsideTranscriptWindow(), retainedStubChars(entry), entry.routingThreadId(), row.routingAmbiguous,
@@ -179,7 +192,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 WireJson.decodeFromString<Entry>(row.text).threadNamed()
             } catch (_: Exception) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
-                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author)
+                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
+                    mediaSuffix = row.mediaSuffix)
                     ?.threadNamed() ?: continue
             }
             // The decoder accepts duplicate object keys and other routing evidence beside the stored route. An approval
@@ -187,7 +201,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             // under a thread the row does not name; every other row follows the route stored with it.
             val entry = if (read.isApproval && read.routingThreadId() != row.routingThread) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
-                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author)
+                    offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
+                    mediaSuffix = row.mediaSuffix)
                     ?.threadNamed() ?: continue
             } else read.withCheckedThread(row.routingThread)
             decoded += KeptRow(entry, row.chars.toInt(), entry.routingThreadId())
@@ -213,6 +228,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 offerAnswers = !row.routingAmbiguous,
                 controlFlags = row.controlFlags,
                 author = row.author,
+                mediaSuffix = row.mediaSuffix,
             )?.threadNamed() ?: continue
             keepFromReserve(row, entry)
             continue
@@ -225,6 +241,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             offerAnswers = !row.routingAmbiguous,
             controlFlags = row.controlFlags,
             author = row.author,
+            mediaSuffix = row.mediaSuffix,
         )?.threadNamed() ?: continue
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
@@ -373,6 +390,8 @@ private fun boundedEntry(
     controlFlags: Map<String, Boolean> = emptyMap(),
     /** The bot that wrote the row, read from wherever the row holds it; overrides a copy from the head or tail. */
     author: String? = null,
+    /** Last [STUB_MEDIA_CHARS] of an oversized row. The voice-note file is copied from here, not from the short tail. */
+    mediaSuffix: String? = null,
 ): Entry? {
     val fields = headFields(head)
     val seq = fields["seq"]?.toLongOrNull() ?: return null
@@ -384,7 +403,7 @@ private fun boundedEntry(
         rev = fields["rev"]?.toLongOrNull() ?: 0L,
         kind = fields["kind"].orEmpty(),
         turn = fields["turn"]?.toLongOrNull() ?: 0L,
-        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags, author),
+        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags, author, mediaSuffix),
         createdAt = times["createdAt"] ?: 0L,
         updatedAt = times["updatedAt"] ?: 0L,
     )
@@ -401,11 +420,17 @@ private fun boundedEntry(
  * said in: it is a small id, and [hidingCalls] reads it to keep a call's replies out of the main chat, so a stubbed
  * reply that lost it would show there as an unrelated placeholder. Unlike `final` and `bookkeeping` it is not projected
  * from the whole row, so the id is kept only where the head or the tail holds it: a call id the row writes behind a large
- * member of its own (a long quote) is not.
+ * member of its own (a long quote) is not. `files` and `voiceNote` are the player and the Download action: a long
+ * caption pushes them out of the head and the 128-character tail, so they are read from the last [STUB_MEDIA_CHARS].
+ * Their text counts in [retainedStubChars].
  */
 private val STUB_KEPT_KEYS = setOf(
     "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
+    "files", "voiceNote",
 )
+
+/** Copied from the long media suffix only. Everything else still comes from the head or the 128-character tail. */
+private val STUB_MEDIA_KEYS = setOf("files", "voiceNote")
 
 /**
  * The boolean control fields a stub keeps, and the only ones it reads from the whole row ([StoredRow.controlFlags]).
@@ -508,9 +533,11 @@ private fun retainedThreadIdChars(data: JsonObject): Int {
  * The stub's `data`: the large text becomes [storedStubText]. Control fields that fit whole in [head] stay, and a
  * field that sits after the body is taken from [tail] when the head never finished it. A name is not. A cut-off value is left out.
  * [controlFlags] are the boolean fields read from the whole row, which stay whatever the row writes after them.
+ * [mediaSuffix] is the longer end of an oversized row. Only [STUB_MEDIA_KEYS] are copied from it. The short tail
+ * still supplies every other field it holds whole.
  */
 private fun stubData(head: String, tail: String, fullLength: Long, thread: String?, offerAnswers: Boolean,
-    controlFlags: Map<String, Boolean>, author: String? = null): JsonObject {
+    controlFlags: Map<String, Boolean>, author: String? = null, mediaSuffix: String? = null): JsonObject {
     // `author` is left to the row's projection (the mirror's query): a head or a tail
     // cannot tell the row's own name from the one inside its `replyTo`, and a user's message carries only the quote's.
     val copyable = STUB_KEPT_KEYS - "author"
@@ -521,6 +548,13 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     val kept = LinkedHashMap<String, JsonElement>()
     for ((key, value) in completeDataFields(head)) if (key in fromHead) kept[key] = value
     for ((key, value) in trailingDataFields(tail)) if (key in fromTail && key !in kept) kept[key] = value
+    // The longer suffix is only for the player and Download. A status that the short tail cannot see stays unseen.
+    val suffix = mediaSuffix
+    if (suffix != null) {
+        for ((key, value) in trailingDataFields(suffix)) {
+            if (key in STUB_MEDIA_KEYS && key in fromTail && key !in kept) kept[key] = value
+        }
+    }
     for ((key, flag) in controlFlags) if (key in STUB_KEPT_KEYS) kept[key] = JsonPrimitive(flag)
     // Who wrote the row is read from wherever it sits (see [stubAuthor]): the host writes it after the body, and a
     // quoted reply's own `author` follows it, so neither the head nor the tail can be trusted to hold it. This is the

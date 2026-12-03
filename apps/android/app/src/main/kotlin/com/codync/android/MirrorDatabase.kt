@@ -408,7 +408,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 // host writes it after the request: read where the row holds it, bounded, so an approval settled long
                 // ago cannot spend the room one still pending needs (Residency.keepFromReserve).
                 ", CASE WHEN instr(payload, '\"status\"') > 0 " +
-                "THEN substr(payload, instr(payload, '\"status\"'), $STATUS_FRAGMENT_CHARS) END " +
+                "THEN substr(payload, instr(payload, '\"status\"'), $STATUS_FRAGMENT_CHARS) END" +
+                // After status, so FLAG_COLUMN and the status index stay put. Only an oversized row has a suffix:
+                // the voice-note file sits ahead of the 128-character tail.
+                ", CASE WHEN length(payload) > $PER_MESSAGE_CHARS THEN substr(payload, -$STUB_MEDIA_CHARS) ELSE NULL END " +
                 " FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit",
             arrayOf(bot),
         ).use { cursor ->
@@ -425,8 +428,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 }.toMap()
                 val author = cursor.getString(FLAG_COLUMN + STUB_FLAG_KEYS.size)?.let(::stubAuthor)
                 val status = cursor.getString(statusColumn)?.let(::stubStatus)
+                val mediaSuffix = if (chars > PER_MESSAGE_CHARS) cursor.getString(statusColumn + 1) else null
                 // Every row is written with its route beside it, so a missing one is the row's answer, not a gap to fill.
-                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author, status)
+                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author, status, mediaSuffix)
             })
         }
 

@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.Entry
+import com.codync.android.core.SharedFile
 import com.codync.android.core.WireJson
 import com.codync.android.core.call
 import com.codync.android.core.hidingCalls
@@ -1090,12 +1091,111 @@ class HistoryPagingTest {
         assertEquals("inline", kept.single().entry.text)
     }
 
+    @Test fun `a long voice note keeps its player and download metadata`() {
+        val id = "11111111-1111-1111-1111-111111111111"
+        val sha = "ab".repeat(32)
+        val file = SharedFile(id, "note.m4a", 380_030, sha, playsInChat = true)
+        val payload = voiceNotePayload(3, file, "V".repeat(PER_MESSAGE_CHARS))
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertFalse("the head stops inside the caption", "\"voiceNote\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertFalse("the 128-character tail does not hold the file", "\"files\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single()
+        val entry = kept.entry
+        assertTrue(entry.isStoredStub)
+        assertTrue(entry.isChat)
+        assertEquals(file, entry.voiceNote)
+        assertEquals(listOf(file), entry.files)
+        assertFalse("the caption stays in storage", "V".repeat(32) in entry.text)
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        val expected = sentence.length + "true".length + "true".length +
+            id.length + "note.m4a".length + "380030".length + sha.length + "true".length
+        assertEquals(expected, kept.cost)
+        assertEquals(expected, retainedStubChars(entry))
+        val older = WireJson.encodeToString(row(1, "user"))
+        val voice = storedRow(payload)
+        val olderRow = storedRow(older)
+        assertEquals(listOf(3L),
+            windowRows(sequenceOf(voice, olderRow), 10, kept.cost.toLong()).map { it.entry.seq })
+        assertEquals(listOf(1L, 3L),
+            windowRows(sequenceOf(voice, olderRow), 10, kept.cost.toLong() + older.length).map { it.entry.seq })
+    }
+
+    @Test fun `a voice note caption that mentions files does not replace the real file`() {
+        val id = "22222222-2222-2222-2222-222222222222"
+        val decoy = """"files":[{"id":"wrong","name":"nope.m4a","size":1,"sha256":"${"0".repeat(64)}","playsInChat":true}]"""
+        val file = SharedFile(id, "note.m4a", 380_030, "cd".repeat(32), playsInChat = true)
+        val payload = voiceNotePayload(4, file, "V".repeat(PER_MESSAGE_CHARS) + decoy)
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single().entry
+        assertEquals(id, entry.voiceNote?.id)
+        assertEquals(listOf(id), entry.files.map { it.id })
+    }
+
+    @Test fun `a voice note quoted at the host maximum still keeps the file`() {
+        val id = "33333333-3333-3333-3333-333333333333"
+        val name = "\"".repeat(200)
+        val file = SharedFile(id, name, 380_030, "ef".repeat(32), playsInChat = true)
+        val reply = row(5, "agent").copy(data = voiceNoteData(file, "V".repeat(PER_MESSAGE_CHARS)).let { data ->
+            JsonObject(data + ("replyTo" to buildJsonObject {
+                put("id", "e-1")
+                put("author", "user")
+                put("text", "Q".repeat(500))
+            }))
+        })
+        val payload = WireJson.encodeToString(reply)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertTrue("the quote and the escaped name still end inside the media suffix",
+            payload.length - payload.lastIndexOf("\"files\"") <= STUB_MEDIA_CHARS)
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single().entry
+        assertEquals(file, entry.voiceNote)
+    }
+
+    @Test fun `a non-playable file on a long message stays downloadable without a player`() {
+        val file = SharedFile("44444444-4444-4444-4444-444444444444", "notes.txt", 380_030, "12".repeat(32))
+        val payload = voiceNotePayload(6, file, "V".repeat(PER_MESSAGE_CHARS), flagged = true)
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single().entry
+        assertNull(entry.voiceNote)
+        assertEquals(listOf(file), entry.files)
+    }
+
+    @Test fun `an oversized row with no file does not grow a files key`() {
+        val payload = WireJson.encodeToString(row(7, "agent").copy(data = buildJsonObject {
+            put("text", "V".repeat(PER_MESSAGE_CHARS))
+            put("final", true)
+        }))
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single()
+        assertTrue(kept.entry.files.isEmpty())
+        assertNull(kept.entry.data["voiceNote"])
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        assertEquals(sentence.length + "true".length, kept.cost)
+        assertEquals(kept.cost, retainedStubChars(kept.entry))
+    }
+
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)
+
+    /** `data` of one voice note, in the host's order: caption, final, files, then the flag. */
+    private fun voiceNoteData(file: SharedFile, caption: String, flagged: Boolean = true) = buildJsonObject {
+        put("text", caption)
+        put("final", true)
+        put("files", buildJsonArray {
+            add(buildJsonObject {
+                put("id", file.id)
+                put("name", file.name)
+                put("size", file.size)
+                put("sha256", file.sha256)
+                if (file.playsInChat) put("playsInChat", true)
+            })
+        })
+        if (flagged) put("voiceNote", true)
+    }
+
+    private fun voiceNotePayload(seq: Long, file: SharedFile, caption: String, flagged: Boolean = true) =
+        WireJson.encodeToString(row(seq, "agent").copy(data = voiceNoteData(file, caption, flagged)))
 
     /** One stored payload as the mirror's query hands it over: whole when short, its two slices when not. */
     private fun storedRow(payload: String): StoredRow =
         if (payload.length > PER_MESSAGE_CHARS) {
             StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(), payload.takeLast(PAYLOAD_TAIL_CHARS),
-                controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload))
+                controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload),
+                mediaSuffix = payload.takeLast(STUB_MEDIA_CHARS))
         } else StoredRow(payload, payload.length.toLong())
 }

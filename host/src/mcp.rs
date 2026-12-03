@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 mod local;
 mod push;
 mod remote;
+pub(crate) mod stderr;
 pub use local::serve_local;
 pub use remote::serve_remote;
 

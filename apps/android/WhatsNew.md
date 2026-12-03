@@ -10,8 +10,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.57.3
 ### zh-Hant
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
+- 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
 ### en-US
 - Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
+- An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
 
 ## 2.57.2
 ### zh-Hant
@@ -29,7 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
 - 權限在模型面板右下角選。
-- 技能含句首都是膠囊；中間打 / 也列出 agent 技能。
+- 技能在輸入框裡是膠囊；中間打 / 也列出 agent 技能。
 - 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
 - 開發伺服器開了很多埠時，列上仍看得到它的名稱。
 - 遠端螢幕在外更順。

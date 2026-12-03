@@ -13,6 +13,8 @@ pub enum Event {
     /// composer-scroll bug has returned (the fix clips the hidden measuring copy).
     ComposerPageupScrolledChat,
     HostStarted,
+    /// The installer couldn't start the host service; reported on the next host start.
+    HostInstallFailed,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
@@ -357,6 +359,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
+            Self::HostInstallFailed => "host_install_failed",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",

@@ -101,7 +101,7 @@ impl Saves {
             if dir.join(".git").exists() {
                 return;
             }
-            if save(&hub, &dir, "Codync keeps versions of this folder").await {
+            if save(&hub, &dir, "Codync keeps versions of this folder").await == Outcome::First {
                 hub.emit_bot(&id);
             }
         });
@@ -111,20 +111,26 @@ impl Saves {
     /// changes are a version of their own. Waits a while for that; a save that takes longer goes on by itself
     /// (stopping git halfway would leave its lock behind).
     /// The version the folder is at once saved (its commit), which a rewind to this turn brings back (`restore`); none
-    /// when the turn works elsewhere, the folder keeps no versions, or the save took too long.
+    /// when the turn works elsewhere, the folder keeps no versions, or the save failed or took too long (the folder's
+    /// last version would be older than it is, and a rewind to it would undo work done since).
     pub async fn before(&mut self, hub: &Arc<Hub>, cfg: &BotConfig, text: &str) -> Option<String> {
         self.turn = workspace::own_folder(cfg).map(|dir| (dir, title(text)));
         let (dir, title) = self.turn.clone()?;
         let hub = hub.clone();
         let saved = dir.clone();
+        let (outcome, told) = tokio::sync::oneshot::channel();
         let saving = self.then(async move {
-            save(&hub, &saved, &format!("Before: {title}")).await;
+            // Unheard only once `before` stopped waiting.
+            let _ = outcome.send(save(&hub, &saved, &format!("Before: {title}")).await);
         });
         if tokio::time::timeout(BEFORE_WAIT, saving).await.is_err() {
             return None;
         }
         // Done: a finished task is never awaited again.
         self.last = None;
+        if told.await.ok()? == Outcome::Failed {
+            return None;
+        }
         current(&dir).await
     }
 
@@ -204,17 +210,17 @@ fn lock(dir: &Path) -> Arc<tokio::sync::Mutex<()>> {
 }
 
 /// Saves `dir` as it is now, as a version named `message`, making it a repository first when it has none. It
-/// never holds a turn up with an error: what goes wrong is logged and counted. Whether it saved the folder's first
-/// version.
-async fn save(hub: &Arc<Hub>, dir: &Path, message: &str) -> bool {
+/// never holds a turn up with an error: what goes wrong is logged and counted.
+async fn save(hub: &Arc<Hub>, dir: &Path, message: &str) -> Outcome {
     if crate::git::program().await.is_none() {
-        return false;
+        return Outcome::Failed;
     }
     let lock = lock(dir);
     let _one = lock.lock().await;
-    let (first, failed) = match commit(dir, message).await {
-        Ok(Saved { first, unreadable }) => (first, unreadable.map(|e| (Stage::Unreadable, e))),
-        Err(failed) => (false, Some(failed)),
+    let (outcome, failed) = match commit(dir, message).await {
+        Ok(Saved { first: true, unreadable }) => (Outcome::First, unreadable.map(|e| (Stage::Unreadable, e))),
+        Ok(Saved { first: false, unreadable }) => (Outcome::Later, unreadable.map(|e| (Stage::Unreadable, e))),
+        Err(failed) => (Outcome::Failed, Some(failed)),
     };
     if let Some((stage, error)) = failed {
         let error = format!("{error:#}");
@@ -222,10 +228,21 @@ async fn save(hub: &Arc<Hub>, dir: &Path, message: &str) -> bool {
         let properties = json!({"stage": stage.as_str(), "reason": reason(&error)});
         analytics::capture(hub, Event::OwnFolderSaveFailed, properties.as_object().cloned().unwrap_or_default());
     }
-    if first {
+    if outcome == Outcome::First {
         analytics::capture(hub, Event::OwnFolderVersioned, serde_json::Map::new());
     }
-    first
+    outcome
+}
+
+/// How a [`save`] went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// It saved the folder's first version.
+    First,
+    /// The folder is saved: a later version, or nothing changed since the last.
+    Later,
+    /// It couldn't save the folder (no git, git busy there, a step failed).
+    Failed,
 }
 
 /// What a save did.
@@ -402,6 +419,48 @@ mod tests {
         assert_eq!(commit(&dir, "Second").await.err().map(|(stage, _)| stage), Some(Stage::Busy));
         assert_eq!(log(&dir).await, ["First Codync"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_save_that_fails_says_so() {
+        let Some(dir) = folder().await else { return };
+        let hub = crate::chat::calls::context::tests::hub();
+        assert_eq!(save(&hub, &dir, "First").await, Outcome::First);
+        std::fs::write(dir.join(".git/index.lock"), "").expect("a lock");
+        std::fs::write(dir.join("notes.md"), "new").expect("a change");
+        assert_eq!(save(&hub, &dir, "Second").await, Outcome::Failed);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_turn_has_a_version_only_when_its_before_save_made_it() {
+        if crate::git::program().await.is_none() {
+            return;
+        }
+        let hub = crate::chat::calls::context::tests::hub();
+        let id = uuid::Uuid::new_v4().to_string();
+        let dir = workspace::path(&id);
+        std::fs::create_dir_all(&dir).expect("the bot's own folder");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": id, "name": "Versions", "backend": "claude", "cwd": dir.to_str().expect("a UTF-8 path"),
+        }))
+        .expect("a valid bot");
+        let mut saves = Saves::default();
+        let first = saves.before(&hub, &cfg, "Start").await;
+        assert_eq!(first, current(&dir).await, "the first version");
+        assert!(first.is_some());
+        saves.after(&hub);
+        assert_eq!(saves.before(&hub, &cfg, "Nothing changed").await, first, "already saved");
+        saves.after(&hub);
+
+        std::fs::write(dir.join(".git/index.lock"), "").expect("a lock");
+        std::fs::write(dir.join("notes.md"), "new").expect("a change");
+        assert_eq!(saves.before(&hub, &cfg, "Busy").await, None, "no version older than the folder");
+        std::fs::remove_file(dir.join(".git/index.lock")).expect("the lock gone");
+        saves.after(&hub);
+        saves.last.take().expect("the turn's save").await.expect("it ran");
+        assert_eq!(log(&dir).await.first().map(String::as_str), Some("Busy Codync"), "the turn's work is saved");
+        let _ = std::fs::remove_dir_all(workspace::path(&id).parent().expect("the bot's folder"));
     }
 
     #[tokio::test]

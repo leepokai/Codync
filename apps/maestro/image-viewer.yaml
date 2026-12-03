@@ -40,8 +40,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "The files are ready."
     timeout: 20000
-# The picture comes first, above its name on the card. On Android the card is one element ("chart.png, <size>"), whose
-# middle is the picture.
+# The picture comes first, above its name on the card. On Android the card is one element ("chart.png, <size>") and the
+# picture sits at its leading edge, left of the element's middle once it has loaded: wait for the card, then tap the
+# picture's spot (the chat holds only the request and this card).
 - runFlow:
     when:
       platform: iOS
@@ -53,7 +54,9 @@ onFlowComplete:
     when:
       platform: Android
     commands:
-      - tapOn: "chart.png, .*"
+      - assertVisible: "chart.png, .*"
+      - tapOn:
+          point: "25%,31%"
 - extendedWaitUntil:
     visible: "Copy image"
     timeout: 10000

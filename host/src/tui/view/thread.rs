@@ -218,7 +218,7 @@ pub(super) fn thread_details(
     let task = s.task(app);
     let live = task.is_some_and(|task| task.status.live());
     let talks = task.is_some_and(|task| task.talk);
-    let replaying = app.replaying_mirror();
+    let replaying = app.replaying_mirror() && s.confirmed_connection(app).is_none();
     if let Some(task) = task {
         put(
             buf,

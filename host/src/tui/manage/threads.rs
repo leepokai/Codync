@@ -140,6 +140,7 @@ pub struct ThreadSheet {
     pub task: String,
     pub thread: String,
     pub fetched: Fetched,
+    pub(in crate::tui) read_connection: Option<u64>,
     /// Tool calls show their whole diff and output (`T`).
     pub full: bool,
     /// Lines up from the bottom; the draw keeps the picked line on screen.
@@ -177,6 +178,7 @@ impl ThreadSheet {
             task,
             thread,
             fetched: Fetched::Loading,
+            read_connection: None,
             full: false,
             scroll: Cell::default(),
             max_scroll: Cell::default(),
@@ -211,6 +213,12 @@ impl ThreadSheet {
             })
         };
         app.bots.get(&self.bot)?.work.iter().find(|i| i.id == self.task).or_else(older)
+    }
+
+    pub(in crate::tui) fn confirmed_connection(&self, app: &App) -> Option<u64> {
+        app.confirmed_thread_connection().or_else(|| {
+            self.read_connection.filter(|c| app.replaying_mirror() && app.thread_read_connection() == Some(*c))
+        })
     }
 
     fn has_draft(&self) -> bool {
@@ -355,9 +363,7 @@ impl App {
     }
 
     fn fetch_thread(&self, bot: &str, thread: &str) {
-        if !self.replaying_mirror()
-            && let Some(connection) = self.send_receipts.thread_read_connection()
-        {
+        if let Some(connection) = self.thread_read_connection() {
             self.sheet(
                 "threadEntries",
                 json!({"botId": bot, "threadId": thread}),
@@ -379,7 +385,7 @@ impl App {
                     *overlay = Overlay::ThreadDraftKept;
                 }
                 Overlay::Thread(s) => {
-                    (s.fetched, s.pick) = (Fetched::Loading, None);
+                    (s.fetched, s.read_connection, s.pick) = (Fetched::Loading, None, None);
                     s.scroll.set(0);
                     s.restore_send_files();
                     if let Some(sent) = &mut s.sending {
@@ -404,7 +410,7 @@ impl App {
     fn check_original_thread_send(&self, s: &ThreadSheet) -> bool {
         let Some(sent) = s.sending.as_ref().filter(|sent| sent.thread != s.thread) else { return false };
         let Some(receipt) = &sent.receipt else { return false };
-        if let Some(connection) = self.confirmed_thread_connection()
+        if let Some(connection) = s.confirmed_connection(self)
             && self.send_receipts.thread_read_connection() == Some(connection)
             && receipt.checking.get() != Some(connection)
         {
@@ -419,13 +425,15 @@ impl App {
     }
 
     pub(in crate::tui) fn thread_send_checked(&mut self, request: Uuid, connection: u64, answer: Result<&Value, &str>) {
-        if self.confirmed_thread_connection() != Some(connection)
-            || self.send_receipts.thread_read_connection() != Some(connection)
-        {
+        if self.thread_read_connection() != Some(connection) {
             return;
         }
+        let confirmed = self.confirmed_thread_connection() == Some(connection);
         let Some(sheet) = self.overlays.iter_mut().find_map(|overlay| {
             let Overlay::Thread(sheet) = overlay else { return None };
+            if !confirmed && sheet.read_connection != Some(connection) {
+                return None;
+            }
             sheet
                 .sending
                 .as_ref()
@@ -477,9 +485,8 @@ impl App {
         if !self.thread_open(thread) && !self.bots.get(bot).is_some_and(|b| works(&b.work, thread)) {
             return;
         }
-        let rows: Vec<_> = answer
-            .ok()
-            .and_then(|v| v["entries"].as_array())
+        let entries = answer.ok().and_then(|v| v["entries"].as_array());
+        let rows: Vec<_> = entries
             .into_iter()
             .flatten()
             .filter_map(Entry::parse)
@@ -489,7 +496,8 @@ impl App {
         if !self.send_receipts.accept_thread_rows(connection, revision) {
             return;
         }
-        let confirmed = self.confirmed_thread_connection() == Some(connection);
+        let confirmed = self.confirmed_thread_connection() == Some(connection)
+            || self.replaying_mirror() && self.thread_read_connection() == Some(connection);
         for row in rows {
             self.keep_thread_row(thread, row, confirmed);
         }
@@ -499,7 +507,10 @@ impl App {
                 && s.thread == thread
             {
                 match answer {
-                    Ok(_) => s.fetched = Fetched::Loaded,
+                    Ok(_) => {
+                        s.fetched = Fetched::Loaded;
+                        s.read_connection = entries.map(|_| connection);
+                    }
                     Err(e) if matches!(s.fetched, Fetched::Loading) => s.fetched = Fetched::Failed(e.to_owned()),
                     Err(_) => {}
                 }
@@ -558,7 +569,7 @@ impl App {
                 && thread != s.thread
             {
                 moved.push((std::mem::replace(&mut s.thread, thread), s.thread.clone()));
-                (s.fetched, s.pick) = (Fetched::Loading, None);
+                (s.fetched, s.read_connection, s.pick) = (Fetched::Loading, None, None);
                 s.scroll.set(0);
             }
         }
@@ -589,7 +600,7 @@ impl App {
                 && (row.data["clientNonce"].is_null() || row.data["clientNonce"].as_str() == Some(&sent.nonce))
                 && self.thread_entries.agrees_with(thread, row)
         });
-        let current = self.confirmed_thread_connection();
+        let current = s.confirmed_connection(self);
         let confirmed = delivered.as_ref().is_some_and(|(_, row)| {
             connection.is_some_and(|connection| {
                 Some(connection) == current
@@ -622,8 +633,9 @@ impl App {
     /// and reopens a task that ended.
     fn send_to_thread(&mut self, s: &mut ThreadSheet) {
         let text = s.draft.text.trim();
-        if self.replaying_mirror()
-            || !s.task(self).is_some_and(|task| task.talk)
+        let connection = s.confirmed_connection(self);
+        if (self.replaying_mirror() && connection.is_none())
+            || !s.task(self).is_some_and(|task| task.talk && task.thread.as_deref() == Some(&s.thread))
             || (text.is_empty() && s.files.is_empty())
         {
             return;
@@ -640,11 +652,7 @@ impl App {
         let body = json!({"botId": s.bot, "taskId": s.task, "text": text, "clientNonce": nonce});
         let files = std::mem::take(&mut s.files);
         let request = Uuid::new_v4();
-        let after = After::Sheet(Reply::ThreadSent {
-            request,
-            epoch: self.mirror_epoch(),
-            connection: self.confirmed_thread_connection(),
-        });
+        let after = After::Sheet(Reply::ThreadSent { request, epoch: self.mirror_epoch(), connection });
         let task = self.send_message(body, files.clone(), after);
         s.sending = Some(Box::new(ThreadSend {
             text: s.draft.text.clone(),

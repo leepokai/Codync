@@ -110,14 +110,33 @@ struct PendingSend {
 }
 
 impl PendingSend {
+    fn delivered_by(&self, entry: &Entry) -> bool {
+        if entry.kind != Kind::User || entry.seq <= 0 || entry.id.is_empty() || entry.data["removed"] == true {
+            return false;
+        }
+        match &entry.data["clientNonce"] {
+            Value::Null => matches!(
+                &self.receipt,
+                SendReceiptCheck::AwaitingStream { id, seq } | SendReceiptCheck::Pending { id, seq, .. }
+                    if *seq == entry.seq && *id == entry.id
+            ),
+            nonce => nonce.as_str() == Some(self.nonce.as_str()),
+        }
+    }
+
     fn is_busy(&self) -> bool {
-        self.task.is_some() || matches!(self.receipt, SendReceiptCheck::Pending { request: Some(_), .. })
+        self.task.is_some()
+            || matches!(
+                self.receipt,
+                SendReceiptCheck::AwaitingStream { .. } | SendReceiptCheck::Pending { request: Some(_), .. }
+            )
     }
 }
 
 enum SendReceiptCheck {
     Direct(u64),
     Unverified,
+    AwaitingStream { id: String, seq: i64 },
     Pending { id: String, seq: i64, request: Option<uuid::Uuid> },
 }
 
@@ -399,6 +418,16 @@ impl App {
 
     pub(in crate::tui) fn confirmed_thread_connection(&self) -> Option<u64> {
         (self.send_receipt_ready && !self.replaying_mirror()).then_some(self.send_receipt_connection)
+    }
+
+    pub(in crate::tui) fn thread_read_connection(&self) -> Option<u64> {
+        let connection = self.send_receipts.thread_read_connection()?;
+        if self.replaying_mirror()
+            && !(self.send_receipt_ready && self.catch_up_left.is_none() && self.send_receipt_connection == connection)
+        {
+            return None;
+        }
+        Some(connection)
     }
 
     /// `send` `body`, with `files` uploaded first when there are any; to an older host as `call` maps it.

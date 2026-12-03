@@ -131,6 +131,15 @@ impl SendReceipts {
         true
     }
 
+    pub(super) fn awaiting_stream(&self, bot: &str, entry: &Entry) -> bool {
+        self.0
+            .locked()
+            .rows
+            .get(bot)
+            .and_then(|rows| rows.get(&entry.seq))
+            .is_some_and(|receipt| receipt.id == entry.id)
+    }
+
     pub(super) fn observe(&self, bot: &str, entry: &Entry, held: Option<&Entry>) -> bool {
         let mut state = self.0.locked();
         let receipts = &mut state.rows;

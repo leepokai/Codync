@@ -415,19 +415,17 @@ impl App {
     }
 
     fn observe_send_receipt(&mut self, bot: &str, entry: &Entry) {
-        if entry.kind == Kind::User
-            && entry.seq > 0
-            && !entry.id.is_empty()
-            && entry.data["removed"] != true
-            && let Some(nonce) = entry.data["clientNonce"].as_str()
-        {
+        let Some(send) = self.sends.get_mut(bot) else { return };
+        if send.delivered_by(entry) {
+            let nonce = send.nonce.clone();
             if let Some(receipts) = self.replay_sends.as_mut() {
-                if self.sends.get(bot).is_some_and(|send| send.nonce == nonce) {
-                    receipts.insert((bot.to_owned(), nonce.to_owned()));
-                }
+                receipts.insert((bot.to_owned(), nonce));
             } else {
-                self.acknowledge_send(bot, nonce);
+                self.acknowledge_send(bot, &nonce);
             }
+        } else if matches!(send.receipt, SendReceiptCheck::AwaitingStream { seq, .. } if seq == entry.seq) {
+            send.receipt = SendReceiptCheck::Unverified;
+            self.flash(UNCONFIRMED_SEND);
         }
     }
 
@@ -937,27 +935,33 @@ impl App {
         let entry = Entry::parse(&value["entry"]).filter(|(bot, row)| {
             bot == key
                 && row.kind == Kind::User
-                && row.data["clientNonce"].as_str().is_none_or(|returned| returned == nonce)
+                && !row.id.is_empty()
+                && (1..i64::MAX).contains(&row.seq)
+                && row.data["removed"] != true
+                && (row.data["clientNonce"].is_null() || row.data["clientNonce"].as_str() == Some(nonce))
         });
-        let evidence = entry
-            .as_ref()
-            .filter(|(bot, row)| self.entries.get(bot).is_none_or(|rows| !rows.contains_key(&row.seq)))
-            .map(|(bot, row)| (bot.as_str(), row));
-        if let SendReceiptCheck::Direct(connection) = sent.receipt
-            && self.send_receipts.confirm(connection, evidence)
-        {
-            self.confirm_send(key, nonce);
-            // The stream may already hold a newer copy (its delivery status).
-            if let Some((bot, row)) = entry {
-                super::kofi::sent();
-                self.insert_missing_entry(bot, row);
+        let held = entry.as_ref().and_then(|(bot, row)| self.entries.get(bot)?.get(&row.seq));
+        let evidence = entry.as_ref().filter(|_| held.is_none()).map(|(bot, row)| (bot.as_str(), row));
+        let direct = matches!(sent.receipt, SendReceiptCheck::Direct(connection) if self.send_receipts.confirm(connection, evidence));
+        if let Some((bot, row)) = entry {
+            if direct {
+                sent.receipt = SendReceiptCheck::AwaitingStream { id: row.id.clone(), seq: row.seq };
+                match held {
+                    None => self.insert_missing_entry(bot, row),
+                    Some(seen) if self.send_receipts.awaiting_stream(&bot, seen) => {}
+                    Some(seen) if sent.delivered_by(seen) => self.acknowledge_send(key, nonce),
+                    Some(_) => {
+                        sent.receipt = SendReceiptCheck::Unverified;
+                        self.flash(UNCONFIRMED_SEND);
+                    }
+                }
+            } else {
+                sent.receipt = SendReceiptCheck::Pending { id: row.id, seq: row.seq, request: None };
+                self.start_send_checks();
             }
+        } else if direct && value["entry"].is_null() {
+            self.confirm_send(key, nonce);
             self.flash("Sent");
-        } else if let Some((_, row)) = entry
-            .filter(|(_, row)| !row.id.is_empty() && (1..i64::MAX).contains(&row.seq) && row.data["removed"] != true)
-        {
-            sent.receipt = SendReceiptCheck::Pending { id: row.id, seq: row.seq, request: None };
-            self.start_send_checks();
         } else {
             self.flash(UNCONFIRMED_SEND);
         }
@@ -966,10 +970,13 @@ impl App {
     fn reset_send_checks(&mut self, since: i64) {
         self.send_receipt_ready = false;
         for send in self.sends.values_mut() {
-            if let SendReceiptCheck::Pending { request, .. } = &mut send.receipt {
-                *request = None;
-            } else if since == 0 {
-                send.receipt = SendReceiptCheck::Unverified;
+            match &mut send.receipt {
+                SendReceiptCheck::AwaitingStream { id, seq } => {
+                    send.receipt = SendReceiptCheck::Pending { id: std::mem::take(id), seq: *seq, request: None };
+                }
+                SendReceiptCheck::Pending { request, .. } => *request = None,
+                _ if since == 0 => send.receipt = SendReceiptCheck::Unverified,
+                _ => {}
             }
         }
     }
@@ -1746,16 +1753,23 @@ mod tests {
     async fn stream_and_history_host(
         version: &'static str,
     ) -> (crate::tui::net::Client, UnboundedReceiver<StreamRequest>, UnboundedReceiver<HistoryRequest>) {
+        stream_with_routes(version, axum::Router::new()).await
+    }
+
+    async fn stream_with_routes(
+        version: &'static str,
+        routes: axum::Router,
+    ) -> (crate::tui::net::Client, UnboundedReceiver<StreamRequest>, UnboundedReceiver<HistoryRequest>) {
+        use axum::Json;
         use axum::extract::Query;
         use axum::response::sse::{Event, Sse};
         use axum::routing::{get, post};
-        use axum::{Json, Router};
         use futures::StreamExt;
         use tokio_stream::wrappers::UnboundedReceiverStream;
 
         let (opened, requests) = unbounded_channel();
         let (history, pages) = unbounded_channel::<HistoryRequest>();
-        let router = Router::new().route("/api/hello", post(move || async move { Json(json!({"version": version})) })).route(
+        let router = routes.route("/api/hello", post(move || async move { Json(json!({"version": version})) })).route(
             "/api/history",
             post(move |Json(body): Json<Value>| {
                 let (send, receive) = oneshot::channel();
@@ -2268,7 +2282,14 @@ mod tests {
         assert!(app.pending_history.is_empty());
     }
 
-    async fn overlapping_legacy_turns(has_first_reply: bool, outside: bool) {
+    enum PriorSend {
+        None,
+        MissingFromHistory,
+        StoredInHistory,
+    }
+
+    async fn overlapping_legacy_turns(has_first_reply: bool, prior_send: PriorSend) {
+        let outside = !matches!(prior_send, PriorSend::None);
         let (client, mut requests, pages) = stream_and_history_host("2.53.0").await;
         let (tx, mut messages) = unbounded_channel();
         let mut app = App::new(client.clone(), tx.clone(), String::new());
@@ -2279,14 +2300,15 @@ mod tests {
         let late_seq = queued_seq + 2;
         let mut late_message = entry_at_rev(entry_event(late_seq), 17);
         late_message["entry"]["createdAt"] = 231.into();
-        late_message["entry"]["data"] = json!({"text": "Another message", "status": "queued"});
+        late_message["entry"]["data"] = json!({"text": "Another message", "status": "queued", "clientNonce": "late"});
         let events = if outside {
             initial.send(json!({"type": "hello", "rev": 8, "catchUp": 2})).unwrap();
             initial.send(json!({"type": "icons", "icons": {}})).unwrap();
             initial.send(legacy_bot_event(8, None, 0, "")).unwrap();
             read_events(&mut app, &mut messages, 3).await;
 
-            // A confirmed send can set the floor for the next catch-up.
+            // The RPC receipt sets the floor before the stream confirms this send.
+            app.drafts.insert("a".into(), Editor::with("Another message"));
             app.sends.insert(
                 "a".into(),
                 PendingSend {
@@ -2345,6 +2367,25 @@ mod tests {
         assert!(app.toasts.is_empty());
         let idle = legacy_bot_event(13, None, 210, "You: Queued message");
         let mut turn = HistoryTurn { app, events, messages, pages, idle };
+        let mut rows = vec![first_message["entry"].clone()];
+        if has_first_reply {
+            rows.push(first_reply["entry"].clone());
+        }
+        rows.extend([sent["entry"].clone(), next_reply["entry"].clone()]);
+        let mut deferred_receipt = None;
+        if outside {
+            let receipt = turn.page(late_seq + 1, 1).await;
+            if matches!(prior_send, PriorSend::StoredInHistory) {
+                rows.push(late_message["entry"].clone());
+                turn.app.drafts.insert("a".into(), Editor::with("Next message"));
+                deferred_receipt = Some(receipt);
+            } else {
+                receipt.send(history_page(&rows, late_seq + 1, 1)).unwrap();
+                read_receipt_check(&mut turn.app, &mut turn.messages).await;
+                assert_eq!(turn.app.drafts["a"].text, "Another message");
+                assert!(!turn.app.sends["a"].is_busy());
+            }
+        }
 
         if has_first_reply {
             turn.events.send(first_reply.clone()).unwrap();
@@ -2355,17 +2396,15 @@ mod tests {
         assert_eq!(turn.app.bots["a"].rev, Some(13), "buffered Idle is live after the counted replay");
         let first_lookup = turn.app.completion_lookups.contains_key("a");
         if first_lookup {
-            let mut rows = vec![first_message["entry"].clone()];
-            if has_first_reply {
-                rows.push(first_reply["entry"].clone());
-            }
-            rows.extend([sent["entry"].clone(), next_reply["entry"].clone()]);
-            if outside {
-                rows.push(late_message["entry"].clone());
-            }
             turn.page(i64::MAX, 500).await.send(history_page(&rows, i64::MAX, 500)).unwrap();
             let completion = turn.completion().await;
             turn.app.on_msg(completion);
+        }
+        if let Some(receipt) = deferred_receipt {
+            receipt.send(history_page(&rows, late_seq + 1, 1)).unwrap();
+            read_receipt_check(&mut turn.app, &mut turn.messages).await;
+            assert!(!turn.app.sends.contains_key("a"));
+            assert_eq!(turn.app.drafts["a"].text, "Next message");
         }
         let first_toasts = turn.app.toasts.len();
         turn.app.toasts.clear();
@@ -2409,18 +2448,20 @@ mod tests {
 
     #[tokio::test]
     async fn counted_legacy_replay_does_not_complete_the_previous_turn_with_the_next_reply() {
-        overlapping_legacy_turns(false, false).await;
+        overlapping_legacy_turns(false, PriorSend::None).await;
     }
 
     #[tokio::test]
     async fn counted_legacy_replay_still_completes_both_turns_with_saved_replies() {
-        overlapping_legacy_turns(true, false).await;
+        overlapping_legacy_turns(true, PriorSend::None).await;
     }
 
     #[tokio::test]
     async fn counted_legacy_replay_checks_the_idle_revision_below_the_window() {
-        overlapping_legacy_turns(false, true).await;
-        overlapping_legacy_turns(true, true).await;
+        for has_first_reply in [false, true] {
+            overlapping_legacy_turns(has_first_reply, PriorSend::MissingFromHistory).await;
+            overlapping_legacy_turns(has_first_reply, PriorSend::StoredInHistory).await;
+        }
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3288,6 +3329,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_direct_receipt_keeps_the_draft_until_its_stream_entry_arrives() {
+        for edited in [false, true] {
+            let mut app = test_app();
+            let after = pending_receipt_send(&mut app);
+            let mut entry = send_receipt_entry(302);
+            if edited {
+                entry["entry"]["data"].as_object_mut().unwrap().remove("clientNonce");
+            }
+            app.on_msg(Msg::Reply(after, Ok(json!({"entry": entry["entry"]}))));
+            assert_eq!(app.drafts["a"].text, "Send receipt");
+            assert_eq!(app.files["a"], app.sends["a"].files);
+            assert!(app.sends["a"].is_busy());
+            app.on_event(&entry_event(299));
+            assert!(app.sends["a"].is_busy(), "a different sequence leaves this send pending");
+            if edited {
+                app.drafts.insert("a".into(), Editor::with("Next message"));
+                app.files.insert("a".into(), vec!["next.txt".into()]);
+            }
+            app.on_event(&entry);
+            assert!(!app.sends.contains_key("a"));
+            assert_eq!(app.drafts.get("a").map(|d| d.text.as_str()), edited.then_some("Next message"));
+            assert_eq!(app.files.get("a").map(Vec::as_slice), edited.then_some(["next.txt".into()].as_slice()));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_conflict_at_the_receipt_sequence_leaves_the_draft_retryable() {
+        use crossterm::event::{KeyCode, KeyEvent};
+
+        for stream_first in [false, true] {
+            let mut app = test_app();
+            app.on_event(&restored_bot("a", "Alpha", 20));
+            let after = pending_receipt_send(&mut app);
+            let row = send_receipt_entry(302);
+            let mut other = row.clone();
+            other["entry"]["data"]["clientNonce"] = "another-send".into();
+            if stream_first {
+                app.on_event(&other);
+            }
+            app.on_msg(Msg::Reply(after, Ok(json!({"entry": row["entry"]}))));
+            if !stream_first {
+                app.on_event(&other);
+            }
+            assert!(!app.sends["a"].is_busy(), "a conflicting delivery leaves the original draft retryable");
+            other["entry"]["data"].as_object_mut().expect("entry data").remove("clientNonce");
+            app.on_event(&other);
+            assert_eq!(app.drafts["a"].text, "Send receipt");
+            assert_eq!(app.files["a"], [std::path::PathBuf::from("receipt.txt")]);
+            app.selected = Some("a".into());
+            app.typing = true;
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            let retry = &app.sends["a"];
+            assert_eq!(retry.nonce, "send-301");
+            assert_eq!(retry.files, app.files["a"]);
+            retry.task.as_ref().expect("Enter retries the original send").abort();
+        }
+    }
+
+    #[tokio::test]
     async fn receipt_replay_rewinds_a_send_confirmed_before_the_request() {
         let (RestoredStream { mut app, mut requests, mut messages, events }, _) = receipt_replay_fixture().await;
         let epoch = app.mirror_epoch;
@@ -3300,6 +3400,12 @@ mod tests {
         finish_recovery(&mut app, &mut messages).await;
         assert_eq!(seqs(&app), [300]);
         assert_eq!(app.mirror_epoch, epoch + 1);
+        let files = [std::path::PathBuf::from("receipt.txt")];
+        assert_eq!(
+            (app.drafts.get("a").map(|draft| draft.text.as_str()), app.files.get("a").map(Vec::as_slice)),
+            (Some("Send receipt"), Some(files.as_slice())),
+            "a send missing from the restored history keeps its text and files for retry"
+        );
         restored.send(restored_bot("a", "Alpha", 302)).unwrap();
         read_events(&mut app, &mut messages, 1).await;
         drop(restored);
@@ -3308,6 +3414,14 @@ mod tests {
         read_events(&mut app, &mut messages, 1).await;
         assert_eq!(app.mirror_epoch, epoch + 1);
         assert_eq!(seqs(&app), [300]);
+        assert!(!app.sends["a"].is_busy());
+        app.selected = Some("a".into());
+        app.typing = true;
+        app.on_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter));
+        let retry = &app.sends["a"];
+        assert_eq!(retry.nonce, "send-301");
+        assert_eq!(retry.files, files);
+        retry.task.as_ref().expect("Enter retries the original send").abort();
     }
 
     #[tokio::test]
@@ -3973,6 +4087,83 @@ mod tests {
     #[tokio::test]
     async fn recovery_deletion_preserves_drafts_after_an_interrupted_legacy_replay() {
         recovery_deletion_after_interrupted_replay(false).await;
+    }
+
+    #[tokio::test]
+    async fn an_idle_legacy_host_restores_an_open_thread_and_accepts_its_draft() {
+        use axum::{Json, Router, routing::post};
+        use crossterm::event::{KeyCode, KeyEvent};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        async fn read_text(app: &mut App, messages: &mut UnboundedReceiver<Msg>, text: &str) {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while !app.thread_entries.of("thread-1").any(|entry| entry.text() == text) {
+                    app.on_msg(messages.recv().await.expect("terminal stays connected"));
+                }
+            })
+            .await
+            .expect("the open thread reads its history while the Host is idle");
+        }
+
+        let restored = Arc::new(AtomicBool::new(false));
+        let active_backup = restored.clone();
+        let (sent, mut sends) = unbounded_channel();
+        let routes = Router::new()
+            .route(
+                "/api/threadEntries",
+                post(move || {
+                    let old = active_backup.load(Ordering::Relaxed);
+                    async move {
+                        Json(json!({"entries": [{"botId": "thread-1", "id": "reply", "seq": 1,
+                        "kind": "user", "rev": if old { 18 } else { 120 },
+                        "data": {"text": if old { "from backup" } else { "before restore" }}}]}))
+                    }
+                }),
+            )
+            .route(
+                "/api/send",
+                post(move |Json(body): Json<Value>| async move {
+                    sent.send(body).expect("the test receives the send");
+                    Json(json!({}))
+                }),
+            );
+        let (client, mut requests, _) = stream_with_routes("2.54.0", routes).await;
+        let (tx, mut messages) = unbounded_channel();
+        let mut app = App::new(client.clone(), tx.clone(), String::new());
+        client.spawn_stream(tx);
+        let hello = |rev| json!({"type": "hello", "hostId": "legacy", "rev": rev});
+        let task = |rev| {
+            json!({"type": "bot", "rev": rev, "bot": {"id": "a", "rev": rev, "work": [
+                {"id": "i", "title": "Task", "status": "working", "thread": "thread-1", "talk": true}
+            ]}})
+        };
+        let original = expect_stream(&mut requests, 0).await;
+        original.send(hello(130)).unwrap();
+        original.send(task(130)).unwrap();
+        read_events(&mut app, &mut messages, 2).await;
+        app.open_thread("a", &app.bots["a"].work[0].clone());
+        read_text(&mut app, &mut messages, "before restore").await;
+        app.on_key(KeyEvent::from(KeyCode::Char('i')));
+        app.on_paste("send after restore");
+
+        restored.store(true, Ordering::Relaxed);
+        drop(original);
+        let rewind = expect_stream(&mut requests, 130).await;
+        rewind.send(hello(20)).unwrap();
+        let resumed = expect_stream(&mut requests, 0).await;
+        resumed.send(hello(20)).unwrap();
+        resumed.send(task(19)).unwrap();
+        read_events(&mut app, &mut messages, 2).await;
+        assert_eq!(app.mirror_epoch(), 1);
+        read_text(&mut app, &mut messages, "from backup").await;
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let body = tokio::time::timeout(Duration::from_secs(3), sends.recv()).await.expect("the draft sends").unwrap();
+        assert_eq!(body["botId"], "a");
+        assert_eq!(body["taskId"], "i");
+        assert_eq!(body["text"], "send after restore");
     }
 
     async fn restored_stream_after_drop(catch_up: Option<u64>) {

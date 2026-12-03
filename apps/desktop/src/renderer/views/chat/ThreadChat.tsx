@@ -66,6 +66,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const tr = useTr()
   const store = useStore()
   const threadId = task.thread ?? ''
+  const draftKey = `${bot.id}/thread/${task.id}`
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
@@ -199,7 +200,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: `${bot.id}/thread/${task.id}`,
+                    draftKey,
+                    draftFiles: { owner: store.draftFiles, key: draftKey },
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,

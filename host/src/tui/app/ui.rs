@@ -216,11 +216,11 @@ pub enum Field {
     Fast,
     Fallbacks,
     SelfFallbacks,
-    /// Advisor mode: the bot's threads run on an agent of their own; only on a host that has it.
-    Advisor,
-    /// In Advisor mode, the agent its threads run on.
+    /// Thread settings: the bot's threads run on an agent of their own; only on a host that has it.
+    ThreadSettings,
+    /// With Thread settings on, the agent its threads run on.
     ThreadAgent,
-    /// In Advisor mode, the threads' fallbacks.
+    /// With Thread settings on, the threads' fallbacks.
     ThreadFallbacks,
     /// The folders its threads work in, the first its default; only on a host with projects (`hello.projects`).
     Projects,
@@ -261,12 +261,13 @@ pub const FIELDS: [Field; 31] = [
     Field::Model,
     Field::ModelOptions,
     Field::Fast,
-    Field::Permissions,
-    // Beside the model's settings, as in the apps' model panel: Claude Code and Codex compact there too.
+    // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
+    // compact there too.
     Field::Compaction,
+    Field::Permissions,
     Field::Fallbacks,
     Field::SelfFallbacks,
-    Field::Advisor,
+    Field::ThreadSettings,
     Field::ThreadAgent,
     Field::ThreadFallbacks,
     Field::Projects,
@@ -308,9 +309,9 @@ pub struct Form {
     /// Agents that carry on, in order, when the bot's own can't answer.
     pub fallbacks: Vec<crate::store::Fallback>,
     pub self_fallbacks: bool,
-    /// The host has Advisor mode.
-    pub advisor: bool,
-    /// In Advisor mode, the agent the threads run on; `None`: off.
+    /// The host has Thread settings.
+    pub thread_settings: bool,
+    /// With Thread settings on, the agent the threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,

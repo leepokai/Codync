@@ -6,8 +6,8 @@ import SwiftUI
 /// Search, which opens the system search field. Then the agent's models, the newest
 /// ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
 /// agent doesn't list is offered as a model ID. Under them one card holds the model's effort (a slider) and its other
-/// settings and Fast mode (where the agent has it), at its bottom right when the chat is summarized (where `compaction`
-/// can change it) and the permission control (where `mode` can change it), then `notes`.
+/// settings and Fast mode (where the agent has it), at its bottom when the chat is summarized in the middle (where
+/// `compaction` can change it) and the permission control at the right (where `mode` can change it), then `notes`.
 /// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when it resets.
 /// Picking a model keeps the panel open, so its settings can follow; another model starts without settings.
 struct ModelPanel: View {
@@ -206,8 +206,8 @@ struct ModelPanel: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// The model's effort as a slider and its other settings as menus, then Fast mode, then at the bottom right when
-    /// the chat is summarized and the permission control: one card.
+    /// The model's effort as a slider and its other settings as menus, then Fast mode, then at the bottom when the chat
+    /// is summarized (middle) and the permission control (right): one card.
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
         if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || compaction != nil || showsFast {
@@ -231,15 +231,7 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                if mode != nil || compaction != nil {
-                    HStack(spacing: 12) {
-                        Spacer(minLength: 0)
-                        if let compaction {
-                            CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize, placement: .panel)
-                        }
-                        if let mode { ModeMenu(mode: mode, catalog: models.catalog) }
-                    }
-                }
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

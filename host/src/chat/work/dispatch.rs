@@ -197,8 +197,8 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     Capacity { free, running, near_limit, chat_free }
 }
 
-/// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (in Advisor
-/// mode), past a resting one its fallback.
+/// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (with Thread
+/// settings on), past a resting one its fallback.
 fn starts_on(hub: &Hub, cfg: &BotConfig) -> BotConfig {
     fallback::starting(&hub.store, &fallback::threads(cfg), now_ms())
 }
@@ -525,7 +525,7 @@ fn checkouts(hub: &Hub, tasks: &[Task], except: &str) -> Vec<std::path::PathBuf>
     folders.filter_map(|cwd| worktree::top(&cwd).map(std::path::Path::to_path_buf)).collect()
 }
 
-/// A thread bot for `cfg`: its config (on the threads' own agent, in Advisor mode) with what `task`'s `setup`
+/// A thread bot for `cfg`: its config (on the threads' own agent, with Thread settings on) with what `task`'s `setup`
 /// changes, without what stays with the chat: it works in `task.folder(cfg)` and has no projects.
 fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
     let base = BotConfig {
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn a_new_thread_is_approved_as_its_bot_is_as_it_is_saved() {
         let hub = hub();
-        // Advisor mode: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
+        // Thread settings: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
         let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
         let read = BotConfig { max_threads: Some(2), thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
         // Saved after the dispatcher read the bot: Bypass permissions reaches the threads it starts.

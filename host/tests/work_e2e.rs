@@ -889,7 +889,7 @@ async fn the_chat_passes_words_on_to_a_task_and_its_one_report_comes_after_them(
 }
 
 #[tokio::test]
-async fn in_advisor_mode_tasks_run_on_the_threads_agent() {
+async fn with_thread_settings_tasks_run_on_the_threads_agent() {
     let host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     let worker = common::fixture_command("work_agent.py", "as=worker");

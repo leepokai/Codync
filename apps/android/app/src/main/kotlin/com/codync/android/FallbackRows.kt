@@ -62,7 +62,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
 }
 
 /** The Fallbacks header (ⓘ and "+"), a row per fallback picked in place like the bot's own agent, and what they do. Changes
- *  go into the form like any other. [threads]: Advisor mode's, after the threads' own agent ([own]). */
+ *  go into the form like any other. [threads]: Thread settings', after the threads' own agent ([own]). */
 @Composable internal fun FallbackList(state: AppState, store: AppStore, own: Login, list: List<Fallback>, bot: Bot?, change: (List<Fallback>) -> Unit,
     modifier: Modifier = Modifier, threads: Boolean = false) {
     var about by remember { mutableStateOf(false) }
@@ -90,7 +90,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
         if (list.isEmpty()) Text(tr("No fallbacks yet."), style = Type.subheadline, color = Palette.secondary)
         // By place, not login: picking another agent keeps the row (and its open picker) where it is.
         for ((index, fallback) in list.withIndex()) key(order, index) {
-            // The chat's step; Advisor mode's threads each run their own.
+            // The chat's step; Thread settings' threads each run their own.
             FallbackRow(state, store, index + 1, fallback, own, taken(own, list, index), bot, !threads && bot?.agentStep?.login == fallback.login, added == index,
                 { change(list.toMutableList().apply { set(index, it) }) }) { buildList {
                 if (index > 0) add(MenuItem("Move up", icon = "arrow.up") { renumber(list.moved(index, -1)) })

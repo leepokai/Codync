@@ -175,9 +175,9 @@ export function moveFallback(list: Fallback[], index: number, by: number): Fallb
   return next
 }
 
-/** Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
+/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
  * command, which the threads' picker doesn't offer, on the first agent that is installed); off: none. */
-export function withAdvisor(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
+export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
   if (!on) return { ...d, threadAgent: null, threadFallbacks: [] }
   if (d.backend !== 'custom') {
     const own = { backend: d.backend, loginProfile: d.loginProfile ?? null, model: d.model ?? null, modelOptions: d.modelOptions ?? {} }

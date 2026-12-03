@@ -1,4 +1,4 @@
-// Makes the bot `advisor-mode.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
+// Makes the bot `thread-settings.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
 // `-e`): on Kimi Code, with Codex as its fallback. `STEP=on` checks the threads start on the bot's own agent and
 // fallbacks; `STEP=picked`, the threads on Claude Code while the chat stays on Kimi Code; `STEP=added`, one more threads'
 // fallback while the chat's chain stays as it was; `STEP=off`, no threads' agent or chain. `CLEANUP`, when the flow completes, deletes the bot.
@@ -34,7 +34,7 @@ if (typeof CLEANUP !== 'undefined') {
   }
   output.threadSteps = steps
 } else {
-  const name = `Advisor ${Math.random().toString(36).slice(2, 6)}`
+  const name = `Thread settings ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
     name, backend: 'kimi', connectors: [], skills: [], notify: false,
     fallbacks: [{ backend: 'codex', model: null, modelOptions: {} }],

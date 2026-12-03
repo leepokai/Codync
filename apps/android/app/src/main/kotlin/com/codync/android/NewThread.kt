@@ -54,7 +54,7 @@ import com.codync.android.design.*
 // that starts one so, else on the lead bot. The folder chip lists the bot's projects (its default first) and its own
 // folder, or without a bot a folder of its own (an older host: the computer's home folder), then Browse other folders:
 // the folder picker, with the computer's recent folders and its folders to browse. With a bot the model chip picks the
-// thread's model and its settings on the agent the bot's threads start on (in Advisor mode its threads' agent); the
+// thread's model and its settings on the agent the bot's threads start on (with Thread settings on its threads' agent); the
 // bot's own setup (permissions…) stays. Without a bot it runs on the agent and model its chip picks (the model panel,
 // with its permission control), at first in the last such thread's mode, else in the agent's Auto mode. Text only: the
 // phones don't send files with a new thread.
@@ -119,7 +119,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // folder of its own the computer makes, or on an older host its home folder.
     val fallback = if (bot != null) bot.bot.projects.firstOrNull() ?: bot.bot.cwd.ifEmpty { null }
         else if (plain?.threadFolders == true) null else plain?.home?.ifEmpty { null }
-    // With a bot, the agent its threads start on (in Advisor mode the threads' agent), its model, and the one picked.
+    // With a bot, the agent its threads start on (with Thread settings on the threads' agent), its model, and the one picked.
     val botAgent = bot?.bot?.threadsAgent
     val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
     val shownBotModel = botModel ?: botDefault

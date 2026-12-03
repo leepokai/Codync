@@ -47,9 +47,9 @@ export interface Bot {
   fallbacks: Fallback[]
   /** The bot may set its own fallbacks; null from an older host (no fallbacks there). */
   selfFallbacks: boolean | null
-  /** Advisor mode: the agent its threads run on, null when they run on the bot's own. */
+  /** Thread settings: the agent its threads run on, null when they run on the bot's own. */
   threadAgent: Fallback | null
-  /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+  /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
@@ -1014,7 +1014,7 @@ export interface BotDraft {
   fastMode?: boolean
   fallbacks?: Fallback[]
   selfFallbacks?: boolean
-  /** Left out for a host before Advisor mode; null turns it off. */
+  /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
   pinned?: boolean

@@ -265,7 +265,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
     // Each thread's chain is its head (what it was started on or switched to, else the bot's own) with the bot's
-    // chain behind it (`fallback::chain`): in Advisor mode the threads' own.
+    // chain behind it (`fallback::chain`): with Thread settings on the threads' own.
     let chain = crate::agent::fallback::threads(cfg);
     for thread in &mut threads {
         crate::agent::fallback::chain::follow(thread, &chain);

@@ -210,8 +210,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
   `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
-- **The user's threshold** (*Summarize long chats* in a Claude Code or Codex bot's settings, the bot's
-  `compaction`): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
+  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`

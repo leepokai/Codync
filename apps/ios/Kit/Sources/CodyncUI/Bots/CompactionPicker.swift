@@ -1,18 +1,15 @@
 import CodyncKit
 import SwiftUI
 
-/// When the bot's chat is summarized: by the agent (auto), or by Codync early, near the limit or at a size its window holds.
+/// When the bot's chat is summarized: by the agent (auto), or by Codync early, near the limit or at a size its window
+/// holds. Its one place is the middle of a model panel's bottom row (`PanelMenus`), as its short value; the name, the
+/// full choice and what it does are its accessibility label, value and hint.
 struct CompactionPicker: View {
-    /// Where it sits: a settings row with its explanation, or a control at the bottom right of the model panel's card,
-    /// beside the permissions (`ModeMenu`).
-    enum Placement { case settingsRow, panel }
-
     @Binding var selection: CompactionThreshold
     /// Nil until the agent has told its window.
     let range: TokenRange?
     /// The size the agent compacts at by the user's settings (`Bot.agentCompactSize`), shown beside Auto.
     let own: Int?
-    var placement = Placement.settingsRow
     @State private var typing = false
     @State private var typed = ""
 
@@ -20,14 +17,13 @@ struct CompactionPicker: View {
         [(.off, "Auto (default)"), (.early, "Early"), (.nearLimit, "Near the limit")]
 
     var body: some View {
-        Group {
-            switch placement {
-            case .panel: chip
-            case .settingsRow:
-                ValueRow("Summarize long chats",
-                         detail: "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.") { menu }
-            }
+        DropdownMenu { items } label: {
+            PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: value)
         }
+        .accessibilityLabel(L10n.tr("Summarize long chats"))
+        .accessibilityValue(label)
+        .accessibilityHint(L10n.tr(Self.explanation))
+        .help(Text(verbatim: "\(L10n.tr("Summarize long chats")): \(label)\n\(L10n.tr(Self.explanation))"))
         .codyncDialog("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
                       field: DialogField(range.map { "\($0.min / 1000)–\($0.max / 1000)" } ?? "", text: $typed, keyboard: .numbersAndPunctuation)) {
             let tokens = TokenRange.typed(typed)
@@ -35,27 +31,6 @@ struct CompactionPicker: View {
                 if let range, let tokens { selection = .tokens(range.fit(tokens)) }
             }]
         }
-    }
-
-    private var menu: some View {
-        DropdownMenu { items } label: {
-            HStack(spacing: 6) {
-                Text(verbatim: label).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-            }
-            .foregroundStyle(Palette.text)
-            .outlinedPill()
-        }
-    }
-
-    /// The model panel's, as `ModeMenu`'s.
-    private var chip: some View {
-        DropdownMenu { items } label: {
-            PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: label)
-        }
-        .accessibilityLabel(L10n.tr("Summarize long chats"))
-        .accessibilityValue(label)
-        .help(L10n.tr("Summarize long chats"))
     }
 
     private var items: [MenuItem] {
@@ -75,6 +50,20 @@ struct CompactionPicker: View {
         return rows + [MenuItem("Set a size", divider: true, submenu: picks + [custom])]
     }
 
+    /// What the choices do.
+    private static let explanation = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+
+    /// The button's short value: a size, Auto as the size the agent compacts at by the user's settings (else "Auto"),
+    /// another preset's name.
+    private var value: String {
+        switch selection {
+        case .tokens(let tokens): Self.size(tokens)
+        case .off: own.map(Self.size) ?? L10n.tr("Auto")
+        default: label
+        }
+    }
+
+    /// The full choice, as its menu names it ("Default · 400K" for Auto with the agent's own size).
     private var label: String {
         if case .tokens(let tokens) = selection { return Self.size(tokens) }
         if selection == .off, let own { return "\(L10n.tr("Default")) · \(Self.size(own))" }

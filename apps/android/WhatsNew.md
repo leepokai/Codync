@@ -9,7 +9,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.57.2
 ### zh-Hant
-- 模型面板右下角可設摘要長對話的大小。
+- 壓縮對話移到模型面板底部中間，只剩這裡。
+- 「顧問模式」改名為「Thread 設定」。
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
@@ -28,7 +29,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 確認對話框的按鈕改為並排。
 - 長按自己的訊息可回溯聊天。
 ### en-US
-- Model panel: summary size.
+- Summarize long chats: model panel, middle.
+- Advisor mode is now Thread settings.
 - Fallbacks: Switch back, resend.
 - Group by status.
 - Agent settings: live; fold, filter.

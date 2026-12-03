@@ -68,7 +68,7 @@ What their issues taught, and the answer here:
   moves on (`modeMissing`); the bot's own agent (step 0) fails the turn instead.
 
 - **A conversation's chain** (`fallback::chain`): its **head**, then the bot's chain behind it (its own agent first,
-  then its fallbacks; in Advisor mode the threads' chain), each login once, the head's login left out. The bot's chat is
+  then its fallbacks; with Thread settings on the threads' chain), each login once, the head's login left out. The bot's chat is
   headed by the bot's own agent. A thread is headed by what the user picked in it (`setThreadModel`, kept in its task's
   setup across restarts, a model alone being a pick of the login it runs on), else by the bot's own; **Follow the bot**
   (`setThreadModel` with `follow`) drops the pick. A thread whose head the chain doesn't have carries the whole chain
@@ -241,7 +241,7 @@ step's login profile ("Fallbacks set: Claude Code (Work)").
 
 ## Threads
 
-A bot's [threads](work.md#fallbacks-and-sign-in) run the same chain (in [Advisor mode](work.md#advisor-mode) their
+A bot's [threads](work.md#fallbacks-and-sign-in) run the same chain (with [Thread settings](work.md#thread-settings) on, their
 own, which starts at the threads' agent) behind their own head ([the chain](#the-chain)), and get a change to it at
 once. Each thread is on the chain by itself: the bot's chat on a fallback leaves a thread alone, and each looks at the
 rests when its own turn starts. Their sign-in cards and offers to add a fallback go to the bot's chat, marked as the task's; a task whose
@@ -271,7 +271,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the step's own login stays offered even when it has signed out since; another agent starts on its first free login and
   default model, and the step's own agent picked again brings back its model, options and login), "Usage resets 3:00 PM" / "Resting until 3:00 PM" while resting, an **In use** chip, and a ⋯ menu (Move
   up, Move down, Remove); "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
-  a host that has it, the **Advisor mode** switch; while it's on, **Threads' agent** (the threads' agent, model and
+  a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
   login, picked in place like the bot's own, with its rest line) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
@@ -293,7 +293,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the phones, the command palette in the terminal), on by default.
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next free agent or cycles a fallback's model,
   `a` changes its agent, `c` changes its login profile, `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
-  then Advisor mode (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
+  then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
   Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
   and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude
   Code reached its usage limit, resets 15:00", the recovered line as it is), a thread on a fallback has ↪ after its title

@@ -37,7 +37,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   what came of it.
 - **A thread** (`BotConfig::thread_of`, id `thread-<uuid>`): started for a task, its config copied from the bot
   (agent, approvals, computer use, Manage the team) and kept in step with it (`work::bot_changed`); in
-  [Advisor mode](../features/work.md#advisor-mode) it runs the bot's threads' agent instead. Its session is new and
+  [Thread settings](../features/work.md#thread-settings) it runs the bot's threads' agent instead. Its session is new and
   told its task, never a fork of the chat's ([how it begins](../features/work.md#how-a-threads-session-begins)). It
   works one task per turn, may go on to a task that follows (`after`) in the same session, and ends when nothing is
   left; its transcript stays. No client lists it as a bot.

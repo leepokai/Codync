@@ -75,9 +75,9 @@ pub struct Bot {
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
     pub self_fallbacks: bool,
-    /// Advisor mode: the agent its threads run on; `None`: off.
+    /// Thread settings: the agent its threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
-    /// The threads' fallbacks; `None`: the host has no Advisor mode.
+    /// The threads' fallbacks; `None`: the host has no Thread settings.
     pub thread_fallbacks: Option<Vec<crate::store::Fallback>>,
     /// The fallback agent it's on now; `None` on its own.
     pub agent_step: Option<String>,

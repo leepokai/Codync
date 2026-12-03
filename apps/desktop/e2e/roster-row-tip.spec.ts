@@ -14,14 +14,6 @@ type Bot = {
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
 const relay = (name: string) => `${fixtureCommand(relayAgent)} ${name}`
 
-/** A computer in no account opens on the sign-in welcome; the roster is behind it. */
-async function openRoster(page: Page) {
-  const offline = page.getByRole('button', { name: 'Continue without an account', exact: false })
-  await expect(page.locator('.nav-rail').or(offline).first()).toBeVisible()
-  if (await offline.isVisible()) await offline.click()
-  await expect(page.locator('.nav-rail')).toBeVisible()
-}
-
 /** A row by the exact bot name its own line shows. */
 const row = (page: Page, name: string) =>
   page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })
@@ -36,8 +28,6 @@ test('the roster row tip names the bot, then the agent and model it runs', async
   const bare = `Tip Bare ${run}`
   const made: string[] = []
   try {
-    await openRoster(page)
-
     // One bot with a model, and one without: a bot with no model must keep a one-line tip.
     made.push((await api<{ bot: { id: string } }>(page, 'createBot', { name: codex, backend: 'codex', model: 'gpt-5.3-codex' })).bot.id)
     made.push((await api<{ bot: { id: string } }>(page, 'createBot', { name: bare, backend: 'codex' })).bot.id)
@@ -61,8 +51,6 @@ test('a row on a named login profile names it between the agent and the model', 
   let botId: string | undefined
   let profileId: string | undefined
   try {
-    await openRoster(page)
-
     // The manager reads a login profile's name from this computer's hello; the roster must read the
     // same one. An API key profile needs no sign-in, so this names one without running an agent.
     const added = await api<{ loginProfile: { id: string } }>(page, 'addLoginProfile', { backend: 'codex', kind: 'apiKey' })
@@ -74,7 +62,7 @@ test('a row on a named login profile names it between the agent and the model', 
     botId = bot.id
     // The API calls don't touch the renderer's hello; a reload reads the new profile's name there.
     await page.reload()
-    await openRoster(page)
+    await expect(page.locator('.nav-rail')).toBeVisible()
 
     await expect(row(page, name)).toHaveAttribute('title', new RegExp(`^${heading(name)}\\nCodex->Work->gpt-5\\.3-codex$`))
   } finally {
@@ -90,8 +78,6 @@ test('a fallback row tip names the agent and model answering now', async () => {
   const name = `Tip Fallback ${run}`
   let botId: string | undefined
   try {
-    await openRoster(page)
-
     // Kimi Code is signed out and this computer doesn't run it; the scripted Codex stand-in answers,
     // on the fallback's own model. The row's logo and its tip must name the same agent.
     const { bot } = await api<{ bot: Bot }>(page, 'createBot', {

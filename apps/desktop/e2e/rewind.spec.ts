@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { canRewind } from '../src/shared/rewind.ts'
-import { api, attach, echoBot, steerBot } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, steerBot } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string } }[] }
 
@@ -40,7 +40,7 @@ test('Rewind to here takes the message and what followed out of the chat, refill
     await expect(dialog).toContainText('Messages to other bots, tasks, routines and files made since stay.')
     // Its turn started in the bot's own folder, which keeps versions: the folder can go back too.
     await expect(dialog.getByRole('button', { name: 'Rewind with folder' })).toBeVisible()
-    await page.waitForTimeout(400)
+    await animationsDone(dialog)
     await page.screenshot({ path: test.info().outputPath('rewind-dialog.png') })
     await dialog.getByRole('button', { name: 'Rewind', exact: true }).click()
 
@@ -86,6 +86,7 @@ test('Esc twice stops a running turn; Esc once does not', async () => {
 
     await page.locator('.transcript').click()
     await page.keyboard.press('Escape')
+    // eslint-disable-next-line no-restricted-syntax -- a check that one Esc does NOT stop the turn, past the 500 ms pair window
     await page.waitForTimeout(800)
     expect(await stopped(), 'a single Esc keeps the turn going').toBe(false)
     await expect(stop).toBeVisible()

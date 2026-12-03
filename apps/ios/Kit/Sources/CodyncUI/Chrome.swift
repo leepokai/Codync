@@ -180,7 +180,7 @@ private struct HeldView<Content: View>: View {
     var body: some View { content() }
 }
 
-private struct FadeLayer<Layer: View>: View {
+struct FadeLayer<Layer: View>: View {
     let close: () -> Void
     let layer: (_ close: @escaping () -> Void) -> Layer
     @State private var shown = false
@@ -207,10 +207,13 @@ private struct FadeLayer<Layer: View>: View {
     /// than read from the safe area insets: those include an open keyboard, which the layer doesn't extend
     /// under, so the keyboard would count twice (the remote screen's key row floated mid-screen).
     private func extended(beyond geometry: GeometryProxy) -> EdgeInsets {
-        guard !extent.isNull else { return geometry.safeAreaInsets }
-        let safe = geometry.frame(in: .global)
-        return EdgeInsets(top: max(0, safe.minY - extent.minY), leading: max(0, safe.minX - extent.minX),
-                          bottom: max(0, extent.maxY - safe.maxY), trailing: max(0, extent.maxX - safe.maxX))
+        extent.isNull ? geometry.safeAreaInsets : Self.overhang(of: extent, past: geometry.frame(in: .global))
+    }
+
+    /// How far `layer` reaches past `safe` on each edge (none where it stops inside).
+    nonisolated static func overhang(of layer: CGRect, past safe: CGRect) -> EdgeInsets {
+        EdgeInsets(top: max(0, safe.minY - layer.minY), leading: max(0, safe.minX - layer.minX),
+                   bottom: max(0, layer.maxY - safe.maxY), trailing: max(0, layer.maxX - safe.maxX))
     }
 
     private func animateClose() {

@@ -184,6 +184,8 @@ private struct FadeLayer<Layer: View>: View {
     let close: () -> Void
     let layer: (_ close: @escaping () -> Void) -> Layer
     @State private var shown = false
+    /// The layer's frame once it extends past the bars, in global space.
+    @State private var extent = CGRect.null
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -192,12 +194,23 @@ private struct FadeLayer<Layer: View>: View {
                 .environment(\.dismissModal, DismissModalAction { animateClose() })
                 // Preserve safe areas for controls (including the screen viewer's toolbar),
                 // but composite the fade over the whole screen so the scrim cannot be clipped.
-                .safeAreaPadding(geometry.safeAreaInsets)
+                .safeAreaPadding(extended(beyond: geometry))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(shown ? 1 : 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { extent = $0 }
                 .ignoresSafeArea(.container)
         }
         .onAppear { withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { shown = true } }
+    }
+
+    /// How far the layer reaches past the safe area, given back to its controls as padding. Measured rather
+    /// than read from the safe area insets: those include an open keyboard, which the layer doesn't extend
+    /// under, so the keyboard would count twice (the remote screen's key row floated mid-screen).
+    private func extended(beyond geometry: GeometryProxy) -> EdgeInsets {
+        guard !extent.isNull else { return geometry.safeAreaInsets }
+        let safe = geometry.frame(in: .global)
+        return EdgeInsets(top: max(0, safe.minY - extent.minY), leading: max(0, safe.minX - extent.minX),
+                          bottom: max(0, extent.maxY - safe.maxY), trailing: max(0, extent.maxX - safe.maxX))
     }
 
     private func animateClose() {

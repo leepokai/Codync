@@ -32,6 +32,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
 - 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
 - 長按自己的訊息可「回溯到這裡」：這則訊息和之後的內容會從聊天中移除、文字回到輸入框，bot 從那裡接著聊；bot 的資料夾有當時的版本時，也可以連同資料夾一起還原。之後傳給其他 bot 的訊息、任務和例行工作會保留。
+- 遠端螢幕打開鍵盤時，⌘ ⌥ ⌃ ⇧ 與方向鍵那一列會貼在鍵盤正上方，不再浮在畫面中間（直向和橫向都是）；直向時電腦畫面會完整顯示在這一列上方。有輸入框的對話框（例如重新命名電腦）也會置中在鍵盤上方，不再被推到最上面。
 
 ### en-US
 - Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
@@ -58,6 +59,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
 - Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
 - Long-press one of your messages and choose Rewind to here: it and everything after it leave the chat, its text comes back to the message box, and the bot carries on from there. When the bot's folder has a version from then, Rewind with folder brings that back too. Messages to other bots, tasks and routines started since stay.
+- In the remote screen, the ⌘ ⌥ ⌃ ⇧ and arrow key row now sits right above the keyboard instead of floating mid-screen, in portrait and landscape; in portrait the computer's screen shows in full above it. Dialogs with a text field (such as renaming a computer) now center above the keyboard instead of being pushed to the top.
 
 ## 2.56.0
 ### zh-Hant

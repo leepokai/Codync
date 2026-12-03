@@ -17,7 +17,7 @@ a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. 
 | 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | Reverted in 2.55.0: it lent its seat, and the answer took the bot one past `maxThreads` ("6 working; at most 5"), which users read as a broken limit. It keeps its seat again |
 | 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time, over the last 30 days; ended threads are kept until the computer's Delete old threads |
 
-A sixth came from the same idea (the Router and the Workers needn't be one model): **Advisor mode**, below.
+A sixth came from the same idea (the Router and the Workers needn't be one model): **Thread settings**, below.
 
 Not taken (yet): event triggers from outside sources (GitHub, email) with code-then-model filtering, acting in
 advance, and moving the agent loop off the user's computer.
@@ -80,9 +80,9 @@ read whole) for the archive (`work/archive.rs`), which `recall_task` reads too (
 its threads are kept until the computer's `threadKeepDays` ([older threads](../features/work.md#older-threads)).
 `work_recalled` counts its use.
 
-## 6. Advisor mode
+## 6. Thread settings
 
-Bot settings → Agent → Advisor mode: the bot's threads run on an agent of their own, with their own fallbacks, while
+Bot settings → Agent → Thread settings: the bot's threads run on an agent of their own, with their own fallbacks, while
 the chat stays on the bot's agent (a strong model that plans and routes, a cheaper or faster one that does the work, or
 another vendor's). `BotConfig.thread_agent` (none: off) and `thread_fallbacks`; `agent::fallback::threads` is the bot
 as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). Every
@@ -108,7 +108,7 @@ me git diff" in the chat, its edit and shell cards refused:
 - **What the chat did is what `EACH_TURN` asks.** A two-call edit is "work of a few tool calls", which the chat may do
   itself; the failure that prompt was written for (2026-11-15: 90 seconds of reading in the chat's turn) is reading,
   which a lowered mode allows anyway.
-- **Advisor mode, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
+- **Thread settings, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
   chat's session (`start: fork`), switched to Haiku (it wrote `claude-haiku-5-5` when asked for its model id) and
   reported. Not tried: a threads' model with a smaller context window than the chat's.
 

@@ -25,7 +25,9 @@ STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(cla
 # Files that run on CI, on commit, or while building and installing.
 RUNS_CODE = re.compile(
     r"^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|"
-    r"(^|/)build\.gradle(\.kts)?$|(^|/)settings\.gradle(\.kts)?$|(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$"
+    r"(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|"
+    r"(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|"
+    r"(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$"
 )
 
 

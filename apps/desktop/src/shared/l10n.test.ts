@@ -123,7 +123,7 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Composio API key', 'zh', false), 'Composio API 密钥')
   assert.equal(translate('When to use it', 'zh', false), '何时使用')
   assert.equal(translate("Runs on {name} in the bot's project folder. Quotes work like in a shell.", 'zh', false), '在 {name} 上、Bot 的项目文件夹里运行。引号用法和 shell 一样。')
-  assert.equal(translate('Add connector', 'zh', false), '添加连接器')
+  assert.equal(translate('Not connected', 'zh', false), '未连接')
   assert.equal(translate('Name your group', 'zh', false), '给群聊起个名字')
   assert.equal(translate('Nothing installed', 'zh', false), '还没有安装')
   assert.equal(translate('Remove {name}?', 'zh', false), '移除 {name}？')

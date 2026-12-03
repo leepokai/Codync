@@ -216,6 +216,18 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** *Resend when the limit resets* as this computer has it; undefined before hello or on older hosts. */
+  get autoResend() {
+    return this.hello?.autoResend
+  }
+
+  /** *Resend when the limit resets* as the computer has it: switched here, or its `autoResend` event (another device). */
+  showAutoResend(on: boolean) {
+    if (!this.hello || this.hello.autoResend === on) return
+    this.hello = { ...this.hello, autoResend: on }
+    this.changed()
+  }
+
   /** When old threads are deleted as the computer has it: chosen here, or its `threadKeepDays` event (another device). */
   showThreadKeepDays(days: number) {
     if (!this.hello || this.hello.threadKeepDays === days) return
@@ -324,8 +336,9 @@ export class BotMirror extends Observable {
     return this.hello !== null && mixesAgents([...this.bots.values()].filter((b) => !b.hidden))
   }
 
+  /** The bots hidden from the list, never the plain box; unsorted: `hiddenSection` orders them. */
   get hiddenBots(): Bot[] {
-    return [...this.bots.values()].filter((b) => b.hidden && !b.plain).sort((a, b) => a.name.localeCompare(b.name))
+    return [...this.bots.values()].filter((b) => b.hidden && !b.plain)
   }
 
   /** The computer's box for threads without a bot, once the first one started. */

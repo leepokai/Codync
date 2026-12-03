@@ -23,7 +23,10 @@ fn json_type(v: &Value) -> &'static str {
 
 /// Every field path under `v` with its type; array elements merge under `[]`.
 fn shape(v: &Value, path: &str, out: &mut std::collections::BTreeMap<String, String>) {
-    out.insert(path.to_owned(), json_type(v).to_owned());
+    // Several events share a path: a `null` in one doesn't hide the type another gave it.
+    if !v.is_null() || !out.contains_key(path) {
+        out.insert(path.to_owned(), json_type(v).to_owned());
+    }
     match v {
         Value::Object(map) => {
             for (k, child) in map {
@@ -92,7 +95,7 @@ async fn catch_up(host: &Host) -> Vec<Value> {
         .bearer_auth(&host.token)
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     let mut body = res.bytes_stream();
     let (mut buf, mut events) = (String::new(), vec![]);
     while let Ok(Some(Ok(chunk))) = tokio::time::timeout(Duration::from_millis(1500), body.next()).await {
@@ -128,7 +131,7 @@ async fn wire_shape_matches_the_snapshot() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -148,7 +151,7 @@ async fn wire_shape_matches_the_snapshot() {
         .call(
             "createBot",
             json!({"name": "Lead", "backend": "custom", "command": common::python_agent(&lead), "connectors": [],
-                "permission": "auto", "manageTeam": true}),
+                "mode": "approveAll", "manageTeam": true}),
         )
         .await["bot"]["id"]
         .as_str()
@@ -166,6 +169,22 @@ async fn wire_shape_matches_the_snapshot() {
     assert_eq!(server["ports"][0]["port"], port, "{server}");
     // A bot in a roster section: its `section`.
     host.call("updateBot", json!({"id": bot, "section": "Work"})).await;
+    // A bot whose default project has agent config, using it: its `projectSettings` object.
+    let project = host.home.join("project-with-config");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("CLAUDE.md"), "Use tabs.").unwrap();
+    let configured = host
+        .call(
+            "createBot",
+            json!({"name": "Configured", "backend": "custom", "command": common::python_agent(&agent),
+                "projects": [project.to_string_lossy()]}),
+        )
+        .await["bot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let on = host.call("setProjectSettings", json!({"botId": configured, "on": true})).await;
+    assert_eq!(on["bot"]["projectSettings"]["files"][0]["status"], "linked", "{on}");
 
     let hello = host.call("hello", json!({})).await;
     let min_app = hello["minApp"].as_str().unwrap().to_owned();

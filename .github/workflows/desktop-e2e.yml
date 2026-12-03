@@ -20,32 +20,72 @@ permissions:
   contents: read
 
 jobs:
-  e2e:
+  # The host is built once (about 6 minutes on a warm cache) and handed to every shard, so the
+  # shards, which need a macOS runner each, spend their time on the specs.
+  host:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 30
+    # The commit built, so the shards test the same one even when dev moves on during the build.
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
+      # crowd the repository's 10 GB of caches with a copy each.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+          shared-key: desktop-e2e-host
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # Built before the sandbox starts, so its 30-second start wait never includes the compile.
+      - name: Build the host
+        run: node apps/desktop/tools/native-host.mjs dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e-host
+          path: apps/desktop/build/native/codync-host
+          if-no-files-found: error
+          # A shard re-run ("Re-run failed jobs") downloads it again without rebuilding.
+          retention-days: 7
+
+  # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does.
+  e2e:
+    needs: host
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
-      - name: Install Rust (rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: host
-          key: desktop-e2e
+          ref: ${{ needs.host.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - run: npm ci
-      # Built before the sandbox starts, so its 30-second start wait never includes the compile.
-      - name: Build the host
-        run: node tools/native-host.mjs dev
+      # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
+      - run: npm ci || npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-e2e-host
+          path: ${{ runner.temp }}/host
+      - name: Use the built host
+        run: |
+          chmod +x "$RUNNER_TEMP/host/codync-host"
+          echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
       # The checkout is a main checkout, so --sandbox; no --cloud and no Clerk key, so the sandbox is in no account.
       - name: Start the sandbox
         run: |
@@ -57,7 +97,7 @@ jobs:
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
-      - run: npm run e2e -- --reporter=list,html
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
@@ -69,7 +109,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: desktop-e2e-report
+          name: desktop-e2e-report-${{ matrix.shard }}
           path: |
             apps/desktop/playwright-report
             apps/desktop/test-results

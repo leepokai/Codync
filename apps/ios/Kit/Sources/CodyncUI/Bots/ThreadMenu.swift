@@ -3,7 +3,8 @@ import SwiftUI
 
 /// What can be done to a thread, in its row's long press and its page's ⋯ (the desktop's `threadMenuItems`, Android's
 /// `threadMenuItems`): where it goes (its thread, its pull request, its bot's chat and details) and renaming it, what
-/// its bot's box does with it, what can be copied, and Drop last. A place leaves out what it shows already.
+/// its bot's box does with it (Switch back first, while its thread runs on a fallback), what can be copied, and Drop
+/// last. A place leaves out what it shows already.
 @MainActor struct ThreadMenu {
     let task: WorkTask
     let bot: Bot
@@ -16,6 +17,8 @@ import SwiftUI
     var rename: (() -> Void)?
     let openPull: (PullRequest) -> Void
     let act: (WorkAction) -> Void
+    /// "Switch back to Claude Code" while its thread runs on a fallback (`BotStore.switchBack(of:)`).
+    var switchBack: (title: String, action: () -> Void)?
 
     var items: [MenuItem] {
         let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
@@ -30,7 +33,8 @@ import SwiftUI
             go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left", action: openChat))
         }
         if !bot.plain, let details { go.append(MenuItem("Details", icon: "sidebar.right", action: details)) }
-        let inBox = actions.filter { $0 != .drop }.map { action in
+        let back = switchBack.map { [MenuItem($0.title, icon: "arrow.uturn.backward", verbatim: true, enabled: enabled, action: $0.action)] } ?? []
+        let inBox = back + actions.filter { $0 != .drop }.map { action in
             MenuItem(action.title, icon: action.symbol, destructive: action.destructive, enabled: enabled) { act(action) }
         }
         let copy = [MenuItem("Copy title", icon: "doc.on.doc") { Pasteboard.copy(task.title) }]

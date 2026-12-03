@@ -49,7 +49,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
     newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
-    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, chat: @Composable (AppState) -> Unit) {
+    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
@@ -68,7 +68,10 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
-    val threads = threadRoster(states.filter { it.computer.id in shownIds }) { sectionOrders[SectionOrders.key(app.contextId, it.computer.id)].orEmpty() }
+    // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
+    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
+    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
+    val threads = threadRoster(states.filter { it.computer.id in shownIds }, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
     // A notification's thread, opened over the Threads tab once its computer has it (a cold launch syncs first): from
     // the list (its older threads too), else straight from that computer, which the tab's filter may hide.
     val linked = app.threadLink?.let { link ->
@@ -131,7 +134,8 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             }) { entry ->
                 when {
                     entry == "roster" -> BotListView(app, states, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
-                        hidden, filter.setHidden, sectionOrders)
+                        hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
+                        mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
                     else -> (states.firstOrNull { "${it.computer.id}/${it.selectedBot}" == entry } ?: shown)?.let { chat(it) }
                 }
@@ -146,7 +150,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, states, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status) }
+        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status, usage) }
     }
 }
 

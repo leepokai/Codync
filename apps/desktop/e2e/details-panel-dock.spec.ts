@@ -1,13 +1,8 @@
-import { test, expect, type CDPSession } from '@playwright/test'
-import { api, attach, echoBot, setPref } from './sandbox.ts'
+import { test, expect } from '@playwright/test'
+import { api, attach, echoBot, setPref, setViewport } from './sandbox.ts'
 
 // The details panel sits beside the chat whenever both fit (the chat narrows for it), and covers the chat only when
 // they don't (useSidePanelWidth). The viewport is emulated here, so this checks layout, not the OS window's bounds.
-async function setViewport(cdp: CDPSession, width: number, height: number) {
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-  await new Promise((done) => setTimeout(done, 250)) // the app measures the chat with a ResizeObserver, then re-renders
-}
-
 test('the details panel docks beside the chat when it fits and covers it when it does not', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()

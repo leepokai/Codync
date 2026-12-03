@@ -4,7 +4,7 @@ import { rebase } from './draft-rebase.ts'
 import type { BotDraft } from './models.ts'
 
 test('a settings form takes changes made elsewhere and keeps its own edits', () => {
-  const base: BotDraft = { id: 'b', name: 'Lead', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude', cwd: '', permission: 'ask', model: 'sonnet', notify: null }
+  const base: BotDraft = { id: 'b', name: 'Lead', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude', cwd: '', mode: 'auto', model: 'sonnet', notify: null }
   const draft = { ...base, notify: false }
   const fresh = { ...base, model: 'opus', name: 'Boss', manageTeam: true }
   assert.deepEqual(rebase(draft, base, fresh), { ...fresh, notify: false })

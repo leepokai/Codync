@@ -74,7 +74,7 @@ fun characterAvatarBitmap(shape: String, color: String, pixels: Int, ink: Int, h
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val time = if (customImage == null && active && status in listOf("working", "needsInput") && ValueAnimator.areAnimatorsEnabled()) {
+    val time = if (customImage == null && active && status in listOf("working", "needsYou") && ValueAnimator.areAnimatorsEnabled()) {
         val transition = rememberInfiniteTransition(label = "Character activity")
         val seconds by transition.animateFloat(0f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "Character light and eyes")
         seconds.toDouble()
@@ -101,7 +101,7 @@ fun characterAvatarBitmap(shape: String, color: String, pixels: Int, ink: Int, h
             val z = sqrt(max(.2, 1.0 - u * u - v * v))
             val nl = sqrt(u * u + v * v + z * z)
             var shade = .3 + .7 * max(0.0, (u * lx + v * ly + z * lz) / (nl * ll))
-            if (status == "needsInput") shade *= .6 + .4 * (.5 + .5 * sin(sqrt((u * u + v * v).toDouble()) * 9 - time * 5))
+            if (status == "needsYou") shade *= .6 + .4 * (.5 + .5 * sin(sqrt((u * u + v * v).toDouble()) * 9 - time * 5))
             val radius = dotRadius(step, shade)
             drawCircle(ink.copy(alpha = dotInk(shade).toFloat()), radius, center)
             if (shade > .6) drawCircle(tint.copy(alpha = ((shade - .6) / .4).toFloat().coerceIn(0f, 1f)), radius, center)

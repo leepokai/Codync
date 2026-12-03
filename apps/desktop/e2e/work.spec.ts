@@ -47,10 +47,11 @@ async function openBot(page: Page, name: string, maxThreads?: number, backend?: 
 /** Has the bot add a task, and waits until its box has it and its own turn is over (the next message is a new turn). */
 async function addWork(page: Page, botId: string, title: string, brief: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|${brief}` })
+  // The bot's agent process starts for this turn (a Python script), which took over 5 s on a loaded CI runner.
   await expect.poll(async () => {
     const bot = await botState(page, botId)
     return bot.status === 'idle' && bot.work.some((t) => t.title === title)
-  }).toBe(true)
+  }, { timeout: 20_000 }).toBe(true)
 }
 
 /** Stops the bot's work and deletes it. */
@@ -89,6 +90,9 @@ const section = (details: Locator, title: string) =>
 /** A task's row in a section. */
 const row = (details: Locator, title: string, task: string) => section(details, title).locator('.work-row[data-work-status]', { hasText: task })
 
+/** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
+const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })
+
 /** The thread the inspector shows in a tab, in the chat's form. */
 const threadPanel = (details: Locator) => details.locator('.thread-chat')
 
@@ -101,18 +105,18 @@ async function openThread(details: Locator, taskRow: Locator) {
   const thread = threadPanel(details)
   await expect(thread).toBeVisible()
   // A thread's tab carries its task's name as its tip; the views' tabs have none.
-  await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).toHaveAttribute('title', /.+/)
   await expect(details.page().getByRole('dialog')).toHaveCount(0)
   return thread
 }
 
 /** Closes the thread's tab (the pane shows the tab beside it), then back to Details. */
 async function closeThread(details: Locator) {
-  const tab = details.getByRole('tab', { selected: true })
+  const tab = shownTab(details)
   const name = (await tab.getAttribute('title')) ?? ''
   await details.getByRole('button', { name: `Close ${name}` }).click()
   await expect(threadPanel(details)).toHaveCount(0)
-  await expect(details.getByRole('tab', { selected: true })).not.toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).not.toHaveAttribute('title', /.+/)
   await details.getByRole('tab', { name: 'Details', exact: true }).click()
 }
 
@@ -182,7 +186,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     // status and time on top, what it was told folded under one line, and the chat's box to write to it, which stops
     // it while empty and shows the agent it runs on. The chat stays beside it.
     const thread = await openThread(details, working)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Audit the repo')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Audit the repo')
     const header = threadStatus(details)
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
@@ -285,7 +289,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     const done = row(details, 'Recent', 'Quick look')
     await expect(done).toHaveAttribute('data-work-status', 'done')
     await openThread(details, done)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Quick look')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Quick look')
     await typeInThread(details, 'look again')
     await expect(thread.locator('.work-thread-mine', { hasText: 'look again' })).toBeVisible()
     await expect(thread).toContainText(/Thread look again: (same session|picked up)/)
@@ -713,7 +717,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     const shown = page.locator('.thread-chat')
     await expect(header).toContainText('Long job')
     await expect(header).toContainText('Working')
-    await expect(shown.getByRole('textbox')).toHaveAttribute('placeholder', 'Message this thread')
+    await expect(shown.getByRole('textbox')).toHaveAttribute('aria-placeholder', 'Message this thread')
 
     // The empty box stops what works there. What ends stays in its group, and its thread stays open.
     await shown.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -729,7 +733,9 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
     await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
+    // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
+    await expect(approval).toContainText('Ask me')
     await approval.click()
     await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
     await expect(approval).toContainText('Approve automatically')
@@ -1091,7 +1097,7 @@ test('a held thread that ends its turn again while its background work runs stop
     botId = await openBot(page, name)
     await addWork(page, botId, 'Watch the CI', 'DETACH:again AGAIN')
 
-    const details = await openDetailsFromCapsule(page)
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'failed')
     await expect(page.locator('.transcript').first()).toContainText('still ran')
   } finally {

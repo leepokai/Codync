@@ -56,8 +56,9 @@ it has no pointer tooltip or link-opening action.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
   that bot's main chat, and that turn's reply is an ordinary message to the user.
-- The rules reach the agent twice: the MCP server's instructions, and the frozen instruction
-  snapshot (`chat/context.rs`).
+- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
+  `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
+  own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the main chat. A name set this
@@ -169,7 +170,7 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - iPhone: earlier messages load when the top of the chat comes into view, so a short chat never
   shows a lasting spinner. Pulling down past the top sweeps in the `arrow.clockwise` symbol; letting
   go of a full sweep (`PullToRefresh.swift`) reconnects to the computer while the chat waits just
-  below the turning arrow, then eases back. A pull that isn't full refreshes nothing. The desktop
+  below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
   300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.

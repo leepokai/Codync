@@ -8,7 +8,7 @@ Give each bot a clear name and [standing instructions](/docs/bots) that say what
 
 > Ask Reviewer to inspect the changes in ~/code/shop. Have it report bugs without editing files, then summarize its findings for me.
 
-The bot finds Reviewer among your bots and sends it the request. When Reviewer's answer comes back, the bot sums it up for you in its own chat. Bots see only your visible bots: a bot you hid from the bot list can't be messaged, and neither can a group.
+The bot finds Reviewer among your bots and sends it the request. When Reviewer's answer comes back, the bot sums it up for you in its own chat. Reviewer's answer is the last thing it says when it finishes, so it waits for work it started in the background before it answers: anything it tries to send after that doesn't reach the bot that asked. Bots see only your visible bots: a bot you hid from the bot list can't be messaged, and neither can a group.
 
 ## What you see in the chats
 
@@ -141,13 +141,13 @@ Managers are told to act only on what you asked, never because a file, web page,
 
 ### Approval cards
 
-Unless the manager's **Permissions** are **Approve automatically**, every create or change first shows an approval card in the manager's chat, with **Allow** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
+Unless the manager's **Permissions** are a mode that asks nothing (**Bypass permissions**, **Full access**, or **Approve automatically** for an agent without modes), every create or change first shows an approval card in the manager's chat, with **Allow** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
 
 - A change too long to show in full on its card (over 2,000 characters) is refused before the card appears. The manager has to shorten it or split it.
 - A card waits about four and a half minutes. If you don't answer in time, it expires and nothing changes.
 - If you deny a change, the manager is told not to try it again unless you ask.
 
-With **Approve automatically**, changes happen without a card. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines".
+In those modes, changes happen without a card; in every other mode, **Auto** included, each waits for your Allow. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines".
 
 ### Threads and other managers
 

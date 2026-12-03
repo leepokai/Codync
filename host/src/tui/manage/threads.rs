@@ -459,6 +459,16 @@ impl App {
                     self.track(Reported::LinkOpened { link: Link::PullRequest });
                 }
             }
+            // `b`: back to the head of its chain, while it runs on a fallback.
+            KeyCode::Char('b') if task.as_ref().is_some_and(|t| t.fallback.is_some()) => {
+                self.switch_back(&s.bot, Some(&s.task));
+            }
+            // `F`: it drops the agent picked for it and follows the bot's.
+            KeyCode::Char('F') if task.as_ref().is_some_and(|t| t.pinned) => self.follow_bot(&s.bot, &s.task),
+            // `X` on a task that waits for a limit to reset: it doesn't go out again.
+            KeyCode::Char('X') if task.as_ref().is_some_and(|t| t.limit_reset().is_some()) => {
+                self.cancel_thread_resend(&s.bot, &s.task);
+            }
             KeyCode::Char('X') => {
                 if let Some(task) = live {
                     let bot = s.bot.clone();

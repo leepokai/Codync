@@ -40,7 +40,7 @@ if (typeof CLEANUP !== 'undefined') {
     const title = `${tag} ${name}`
     const started = api('startThread', {
       text: `${title} ${marker}`.trim(),
-      setup: { backend: 'devin', approval: { permission: 'ask' } },
+      setup: { backend: 'devin', approval: { mode: 'ask' } },
     })
     return { title, dot, botId: started.botId, taskId: started.taskId }
   }

@@ -13,6 +13,7 @@ Upstream: [agentclientprotocol/claude-agent-acp](https://github.com/agentclientp
 | `claude auth status` still says signed in when the token was revoked | `host/crates/agent/src/backends/sign_in.rs`, `host/src/agent/bot/sign_in.rs`: a prompt refused for auth wins until a sign-in finishes | none | The status check notices |
 | The process keeps the credentials it started with | `host/src/agent/bot/sign_in.rs`: restart after a turn that failed signing in | none | The adapter reads them again |
 | Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/acp.rs`: close stdin first, 10 s `EXIT_GRACE` | none | Keep: a graceful stop costs nothing |
+| An API it can't reach (the computer offline, a firewall) arrives as `server_error`, "API Error: Connection refused … (ECONNREFUSED)" (0.114.0), the same category as an overload | `host/src/agent/fallback/network.rs`, `host/src/agent/bot/fallback.rs` (`went_offline`): before moving on, the host checks the network itself; offline, the turn waits for it on the same chain | none | A distinct `errorKind` for a connection failure |
 | A usage limit arrives as `rate_limit` / `billing_error` text | `host/src/agent/fallback/reason.rs`: matches the Agent SDK's usage-limit prefixes | none | A distinct `errorKind` |
 | Why Fast mode is refused is only in the option's description | `host/crates/agent/src/config.rs`, `host/src/agent/bot/fast_mode.rs`: split on `" — "` | none | A structured reason |
 | The compaction summary rides on one of several `completed` `compaction_update`s | `host/crates/agent/src/events.rs` (reads `compactionId`), `host/src/agent/bot/updates.rs`, `host/src/agent/bot/compaction.rs`: dedupe by `compactionId`, attach a late summary | none | One update per compaction |
@@ -58,3 +59,13 @@ same session, whose end is its own `async_task_state_update`. A stopped task sta
 (`tools/agent-upstream`) runs a chat's turn, which doesn't ask for `asyncTasks`, so a new adapter that changes these
 updates or what its AIR form leaves out passes it: only the captures above test them, so check them again by hand
 when the adapter's version moves.
+
+## Prompt cache across a reopen
+
+A session reopened in a new process (`session/load`) sends the same prompt prefix, so its first turn reads the
+provider's cache while that is warm: measured on Codync Dev's turns (2026-12-03), 12 of 12 first turns after an idle
+stop, 31–60 minutes into a one-hour cache, wrote only the new message (0.8k–31k tokens against 256k–862k read). The
+host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adapter::resume_reads_cache`,
+[idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)). Claude Code's changelog has broken this before
+(2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
+(`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.

@@ -209,7 +209,7 @@ fn look(hub: &Hub, awake: i64) {
 /// What looks wrong with `task`'s `thread` now, if anything.
 fn see(hub: &Hub, task: &Task, thread: &str, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let turn = rt.started_at.filter(|_| matches!(rt.status, BotStatus::Working | BotStatus::NeedsInput));
+    let turn = rt.started_at.filter(|_| matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou));
     let entries = hub
         .store
         .history(thread, i64::MAX, RECENT)
@@ -488,7 +488,7 @@ mod tests {
         let waiting = card("thread-1", "pending");
         card("thread-2", "pending");
         card("thread-1", "allowed");
-        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         look(&hub, 0);
         let reminded = || hub.work.watch.locked().reminded.clone();
         assert_eq!(reminded(), HashSet::from([waiting.clone()]), "its own card, still waiting");

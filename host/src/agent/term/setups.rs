@@ -6,7 +6,6 @@
 use super::{Step, Term, Terms};
 use crate::LockExt;
 use crate::hub::Hub;
-use codync_agent::backends;
 use serde::Serialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -142,7 +141,7 @@ pub fn start(hub: &Arc<Hub>) {
             match finished.recv().await {
                 Ok(f) => {
                     if f.outcome == Outcome::Done
-                        && let Err(e) = tokio::task::spawn_blocking(backends::hydrate_path).await
+                        && let Err(e) = crate::agent::refresh_search_path(&hub).await
                     {
                         tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
                     }

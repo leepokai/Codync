@@ -5,8 +5,10 @@ import SwiftUI
 /// the thread's model. It opens the model panel on the thread's agent and login, as a bot's chat's `ModelChip` does on
 /// the bot's: its title menu lists the installed agents' signed-in logins (`threadAgent`; an older host keeps the
 /// thread's own), so another agent, or another login of the same one, is picked there. A pick is sent a moment after
-/// it's made (`setThreadModel`) and changes only this thread. Another agent starts on its default model; another login
-/// of the same agent keeps the model.
+/// it's made (`setThreadModel`), changes only this thread and becomes the head of its chain. Another agent starts on its
+/// default model; another login of the same agent keeps the model. On a fallback the chip shows that step with ↪ (a dot
+/// once the head recovered) and the panel opens on a status row with Switch back; a thread on its own pick offers
+/// Follow the bot there (`hello.threadFollow`).
 struct ThreadModelChip: View {
     let botId: String
     let task: WorkTask
@@ -38,10 +40,8 @@ struct ThreadModelChip: View {
 
     var body: some View {
         Button { open = true } label: {
-            ChipLabel {
-                AgentIcon(registry: store.agentRegistry(agent), size: 14)
-                Text(saved.model.id ?? L10n.tr("Default"))
-            }
+            RunChipLabel(registry: store.agentRegistry(agent), account: store.accountName(saved.login),
+                         model: saved.model.id ?? L10n.tr("Default"), run: task.fallbackRun)
         }
         .buttonStyle(PressScale())
         // Switching needs the computer, as a bot's model chip does.
@@ -52,14 +52,27 @@ struct ThreadModelChip: View {
             ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
                        model: $draft.model.id, options: $draft.model.options,
                        seats: seats, pickSeat: { draft.pick($0) },
-                       notes: notes)
+                       notes: notes, status: status, resting: store.bots[botId]?.resting ?? [])
         }
-        // A switch made elsewhere (another device) shows here unless one is being picked.
-        .onChange(of: saved) { _, fresh in
+        // A switch made elsewhere (a fallback, Switch back, another device) shows here unless one is being picked.
+        .onChange(of: saved) { base, fresh in
             if fresh == sent { sent = nil }
-            if !open, sent == nil { draft = fresh }
+            if sent == nil, draft == base || !open { draft = fresh }
         }
         .task(id: draft) { await autosave(draft) }
+    }
+
+    /// On a fallback: why, and Switch back; on the thread's own pick: Follow the bot.
+    private var status: RunStatusRow? {
+        let follow: (() -> Void)? = task.pinned && store.followsBot && !store.isOffline
+            ? { store.followBot(botId, taskId: task.id) } : nil
+        if let run = task.fallbackRun {
+            var row = store.runStatus(run, offline: store.isOffline) { store.switchBack(botId, taskId: task.id) }
+            row.follow = follow
+            return row
+        }
+        guard task.pinned else { return nil }
+        return RunStatusRow(text: L10n.tr("Picked for this thread"), follow: follow)
     }
 
     private var notes: [(text: String, tone: Color)] {

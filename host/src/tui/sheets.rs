@@ -1,7 +1,5 @@
 //! Drawing the `manage` sheets: a bot's pages, the routine form, marketplace, agent sign-in, fields.
 
-#![expect(clippy::many_single_char_names, reason = "drawing code reads best with x / y / w / t (theme) / r (rect)")]
-
 use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
@@ -396,14 +394,12 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
         inner.x,
         by,
         14,
-        if f.saving {
-            " … Saving "
-        } else if matches!(f.submit, Submit::Connection(_)) {
-            " ↵ Continue "
-        } else if matches!(f.submit, Submit::Connector(_)) {
-            " ↵ Add "
-        } else {
-            " ↵ Save "
+        match (&f.submit, f.saving) {
+            (Submit::Connector(_), true) => " … Connecting ",
+            (_, true) => " … Saving ",
+            (Submit::Connection(_), false) => " ↵ Continue ",
+            (Submit::Connector(_), false) => " ↵ Connect ",
+            (_, false) => " ↵ Save ",
         },
         t.btn_primary,
     ) + 1;

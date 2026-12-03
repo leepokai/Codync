@@ -76,7 +76,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     }
     // A new account or a fresh start drops whatever was open for the old one.
     LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); showUsage = false; showStatus = false; pairingNew = false; handledGeneration = app.generation } }
-    // A notification, widget or link: close everything, then pick the tab as the iPhone does (usage on State, the rest over Bots)
+    // A notification, widget or link: close everything, then pick the tab as the iPhone does (usage over Settings, the rest over Bots)
     // and maybe show usage, the computers, extensions or a workflow.
     LaunchedEffect(app.navigationRequest) {
         val handled = handledNavigation.second.takeIf { handledNavigation.first == accounts.activityOwnerId } ?: 0
@@ -89,7 +89,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                 else -> AppTab.Bots
             }
             showUsage = app.navigationPage == LinkPage.Usage
-            showStatus = app.navigationPage == LinkPage.Usage
+            showStatus = false
             showComputers = app.navigationPage == LinkPage.Computers
             if (app.navigationPage == LinkPage.Extensions) marketplace = app.currentComputerId
             handledNavigation = accounts.activityOwnerId to app.navigationRequest
@@ -176,7 +176,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                         newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
                         edit = edit, extensions = openMarketplace, tab = tab, onTab = { tab = it }, covered = showAccount || showComputers || showPairing || showUsage || showStatus ||
                             marketplace != null || creating != null || access != null || editor != null || groupEditor != null || app.error != null,
-                        status = { showStatus = true }) { chat ->
+                        status = { showStatus = true }, usage = { showUsage = true }) { chat ->
                         // A conversation, talking to the computer the bot lives on.
                         accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store) { bot -> edit(chat.computer.id, bot) } }
                     }
@@ -208,7 +208,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
         CodyncSheet(showStatus && !app.loading, { showStatus = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.State))
             val current = states.firstOrNull { it.computer.id == app.currentComputerId }
-            StateScreen(app, current?.usage, accounts, { showUsage = true }, 24.dp, close = { showStatus = false })
+            StateScreen(app, current?.usage, accounts, 24.dp, close = { showStatus = false })
         }
         CodyncSheet(showUsage && !app.loading, { showUsage = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Usage))

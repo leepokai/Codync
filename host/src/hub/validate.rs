@@ -35,7 +35,7 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     }
     cfg.compaction.check().map_err(anyhow::Error::msg)?;
     crate::agent::fallback::check(cfg)?;
-    // Advisor mode: the threads' agent and its fallbacks hold to the rules a bot's own do.
+    // Thread settings: the threads' agent and its fallbacks hold to the rules a bot's own do.
     if let Some(agent) = &cfg.thread_agent
         && agent.command.as_deref().map(str::trim).unwrap_or_default().is_empty()
         && !codync_agent::backends::is_known(&agent.backend)

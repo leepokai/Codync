@@ -102,6 +102,7 @@ impl Actor {
                 // for it: the user just confirmed it.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
+            Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::SwitchBack => self.switch_back().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
@@ -125,13 +126,14 @@ impl Actor {
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
                 // moved) until `settle_chain` moves it off one it no longer uses.
-                let cfg = if crate::agent::fallback::step_of(&old, &crate::agent::fallback::login::of(&self.cfg))
+                let mut cfg = if crate::agent::fallback::step_of(&old, &crate::agent::fallback::login::of(&self.cfg))
                     == Some(0)
                 {
                     crate::agent::fallback::effective(&self.base, 0)
                 } else {
                     super::fallback::running(&self.base, &self.cfg)
                 };
+                super::fallback::keep_settled_model(&old, &self.base, &self.cfg, &mut cfg);
                 // The harness reads its own memory's switch when it starts: an agent that can resume its session
                 // restarts into it, one that can't starts afresh.
                 let memory_changed = own_memory::kept(&cfg) != own_memory::kept(&self.cfg);
@@ -155,7 +157,12 @@ impl Actor {
                     || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
-                    || memory_changed;
+                    // The project's agent config is read when the agent starts (`agent::project_settings`).
+                    || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
+                    || memory_changed
+                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
+                    // under Claude Code's minimum, which it ignores, restarts it all the same).
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
@@ -171,6 +178,10 @@ impl Actor {
                     self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                if new_login || new_model {
+                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    self.set_agents_own_size(None);
+                }
                 if threshold_changed {
                     self.threshold_changed();
                 }
@@ -238,7 +249,7 @@ impl Actor {
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
-        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsInput {
+        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsYou {
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
                 r.activity.clear();
@@ -291,6 +302,8 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
+        self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
@@ -533,6 +546,7 @@ impl Actor {
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
         let goes_on = self.end_task(|| Outcome::not_started(e));
+        self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;
         self.turn = None;
@@ -544,7 +558,7 @@ impl Actor {
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() { BotStatus::NeedsInput } else { BotStatus::Error };
+            r.status = if needs.is_some() { BotStatus::NeedsYou } else { BotStatus::Failed };
             r.activity = needs.unwrap_or_else(|| "Couldn't start".into());
             r.started_at = None;
             r.lane = None;

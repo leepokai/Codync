@@ -3,6 +3,7 @@
 
 use super::custom::custom;
 use super::registry::{listing, registry_server};
+use super::runtime::{self, Runtime};
 use super::{Connector, add_connector, composio, connectors, oauth, unique_id, update_connectors};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -35,7 +36,9 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
                 own.into_iter().chain(variable_inputs(&a["variables"]))
             });
         let inputs: Vec<Value> = env.chain(args).collect();
-        out.push(json!({"id": format!("package:{i}"), "kind": kind, "label": format!("{kind} · {}", p["identifier"].as_str().unwrap_or_default()), "inputs": inputs}));
+        // The runtime it needs when this computer hasn't got it: the option shows as unavailable.
+        let missing = package_runtime(p).filter(|r| runtime::missing(r.command()));
+        out.push(json!({"id": format!("package:{i}"), "kind": kind, "label": format!("{kind} · {}", p["identifier"].as_str().unwrap_or_default()), "inputs": inputs, "missing": missing}));
     }
     for (i, r) in server["remotes"].as_array().into_iter().flatten().enumerate() {
         if !matches!(r["type"].as_str(), Some("streamable-http" | "sse")) || r["url"].as_str().is_none() {
@@ -53,6 +56,8 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
     // Some servers list a remote per region; one of each kind is enough.
     let mut kinds = std::collections::HashSet::new();
     out.retain(|o| kinds.insert(o["kind"].as_str().unwrap_or_default().to_owned()));
+    // The ways that can run here first, so the one a sheet opens on works (GitHub without Docker: Hosted).
+    out.sort_by_key(|o| o["missing"].is_string());
     out
 }
 
@@ -265,24 +270,31 @@ pub(super) fn package_reference(p: &Value) -> Result<String> {
     Ok(if p["registryType"] == "pypi" { format!("{id}=={version}") } else { format!("{id}@{version}") })
 }
 
-/// The command that runs a registry package.
-fn package_command(p: &Value) -> Option<&'static str> {
-    match p["registryType"].as_str()? {
-        "npm" => Some("npx"),
-        "pypi" => Some("uvx"),
-        "oci" => Some("docker"),
-        "nuget" => Some("dnx"),
-        _ => None,
-    }
+/// The runtime that runs a registry package.
+fn package_runtime(p: &Value) -> Option<Runtime> {
+    p["registryType"].as_str().and_then(Runtime::for_package)
 }
 
 /// Installs a registry server with the user's inputs (`{NAME: value}`).
 pub async fn install_connector(store: &crate::store::Store, name: &str, option: &str, inputs: &Value) -> Result<Value> {
-    install_server(store, &registry_server(name).await?, name, option, inputs).await
+    let server = registry_server(name).await?;
+    runnable(&server, option)?;
+    install_server(store, &server, name, option, inputs).await
+}
+
+/// Refuses `option` of `server` when the runtime it needs isn't on this computer.
+fn runnable(server: &Value, option: &str) -> Result<()> {
+    // The package itself, not the offered list: a later package of a kind already offered isn't listed.
+    let Some(index) = option.strip_prefix("package:").and_then(|i| i.parse::<usize>().ok()) else { return Ok(()) };
+    let needs = package_runtime(&server["packages"][index]).map(Runtime::command);
+    if let Some(command) = needs.filter(|c| runtime::missing(c)) {
+        bail!("This way of running it needs {command}, which isn't installed on this computer");
+    }
+    Ok(())
 }
 
 /// A server that's installed already stays as it is when the call brings no values and runs it the
-/// same way (Add again after its sign-in or check failed); otherwise it's rebuilt with the new ones,
+/// same way (Connect again after its sign-in or check failed); otherwise it's rebuilt with the new ones,
 /// as is one whose arguments still hold a set value's unfilled `{name}` parts (answering `rebuilt`).
 async fn install_server(
     store: &crate::store::Store,
@@ -296,7 +308,8 @@ async fn install_server(
     let index: usize = index.parse()?;
     let all = connectors(store)?;
     let typed = inputs.as_object().is_some_and(|m| m.values().any(|v| v.as_str().is_some_and(|s| !s.is_empty())));
-    let command = if kind == "package" { package_command(&server["packages"][index]) } else { None };
+    let command =
+        if kind == "package" { package_runtime(&server["packages"][index]).map(Runtime::command) } else { None };
     let existing = all.iter().find(|c| c.registry_name.as_deref() == Some(name) && c.command.as_deref() == command);
     let rebuilt = kind == "package" && existing.is_some_and(|c| unfilled(&server["packages"][index], &c.args));
     if let Some(c) = existing
@@ -482,7 +495,7 @@ mod tests {
         let first =
             install_server(&store, &server, name, "package:0", &json!({"API_KEY": "wrong"})).await.expect("add");
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": "right"})).await.expect("new key");
-        // Add again with nothing typed keeps it (and its sign-in) as it is.
+        // Connect again with nothing typed keeps it (and its sign-in) as it is.
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": ""})).await.expect("retry");
         assert_eq!(
             (only().id, only().env["API_KEY"].clone()),
@@ -491,6 +504,39 @@ mod tests {
         install_server(&store, &server, name, "package:1", &json!({})).await.expect("another runtime");
         assert_eq!(only().command.as_deref(), Some("uvx"));
         assert_eq!(connectors(&store).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn a_way_to_run_whose_runtime_is_missing_says_so_and_goes_last() {
+        let server = json!({"name": "io.github.github/github-mcp-server",
+            "packages": [{"registryType": "oci", "identifier": "ghcr.io/github/github-mcp-server:2.3.0", "transport": {"type": "stdio"}}],
+            "remotes": [{"type": "streamable-http", "url": "https://api.githubcopilot.com/mcp/"}]});
+        let empty = std::env::temp_dir().join(format!("codync-no-runtimes-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let options = {
+            let _path = codync_agent::backends::TestSearchPath::set(empty.clone());
+            install_options(&server)
+        };
+        assert_eq!(options[0]["kind"], "remote", "the sheet opens on Hosted");
+        assert!(options[0]["missing"].is_null());
+        assert_eq!(options[1]["kind"], "oci");
+        assert_eq!(options[1]["missing"], "docker");
+        let refused = {
+            let _path = codync_agent::backends::TestSearchPath::set(empty.clone());
+            runnable(&server, "package:0").expect_err("docker isn't here")
+        };
+        assert!(refused.to_string().contains("needs docker"), "{refused}");
+        runnable(&server, "remote:0").expect("hosted runs anywhere");
+        // A second package of a kind already offered isn't listed, and is refused all the same.
+        let mut two = server.clone();
+        let first = two["packages"][0].clone();
+        two["packages"].as_array_mut().expect("packages").push(first);
+        let hidden = {
+            let _path = codync_agent::backends::TestSearchPath::set(empty.clone());
+            runnable(&two, "package:1")
+        };
+        assert!(hidden.is_err(), "an unlisted package needs its runtime too");
+        std::fs::remove_dir_all(&empty).unwrap();
     }
 
     #[tokio::test]
@@ -544,10 +590,10 @@ mod tests {
                 "ghcr.io/github/github-mcp-server:2.3.0"
             ]
         );
-        // Add again with nothing typed keeps it as it is.
+        // Connect again with nothing typed keeps it as it is.
         let again = install_server(&store, &server, name, "package:0", &json!({})).await.expect("again");
         assert_eq!(again["rebuilt"], Value::Null);
-        // One installed before the fix, with the placeholder in its command line, is rebuilt by Add again.
+        // One installed before the fix, with the placeholder in its command line, is rebuilt by Connect again.
         update_connectors(&store, |all| {
             all[0].args.insert(3, "GITHUB_PERSONAL_ACCESS_TOKEN={token}".into());
             Ok(())

@@ -11,7 +11,7 @@ const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
 /** A bot of its own, its chat open, whose agent never runs: the servers come through the host's API. */
 async function openBot(page: Page, name: string) {
   await page.reload()
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' })
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' })
   await page.locator('.roster-row', { hasText: name }).click()
   return bot.id
 }
@@ -88,6 +88,27 @@ test('a failing command shows Failed to start, and its row opens the log with ho
     const logs = page.locator('.modal-content')
     await expect(logs).toContainText('Exit code 3')
     await expect(logs).toContainText('no such script')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a server on many ports stays one line: the ports give way and the name keeps its room', async () => {
+  const { browser, page } = await attach()
+  const first = freePort()
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, `Dev server ports e2e ${Date.now()}`)
+    const listen = `import socket, time; held = [socket.create_server(('127.0.0.1', p)) for p in range(${first}, ${first + 9})]; time.sleep(3600)`
+    await start(page, botId, `python3 -c "${listen}"`, 'many')
+    await openDetails(page, 'Details')
+    const row = page.locator('.dev-server-row', { hasText: 'many' })
+    await expect(row).toContainText(`:${first + 8}`)
+    const [rowBox, nameBox, card] = await Promise.all([row.boundingBox(), row.locator('.dev-server-name').boundingBox(), row.locator('..').boundingBox()])
+    expect(nameBox?.width).toBeGreaterThanOrEqual(79)
+    expect(rowBox?.height).toBeLessThan(60)
+    expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0) + 1)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

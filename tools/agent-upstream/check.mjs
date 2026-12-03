@@ -92,7 +92,7 @@ async function scriptedTurn(backend, mode) {
   };
   try {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
-    const base = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev" };
+    const base = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
     const env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"] });
     host.stdout.on("data", (d) => (log += d));

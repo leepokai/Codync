@@ -1,9 +1,10 @@
-# A bot's Summarize long chats setting on the phones, in the Agent card of its settings: once its agent has replied and
-# told its window, the menu has the three choices (Auto, the default, first) and Set a size, which lists sizes by 100K
-# up to what the window holds and Custom size… for one typed in; a size picked or typed shows on the pill and the host
-# keeps it, and so does a choice, which reopened details show again. The phone must already be signed in and paired with the host (a worktree's sandbox,
-# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
-# makes its own bot there:
+# A bot's Summarize long chats setting on the phones, in the middle of the bottom row of the chat's model panel (between
+# Fast mode and the permissions; bot settings have no row of their own for it): once its agent has replied and told its
+# window, the menu has the three choices (Auto, the default, first) and Set a size, which lists sizes by 100K up to what
+# the window holds and Custom size… for one typed in; a size picked or typed shows on the control and the host keeps it,
+# and so does a choice, which the reopened panel shows again. The phone must already be signed in and paired with the
+# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose
+# clearState undoes that; the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
@@ -36,28 +37,33 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "ok"
     timeout: 20000
-# Not on the Details page, where the details open (what the bot does): on the Settings page, under Agent.
+# One place: bot settings have no Summarize long chats row (it's in the agent picker's panel row, as in the chat's).
 - tapOn: "${output.bot.name}, view details"
-- assertNotVisible: "Summarize long chats"
 - tapOn: "Settings"
-# Centered, so the pill under the label is on screen too (on Android the label alone can stop at the bottom edge).
+- assertNotVisible: "Summarize long chats.*"
+- tapOn: "Close details"
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
 - scrollUntilVisible:
-    element: "Summarize long chats"
+    element: "Summarize long chats.*"
     centerElement: true
-# The page can still be moving: a pill tapped where it was a moment ago never opens.
+# The sheet can still be moving: a control tapped where it was a moment ago never opens.
 - waitForAnimationToEnd
-- tapOn: "Auto \\(default\\)"
+- takeScreenshot: compaction-panel
+- tapOn: "Summarize long chats.*"
+# The menu opens with the setting's name and what its choices do (the iPhone reads them as one element).
+- assertVisible: ".*Auto leaves it to the agent.*"
+- assertVisible: "Auto \\(default\\)"
 - assertVisible: "Early"
 - assertVisible: "Near the limit"
 - tapOn: "Set a size"
 - assertVisible: "900K"
 - tapOn: "100K"
-- assertVisible: "100K"
 - runScript:
     file: compaction.js
     env:
       STORED: "100000"
-- tapOn: "100K"
+- tapOn: "Summarize long chats.*"
 - tapOn: "Set a size"
 - tapOn: "Custom size…"
 - assertVisible: "Custom size"
@@ -75,30 +81,20 @@ onFlowComplete:
             id: "delete"
           timeout: 5000
 - tapOn: "Save"
-- assertVisible: "350K"
-- takeScreenshot: compaction-size
 - runScript:
     file: compaction.js
     env:
       STORED: "350000"
-- tapOn: "350K"
+- assertVisible: ".*350K.*"
+- tapOn: "Summarize long chats.*"
 - tapOn: "Early"
-- assertVisible: "Early"
 - runScript:
     file: compaction.js
     env:
       STORED: "early"
-# Reopened, the details read the choice back from the host.
-- tapOn: "Close details"
-- tapOn: "${output.bot.name}, view details"
-- tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Summarize long chats"
-    centerElement: true
-- waitForAnimationToEnd
-- tapOn: "Early"
+- assertVisible: ".*Early.*"
+- tapOn: "Summarize long chats.*"
 - tapOn: "Auto \\(default\\)"
-- assertVisible: "Auto \\(default\\)"
 - runScript:
     file: compaction.js
     env:

@@ -4,6 +4,7 @@ use super::{SKILLS_REPO, Skill, TIMEOUT, UA, save, skills, skills_dir, slug, uni
 use crate::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -158,7 +159,11 @@ pub async fn browse_skills(store: &crate::store::Store) -> Result<Value> {
             if let Some(o) = s.as_object_mut() {
                 o.remove("body");
             }
-            s["installed"] = json!(installed.contains(&slug(s["source"].as_str().unwrap_or_default())));
+            // The id `install_skill` gives it, which clients match against the installed list for its Added mark.
+            let id = slug(s["source"].as_str().unwrap_or_default());
+            // Only for apps before 2.56.2: newer ones read Added from the installed list. Goes at the next minApp raise.
+            s["installed"] = json!(installed.contains(&id));
+            s["installedId"] = json!(id);
             s
         })
         .collect();
@@ -209,7 +214,7 @@ async fn skill_file(url: &str) -> Result<Option<Vec<u8>>> {
 }
 
 /// Downloads a skill folder from anthropics/skills (files up to 1 MB, two levels deep).
-async fn download_dir(repo_path: &str, dest: &std::path::Path, depth: u8) -> Result<()> {
+async fn download_dir(repo_path: &str, dest: &Path, depth: u8) -> Result<()> {
     let listing = tree_entries(repo_path).await?;
     tokio::fs::create_dir_all(dest).await?;
     for entry in listing {
@@ -359,34 +364,6 @@ pub fn remove_skill(store: &crate::store::Store, id: &str) -> Result<()> {
     })
 }
 
-/// `/name rest` → `name` and the rest; the rest is `None` while the name is still being typed.
-pub fn slash_command(text: &str) -> Option<(&str, Option<&str>)> {
-    let body = text.strip_prefix('/')?;
-    Some(match body.split_once(char::is_whitespace) {
-        Some((name, rest)) => (name, Some(rest)),
-        None => (body, None),
-    })
-}
-
-/// A message that starts with `/<skill id>`, for a skill the bot has on, asks for that skill:
-/// the agent gets told to read it first. `None` sends the message as written.
-pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str) -> Option<String> {
-    let (id, rest) = slash_command(text)?;
-    if !enabled.iter().any(|e| e == id) {
-        return None;
-    }
-    let s = skills(store).into_iter().find(|s| s.id == id)?;
-    let note = format!(
-        "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
-        s.name,
-        s.dir().join("SKILL.md").display()
-    );
-    Some(match rest.map(str::trim).filter(|r| !r.is_empty()) {
-        Some(task) => format!("{note}\n\n{task}"),
-        None => note,
-    })
-}
-
 /// Skills used to start off for every bot; installs now turn them on everywhere, so the ones
 /// installed before that are turned on once too.
 pub fn turn_on_installed_once(store: &crate::store::Store) -> Result<()> {
@@ -498,29 +475,8 @@ mod tests {
     }
 
     #[test]
-    fn slash_commands_name_an_enabled_skill() {
-        assert_eq!(slash_command("/pd"), Some(("pd", None)));
-        assert_eq!(slash_command("/pdf merge\nthese"), Some(("pdf", Some("merge\nthese"))));
-        assert_eq!(slash_command("hi /pdf"), None);
-
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
-        let pdf: Skill =
-            serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
-        save(&store, "skills", std::slice::from_ref(&pdf)).expect("save skills");
-        let on = ["pdf".to_owned()];
-        let asked = expand_command(&store, &on, "/pdf  merge these ").expect("an enabled skill");
-        assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
-        assert!(asked.contains(&pdf.dir().join("SKILL.md").display().to_string()));
-        assert!(asked.ends_with("]\n\nmerge these"), "{asked}");
-        assert!(expand_command(&store, &on, "/pdf").expect("no task").ends_with("follow it.]"));
-        assert_eq!(expand_command(&store, &[], "/pdf merge"), None, "a skill the bot has off");
-        assert_eq!(expand_command(&store, &on, "/compact"), None, "the agent's own commands pass through");
-        assert_eq!(expand_command(&store, &on, "/pdfx"), None);
-    }
-
-    #[test]
     fn installed_skills_turn_on_once() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let pdf: Skill =
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", &[pdf]).expect("save skills");

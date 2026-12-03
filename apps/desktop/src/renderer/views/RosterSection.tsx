@@ -4,6 +4,7 @@ import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { NotificationDot } from '../components/NotificationDot'
 import type { Dot } from '@shared/dot'
+import { statusGroupTitle, type BotStatusGroup } from '@shared/work'
 import { useSlide } from '../lib/slide'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
@@ -16,13 +17,14 @@ interface Props {
   dot: Dot | null
   folded: boolean
   toggle: () => void
-  onContext: (x: number, y: number) => void
+  /** Its right-click menu; none on the Hidden section. */
+  onContext?: (x: number, y: number) => void
   drag?: ReturnType<typeof pointerDrag>
   move?: (offset: number) => void
   children: ReactNode
 }
 
-/** A section the user made (Slack's custom sidebar sections): its header folds its rows. */
+/** A section the user made (Slack's custom sidebar sections), or the Hidden section: its header folds its rows. */
 export function RosterSection({ name, count, dot, folded, toggle, onContext, drag, move, children }: Props) {
   const tr = useTr()
   const section = useRef<HTMLElement>(null)
@@ -34,7 +36,7 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
       }} aria-expanded={!folded} aria-label={folded && dot === 'needsYou' ? `${name}, ${tr('Needs approval')}` : name} title={name} onClick={toggle}
         onContextMenu={(e) => {
           e.preventDefault()
-          onContext(e.clientX, e.clientY)
+          onContext?.(e.clientX, e.clientY)
         }}>
         <HStack gap={5}>
           <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
@@ -48,6 +50,19 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
       </div>
     </section>
   )
+}
+
+/** A Group by status heading over the bots in no section: the group's name and how many bots it has. */
+export function StatusLabel({ group, count }: { group: BotStatusGroup; count: number }) {
+  const tr = useTr()
+  const label = useRef<HTMLDivElement>(null)
+  useSlide(label)
+  return <div ref={label} className="roster-label" role="heading" aria-level={3}>
+    <HStack gap={5}>
+      <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
+      <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
+    </HStack>
+  </div>
 }
 
 /** The plain "Bots" label over the bots in no section, set like a section's name; it folds nothing. */

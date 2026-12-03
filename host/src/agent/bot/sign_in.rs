@@ -25,14 +25,21 @@ pub(super) enum Held {
     /// The turn ended while work it started in the background still ran: a message from the host asks the thread to
     /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634).
     Background,
+    /// Every agent of its chain rests: its messages go out again at `at` (ms), when the first one recovers
+    /// (`fallback::resend`), unless the user cancels it.
+    Resend { at: i64 },
+    /// It failed offline: its messages go out again once the computer is back online (`fallback::resend`).
+    Network,
 }
 
 impl Held {
-    /// What a thread whose task waits on this reads as its activity: the sign-in it needs. None once its messages went
-    /// out again.
+    /// What a thread whose task waits on this reads as its activity: the sign-in it needs (the network: what it waits
+    /// for, working on, `turn`). None once its messages went out again.
     pub(super) fn needs(&self) -> Option<String> {
         match self {
             Self::SignIn { name, .. } => Some(format!("Needs {name} sign-in")),
+            Self::Resend { .. } => Some("Waiting for a usage limit to reset".into()),
+            Self::Network => Some("Waiting for the network to come back".into()),
             Self::Again | Self::Background => None,
         }
     }
@@ -44,7 +51,11 @@ impl Actor {
     /// A process older than the turn may hold a sign-in replaced since: a new one tries its messages first.
     pub(super) fn invite_sign_in(&mut self, e: &anyhow::Error) -> bool {
         let backend = self.cfg.backend.clone();
-        if codync_agent::backends::harness(&backend).is_none() || !codync_agent::acp::needs_sign_in(e) {
+        // Offline, a sign-in can't be told from the network failing: the turn waits for the network.
+        if self.relay.offline()
+            || codync_agent::backends::harness(&backend).is_none()
+            || !codync_agent::acp::needs_sign_in(e)
+        {
             return false;
         }
         // The process keeps the credentials it started with (Claude's revoked token).
@@ -61,6 +72,12 @@ impl Actor {
         }
         let login = Login::of(&self.hub.store, &self.cfg);
         self.note_signed_out(&login);
+        // An agent above this one recovers by itself: the turn goes back to the top then (its failure notice says
+        // when), and the card is there for whoever wants this agent too.
+        if self.go_back_to_top_when_ready() {
+            self.sign_in_card(&login, &[]);
+            return false;
+        }
         self.sign_in_card(&login, &held)
     }
 

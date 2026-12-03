@@ -148,6 +148,11 @@ pub fn forget(store: &Store, backend: &str, login_profile: &str) {
     }
 }
 
+/// The list last read for `backend` on `login_profile`, without asking the agent.
+pub fn kept(store: &Store, backend: &str, login_profile: Option<&str>) -> Option<Value> {
+    Kept::read(store, backend, login_profile.filter(|s| !s.is_empty())).map(|k| k.list)
+}
+
 fn key(backend: &str, login_profile: Option<&str>) -> String {
     format!("models.{backend}/{}", login_profile.unwrap_or_default())
 }

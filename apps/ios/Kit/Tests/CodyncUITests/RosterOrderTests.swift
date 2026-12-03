@@ -3,6 +3,27 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
+/// One computer's bots as the Bots list moves them (`MergedRoster`, as with every computer's).
+@MainActor private func ref(_ store: BotStore, _ id: String) -> BotReference {
+    BotReference(accountId: nil, computerId: store.computer.id, botId: id)
+}
+
+@MainActor private func list(_ store: BotStore) -> [RosterItem] {
+    store.roster.map { RosterItem(ref: ref(store, $0.id), bot: $0, computer: store.computer) }
+}
+
+/// VoiceOver's Move up / Move down.
+@MainActor private func move(_ store: BotStore, _ id: String, by offset: Int) {
+    if let moved = MergedRoster.moving(ref(store, id), by: offset, in: list(store)) { store.reorder(moved.map(\.bot.id)) }
+}
+
+/// A drop where `order` (the rows on screen, top first) puts it.
+@MainActor private func drop(_ store: BotStore, _ id: String, in order: [String]) {
+    if let dropped = MergedRoster.dropping(ref(store, id), in: order.map { ref(store, $0) }, list: list(store)) {
+        store.reorder(dropped.map(\.bot.id))
+    }
+}
+
 @MainActor @Test func reorderingKeepsPinnedBotsOnTop() throws {
     let suite = "RosterOrderTests.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
@@ -21,16 +42,16 @@ import Testing
     #expect(store.bots.values.allSatisfy { $0.position == 0 })
     store.reorder(["p", "c", "a", "b"])
     #expect(order() == ["p", "c", "a", "b"])
-    store.move("a", by: -1)
+    move(store, "a", by: -1)
     #expect(order() == ["p", "a", "c", "b"])
-    store.move("a", by: -1) // An unpinned bot stays below the pinned ones.
+    move(store, "a", by: -1) // An unpinned bot stays below the pinned ones.
     #expect(order() == ["p", "a", "c", "b"])
     store.reorder(["c", "p", "a", "b"]) // Dropped above a pinned bot: still listed below it.
     #expect(order() == ["p", "c", "a", "b"])
     // The lead is placed like any bot.
     store.bots["l"] = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"l","lead":true,"lastAt":0,"position":9}"#.utf8))
     #expect(order() == ["p", "c", "a", "b", "l"])
-    store.move("l", by: -1)
+    move(store, "l", by: -1)
     #expect(order() == ["p", "c", "a", "l", "b"])
     store.reorder(["p", "l", "c", "a", "b"])
     #expect(order() == ["p", "l", "c", "a", "b"])
@@ -72,6 +93,7 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
             switch line {
             case let .header(section): "\(section.folded ? "▸" : "▾") \(section.name) \(section.count) \(section.dot?.rawValue ?? "-")"
             case .label: "BOTS"
+            case let .status(group, count): "\(group.rawValue) \(count)"
             case let .bot(item): item.id
             }
         }
@@ -106,6 +128,7 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
         switch line {
         case let .header(section): "▾ \(section.name) \(section.count)"
         case .label: "BOTS"
+        case let .status(group, count): "\(group.rawValue) \(count)"
         case let .bot(bot): bot.id
         }
     }
@@ -307,16 +330,32 @@ private func refused(_ moves: [SectionMove], in order: [Int]) -> String? {
     #expect(w1.isRosterPeer(of: w2))
     #expect(!w1.isRosterPeer(of: a)) // Another section: none.
     #expect(order() == ["p1", "p2", "w1", "a", "w2", "b"])
-    store.move("w2", by: -1) // Past "a", which is in no section: above w1.
+    move(store, "w2", by: -1) // Past "a", which is in no section: above w1.
     #expect(order() == ["p1", "p2", "w2", "a", "w1", "b"])
-    store.move("w2", by: -1) // Already first in Work.
+    move(store, "w2", by: -1) // Already first in Work.
     #expect(order() == ["p1", "p2", "w2", "a", "w1", "b"])
-    store.drop("a", in: ["p1", "p2", "w2", "b", "a", "w1"]) // Dropped below "b", among Work's bots.
+    drop(store, "a", in: ["p1", "p2", "w2", "b", "a", "w1"]) // Dropped below "b", among Work's bots.
     #expect(order() == ["p1", "p2", "w2", "b", "w1", "a"])
-    store.drop("w1", in: ["w1", "p1", "p2", "w2", "b", "a"]) // Above the pinned bots: first of Work.
+    drop(store, "w1", in: ["w1", "p1", "p2", "w2", "b", "a"]) // Above the pinned bots: first of Work.
     #expect(order() == ["p1", "p2", "w1", "b", "w2", "a"])
-    store.drop("p1", in: ["p2", "p1", "w1", "b", "w2", "a"])
+    drop(store, "p1", in: ["p2", "p1", "w1", "b", "w2", "a"])
     #expect(order() == ["p2", "p1", "w1", "b", "w2", "a"])
-    store.drop("w1", in: ["p2", "p1", "w1", "b", "a"]) // A bot of its section isn't on screen: nothing moves.
+    drop(store, "w1", in: ["p2", "p1", "w1", "b", "a"]) // A bot of its section isn't on screen: nothing moves.
     #expect(order() == ["p2", "p1", "w1", "b", "w2", "a"])
+}
+
+/// The Hidden section lists the hidden bots by name, never the plain box or a shown bot, and folds until unfolded.
+@MainActor @Test func hiddenSectionListsHiddenBotsByName() throws {
+    let bot = { (json: String) in try JSONDecoder().decode(Bot.self, from: Data(json.utf8)) }
+    let (store, done) = rosterStore([
+        try bot(#"{"id":"z","name":"Zed","hidden":true}"#), try bot(#"{"id":"a","name":"alpha","hidden":true,"section":"Work"}"#),
+        try bot(#"{"id":"s","name":"Shown"}"#), try bot(#"{"id":"box","plain":true,"hidden":true}"#),
+        try bot(#"{"id":"s2","name":"Sprint 2","hidden":true}"#), try bot(#"{"id":"s10","name":"Sprint 10","hidden":true}"#),
+    ])
+    defer { done() }
+    #expect(HiddenRoster.items([store], accountId: nil).map(\.bot.id) == ["a", "s10", "s2", "z"])
+    #expect(!HiddenRoster.isOpen("mac", stored: ""))
+    let opened = HiddenRoster.toggled("mac", stored: "")
+    #expect(HiddenRoster.isOpen("mac", stored: opened) && !HiddenRoster.isOpen(MergedRoster.scope, stored: opened))
+    #expect(!HiddenRoster.isOpen("mac", stored: HiddenRoster.toggled("mac", stored: opened)))
 }

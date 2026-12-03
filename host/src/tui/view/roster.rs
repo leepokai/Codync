@@ -20,6 +20,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     app.hits.roster = r;
     let focused = app.focus == Focus::Roster || narrow;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
     let x0 = r.x;
     let wd = r.width;
     if narrow {
@@ -32,7 +33,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     }
     let top = r.y + if narrow { 1 } else { 2 };
     let bottom = r.bottom().saturating_sub(1);
-    if bots.is_empty() {
+    if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
             let mut m = vec![(e.clone(), t.amber)];
             if app.url.contains("127.0.0.1") || app.url.contains("localhost") {
@@ -54,15 +55,13 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         }
     }
     // Lines: a label takes one row, a bot two and a gap.
-    let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
+    let (lines, cursor) = lines_of(app, &bots, &hidden);
     let mut rows: Vec<u16> = vec![];
     let mut y = 0u16;
     for line in &lines {
         rows.push(y);
         y += extent(line).0;
     }
-    let cursor = cursor_line(&lines, app.selected.as_ref().and_then(|s| bots.iter().find(|b| &b.id == s)));
     let view_h = bottom.saturating_sub(top);
     let offset = cursor.map_or(0, |i| rows[i] + extent(&lines[i]).0).saturating_sub(view_h);
     let bar = if focused { t.bold } else { t.secondary };
@@ -83,6 +82,9 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
                 let dot = dot.filter(|_| *folded);
                 section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, name, *count, dot, *folded);
             }
+            RosterLine::Hidden { bots: count, open, .. } => {
+                section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, &tr("Hidden"), *count, None, !open);
+            }
             RosterLine::Bot(b) => bot_row(buf, Rect::new(x0, yy, wd, 2), app, b, cursor_bar),
         }
     }
@@ -95,6 +97,20 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         x = put(buf, x, hy, 3, "^k", t.secondary.add_modifier(Modifier::BOLD)) + 1;
         put(buf, x, hy, 8, "go to", t.dim);
     }
+}
+
+/// The roster's lines for `bots` and `hidden` (copies of `app`'s, so drawing can record hits on `app`) and the
+/// cursor's line: the selection found among them, never the plain box.
+fn lines_of<'a>(app: &App, bots: &'a [Bot], hidden: &'a [Bot]) -> (Vec<RosterLine<'a>>, Option<usize>) {
+    let lines = roster_lines(
+        &bots.iter().collect::<Vec<_>>(),
+        &hidden.iter().collect::<Vec<_>>(),
+        &app.folded,
+        app.hidden_open,
+    );
+    let selected = app.selected.as_ref().and_then(|s| bots.iter().chain(hidden).find(|b| &b.id == s));
+    let cursor = cursor_line(&lines, selected);
+    (lines, cursor)
 }
 
 /// (rows a line takes in the list, rows it draws): a bot has a gap row below it.
@@ -173,6 +189,10 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     if let Some(dot) = b.dot {
         rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
     }
+    // A hidden bot's row (the Hidden section's) is dimmed.
+    if b.hidden {
+        restyle(buf, row, Style::default().add_modifier(Modifier::DIM));
+    }
 }
 
 /// A one-line preview without Markdown punctuation: its first line (also how a reply's quote shows).
@@ -216,9 +236,8 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
     let t = theme();
     app.hits.roster = r;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
-    let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
-    let cursor = cursor_line(&lines, app.bot());
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
+    let (lines, cursor) = lines_of(app, &bots, &hidden);
     let cells = stops(&lines);
     let at = cells.iter().position(|&(i, _)| Some(i) == cursor).unwrap_or(0);
     let per = 2u16;
@@ -241,6 +260,7 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
             RosterLine::Section { bots: count, dot, .. } => {
                 compact_section(buf, row, *count, dot.map(|d| (DOT, dot_style(d))));
             }
+            RosterLine::Hidden { bots: count, .. } => compact_section(buf, row, *count, None),
             RosterLine::Bot(b) => {
                 put_line(buf, r.x + 1, y, 2, &avatar(app, b));
                 let (g, gs) = glyph(app, b.roster_mark());
@@ -299,7 +319,7 @@ mod tests {
         };
         let background = bot(serde_json::json!({"outside": {"status": "working", "startedAt": 5}}));
         assert_eq!((background.roster_mark(), background.mark()), (Mark::Work, Mark::Unread), "only its box works");
-        let asked = bot(serde_json::json!({"status": "working", "outside": {"status": "needsInput"}}));
+        let asked = bot(serde_json::json!({"status": "working", "outside": {"status": "needsYou"}}));
         assert_eq!((asked.roster_mark(), asked.mark()), (Mark::Need, Mark::Work), "a task waits on a card");
         assert_eq!(bot(serde_json::json!({"outside": {"status": "idle"}})).roster_mark(), Mark::Unread);
         let older = bot(serde_json::json!({"status": "needsInput"}));
@@ -318,7 +338,8 @@ mod tests {
         assert_eq!(line("idle", &["working", "working", "waiting", "waiting", "waiting"]), "2 working · 3 waiting");
         assert_eq!(line("idle", &["working", "done"]), "1 working", "either part alone when the other is zero");
         assert_eq!(line("idle", &["waiting", "waiting", "failed"]), "2 waiting");
-        assert_eq!(line("needsInput", &["needsYou", "working"]), "Needs approval", "the chat's own card first");
+        assert_eq!(line("needsYou", &["needsYou", "working"]), "Needs approval", "the chat's own card first");
+        assert_eq!(line("needsInput", &["working"]), "Needs approval", "a host before 2.57.0");
         assert_eq!(line("idle", &["working", "needsYou", "waiting"]), "Needs you", "then a task that needs you");
         assert_eq!(line("working", &["working", "needsYou"]), "Needs you");
         assert_eq!(line("working", &["working", "waiting"]), "Working…", "then the chat's own activity");

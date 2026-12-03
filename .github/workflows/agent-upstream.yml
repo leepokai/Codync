@@ -35,6 +35,8 @@ jobs:
         with:
           workspaces: host
           shared-key: agent-upstream
+          # The nightly run on main saves it; PRs only read it (rust-cache.yml says why).
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build the host
         working-directory: host
         run: cargo build --bin codync-host

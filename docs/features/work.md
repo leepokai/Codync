@@ -19,7 +19,7 @@ How this fits with the chat, groups, locks and the rest: [bots, threads and work
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, replace, stop, drop, retry; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs and other bots' requests as tasks; `thread.rs`: the user's messages to a task's thread;
-`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
+`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `ask.rs`: `ask_thread`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
 `prompts.rs`: the words); the actor's side is in `host/src/agent/bot/` (`session.rs` for its session, `turn.rs` for the box in the prompt, the worktree
 and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_work.rs` and `background_tasks.rs` for [background work](#background-work-left-running)). Git is run through `host/src/git.rs`.
 
@@ -35,8 +35,8 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 | Status | Meaning |
 | --- | --- |
 | `waiting` | In the box; no thread works on it |
-| `working` | A thread works on it |
-| `needsYou` | Its thread waits on an approval, a choice or its agent's [sign-in](#fallbacks-and-sign-in) (never saved: a working task reads so while its thread's card is open) |
+| `working` | A thread works on it (also while it waits for the network to come back: activity "Waiting for the network to come back", [offline](agent-fallback.md#the-network); it needs no one) |
+| `needsYou` | Its thread waits on an approval, a choice, its agent's [sign-in](#fallbacks-and-sign-in) or a usage limit to reset (never saved: a working task reads so while its thread's card is open) |
 | `done` | Finished; `result` is what its thread reported |
 | `failed` | It could not be finished; `result` says why |
 | `stopped` | The user or the bot stopped it |
@@ -88,7 +88,7 @@ or the host is stopping, a task whose worktree is still being looked over) takes
 and the tasks behind it may start first.
 
 **The ceiling holds**: nothing the dispatcher starts takes the bot's own work past `maxThreads`. A thread waiting on
-the user (`needsInput`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
+the user (`needsYou`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
 the ceiling. Until 2.55.0 such a thread lent its seat to the next task and went on past the ceiling once answered,
 which showed as "6 working; at most 5 run at once". The count can still be over it two ways: a message the user writes
 to a thread that had ended ([talking to a thread](#talking-to-a-thread)) works there again at once, and a lowered
@@ -321,9 +321,14 @@ bot's chat switches the bot's: the model with its settings (effort…), and with
 its rail (desktop) or agent menu (phones) every installed agent's signed-in logins, as a bot's chat does: another login
 of the same agent is a choice of its own there ("Claude Code · Work"), for a thread that hit one account's usage limit.
 Another agent starts on its default model; another login of the same agent keeps the model. Only that thread changes:
-the task's `setup` takes it (`backend`, `loginProfile`, `model`), so a thread still waiting starts on it, and a
-thread already there is saved (`Setup::over`: another agent runs without the bot's fallbacks, command or Fast mode)
-and reconfigured, which starts its agent again on it after a turn that runs. The conversation goes on:
+the task's `setup` takes it (`backend`, `loginProfile`, `model`, kept across a host restart), so a thread still waiting
+starts on it, and a thread already there is saved and reconfigured, which starts its agent again on it after a turn
+that runs. The pick **heads the thread's chain**, with the bot's chain behind it (`Setup::over`, `fallback::chain`:
+the bot's own agent first, then its fallbacks, the pick's login left out; another agent runs without the bot's command
+or Fast mode): a pick that hits a limit falls back along the bot's chain and comes back to the pick once it recovers.
+**Follow the bot** (`setThreadModel {botId, taskId, follow: true}`, `hello.threadFollow`, offered while the row says
+`pinned`) drops the pick: the bot's own agent, login and model head the thread's chain again. The conversation goes
+on:
 
 - **Another model on the same login**: a new session told the thread so far as its own (`Change::Model`).
 - **Another agent**: a new session told a recap of the thread (the user's words, what it did, the ledger), as a bot's
@@ -345,12 +350,17 @@ login that expired since fails at its next turn and asks to sign in there, as an
 another agent. A thread that ended over a week ago comes back from the archive first, as a message to it does. Each
 task's row names the model its thread runs on, or will (`model`, `loginProfile`), an older thread's row too
 (`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
-takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent keeps that
-step's model (`Cmd::Reconfigure`): its row names no `model` until it is back on its own, so the clients show only
-the agent, and a switch then is refused (`on_fallback`). The switch is saved under the box's lock, and a new thread
+takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent shows that
+step: its row's `model` and `loginProfile` are the step's (with `runsOn` and `fallback`). A pick there heads its chain
+like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
+**Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
+with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)
+moves it back to its head. The switch is saved under the box's lock, and a new thread
 starts from its row as saved under that lock (`dispatch::begin`), so a switch made while it starts reaches it. The
 terminal shows no model chip in a thread, as it shows none in a bot's chat: a bot's model is set in its setup form
-there, and a thread has none. Event: `thread_model_switched` (with `agentChanged`, `loginChanged`).
+there, and a thread has none (it shows the step and its head in the thread page's header, `b` switches back, `F`
+follows the bot). Event: `thread_model_switched` (with `agentChanged`, `loginChanged`, `onFallback`: `no`, `stepModel`
+for a pick of the fallback's own login, `left` for another, and `follow`).
 
 ## How a thread's session begins
 
@@ -458,6 +468,17 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs, and once the last of it ends the idle
+  stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be
+  hours past: Claude begins its own turn a moment after the work ends, and a stop in between left the task working
+  with nothing behind it until the hourly look failed it as lost (2026-12-03, two after-change workflows). A thread
+  that still reaches its idle stop with its task working (`work::works_on`) isn't stopped: a message from the host in
+  its thread asks for its report (`work::ask_idle_report`, `prompts::report_when_idle`), in the same agent and session
+  (`thread_idle_report`), unless its task waits on something else: a turn to go out again (a usage limit's reset, the
+  network) or a sign-in, when it stops as before.
+- **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
+  host takes it over
+  ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
   `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work
@@ -473,18 +494,18 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 
 A thread's permission request becomes a card in **its bot's chat**, with `data.thread = {id, title}` (the thread bot's id,
 its task's title), `data.task` (the task's id) and the bot as `data.author`, so `respondPermission` reaches the
-thread's actor and a client can link the card to the task. The approval setting (`permission`, `mode`) is the bot's as it is
+thread's actor and a client can link the card to the task. The approval setting (the bot's `mode`) is the bot's as it is
 now (`tasks::approval_of`, applied with computer use and Manage the team by `work::follow`): as the bot's row reads when
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
 runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
 an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
-stopped for it); what still asks follows the new `permission` at once. Exceptions, on purpose: a thread the user
+stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
-keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) gets
-`modes::on_other_agent` (a picked mode becomes that agent's Auto, never its freest one), as Advisor mode's threads
-always have. A waiting card stops only its thread; the chat goes on.
+keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the
+bot's mode as is, which that agent runs in its stand-in where it lacks it (`Modes::stand_in`: never freer than the
+picked mode, [agent fallback](agent-fallback.md)), as Thread settings' threads always have. A waiting card stops only its thread; the chat goes on.
 
 ## Fallbacks and sign-in
 
@@ -492,9 +513,14 @@ A thread runs its bot's [fallback chain](agent-fallback.md) with the same actor 
 out of usage, is rate limited, signed out or won't start, the same turn goes on with the next agent. Rests are the
 computer's, so the chat and every thread skip a resting login together.
 
-- **The chain is the bot's** (its threads' own in [Advisor mode](#advisor-mode)). A thread copies it when it starts; a
-  change reaches its threads at once (`work::bot_changed`, from `Hub::update_bot`), for their next agent: each
-  gets the chain that starts at the agent it started on, and one that started on another keeps its own.
+- **The chain is the bot's** (its threads' own in [Thread settings](#thread-settings)), behind the thread's head ([a
+  thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
+  (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
+- **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
+  the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
+  {kind: "limitReset", at}` (`dispatch::Wait::LimitReset`, also in the bot's `work_status`) and its transcript the
+  notice with Cancel (`cancelResend {botId, taskId}` stops the task). Stopping the task otherwise lets the resend go too,
+  and one whose task ended by then never goes out.
 - **A new session on another agent hears the thread's own work.** When a thread falls back to a new session
   elsewhere, that agent is told the recap of the thread's own transcript, never the chat.
 - **What the user must do is asked in the bot's chat** (`agent::bot::sign_in`). A thread's agent sign-in card goes to
@@ -530,7 +556,9 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   ([usage limits](usage-limits.md)). A note (today's tokens, a balance) is no window.
 - **A model's own weekly window** (Claude's `seven_day_opus`, `seven_day_sonnet`, `seven_day_fable`) counts only for a
   bot whose model names that family: a full Opus week doesn't slow a bot on Sonnet, and a bot on the default model
-  can't tell which one it runs on.
+  can't tell which one it runs on. Antigravity's limits split by family the same way (`antigravity_holds`): Gemini's
+  (`five_hour`, `seven_day`) count for a Gemini model, the one Claude and GPT models share (`claude_*`) for those, a
+  quota of its own (`argon`, a model's) for the model it names, and none for its default model.
 - **Not knowing is not near.** No reading, a reading older than 30 minutes while the checks fail (`STALE_AFTER_MS`: as
   when the network or the API is unreachable; a failed check keeps the last numbers), and a window whose reset time
   has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
@@ -566,18 +594,18 @@ it comes first, as what the running turn waits on. In the task's
 terminal's thread page `C` signs in there as in the chat; the failure that offers
 **Add a fallback** has no line there, since the transcript holds the failure itself.
 
-## Advisor mode
+## Thread settings
 
 The bot's chat plans and hands work on; its threads may run on another agent, model or login, with fallbacks of their
 own: a strong model in the chat and a cheaper or faster one for the work, or another vendor's. Bot settings → Agent →
-**Advisor mode** sets `threadAgent` (a fallback-shaped step; null: off, the threads run on the bot's own) and
+**Thread settings** sets `threadAgent` (a fallback-shaped step; null: off, the threads run on the bot's own) and
 `threadFallbacks` (`updateBot`; `threadAgent: null` turns it off, and the host then keeps no threads' chain).
 Turning it on in the apps starts the threads on the bot's own agent, model and fallbacks, for the user to change.
 
 - **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain, and
   Auto for a mode the chat's agent named (the chat's Fast mode only on the same agent). Every thread starts from it,
   routine runs and other bots' requests too.
-- **A change of the threads' agent leaves threads already started on theirs.** Turning Advisor mode on or off, or
+- **A change of the threads' agent leaves threads already started on theirs.** Turning Thread settings on or off, or
   picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
   starts there. The user can still move one thread to another agent or login from its model chip
   ([a thread's model](#a-threads-model)).
@@ -638,7 +666,7 @@ alone start one too, named by the first file; an id that was never uploaded star
 
 `setup` is what the thread runs with in place of the bot's own (`tasks::Setup`, kept on the task and applied to its
 thread bot's config, `Setup::over`): `cwd` (a full path to a folder that exists), `model` (`{id, options}`: a model
-with its own settings, `id` null for the agent's default), `approval` (`{permission, mode}`) and `loginProfile` (one
+with its own settings, `id` null for the agent's default), `approval` (`{mode}`) and `loginProfile` (one
 of the agent's login profiles, `""` its default login; left out, the bot's, or the default login of another
 `backend`; a step of the bot's chain on that login leaves the thread's; anything else is refused as `unknown login
 profile`; `hello.threadLogins: true` on a host that takes it). What it leaves out is the bot's; the bot's setup never changes, and its memory stays the bot's wherever the thread works. It is checked as a
@@ -780,8 +808,7 @@ Before anything changes, every config and routine it rewrites goes to `<data dir
 (logged). Per bot: its uploads move from `bots/<id>/uploads` into its own folder's `uploads` (`uploads::root`
 follows `workspace::is_managed`; one already there stays), each routine without a folder is stamped with the old
 `cwd` (so its runs keep working there, in a thread; not on a bot whose routines run in its chat, computer use or
-Manage the team on, which keep their tools and run at home), `sharedMemory` is stamped `false` where unset (it followed
-`is_managed`), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
+Manage the team on, which keep their tools and run at home), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
 `carry_in`), its sessions are let go, and the config is saved last. A failure is logged and the host starts; the
 next start finishes it. Groups, threads and the box of threads without a bot are left as they are; a working
 thread keeps its folder until its task ends. The harness's own memory and the Memory screen's Claude Code section
@@ -820,7 +847,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   whatever the user's `status.showUntrackedFiles` says), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced), and the report says so. Anything else that is still there is kept, with its branch, and the task's report to the chat names
+  forced), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
+  it ([dev servers](dev-servers.md)). Anything else that is still there is kept, with its branch, and the task's report to the chat names
   the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
   over once its thread's turn has ended; it reports nothing.
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
@@ -859,7 +887,9 @@ not for a worktree a task already had):
 - **`.worktreeinclude`** at the top of the main checkout lists ignored files or folders to **copy** in (`.env`,
   `.env.local`, editor settings): one literal path a line, relative to the repository's top, `#` for a comment. A
   path that is absolute, leaves the repository, is missing, tracked or not ignored (`git check-ignore`, which also
-  passes over tracked paths) is passed over, logged.
+  passes over tracked paths) is passed over, logged. In the Codync repository a post-checkout hook reads the same file
+  first, as gitignore patterns, to clone build folders ([build cache](../guides/build-cache.md)); its lines start with
+  `/`, so this filler, which reads each line literally, passes over them.
 - **Shared folders**: per bot and project, the ignored folders to **link** into each new worktree (`node_modules`,
   `.cache`), so a thread doesn't fill them again: the bot's `sharedFolders`, `{<project path>: [<folder inside it>]}`,
   set with `updateBot` and kept to the bot's projects (a project taken off takes its list; a name must be a plain
@@ -942,9 +972,9 @@ only recalled, never listed.
 - Bot: `work: [task]`: every working task (oldest first), then the waiting in dispatch order, then the tasks ended
   in the last 24 hours (newest first, at most 20), and past those a thread the user started whose dot they haven't
   cleared, kept until they look and for a day after ([read state](../design/notification-dots.md#read-state)). Task: `{id, title, status, activity, thread, wait, cutIn,
-  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, runsOnLogin?, model?, loginProfile?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
+  createdAt, startedAt, endedAt, result, talk, seat, origin, dot?, folder?, runsOn?, runsOnLogin?, model?, loginProfile?, pinned?, fallback?, source?, worktree?}`; `origin` `user` or `bot` and `dot` a thread the user started's [notification](#notifications); `model`
   `{id, options}` the model its thread runs on with its settings (`id` null: the agent's default), or the one it will
-  start on, and `loginProfile` its agent's login, left out for the default one; both absent while its thread runs on a fallback ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); absent before a thread took it and on an older host; `runsOnLogin` the login profile of the fallback step it runs on, whose plan the phones' **Usage** sheet reads (`tasks::put_fallback_login`; absent on its own agent, on a fallback on the default login and on an older host). The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
+  start on, and `loginProfile` its agent's login, left out for the default one; while its thread runs on a fallback, that step's ([a thread's model](#a-threads-model)); `runsOn` the agent (backend id) its thread runs on now, else the one it ran on last: the fallback step it is on or ended on (as kept in `fallback.on.<thread>`), else the thread bot's own (`tasks::runs`); `pinned` a pick of its own heads its chain (offer **Follow the bot**); `fallback` while it runs on a fallback step: `{step, agent, loginProfile, model, head: {agent, loginProfile}, headRest, headBack}` ([agent fallback](agent-fallback.md#wire)); absent before a thread took it and on an older host; `runsOnLogin` only from an older host, whose `loginProfile` left a fallback out: the login profile of the fallback step it runs on, which the phones' **Usage** sheet reads before `loginProfile`. The desktop, iPhone and Android show its icon at the start of the thread's row on Threads (`runsOn`, else `agent`, else the bot's `backend`, none for the box of threads without a bot); the terminal shows no icons; `seat` whether it takes one of the bot's seats (a working task's thread, one waiting on the user too, [the dispatcher](#the-dispatcher); never a thread the user started), absent on an older host, where every live task takes one; `activity` is its thread's, `thread` the thread bot that has or had it (null while it waits), `talk` whether the user may write to its [thread](#talking-to-a-thread) (the bot's own task whose thread bot is there), `folder` where its thread works (the worktree's folder for one in a worktree, else the folder its thread began in; absent before a thread took it, and once its worktree was removed with nothing in it), `wait`
   is `{kind: next | behind | after | usage, ahead?}` on a waiting task and null otherwise, `result` at most 280
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
@@ -963,9 +993,9 @@ only recalled, never listed.
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
 - Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
-- Bot: `threadAgent` and `threadFallbacks` ([Advisor mode](#advisor-mode)), set with `updateBot`. Absent on an older host.
+- Bot: `threadAgent` and `threadFallbacks` ([Thread settings](#thread-settings)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
-  `needsInput`, `error`), where `status` is the chat's alone. Absent on an older host: `status` then.
+  `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
 - Bot: `projects` (strings, the first the default; `createBot` / `updateBot`, the whole list), and `projectGitRepos`
   (bools in the same order: which projects are in a git repository, where the worktree mode matters and a client
   shows it). `cwd` is always the bot's own folder (`managedWorkspace` true). `hello.projects: true` on a host that
@@ -984,7 +1014,7 @@ only recalled, never listed.
 - `hello.threadFolders: true`: a thread without a bot that names no `cwd` gets [a folder of its own](#threads-without-a-bot).
 - `hello.threadKeepDays` (0: never), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
   `olderThreads {botId?, before?}` → `{threads: [task + botId], more}`: [older threads](#older-threads).
-- `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {permission, mode}}}` →
+- `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {mode}}}` →
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
   `setup.place` (`here` | `worktree`, `hello.threadPlace: true`) is where it works in a git repository, over the
   bot's [worktree mode](#worktrees); an older host ignores it.
@@ -1054,18 +1084,35 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
   action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
   the folder path its where line, and the pull request its glyph, so nothing shows twice.
-- **The context ring**: how full the thread's conversation is, the percent inside, ink (`Palette.text`) while there is
-  room and amber (`Palette.attention`) from 80% (`nearFull`); never red. It comes from the thread's agent: each ACP
-  `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
-  `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes;
-  a new session forgets it (`Actor::set_session`, and `owe_switch` for an idle thread moved to an agent that can't
-  reopen its session), and so does deleting the thread. An agent that never reports one (or a host before
-  `hello.renameThreads`) has no ring: nothing is guessed. Claude Code and Codex report it; the fixture agent's
-  `CONTEXT:<used>/<size>` does too. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): the percent and
-  `176k of 200k tokens`, then the plan windows of the agent and login the thread runs on (on a fallback, its `runsOnLogin`; **Out of date** under them when the computer couldn't refresh them), as the computer reads them
-  for the Usage tab ([usage limits](usage-limits.md)), and, while a task of the bot waits for usage (`wait: usage`),
-  "Running one thread at a time: near the usage limit". The switch that turns that hold off is the usage guard's own
-  setting, not this sheet's.
+- **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
+  picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
+  (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
+  for that model, Antigravity's limits only for their family; notes and windows that reset since left out) on the login it runs on (its login profile, on a
+  fallback that fallback's login), the **weekly** one (Claude's `seven_day`, Codex's week-long window, `weekly`), unless
+  another window is past the usage guard's 75% (`HEADROOM_PERCENT`) and fuller than the week, which is then what will
+  stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
+  fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
+  glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
+  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
+  100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
+  dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
+  agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no ring, and
+  with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
+  still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
+  ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
+  follow the readings: when one lands (`Hub::update_usage`), and on each poll
+  (a window that resets drops out with no new reading), each bot one of whose rows' ring now reads otherwise sends its
+  `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock with the rings a bot's last broadcast `work` carried, which `Hub::emit_bot` notes under that same lock, sending again if a reading landed meanwhile, `plan_ring::broadcast`; a read that sends nothing, such as an API answer, notes only whose plan each row reads);
+  a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
+  that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
+  computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
+  couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):
+  each ACP `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
+  `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes; a
+  new session forgets it (`Actor::set_session`, and `owe_switch` for an idle thread moved to an agent that can't reopen
+  its session), and so does deleting the thread; Claude Code and Codex report it, the fixture agent's
+  `CONTEXT:<used>/<size>` too; and, while a task of the bot waits for usage (`wait: usage`), "Running one thread at a
+  time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
   as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
   again as its box allows; Copy title and Copy folder path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
@@ -1075,11 +1122,13 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
-The desktop shows the same ring after the pull request in the window's bar, its tokens on hover, and keeps its
+The desktop shows the same ring after the pull request in the window's bar (`UsageRing`), on hover its window
+(`Weekly · 42% used`) and then the thread's context, and keeps its
 thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the
 panel. Its ring stays a tooltip rather than the Usage sheet: the desktop's plan windows are on its Usage page and in
-the menu bar/tray, a click away at all times. The terminal adds `Context 88% full` (amber from 80%) to the thread's
-heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
+the menu bar/tray, a click away at all times. The terminal adds `Weekly 42% used` (the window named as the apps name it,
+`Session` for the 5-hour one; amber near the limit, coral used up, grey with `(out of date)` after a stale one) and then
+`Context 88% full` to the thread's heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
 bot's Details page too, its paged row taking the new name).
 
 ## Stored data from before the rename
@@ -1113,7 +1162,8 @@ At host start (`work::restore`): tasks ended over 7 days ago leave the box for t
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
 works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
-turn its agent kept working on through the restart, with no resume prompt ([agents that outlive a host
+turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
+running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
 a report the second time. An ended task's undelivered report is sent again: to the bot, or, for a routine's run,
 as its message in the chat (posted once, by its entry id) and its saved outcome. A run the box no longer holds is
@@ -1192,7 +1242,10 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
 - Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
-  what [background work left running](#background-work-left-running) sees.
+  what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
+  its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
+  only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
+  after a request's reply is refused (#725, [bot collaboration](bot-collaboration.md)).
 - A worktree is a new checkout: what git ignores in the bot's folder (installed packages, build output, local env
   files) isn't in it, and removing an untouched one deletes what its thread left there ignored.
 - On Windows a worktree whose agent process is still in it can't be removed and stays (kept). A host that stops

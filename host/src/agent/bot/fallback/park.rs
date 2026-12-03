@@ -40,6 +40,14 @@ pub(crate) fn kept_step(store: &Store, base: &BotConfig) -> usize {
     store.kv_get(&on_key(&base.id)).and_then(|b| fallback::step_of(base, &b)).unwrap_or(0)
 }
 
+/// Bot `base`, which no actor runs, goes back to its own agent: its next start resumes there, not on the fallback it
+/// was on (`kept_step`). Its session is the fallback's: the switch that owes the recap is the caller's (`owe_switch`).
+pub(crate) fn leave_fallback(hub: &Hub, base: &BotConfig) -> anyhow::Result<()> {
+    hub.store.kv_delete(&on_key(&base.id))?;
+    hub.set_runtime(&base.id, |r| r.agent_step = None);
+    Ok(())
+}
+
 /// The bot as the agent its main session was on when the host stopped runs it.
 pub(in crate::agent::bot) fn resume_step(hub: &Hub, base: &BotConfig) -> BotConfig {
     let step = kept_step(&hub.store, base);
@@ -102,7 +110,9 @@ impl Actor {
             s.agent == self.cfg.backend && s.login_profile == self.cfg.login_profile && s.model == self.cfg.model
         });
         let reason = self.relay.stopped.map(|(r, _)| r);
-        let on = (step > 0).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
+        // On another model of its own login too, while its own model's limit is used up (`settle_model`).
+        let other_model = self.cfg.model != fallback::effective(&self.base, step).model;
+        let on = (step > 0 || other_model).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
         self.hub.set_runtime(&bot, |r| r.agent_step = on);
     }
 
@@ -125,6 +135,18 @@ impl Actor {
     /// `newSession`: every agent's conversation starts over, not only the current one's, and none is told what was
     /// said before.
     pub(in crate::agent::bot) fn forget_parked(&mut self) {
+        self.drop_parked();
+        let bot = &self.base.id;
+        logged(
+            bot,
+            "mark the new session",
+            self.hub.store.kv_set(&fresh_key(bot), &self.hub.store.last_seq(bot).to_string()),
+        );
+    }
+
+    /// Every agent's parked session goes, and whatever handoff was owed is settled: `forget_parked`, without marking
+    /// a new start, so a rewind's recap still reads what came before.
+    pub(in crate::agent::bot) fn drop_parked(&mut self) {
         let bot = self.base.id.clone();
         for step in 0..fallback::steps(&self.base) {
             let forgot = self.hub.store.kv_delete(&parked_key(&bot, &fallback::login(&self.base, step)));
@@ -132,10 +154,5 @@ impl Actor {
         }
         self.relay.recap = None;
         self.handed_off(false);
-        logged(
-            &bot,
-            "mark the new session",
-            self.hub.store.kv_set(&fresh_key(&bot), &self.hub.store.last_seq(&bot).to_string()),
-        );
     }
 }

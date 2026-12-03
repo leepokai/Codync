@@ -52,6 +52,16 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it and whether its
     /// computer shows bot threads' status. `bot` with it off is the folded-heading bug: 0 since its fix.
     case threadsHeadingMark(WorkTask.ThreadOrigin, botStatus: Bool)
+    /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
+    /// is the merged-list bug (Group by computer off): 0 since its fix.
+    case botDragRefused(grouped: Bool)
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    case hiddenSectionToggled(open: Bool)
+    /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
+    case botUnhidden(UnhideSource)
+    /// The message box took a picked skill out whole: its chip, or Backspace at a skill word's end. Where it stood; never
+    /// which skill.
+    case skillChipRemoved(ChipPlace)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -67,6 +77,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Something done in the full-size viewer, or a picture copied from a message's menu; at most one `zoom` per opening.
     /// A download is reported when it ends, not when it starts.
     case imagePreviewAction(ImageAction, from: ImageFrom, outcome: ImageOutcome = .done)
+    /// A connector's detail sheet opened, and what it showed then; nothing connects until Connect.
+    case connectorDetailOpened(ConnectorFrom, state: ConnectorState)
+    /// Connect tapped on a connector's detail sheet: what the tap did.
+    case connectorConnectTapped(ConnectorFrom, step: ConnectStep)
+    /// How a Connect ended; `error` only when it failed.
+    case connectorConnectFinished(ConnectorFrom, outcome: ConnectOutcome)
     case reviewRequested(prompts: Int)
     case reviewLinkOpened
     /// The What's new window is on screen after an update (docs/features/whats-new.md).
@@ -103,6 +119,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
+    /// Where a skill chip stood in the message box: leading it, or later in the text.
+    public enum ChipPlace: String, Sendable { case start, text }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -118,6 +136,20 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
+    /// Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request.
+    public enum ConnectorFrom: String, Sendable { case extensions, chat }
+    /// What a connector's detail sheet showed as it opened.
+    public enum ConnectorState: String, Sendable {
+        case notConnected = "not_connected", connected, needsSignIn = "needs_sign_in", needsRuntime = "needs_runtime"
+    }
+    /// What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in.
+    public enum ConnectStep: String, Sendable { case setup, install, signIn = "sign_in" }
+    /// How a Connect ended: connected, its sign-in cancelled (the sheet stays as it was), or which step failed.
+    public enum ConnectOutcome: Equatable, Sendable {
+        case connected, cancelled, failed(ConnectFailure)
+    }
+    /// Which step of a Connect failed.
+    public enum ConnectFailure: String, Sendable { case install, signIn = "sign_in", verify, other }
     public enum PasteFrom: String, Sendable { case field, menu }
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
@@ -142,6 +174,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
+    public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
@@ -289,6 +322,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .settingChanged: "setting_changed"
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
+        case .botDragRefused: "bot_drag_refused"
+        case .hiddenSectionToggled: "hidden_section_toggled"
+        case .botUnhidden: "bot_unhidden"
+        case .skillChipRemoved: "skill_chip_removed"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -296,6 +333,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .remoteScreenPaused: "remote_screen_paused"
         case .imagePreviewOpened: "image_preview_opened"
         case .imagePreviewAction: "image_preview_action"
+        case .connectorDetailOpened: "connector_detail_opened"
+        case .connectorConnectTapped: "connector_connect_tapped"
+        case .connectorConnectFinished: "connector_connect_finished"
         case .reviewRequested: "review_requested"
         case .reviewLinkOpened: "review_link_opened"
         case .whatsNewShown: "whats_new_shown"
@@ -333,6 +373,16 @@ public enum AnalyticsEvent: Equatable, Sendable {
             case let .failed(error): p["outcome"] = .string("failed"); p["error"] = .string(error.rawValue)
             }
             return p
+        case let .connectorDetailOpened(from, state): return ["from": .string(from.rawValue), "state": .string(state.rawValue)]
+        case let .connectorConnectTapped(from, step): return ["from": .string(from.rawValue), "step": .string(step.rawValue)]
+        case let .connectorConnectFinished(from, outcome):
+            var p: [String: Analytics.Value] = ["from": .string(from.rawValue)]
+            switch outcome {
+            case .connected: p["outcome"] = .string("connected")
+            case .cancelled: p["outcome"] = .string("cancelled")
+            case let .failed(error): p["outcome"] = .string("failed"); p["error"] = .string(error.rawValue)
+            }
+            return p
         case let .cloudKeySaved(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .cloudComputerCreated(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .cloudOfferOpened(provider): return ["provider": .string(provider)]
@@ -353,6 +403,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
+        case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
+        case let .hiddenSectionToggled(open): return ["open": .bool(open)]
+        case let .botUnhidden(source): return ["source": .string(source.rawValue)]
+        case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

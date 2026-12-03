@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Backend } from '../../../shared/models.ts'
-import { loginSeats, readySeats } from './seats.ts'
+import { loginName, loginSeats, readySeats } from './seats.ts'
 
 const agent = (id: string, rest: Partial<Backend> = {}) => ({ id, name: id.toUpperCase(), available: true, ...rest }) as Backend
 const claude = agent('claude', {
@@ -41,4 +41,17 @@ test('a chat or a new thread runs on installed agents and signed-in logins, and 
 
 test('an agent that is not installed says so', () => {
   assert.deepEqual(loginSeats({ backends: [agent('kiro', { available: false })], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.name), ['KIRO (not installed)'])
+})
+
+test("a seat names its login profile apart, and says on hover why it can't answer", () => {
+  const seats = loginSeats({ backends: [claude], on: { backend: 'claude' }, tr, pick: () => {}, note: (l) => (l.loginProfile === 'w' ? 'Usage resets 3:00 PM' : null) })
+  assert.deepEqual(seats.map((s) => [s.key, s.login, s.note]), [['claude/', undefined, undefined], ['claude/w', 'Work Team', 'Usage resets 3:00 PM']])
+})
+
+test('a line calls a login by its agent, and its login profile or (when asked) the default login', () => {
+  const agentName = (id: string) => id.toUpperCase()
+  assert.equal(loginName([claude], { backend: 'claude', loginProfile: 'w' }, false, agentName, tr), 'CLAUDE (Work Team)')
+  assert.equal(loginName([claude], { backend: 'claude' }, true, agentName, tr), 'CLAUDE (me@home)')
+  assert.equal(loginName([claude], { backend: 'claude' }, false, agentName, tr), 'CLAUDE')
+  assert.equal(loginName([], { backend: 'codex', loginProfile: 'gone' }, false, agentName, tr), 'CODEX (New login profile)')
 })

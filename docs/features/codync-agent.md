@@ -110,10 +110,13 @@ for [what Codex is asked without a model turn](#codexs-own-api); pi runs through
 the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npx` and
 `node` they need, then resolve the same way):
 
-1. the process's own `PATH`;
-2. the `PATH` a fresh login would get: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written to a file in
-   a folder only this user can open, as a background job from an rc file can hold a pipe open), on Windows the
-   user's and the machine's from the registry (`shell::user_path`);
+1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
+   `java`/`python3` stubs ahead of the user's own: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written
+   to a file in a folder only this user can open, as a background job from an rc file can hold a pipe open), on
+   Windows the machine's and then the user's from the registry, as Windows orders them (`shell::user_path`;
+   unreadable: the `login_path_unreadable` event). Only `CODYNC_PATH_FIRST`'s folders come before it: the e2e
+   sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
+2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
    `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
    Hermes's folders.
@@ -335,12 +338,18 @@ Auto review / Full access), read from its `mode` config option or the older `mod
 - **`switch(modes, wanted)`** says what a session does for the mode a bot wants: nothing, change to a mode, or
   `Missing`. A missing mode means the turn doesn't start (`FailureKind::ModeMissing`), rather than run in one the
   user didn't pick. A bot that wants Auto on an agent without one keeps the agent's own.
-- **Ranking**: a mode's id or name places it from read-only and plan (0), ask and manual (1), auto-edit (2), Auto
-  (3) to bypass and full access (4). Words it doesn't know rank as the most permissive, so they never stand in for
-  another. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
+- **`ASK` and `APPROVE`** (`"ask"`, `"approveAll"`; not `approve`, which is Goose's mode that asks before every tool)
+  are Codync's two choices, listed for an agent that lists no modes: what is done with what it asks (a card, or approve
+  it). On any agent `switch` keeps the mode its session opened in for them (`Stay`, or back to it), as for no mode, so
+  they carry over to every agent (`carries_over`, with `AUTO`): a bot moved to Claude in `approveAll` works in its
+  default mode with every request approved, never in a stand-in. An agent with a mode by that id (Kimi's `ask`) runs it.
+- **Ranking**: a mode's id or name places it from read-only and plan (0), ask, manual, default and dontAsk (1),
+  auto-edit and acceptEdits (2), Auto (3) to bypass, full access, YOLO and `approveAll` (4). Words it doesn't know
+  rank as the most permissive, so they never stand in for another. `asks_nothing(mode)` is rank 4: the host lets
+  Codync's own actions run without a card only then. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
   [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
-- `on_other_agent` carries a bot's mode to another agent, whose ids are its own: a picked one becomes Auto.
+- `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).
 
@@ -359,6 +368,19 @@ Two agents lose servers an app asks for, and the crate gets them through.
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
   `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
   5xx.
+- **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
+  project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
+  (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
+  folder's own and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
+  `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
+  servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
+  the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+- **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
+  `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
+  (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
+  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  [commands](marketplace.md#commands).
 
 ## The agent's own memory
 
@@ -388,6 +410,8 @@ choose another login, how it signs in (its CLI in a terminal, or ACP `authentica
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.
+Claude Code's global `CLAUDE.md` is linked and listed in the slot's `claudeMdExcludes`, so it loads once, as the
+user's: a bot folder under the user's home would otherwise find `~/.claude/CLAUDE.md` again as a project's.
 `shares_sessions` says whether a session one login opened can be reopened on another: false for OpenCode and Devin,
 whose slot keeps its own sessions. The host uses it when the user switches a bot's or a
 [thread's](work.md#a-threads-model) agent or login ([carrying the turn over](agent-fallback.md#carrying-the-turn-over),

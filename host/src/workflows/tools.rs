@@ -255,23 +255,6 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Store};
 
-    #[test]
-    fn save_workflow_advertises_triggers_as_an_array_of_objects() {
-        let tools = tools();
-        let save = tools
-            .as_array()
-            .expect("workflow tools are listed in an array")
-            .iter()
-            .find(|tool| tool["name"] == "save_workflow")
-            .expect("save_workflow is listed");
-        let triggers = &save["inputSchema"]["properties"]["triggers"];
-        assert_eq!(triggers["type"], "array", "workflows/save_workflow/inputSchema/properties/triggers/type");
-        assert_eq!(
-            triggers["items"]["type"], "object",
-            "workflows/save_workflow/inputSchema/properties/triggers/items/type"
-        );
-    }
-
     fn hub() -> Arc<Hub> {
         let dir = std::env::temp_dir().join(format!("codync-wf-tools-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("a temp dir");

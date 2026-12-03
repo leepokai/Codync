@@ -269,7 +269,9 @@ impl Actor {
     }
 
     pub(super) async fn stop(&mut self) {
-        self.hub.team.end_turn(&self.cfg.id);
+        // `Hub::end_turn` drops the request turn and gives the computer back. `team.end_turn` alone
+        // leaves the screen lock held until the cancelled turn finishes (`CANCEL_GRACE`, 15s).
+        self.hub.end_turn(&self.cfg.id);
         if let Err(error) = self.hub.routines.cancel_for_stop(&self.hub.store, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
         }

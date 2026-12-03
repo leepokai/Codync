@@ -19,17 +19,16 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
     /** Picking it fills in `/<name> ` rather than running it. */
     val fills: Boolean get() = skill != null || agent != null || side
     /**
-     * A skill shows as a chip where its `/<id>` stands as its own word (the agent's own only later in the text), and counts
-     * mid-text; other commands stay text.
+     * A skill shows as a chip where its `/<id>` stands as its own word, and counts mid-text; other commands stay text.
      */
     val isSkill: Boolean get() = skill != null
-    /** One of Codync's skills, the only kind that may lead a message (or a chip draft). */
+    /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
     val isCodyncSkill: Boolean get() = isSkill && agent == null
 }
 
 /**
- * The skills a chip may stand for, by id (iOS `ChipSkills`): Codync's, which may also lead a message, and the agent's own,
- * which count only later in the text (leading it, one is the agent's command, which goes as typed).
+ * The skills a chip may stand for, by id (iOS `ChipSkills`): Codync's, and the agent's own, which leading a message is
+ * a chip too but goes to the agent as typed, so no skill after it counts.
  */
 internal data class ChipSkills(val codync: Set<String> = emptySet(), val agent: Set<String> = emptySet()) {
     operator fun contains(id: String): Boolean = id in codync || id in agent
@@ -118,12 +117,12 @@ internal object SlashCommands {
         }
 
     /**
-     * `/<id> rest` (or just `/<id>`) for one of Codync's skills in [commands]: drawn as one chip leading a sent bubble, while the
+     * `/<id> rest` (or just `/<id>`) for one of the skills in [commands]: drawn as one chip leading a sent bubble, while the
      * text itself stays as typed (iOS `SlashCommands.chip`).
      */
     fun chip(text: String, commands: List<SlashCommand>): LeadingCommand? {
         val match = CHIP.find(text) ?: return null
-        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isCodyncSkill } ?: return null
+        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isSkill } ?: return null
         return LeadingCommand(command, text.substring(match.value.length))
     }
 
@@ -136,8 +135,9 @@ internal object SlashCommands {
 
     /**
      * The `/<id>` words of [text] naming one of [skills] (the desktop's `draftPieces`, the host's `asked_ids`; iOS `skillWords`):
-     * each starts the text or follows whitespace and runs to the next whitespace. None when the text starts with a `/name` other
-     * than one of Codync's skills (the agent's own command, its skills included); with [later] false only a leading one.
+     * each starts the text or follows whitespace and runs to the next whitespace. None when the text starts with a `/name` that is
+     * no skill (the agent's own command); one of the agent's own skills leading it is the only one (the agent runs it as typed, so
+     * nothing later asks); with [later] false only a leading one.
      */
     fun skillWords(text: String, skills: ChipSkills, later: Boolean): List<IntRange> {
         val words = mutableListOf<IntRange>()
@@ -148,6 +148,8 @@ internal object SlashCommands {
             if (word.startsWith("/")) {
                 val id = word.drop(1)
                 if (start == 0) {
+                    // The agent's own skill leading it goes to the agent as typed: a chip, and nothing after it asks.
+                    if (id in skills.agent && id !in skills.codync) return listOf(start until i)
                     if (id !in skills.codync) return emptyList()
                     words += start until i
                 } else if (later && id in skills) words += start until i

@@ -1,5 +1,6 @@
 # A / mid-text lists the agent's own skills beside Codync's (not its other commands); a picked one stands on a chip,
-# Backspace takes it out whole, and a message naming one later in the text goes as plain `/<id>` text
+# Backspace takes it out whole, and a message naming one later in the text goes as plain `/<id>` text; typed in full at
+# the start, the agent's skill is a chip too (Backspace takes it whole) and goes as typed
 # (docs/features/marketplace.md, "Commands"). Run it like skill-mid-text.yaml, with the stand-in agent's full path:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
@@ -50,6 +51,19 @@ onFlowComplete:
 - runScript:
     file: agent-skill-mid-text.js
     env:
-      VERIFY: "true"
+      VERIFY: "fix /tidy now"
 - assertVisible: ".*fix /tidy now.*"
 - takeScreenshot: agent-skill-mid-text-bubble
+# Typed in full at the start: a chip, so one Backspace at its end takes the whole word.
+- inputText: "/tidy"
+- takeScreenshot: agent-skill-leading-typed
+- eraseText: 1
+- assertNotVisible: "/tid"
+- inputText: "/tidy please"
+- takeScreenshot: agent-skill-leading-chip
+- tapOn: "Send"
+- runScript:
+    file: agent-skill-mid-text.js
+    env:
+      VERIFY: "/tidy please"
+- takeScreenshot: agent-skill-leading-bubble

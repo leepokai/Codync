@@ -182,13 +182,20 @@ impl App {
     }
 
     /// `text` as runs, `true` for each `/<id>` word naming a skill the chat offers (the desktop's `draftPieces`): one
-    /// starting the text or following whitespace, up to the next whitespace. A text starting with another `/name` than
-    /// one of Codync's skills (the agent's own command, its skills included) has none; one later in the text counts only in the user's own words (`market::Words`) and
-    /// on a host that reads it there, the host's rule (`market::expand_command`).
+    /// starting the text or following whitespace, up to the next whitespace. A text starting with another `/name` (the
+    /// agent's own command) has none, and one starting with the agent's own skill only that one (the agent runs it as
+    /// typed); one later in the text counts only in the user's own words (`market::Words`) and on a host that reads it
+    /// there, the host's rule (`market::expand_command`).
     pub fn skill_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
         let commands = self.all_commands();
-        if crate::market::slash_command(text).is_some_and(|(name, _)| !is_codync_skill(&commands, name)) {
-            return vec![(false, text)];
+        if let Some((name, _)) = crate::market::slash_command(text)
+            && !is_codync_skill(&commands, name)
+        {
+            if !commands.iter().any(|c| c.is_skill() && c.name == name) {
+                return vec![(false, text)];
+            }
+            let (head, rest) = text.split_at(1 + name.len());
+            return [(true, head), (false, rest)].into_iter().filter(|(_, piece)| !piece.is_empty()).collect();
         }
         let is_skill =
             |word: &str| word.strip_prefix('/').is_some_and(|id| commands.iter().any(|c| c.is_skill() && c.name == id));
@@ -219,7 +226,8 @@ impl App {
     fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && is_codync_skill(&self.all_commands(), name)).then_some(Chip { head, rest })
+        (rest.starts_with(' ') && self.all_commands().iter().any(|c| c.is_skill() && c.name == name))
+            .then_some(Chip { head, rest })
     }
 
     /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
@@ -390,7 +398,7 @@ impl App {
     }
 }
 
-/// `id` is one of Codync's skills among `commands`: the only kind that may lead a message.
+/// `id` is one of Codync's skills among `commands`: the only kind the host reads leading a message with more after it.
 fn is_codync_skill(commands: &[SlashCommand], id: &str) -> bool {
     commands.iter().any(|c| c.action == SlashAction::Skill && c.name == id)
 }
@@ -556,7 +564,14 @@ mod tests {
         let pieces = app.skill_pieces("explain /eli5 now", crate::market::Words::User);
         assert_eq!(pieces, [(false, "explain "), (true, "/eli5"), (false, " now")], "drawn as a chip");
         let leading = app.skill_pieces("/eli5 this with /pdf", crate::market::Words::User);
-        assert_eq!(leading, [(false, "/eli5 this with /pdf")], "starting it, the agent's skill is its command");
+        assert_eq!(
+            leading,
+            [(true, "/eli5"), (false, " this with /pdf")],
+            "starting it, the agent's skill is a chip that runs as typed, so nothing after it asks"
+        );
+        assert_eq!(app.skill_pieces("/eli5", crate::market::Words::User), [(true, "/eli5")], "typed in full");
+        assert_eq!(app.skill_pieces("/compact /pdf", crate::market::Words::User), [(false, "/compact /pdf")]);
+        assert_eq!(app.draft_chip("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip, Backspace takes it whole");
         app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
         assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace takes it whole");
         assert_eq!(app.draft().text, "explain ");

@@ -17,7 +17,7 @@ struct SlashCommand: Identifiable, Equatable {
     var id: Action { action }
 
     /// A skill (Codync's, or the agent's own) is listed mid-text and drawn as a chip where its `/<id>` stands as its own
-    /// word (the agent's own only later in the text); other commands stay text.
+    /// word; other commands stay text.
     var isSkill: Bool {
         switch action {
         case .skill, .agent(_, _, skill: true): true
@@ -25,14 +25,14 @@ struct SlashCommand: Identifiable, Equatable {
         }
     }
 
-    /// One of Codync's skills, the only kind that may lead a message (or a chip draft).
+    /// One of Codync's skills, the only kind the host reads leading a message with more skills after it.
     var isCodyncSkill: Bool {
         if case .skill = action { true } else { false }
     }
 }
 
-/// The skills a chip may stand for, by id: Codync's, which may also lead a message, and the agent's own, which count only
-/// later in the text (leading it, one is the agent's command, which goes as typed). An array literal lists Codync's.
+/// The skills a chip may stand for, by id: Codync's, and the agent's own, which leading a message is a chip too but goes
+/// to the agent as typed, so no skill after it counts. An array literal lists Codync's.
 struct ChipSkills: Equatable, ExpressibleByArrayLiteral {
     var codync: Set<String>
     var agent: Set<String>
@@ -136,7 +136,7 @@ enum SlashCommands {
         return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
     }
 
-    /// `/<id> rest` (or just `/<id>`) for one of Codync's skills in `commands`: drawn as one chip leading a sent bubble,
+    /// `/<id> rest` (or just `/<id>`) for one of the skills in `commands`: drawn as one chip leading a sent bubble,
     /// while the text itself stays as typed.
     static func chip(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
         guard text.hasPrefix("/") else { return nil }
@@ -144,7 +144,7 @@ enum SlashCommands {
         let name = body.prefix { !$0.isWhitespace }
         let after = body[name.endIndex...]
         guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name && $0.isCodyncSkill }) else { return nil }
+              let command = commands.first(where: { $0.name == name && $0.isSkill }) else { return nil }
         return (command, String(after.dropFirst()))
     }
 
@@ -169,8 +169,8 @@ enum SlashCommands {
 
     /// The `/<id>` words of `text` naming one of `skills`, as character offsets (the desktop's `draftPieces`, the host's
     /// `asked_ids`): each starts the text or follows whitespace and runs to the next whitespace. None when the text starts
-    /// with a `/name` other than one of Codync's skills (the agent's own command, its skills included); with `later` false
-    /// only a leading one.
+    /// with a `/name` that is no skill (the agent's own command); one of the agent's own skills leading it is the only one
+    /// (the agent runs it as typed, so nothing later asks); with `later` false only a leading one.
     static func skillWords(_ text: String, skills: ChipSkills, later: Bool) -> [Range<Int>] {
         let chars = Array(text)
         var words: [Range<Int>] = [], start = 0
@@ -179,6 +179,8 @@ enum SlashCommands {
             if word.hasPrefix("/") {
                 let id = String(word.dropFirst())
                 if start == 0 {
+                    // The agent's own skill leading it goes to the agent as typed: a chip, and nothing after it asks.
+                    if skills.agent.contains(id), !skills.codync.contains(id) { return [start..<i] }
                     guard skills.codync.contains(id) else { return [] }
                     words.append(start..<i)
                 } else if later, skills.contains(id) {

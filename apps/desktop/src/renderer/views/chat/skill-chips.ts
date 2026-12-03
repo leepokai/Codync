@@ -13,8 +13,8 @@ export interface ChipSkill {
   title: string
   detail: string
   /**
-   * Codync's skill counts anywhere; one of the agent's own only later in the text (starting a message it is the
-   * agent's command, which goes as typed).
+   * Codync's skill counts anywhere; one of the agent's own starting a message is a chip too, but goes to the agent as
+   * typed, so no skill after it counts.
    */
   source: 'codync' | 'agent'
 }
@@ -60,12 +60,17 @@ export type DraftPiece = { kind: 'text'; text: string } | { kind: 'skill'; id: s
 /**
  * The draft as runs of text and skill chips: a `/<id>` of one of `skills` that starts the draft or follows whitespace
  * and ends at whitespace or the draft's end. A chip's `text` is what it sends, so the pieces join back into the draft.
- * A draft that starts with another `/name` (the agent's own command, its skills included) has none: the host sends it
- * as typed (host/src/market/skills.rs `asked_ids`).
+ * A draft that starts with another `/name` (the agent's own command) has none, and one that starts with the agent's own
+ * skill only that chip: the host sends both as typed (host/src/market/asked.rs `asked_ids`).
  */
 export function draftPieces(draft: string, skills: ChipSkills): DraftPiece[] {
   const leading = /^\/(\S*)/.exec(draft)?.[1]
-  if (leading !== undefined && skills.get(leading)?.source !== 'codync') return [{ kind: 'text', text: draft }]
+  const lead = leading === undefined ? undefined : skills.get(leading)?.source
+  if (leading !== undefined && lead === 'agent') {
+    const rest = draft.slice(leading.length + 1)
+    return [{ kind: 'skill', id: leading, text: `/${leading}` }, ...(rest ? [{ kind: 'text' as const, text: rest }] : [])]
+  }
+  if (leading !== undefined && lead !== 'codync') return [{ kind: 'text', text: draft }]
   const pieces: DraftPiece[] = []
   let from = 0
   for (const m of draft.matchAll(/(?<=^|\s)\/(\S+)/g)) {

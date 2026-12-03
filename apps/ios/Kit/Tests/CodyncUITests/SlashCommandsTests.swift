@@ -81,9 +81,11 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.skills(in: all) == ChipSkills(codync: ["pdf"], agent: ["tidy"]), "the agent's skill is a chip; its commands stay text")
     #expect(SlashCommands.skillWords("fix /tidy now", skills: SlashCommands.skills(in: all), later: true) == [4..<9])
     #expect(SlashCommands.wholeSkillDeleted(old: "fix /tidy now", new: "fix /tid now", skills: SlashCommands.skills(in: all), later: true)! == ("fix  now", 4))
-    #expect(SlashCommands.skillWords("/tidy this with /pdf", skills: SlashCommands.skills(in: all), later: true).isEmpty,
-            "starting it, the agent's skill is its command: the message goes as typed")
-    #expect(SlashCommands.wholeSkillDeleted(old: "/tidy", new: "/tid", skills: SlashCommands.skills(in: all), later: true) == nil)
+    #expect(SlashCommands.skillWords("/tidy this with /pdf", skills: SlashCommands.skills(in: all), later: true) == [0..<5],
+            "starting it, the agent's skill is a chip that goes as typed, so nothing after it asks")
+    #expect(SlashCommands.skillWords("/tidy", skills: SlashCommands.skills(in: all), later: false) == [0..<5], "typed in full")
+    #expect(SlashCommands.wholeSkillDeleted(old: "/tidy", new: "/tid", skills: SlashCommands.skills(in: all), later: true)! == ("", 0))
+    #expect(SlashCommands.chip("/tidy this", commands: all)?.rest == "this", "it leads its bubble as a chip")
     let older = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"tidy"}]}"#)
     #expect(SlashCommands.list(for: older, query: "", place: .midText, skills: installed).isEmpty, "a host that sends no `skill`")
 }

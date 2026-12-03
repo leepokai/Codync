@@ -18,29 +18,30 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 專案的 agent 設定即時連結，可依 agent 收合、篩選。
 - Bot 開的 thread 預設不顯示狀態。
 - Thread 右上角：用量圓環、「再試一次」和「…」選單。
-- 接近用量上限的工作會寫原因，也可選擇放慢。
+- 接近用量上限會寫原因，可選擇放慢。
 - 「推理強度」滑桿有觸感回饋；Android 12 以下打開 artifact 不再閃退。
 - 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
-- 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
+- 移除的連接器或技能不再顯示已加入。
 - 權限在模型面板右下角選。
 - 技能在輸入框裡是膠囊；中間打 / 也列出 agent 技能。
-- 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
-- 開發伺服器開了很多埠時，列上仍看得到它的名稱。
+- 長按自己的訊息可回溯聊天。
+- 開發伺服器埠多時仍顯示名稱。
 - 遠端螢幕在外更順。
 - 隱藏的 bot 在列表底部「已隱藏」，長按取消隱藏。
+- 聊天檔案「下載」存到手機，「分享」另列。
 
 ### en-US
 - Summarize: model panel. Advisor mode → Thread settings.
-- Settings: weekly usage.
-- Fallbacks: back, resend; offline waits.
-- Group by status; agent settings fold, filter.
-- Thread menu, usage, Try again; bot threads hide status.
+- Settings: weekly usage. Fallbacks: back, resend; offline waits.
+- Group by status; agent settings filter.
+- Thread menu, usage, Try again.
 - Near limits: why; Slow down.
 - Effort haptics; Android ≤12 fix. Connectors: own page.
 - Permissions: model panel. Skill capsules, / mid-text.
 - Rewind: long-press a message.
-- Dev servers keep names; remote screen smoother.
+- Dev servers keep names; smoother remote screen.
 - Hidden bots: Hidden section.
+- Download saves files to the phone.
 
 ## 2.56.0
 ### zh-Hant

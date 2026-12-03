@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "채팅을 되돌렸습니다. 폴더에는 그때의 버전이 없습니다",
   "Rewound the chat; the folder couldn't go back": "채팅을 되돌렸습니다. 폴더는 되돌리지 못했습니다",
   "Rewound": "되돌렸습니다",
-  "Only your own messages can be rewound to": "내 메시지로만 되돌릴 수 있습니다"
+  "Only your own messages can be rewound to": "내 메시지로만 되돌릴 수 있습니다",
+  "Share": "공유",
+  "Saved to Downloads": "다운로드에 저장됨",
+  "Couldn't save the file to Downloads.": "파일을 다운로드에 저장할 수 없습니다.",
+  "Couldn't open the share sheet.": "공유 시트를 열 수 없습니다."
 }

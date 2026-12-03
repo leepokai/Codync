@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "已回溯聊天；資料夾沒有那時的版本",
   "Rewound the chat; the folder couldn't go back": "已回溯聊天；資料夾無法還原",
   "Rewound": "已回溯",
-  "Only your own messages can be rewound to": "只能回溯到你自己的訊息"
+  "Only your own messages can be rewound to": "只能回溯到你自己的訊息",
+  "Share": "分享",
+  "Saved to Downloads": "已存到「下載」",
+  "Couldn't save the file to Downloads.": "無法將檔案存到「下載」。",
+  "Couldn't open the share sheet.": "無法開啟分享選單。"
 }

@@ -346,7 +346,8 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
             Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() },
                     preview = { VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = true) },
-                    items = { menu.textItems(textCopyItem(context, entry.text), listOf(downloadItem)) })) {
+                    items = { menu.textItems(textCopyItem(context, entry.text),
+                        listOf(downloadItem, shareItem { store.shareFile(entry.id, entry.botId, voiceNote) })) })) {
                 VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = false)
             }
         }

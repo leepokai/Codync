@@ -160,6 +160,8 @@ References: [Cloudflare credential issuance](https://developers.cloudflare.com/r
 
 Run cloud tests/type checking, host formatting/Clippy/tests, desktop `npm run typecheck` and `npm test`, iOS Kit package tests, Android `:core:test` and `:app:testDebugUnitTest`, and builds of the iOS app, the Android app and the macOS `Screen` helper target. Run Linux helper tests in a Linux environment with GStreamer and PipeWire development packages.
 
+The phones' keyboard layout runs without Codync Screen: `apps/maestro/remote-screen.yaml` (tag `remote-screen`) opens the viewer in control against a sandbox host with `apps/desktop/e2e/screen-helper-stand-in.mjs` on its `screen.sock` (a WebRTC answer from werift and an ffmpeg test pattern) and checks the key row sits on the keyboard, the screen fitting above it in portrait and overlaid in landscape.
+
 Live acceptance requires the configured Worker and fresh host/helper/phone builds:
 
 - Check screen-recording and input permissions, capture, click/type/scroll, clipboard, display changes and closing the viewer.

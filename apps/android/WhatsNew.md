@@ -26,6 +26,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 技能顯示為標籤；訊息中間打 / 也列出技能。
 - 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
 - 開發伺服器開了很多埠時，列上仍看得到它的名稱。
+- 遠端螢幕在外更順。
 ### en-US
 - Summarize chats: model panel.
 - Advisor mode → Thread settings.

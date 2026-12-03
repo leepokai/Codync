@@ -262,7 +262,7 @@ async fn run_link(screen: Arc<Screen>, stream: UnixStream) {
 
 /// Applies one message from the helper; true when clients should hear about the change.
 #[cfg(unix)]
-fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
+fn handle_message(screen: &Screen, link: &Arc<Link>, msg: &Value) -> bool {
     match (msg["method"].as_str(), msg["id"].as_i64()) {
         (None, Some(id)) => {
             if let Some(waiter) = link.pending.locked().remove(&id) {
@@ -290,6 +290,20 @@ fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
             }
             false
         }
+        (Some("stats"), _) => {
+            let Some(session) = msg["params"]["session"].as_str() else { return false };
+            let sample = match serde_json::from_value(msg["params"].clone()) {
+                Ok(sample) => sample,
+                Err(error) => {
+                    tracing::warn!(session, %error, "bad stats from the screen helper");
+                    return false;
+                }
+            };
+            if let Some(profile) = screen.session_stats(session, &sample) {
+                tune(link.clone(), session.to_owned(), profile);
+            }
+            false
+        }
         (Some("session"), _) => {
             let Some(session) = msg["params"]["session"].as_str() else { return false };
             match msg["params"]["state"].as_str() {
@@ -307,6 +321,19 @@ fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+/// Moves a session to the encoding its path calls for. A helper without `tune` keeps the first one.
+#[cfg(unix)]
+fn tune(link: Arc<Link>, session: String, profile: super::quality::Profile) {
+    tokio::spawn(async move {
+        let mut params = profile.params();
+        params["session"] = json!(session);
+        match link.request("tune", params).await {
+            Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
+            Err(error) => tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session"),
+        }
+    });
 }
 
 #[cfg(unix)]

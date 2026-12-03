@@ -200,14 +200,32 @@ impl Analytics {
     }
 }
 
-/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, and how long
-/// it lasted from `screenPrepare`.
+/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, how long
+/// it lasted from `screenPrepare`, and what the helper measured: the selected pair's path, median RTT, packet
+/// loss, average frame rate and the smallest frame sent (never an address).
 pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::EndedViewer) {
     let mut p = Map::new();
     p.insert("platform".into(), platform_of(hub, key).into());
     p.insert("outcome".into(), ended.outcome.into());
     p.insert("relay".into(), ended.relay.into());
     p.insert("seconds".into(), ended.seconds.into());
+    let s = &ended.summary;
+    if let Some(path) = s.path {
+        p.insert("path".into(), path.as_str().into());
+    }
+    if let Some(rtt) = s.median_rtt_ms() {
+        p.insert("rtt_ms".into(), rtt.round().into());
+    }
+    if let Some(loss) = s.loss() {
+        p.insert("loss_pct".into(), ((loss * 1000.0).round() / 10.0).into());
+    }
+    if let Some(fps) = s.avg_fps() {
+        p.insert("avg_fps".into(), ((fps * 10.0).round() / 10.0).into());
+    }
+    if let Some((w, h)) = s.min_size {
+        p.insert("min_width".into(), w.into());
+        p.insert("min_height".into(), h.into());
+    }
     capture(hub, Event::RemoteScreenFinished, p);
 }
 

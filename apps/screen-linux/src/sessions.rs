@@ -63,6 +63,19 @@ impl Sessions {
         session.candidate(candidate)
     }
 
+    pub(super) async fn tune(&self, id: &str, encoding: crate::stream::Encoding) -> Result<()> {
+        let slot = {
+            let sessions = self.0.lock().await;
+            sessions.get(id).context("unknown screen session")?.clone()
+        };
+        let state = slot.lock().await;
+        let State::Live(session) = &*state else {
+            bail!("screen session is not ready");
+        };
+        session.tune(encoding);
+        Ok(())
+    }
+
     pub(super) async fn close(&self, id: &str) {
         let slot = {
             let mut sessions = self.0.lock().await;
@@ -83,6 +96,19 @@ impl Sessions {
         };
         let state = slot.lock().await;
         matches!(&*state, State::Live(session) if session.webrtc == *peer)
+    }
+
+    /// True the first time `id` connects (ICE reports `connected`, then often `completed`).
+    pub(super) async fn first_connect(&self, id: &str) -> bool {
+        let slot = {
+            let sessions = self.0.lock().await;
+            let Some(slot) = sessions.get(id) else {
+                return false;
+            };
+            slot.clone()
+        };
+        let state = slot.lock().await;
+        matches!(&*state, State::Live(session) if !session.connected.swap(true, std::sync::atomic::Ordering::Relaxed))
     }
 
     pub(super) async fn close_all(&self) {

@@ -23,6 +23,30 @@ const ENCODERS: &[&str] = &[
 ];
 const BITRATE_KBPS: u32 = 8000;
 
+/// The encoding the host picks for a session's path (`answer` and `tune`, see `host/src/screen/quality.rs`).
+/// `webrtcbin` has no congestion control or bandwidth estimate here, so a remote path gets fixed, lower caps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Encoding {
+    bitrate_kbps: u32,
+    fps: i32,
+    /// Longest side of the frames sent, in pixels; `None` = whatever the viewer can show.
+    max_long_edge: Option<f64>,
+}
+
+impl Encoding {
+    pub fn new(p: &Value) -> Self {
+        let bps = p["maxBitrateBps"]
+            .as_u64()
+            .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
+            .clamp(100_000, u64::from(BITRATE_KBPS) * 1000);
+        Self {
+            bitrate_kbps: u32::try_from(bps / 1000).unwrap_or(BITRATE_KBPS),
+            fps: i32::try_from(p["maxFramerate"].as_i64().unwrap_or(60).clamp(1, 60)).unwrap_or(60),
+            max_long_edge: p["maxLongEdge"].as_f64().filter(|&l| l >= 320.0),
+        }
+    }
+}
+
 pub struct Session {
     pub(super) pipeline: gst::Pipeline,
     pub(super) webrtc: gst::Element,
@@ -30,6 +54,10 @@ pub struct Session {
     pub(super) incoming: Option<Mutex<crate::candidates::Candidates>>,
     /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
     pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    /// Into that task: the host's `tune`.
+    messages: mpsc::UnboundedSender<Incoming>,
+    /// ICE connected once already (`Sessions::first_connect`).
+    pub(super) connected: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -45,6 +73,8 @@ impl Session {
             webrtc,
             incoming,
             task: None,
+            messages: mpsc::unbounded_channel().0,
+            connected: std::sync::atomic::AtomicBool::default(),
         }
     }
 
@@ -65,19 +95,15 @@ impl Session {
         let scale = make("videoscale")?;
         let size = make("capsfilter")?;
         let rate = make("videorate")?;
-        let fps = config["maxFramerate"].as_i64().unwrap_or(60).clamp(1, 60);
-        rate.set_property("max-rate", i32::try_from(fps)?);
+        let encoding = Encoding::new(config);
+        rate.set_property("max-rate", encoding.fps);
         rate.set_property("drop-only", true);
         let convert2 = make("videoconvert")?;
         let format = h264_format()?;
         let queue = make("queue")?;
         queue.set_property_from_str("leaky", "downstream");
         queue.set_property("max-size-buffers", 2u32);
-        let bitrate = config["maxBitrateBps"]
-            .as_u64()
-            .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
-            .clamp(100_000, u64::from(BITRATE_KBPS) * 1000);
-        let encoder = encoder(u32::try_from(bitrate / 1000)?)?;
+        let encoder = encoder(encoding.bitrate_kbps)?;
         let parse = make("h264parse")?;
         let pay = make("rtph264pay")?;
         pay.set_property("config-interval", -1i32);
@@ -133,9 +159,13 @@ impl Session {
             frame: None,
             shown: None,
             fit: None,
+            encoder: encoder.clone(),
+            rate: rate.clone(),
+            encoding,
         };
         let channels: Arc<Mutex<Vec<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
         let task = spawn_messages(helper.clone(), id.clone(), view, channels.clone(), rx);
+        let messages = tx.clone();
         webrtc.connect("on-data-channel", false, {
             let channels = channels.clone();
             move |values| {
@@ -171,7 +201,14 @@ impl Session {
             webrtc,
             incoming: trickle.then(Mutex::default),
             task: Some(task),
+            messages,
+            connected: std::sync::atomic::AtomicBool::default(),
         })
+    }
+
+    /// The host's encoding for the path this session found.
+    pub fn tune(&self, encoding: Encoding) {
+        let _ = self.messages.send(Incoming::Tune(encoding));
     }
 
     pub fn close(self) {
@@ -195,6 +232,10 @@ fn spawn_messages(
                 Incoming::Frame(frame) => {
                     view.frame = Some(frame);
                     view.resize();
+                    continue;
+                }
+                Incoming::Tune(encoding) => {
+                    view.tune(encoding);
                     continue;
                 }
                 Incoming::Viewer(msg) => msg,
@@ -235,6 +276,8 @@ enum Incoming {
     Viewer(Value),
     /// The capture source's frame size, sent whenever the source (re)negotiates.
     Frame((f64, f64)),
+    /// The host's encoding for the session's path.
+    Tune(Encoding),
 }
 
 /// Reports each frame size the capture source negotiates into `convert`. Weak: `View` holds
@@ -274,6 +317,9 @@ struct View {
     shown: Option<(f64, f64, f64, f64)>,
     /// The longest and shortest side the viewer shows the picture at, once it said.
     fit: Option<(f64, f64)>,
+    encoder: gst::Element,
+    rate: gst::Element,
+    encoding: Encoding,
 }
 
 impl View {
@@ -321,7 +367,15 @@ impl View {
         Ok(())
     }
 
-    /// Sets the crop and output size for the shown region, the frame size and the viewer's size.
+    fn tune(&mut self, encoding: Encoding) {
+        self.rate.set_property("max-rate", encoding.fps);
+        set_bitrate(&self.encoder, encoding.bitrate_kbps);
+        self.encoding = encoding;
+        self.resize();
+    }
+
+    /// Sets the crop and output size for the shown region, the frame size, the viewer's size and the
+    /// host's long-edge cap.
     fn resize(&self) {
         let (dw, dh) = (self.display.width, self.display.height);
         let (fw, fh) = self.frame.unwrap_or((dw, dh));
@@ -334,7 +388,10 @@ impl View {
             .set_property("right", (to_i32(fw) - px(x + w)).max(0));
         self.crop
             .set_property("bottom", (to_i32(fh) - px(y + h)).max(0));
-        if let Some((long, short)) = self.fit {
+        let cap = self.encoding.max_long_edge;
+        if self.fit.is_some() || cap.is_some() {
+            let (long, short) = self.fit.unwrap_or((3840.0, 2160.0));
+            let long = long.min(cap.unwrap_or(f64::INFINITY));
             let (cw, ch) = (w * factor, h * factor);
             let fit = (long.min(3840.0) / cw.max(ch))
                 .min(short.min(2160.0) / cw.min(ch))
@@ -454,22 +511,27 @@ fn encoder(bitrate_kbps: u32) -> Result<gst::Element> {
             anyhow!("no H.264 encoder: install gstreamer1.0-plugins-ugly (x264) or a VA-API driver")
         })?;
     let e = make(name)?;
-    match *name {
-        "x264enc" => {
-            e.set_property_from_str("tune", "zerolatency");
-            e.set_property_from_str("speed-preset", "veryfast");
-            e.set_property("bitrate", bitrate_kbps);
-            e.set_property("key-int-max", 120u32);
-        }
-        "openh264enc" => e.set_property("bitrate", bitrate_kbps * 1000),
+    if *name == "x264enc" {
+        e.set_property_from_str("tune", "zerolatency");
+        e.set_property_from_str("speed-preset", "veryfast");
+        e.set_property("key-int-max", 120u32);
+    }
+    set_bitrate(&e, bitrate_kbps);
+    tracing::info!(encoder = name, "video encoder");
+    Ok(e)
+}
+
+/// The encoder's target bitrate; each of `ENCODERS` takes it while playing.
+fn set_bitrate(e: &gst::Element, kbps: u32) {
+    match e.factory().map(|f| f.name()).as_deref() {
+        Some("x264enc") => e.set_property("bitrate", kbps),
+        Some("openh264enc") => e.set_property("bitrate", kbps * 1000),
         _ => {
             if e.has_property("bitrate") {
-                e.set_property_from_str("bitrate", &bitrate_kbps.to_string());
+                e.set_property_from_str("bitrate", &kbps.to_string());
             }
         }
     }
-    tracing::info!(encoder = name, "video encoder");
-    Ok(e)
 }
 
 /// One still for agents: `width`×`height` JPEG, base64.

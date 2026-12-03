@@ -15,9 +15,14 @@
 //!   - `status` [`HelperStatus`]
 //!   - `session {session, state: "connected" | "closed"}`
 //!   - `candidate {session, candidate}`: ordered ICE candidates and completion for trickle sessions
+//!   - `stats {session, localType, localAddress, localProtocol, remoteType, remoteAddress, rttMs, fractionLost,
+//!     packetsLost, packetsSent, availableBitrate, fps, width, height, qualityLimitation, pli, keyframes}`, every
+//!     field optional: at ICE connected and every few seconds after ([`quality::Sample`])
 //! - host → helper requests
-//!   - `answer {session, sdp, trickle?, display?, iceServers, maxBitrateBps, maxFramerate}` → `{sdp}`:
-//!     incremental ICE when negotiated by `screenPrepare`, complete SDP otherwise.
+//!   - `answer {session, sdp, trickle?, display?, iceServers, maxBitrateBps, maxFramerate, maxLongEdge}`
+//!     → `{sdp}`: incremental ICE when negotiated by `screenPrepare`, complete SDP otherwise.
+//!   - `tune {session, maxBitrateBps, maxFramerate, maxLongEdge}` → `{}`: the encoding for the session's path and
+//!     bandwidth ([`quality::Profile`]; `maxLongEdge` 0 = no cap)
 //!   - `candidate {session, candidate}` → `{}`: apply one candidate after answering.
 //!   - `close {session}`, `closeAll {}`
 //!   - `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app (the
@@ -29,7 +34,7 @@
 //!     `openApp {name}` → `{}`
 //!
 //! The phone's input travels straight to the helper over WebRTC data channels
-//! (`input-fast` unordered for moves, `input` reliable): `move`, `click`, `drag`, `scroll`,
+//! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
 //! `text`, `key` in display points, plus `down`/`up` for touch drags and `clipboard {text}`.
 
 mod computer;
@@ -40,6 +45,7 @@ mod helper_tools;
 mod lock;
 mod permissions;
 mod protocol;
+mod quality;
 mod signaling;
 mod viewer;
 
@@ -94,6 +100,10 @@ struct Viewer {
     pending_until: i64,
     link_id: u64,
     signaling: Option<signaling::Signaling>,
+    /// The encoding the helper was last told to use, and what picks the next.
+    tuner: quality::Tuner,
+    /// What the helper's `stats` reports added up to.
+    summary: quality::Summary,
 }
 
 /// A finished session, kept until its watcher reports it (`remote_screen_finished`).
@@ -104,10 +114,12 @@ pub struct EndedViewer {
     /// Through TURN servers the cloud handed out.
     pub relay: bool,
     pub seconds: i64,
+    /// The path and picture the helper's reports measured.
+    pub summary: quality::Summary,
 }
 
 impl Viewer {
-    fn ended(&self, now: i64) -> EndedViewer {
+    fn ended(&mut self, now: i64) -> EndedViewer {
         let outcome = match self.state {
             ViewerState::Prepared => "abandoned",
             ViewerState::Started => "not_connected",
@@ -115,7 +127,12 @@ impl Viewer {
             ViewerState::Connected => "connected",
             ViewerState::Failed => "failed",
         };
-        EndedViewer { outcome, relay: !self.ice.ice_servers.is_empty(), seconds: (now - self.opened_at).max(0) / 1000 }
+        EndedViewer {
+            outcome,
+            relay: !self.ice.ice_servers.is_empty(),
+            seconds: (now - self.opened_at).max(0) / 1000,
+            summary: std::mem::take(&mut self.summary),
+        }
     }
 
     fn started(&self) -> bool {

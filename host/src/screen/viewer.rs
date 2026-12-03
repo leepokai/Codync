@@ -1,5 +1,6 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
+use super::quality::{Profile, Sample, Summary, Tuner};
 use super::{Control, EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -47,11 +48,15 @@ impl Screen {
             }
             let session = uuid::Uuid::new_v4().to_string();
             let result = json!({"session": session, "iceServers": ice.ice_servers, "expiresAt": ice.expires_at, "trickle": trickle});
+            // A first guess until the helper reports the selected pair: TURN handed out means away from home.
+            let tuner = Tuner::new(if ice.ice_servers.is_empty() { Profile::Lan } else { Profile::Remote });
             sessions.insert(
                 session,
                 Viewer {
                     owner: owner.to_owned(),
                     ice,
+                    tuner,
+                    summary: Summary::default(),
                     state: ViewerState::Prepared,
                     opened_at: now,
                     pending_until: now + 60_000,
@@ -73,7 +78,7 @@ impl Screen {
         if !self.status.locked().capture {
             bail!("Codync isn't allowed to record this computer's screen yet. Allow it in System Settings there.");
         }
-        let (ice, trickle) = {
+        let (ice, trickle, profile) = {
             let mut sessions = self.sessions.locked();
             let viewer = sessions.get_mut(session).filter(|v| v.owner == owner).context("unknown screen session")?;
             let now = crate::store::now_ms();
@@ -87,19 +92,17 @@ impl Screen {
             if let Some(signaling) = &mut viewer.signaling {
                 signaling.begin_offer()?;
             }
-            (viewer.ice.clone(), trickle)
+            (viewer.ice.clone(), trickle, viewer.tuner.profile)
         };
-        let remote = !ice.ice_servers.is_empty();
-        let res = link
-            .request(
-                "answer",
-                json!({
-                    "session": session, "sdp": sdp, "trickle": trickle, "display": display, "iceServers": ice.ice_servers,
-                    "maxBitrateBps": if remote { 4_000_000 } else { 16_000_000 },
-                    "maxFramerate": if remote { 30 } else { 60 },
-                }),
-            )
-            .await;
+        let mut params = profile.params();
+        params.as_object_mut().expect("profile params are an object").extend([
+            ("session".into(), json!(session)),
+            ("sdp".into(), json!(sdp)),
+            ("trickle".into(), json!(trickle)),
+            ("display".into(), json!(display)),
+            ("iceServers".into(), json!(ice.ice_servers)),
+        ]);
+        let res = link.request("answer", params).await;
         let res = match res {
             Ok(res) => res,
             Err(error) => {
@@ -159,6 +162,16 @@ impl Screen {
         {
             viewer.state = ViewerState::Connected;
         }
+    }
+
+    /// A `stats` report: logs it, adds it to the session's summary, and returns the profile to switch to
+    /// when the selected pair's path or the link's bandwidth calls for another one.
+    pub(super) fn session_stats(&self, session: &str, sample: &Sample) -> Option<Profile> {
+        let mut sessions = self.sessions.locked();
+        let viewer = sessions.get_mut(session)?;
+        sample.log(session, sample.path());
+        viewer.summary.add(sample);
+        viewer.tuner.next(sample)
     }
 
     pub(super) fn remove_session(&self, session: &str) -> bool {

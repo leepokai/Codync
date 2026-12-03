@@ -47,6 +47,9 @@ onFlowComplete:
 - assertNotVisible: ".*/tidy.*"
 - eraseText: 10
 - inputText: "fix /tidy now"
+# iOS types as a hardware keyboard, which hides the simulator's; touch the field and let the keyboard settle first.
+- tapOn: "fix /tidy now"
+- waitForAnimationToEnd
 - tapOn: "Send"
 - runScript:
     file: agent-skill-mid-text.js
@@ -54,12 +57,16 @@ onFlowComplete:
       VERIFY: "fix /tidy now"
 - assertVisible: ".*fix /tidy now.*"
 - takeScreenshot: agent-skill-mid-text-bubble
-# Typed in full at the start: a chip, so one Backspace at its end takes the whole word.
+# Typed in full at the start: a chip, so one Backspace at its end takes the whole word (the box is empty again).
+- tapOn: "Ask .*"
 - inputText: "/tidy"
+- assertVisible: "/tidy"
 - takeScreenshot: agent-skill-leading-typed
 - eraseText: 1
-- assertNotVisible: "/tid"
+- assertVisible: "Ask .*"
 - inputText: "/tidy please"
+- tapOn: "/tidy please"
+- waitForAnimationToEnd
 - takeScreenshot: agent-skill-leading-chip
 - tapOn: "Send"
 - runScript:

@@ -179,7 +179,7 @@ impl Actor {
         let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq)?;
         let gone: HashSet<&str> = removed.iter().map(|e| e.id.as_str()).collect();
         // Messages that waited after it never go out.
-        self.queue.retain(|q| !matches!(q, Queued::User { entry_id, .. } if gone.contains(entry_id.as_str())));
+        self.queue.retain(|q| !matches!(&q.item, Queued::User { entry_id, .. } if gone.contains(entry_id.as_str())));
         if self.cfg.is_thread() {
             // The task's next report and a session that picks it up again no longer quote what was taken back.
             let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && e.data["from"] != "host");

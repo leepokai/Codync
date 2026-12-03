@@ -85,7 +85,7 @@ struct BotSettingsForm: View {
         .background(Palette.background)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(isPresented: $pickingFolder) {
+        .codyncSheet(isPresented: $pickingFolder, stack: .own) {
             FolderPicker(start: draft.cwd.isEmpty ? model.hello?.home : draft.cwd) {
                 draft.cwd = $0
                 pickingFolder = false

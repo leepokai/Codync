@@ -207,7 +207,7 @@ public struct NewThreadView: View {
         .accessibilityLabel(L10n.tr("Workspace"))
         .accessibilityValue(folderTitle(picked))
         .accessibilityIdentifier("thread-folder")
-        .codyncSheet(isPresented: $browsing) {
+        .codyncSheet(isPresented: $browsing, stack: .own) {
             FolderPicker(start: picked ?? box.hello?.home) { path in
                 folder = path == fallback ? nil : path
                 browsing = false

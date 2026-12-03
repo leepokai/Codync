@@ -50,14 +50,16 @@ public struct BackButton: View {
 // MARK: - Modals
 
 public extension View {
-    /// Presents a Codync modal as the system bottom sheet.
-    /// Content titles itself with `ModalHeader` and closes with `\.dismissModal`.
-    func codyncSheet<Sheet: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Sheet) -> some View {
-        modifier(CodyncSheet(isPresented: isPresented, sheet: content))
+    /// Presents a Codync modal as the system bottom sheet, in a `NavigationStack` of its own.
+    /// Content titles itself with `ModalHeader` (the stack's system bar) and closes with `\.dismissModal`.
+    func codyncSheet<Sheet: View>(isPresented: Binding<Bool>, stack: SheetStack = .provided,
+                                  @ViewBuilder content: @escaping () -> Sheet) -> some View {
+        modifier(CodyncSheet(isPresented: isPresented, stack: stack, sheet: content))
     }
 
-    func codyncSheet<Item: Identifiable, Sheet: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Sheet) -> some View {
-        modifier(CodyncItemSheet(item: item, sheet: content))
+    func codyncSheet<Item: Identifiable, Sheet: View>(item: Binding<Item?>, stack: SheetStack = .provided,
+                                                      @ViewBuilder content: @escaping (Item) -> Sheet) -> some View {
+        modifier(CodyncItemSheet(item: item, stack: stack, sheet: content))
     }
 
     /// Presents a full-window layer the content draws itself (dialogs, the remote screen), fading in and out.
@@ -71,20 +73,44 @@ public extension View {
 /// Keeps the last item on screen while the sheet slides away after the item is cleared.
 private struct CodyncItemSheet<Item: Identifiable, Sheet: View>: ViewModifier {
     @Binding var item: Item?
+    let stack: SheetStack
     let sheet: (Item) -> Sheet
     @State private var last: Item?
 
     func body(content: Content) -> some View {
         let shown = Binding(get: { item != nil }, set: { if !$0 { item = nil } })
         content
-            .modifier(CodyncSheet(isPresented: shown, sheet: { (item ?? last).map(sheet) }))
+            .modifier(CodyncSheet(isPresented: shown, stack: stack, sheet: { (item ?? last).map(sheet) }))
             .onChange(of: item?.id, initial: true) { if item != nil { last = item } }
     }
+}
+
+/// The stack `.codyncSheet` puts its content in, its bar shown only while the content puts something there.
+private struct SheetStackRoot<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var showsBar = false
+
+    var body: some View {
+        NavigationStack {
+            content
+                .toolbar(showsBar ? .automatic : .hidden, for: .navigationBar)
+                .onPreferenceChange(ShowsSystemBar.self) { shows in MainActor.assumeIsolated { showsBar = shows } }
+        }
+    }
+}
+
+/// Where a sheet's `NavigationStack` comes from.
+public enum SheetStack: Sendable {
+    /// `.codyncSheet` puts the content in one.
+    case provided
+    /// The content is a `NavigationStack` with a path of its own (the folder picker): stacks don't nest.
+    case own
 }
 
 /// The system sheet: its own slide, grabber and swipe down, nothing hand-built.
 @MainActor private struct CodyncSheet<Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let stack: SheetStack
     let sheet: () -> Sheet
     @State private var held = Held<() -> Sheet>()
 
@@ -92,9 +118,14 @@ private struct CodyncItemSheet<Item: Identifiable, Sheet: View>: ViewModifier {
         let _ = (held.value = sheet)
         content.quietPresentation(shown: isPresented) {
             $0.sheet(isPresented: $isPresented) {
-                HeldView { held.value?() }
-                    .environment(\.dismissModal, DismissModalAction { isPresented = false })
-                    .presentationDragIndicator(.visible)
+                Group {
+                    switch stack {
+                    case .provided: SheetStackRoot { HeldView { held.value?() } }
+                    case .own: HeldView { held.value?() }
+                    }
+                }
+                .environment(\.dismissModal, DismissModalAction { isPresented = false })
+                .presentationDragIndicator(.visible)
             }
         }
     }

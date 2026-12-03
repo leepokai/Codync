@@ -49,7 +49,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
     newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
-    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, chat: @Composable (AppState) -> Unit) {
+    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
@@ -150,7 +150,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, states, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status) }
+        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status, usage) }
     }
 }
 

@@ -29,6 +29,14 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
 
+            if let store = app.currentStore {
+                CardSection {
+                    Button { app.showUsage = true } label: { UsageSummary().environment(store) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-usage")
+                }
+            }
+
             AppearanceSettings()
 
             LanguageSettings()

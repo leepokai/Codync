@@ -19,7 +19,7 @@ struct BotProjects: View {
             IconButton("Add project", systemImage: "plus") { picking = true }
                 .padding(.vertical, -8)
         }
-        .codyncSheet(isPresented: $picking) {
+        .codyncSheet(isPresented: $picking, stack: .own) {
             FolderPicker(start: projects.first ?? model.hello?.home) { path in
                 animate { draft.addProject(path) }
                 picking = false

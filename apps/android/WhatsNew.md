@@ -11,6 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 壓縮對話移到模型面板底部中間，只剩這裡。
 - 「顧問模式」改名為「Thread 設定」。
+- 「設定」新增用量卡片，直接看每週用量。
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
@@ -31,6 +32,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Summarize long chats: model panel, middle.
 - Advisor mode is now Thread settings.
+- Usage card in Settings shows weekly usage at a glance.
 - Fallbacks: Switch back, resend.
 - Group by status.
 - Agent settings: live; fold, filter.

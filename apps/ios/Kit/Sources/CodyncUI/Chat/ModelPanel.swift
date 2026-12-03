@@ -65,22 +65,20 @@ struct ModelPanel: View {
     }
 
     var body: some View {
-        NavigationStack {
-            content
-                .background(Palette.background)
-                .navigationTitle(seat?.agent ?? backend)
-                .navigationSubtitle(seat?.account ?? "")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarTitleMenu { agentMenu }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() }.accessibilityLabel(L10n.tr("Close"))
-                    }
-                    DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
-                }
-                .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
-                .searchToolbarBehavior(.minimize)
-        }
+        // In the stack `.codyncSheet` gives it.
+        content
+            .background(Palette.background)
+            .navigationTitle(seat?.agent ?? backend)
+            .navigationSubtitle(seat?.account ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleMenu { agentMenu }
+            .toolbar {
+                ModalCloseItem { dismiss() }
+                DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+            }
+            .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
+            .searchToolbarBehavior(.minimize)
+            .showsSystemBar()
         .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
         // The one in use is never folded away.
         .onChange(of: models.catalog == nil) { unfoldSelected() }

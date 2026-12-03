@@ -199,6 +199,14 @@ if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflow
     node "$snapshot/tools/hooks/bash-guard-test.mjs"
 fi
 
+# No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
+if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|\.claude/workflows/review-issue-pr\.js)'; then
+    staged_copy
+    echo "Checking the review-issue-pr tiers and workflow routing..."
+    node "$snapshot/tools/review-issue-pr/plan-test.mjs"
+    node "$snapshot/tools/review-issue-pr/workflow-test.mjs"
+fi
+
 if touches '^apps/screen-linux/'; then
     staged_copy
     echo "Checking Linux screen helper formatting..."

@@ -43,7 +43,7 @@ for line in sys.stdin:
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
-        for name in re.findall(r"WRITE (\S+)", text):
+        for name in re.findall(r"WRITE ([\w.]+)", text):
             with open(name, "w", encoding="utf-8") as f:
                 f.write(name)
         if "HOLD" in text:

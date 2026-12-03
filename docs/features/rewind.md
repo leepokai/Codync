@@ -23,7 +23,9 @@ stops a running turn, is described at the end.
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.
-3. Queued messages after the point leave the actor's queue; an open choice card among them is let go.
+3. Queued messages after the point leave the actor's queue; an open choice card among them is let go. Messages
+   waiting to go out again once a limit resets are withdrawn (`fallback::resend::withdraw`): the resend is let go
+   when none of its messages or notices remain, saved and armed again without the removed ones otherwise.
 4. The session goes: `forget_session`, every parked fallback session (`drop_parked`, which unlike `newSession` keeps
    the chat's start mark), the compaction handoff, then a handoff owed with `Change::Rewind` (`owe_rewind`). The next
    message opens a new session whose first prompt carries the recap.
@@ -48,8 +50,9 @@ commit it is then at; `note_version` keeps it per user message of the turn (`kv`
 the bot). `rewindPoint` says whether a message has one, and the dialog offers **Rewind with folder** only then.
 `versions::restore` saves the folder as it is now ("Before rewind: …"), restores that commit's tree
 (`git restore --source --staged --worktree`, which also deletes files added since; `uploads/` and ignored files stay),
-and saves the result ("Rewound to: …"). Turns from before this change, turns that worked in a project folder, and
-threads have no version, so only the conversation goes back. Project folders are never touched.
+and saves the result ("Rewound to: …"). Turns from before this change, turns that worked in a project folder,
+threads, and turns whose before-save failed or took longer than the wait have no version, so only the conversation
+goes back. Project folders are never touched.
 
 ### What stays
 

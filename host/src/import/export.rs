@@ -4,6 +4,7 @@
 //! Chats, connectors, keys, workspace files and other memory notes stay on this computer.
 
 use super::archive::{MAX_BYTES, MAX_ENTRIES, is_noise, is_refused};
+use super::manifest::{MAX_BOTS, MAX_MEMORIES, MAX_ROUTINES, capped};
 use crate::hub::Hub;
 use crate::icons::Icon;
 use crate::market::Skill;
@@ -85,6 +86,8 @@ fn write_to(
             None => sections.push((name, vec![key])),
         }
     }
+    capped("The export", agents.len(), MAX_BOTS, "bots", &mut out.warnings);
+    capped("The export", channels.len(), MAX_BOTS, "group chats", &mut out.warnings);
     let manifest = json!({
         "format": "codync-bot-import",
         "version": 1,
@@ -189,6 +192,7 @@ impl Writer<'_> {
                 }
             }
         }
+        capped(&bot.name, out.len(), MAX_ROUTINES, "routines", &mut self.warnings);
         out
     }
 
@@ -196,13 +200,7 @@ impl Writer<'_> {
     fn memories(&mut self, bot: &BotConfig) -> Result<Vec<String>> {
         let memory = crate::chat::memory::files::read(Some(&bot.id), codync_mem::files::MAIN)?.unwrap_or_default();
         let memories: Vec<String> = codync_mem::files::facts(&memory).into_iter().map(str::to_owned).collect();
-        if memories.len() > super::manifest::MAX_MEMORIES {
-            self.warnings.push(format!(
-                "{}: only its first {} memories are read back",
-                bot.name,
-                super::manifest::MAX_MEMORIES
-            ));
-        }
+        capped(&bot.name, memories.len(), MAX_MEMORIES, "memories", &mut self.warnings);
         Ok(memories)
     }
 

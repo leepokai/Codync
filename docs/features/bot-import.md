@@ -47,7 +47,8 @@ terminal UI have neither, for the same reason as the import: the file is on the 
 The three share one shape (agents with `key`, `name`, `title`, `description`, `avatar`, optional `avatarColor` / `avatarShape`, `skills`,
 `routines`, `memories`, `files`; optional `channels`). `version` above 1 is refused. A manifest inside one
 top-level folder is found too. An agent, group or routine that doesn't check out is left out with a
-warning; the rest imports.
+warning; the rest imports. An import reads only the first 200 agents and 200 group chats, the first 64 routines of a
+bot or group and its first 512 memories; past those, both the import and the export say what is cut, with a warning.
 
 ## What each part becomes (`host/src/import/mod.rs`)
 

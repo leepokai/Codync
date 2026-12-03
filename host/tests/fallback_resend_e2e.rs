@@ -100,6 +100,47 @@ async fn a_turn_its_only_agent_rested_for_goes_out_again_once_the_limit_resets()
 }
 
 #[tokio::test]
+async fn a_message_rewound_while_it_waits_never_goes_out_again() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Take me back", "clientNonce": "n1"})).await;
+    wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let message = wait_for(&host, &bot, "the message", |e| e["data"]["text"] == "Take me back").await;
+    host.call("rewind", json!({"botId": bot, "entryId": message["id"]})).await;
+
+    std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    host.reply(&bot, "Later").await;
+    let prompts = prompts(&host, &bot, "primary");
+    assert!(!prompts.iter().skip(1).any(|p| p.ends_with("Take me back")), "{prompts:?}");
+}
+
+#[tokio::test]
+async fn a_rewind_to_the_second_waiting_message_resends_only_the_first() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
+    let first = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    host.call("send", json!({"botId": bot, "text": "And this", "clientNonce": "n2"})).await;
+    wait_for(&host, &bot, "a second notice", |e| resend("pending")(e) && e["id"] != first["id"]).await;
+    let message = wait_for(&host, &bot, "the second message", |e| e["data"]["text"] == "And this").await;
+    host.call("rewind", json!({"botId": bot, "entryId": message["id"]})).await;
+    let before = prompts(&host, &bot, "primary").len();
+
+    std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    host.reply(&bot, "Later").await;
+    let prompts = prompts(&host, &bot, "primary");
+    let resent = &prompts[before..];
+    assert_eq!(resent.iter().filter(|p| p.ends_with("Hello")).count(), 1, "{prompts:?}");
+    assert!(!resent.iter().any(|p| p.ends_with("And this")), "{prompts:?}");
+}
+
+#[tokio::test]
 async fn a_resend_starts_from_the_top_of_the_chain_on_the_agent_that_recovered() {
     let mut host = Host::start().await;
     let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;

@@ -78,6 +78,7 @@ host answers and sends it once the host is up.
 | `desktop_notifications_set` | host `track` (desktop) | System notifications were turned on or off in Settings → General ([desktop notifications](../design/push-and-live-activity.md#desktop-app)) | `on` |
 | `desktop_notification_opened` | host `track` (desktop) | A system notification was clicked, opening its chat | `kind` (`done`/`needs_input`/`failed`) |
 | `whats_new_shown` | host `track` (desktop, TUI), iOS, Android | The What's new window is on screen after an update to a release with an announcement ([What's new](../features/whats-new.md)); `app_version` says which | — |
+| `island_composition_reset` | host `track` (desktop) | The notch's message field lost an IME composition: a composition started over before it ended, because a late re-render changed the field under it, so Korean typed as loose jamo (#761; fixed in 2.57.3, so later versions should show none) | — |
 | `panel_split` | host `track` (desktop) | The details panel was split into two panes, or joined back | `on` |
 | `panel_maximized` | host `track` (desktop) | The details panel took the conversation's place, or was restored | `on` |
 | `preview_opened` | host `track` (desktop) | A page was opened in the details panel's Browser tab | `from` (`address`: typed; `dev_server`: one of the bot's dev servers) |

@@ -117,6 +117,8 @@ export type AnalyticsEvent =
   | { event: 'kofi_invite_shown'; ask: number }
   | { event: 'kofi_invite_answered'; ask: number; opened: boolean }
   | { event: 'whats_new_shown' }
+  /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
+  | { event: 'island_composition_reset' }
   | { event: 'panel_split'; on: boolean }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }

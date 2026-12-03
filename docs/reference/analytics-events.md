@@ -79,6 +79,7 @@ host answers and sends it once the host is up.
 | `desktop_notification_opened` | host `track` (desktop) | A system notification was clicked, opening its chat | `kind` (`done`/`needs_input`/`failed`) |
 | `whats_new_shown` | host `track` (desktop, TUI), iOS, Android | The What's new window is on screen after an update to a release with an announcement ([What's new](../features/whats-new.md)); `app_version` says which | — |
 | `island_composition_reset` | host `track` (desktop) | The notch's message field lost an IME composition: a composition started over before it ended, because a late re-render changed the field under it, so Korean typed as loose jamo (#761; fixed in 2.57.3, so later versions should show none) | — |
+| `message_copied` | host `track` (desktop) | A message's Copy (right-click menu or hover button) put text on the clipboard: the text selected in the message when its menu opened, or the whole message (#758: Copy ignored the selection and always copied the whole message; fixed in 2.57.3, where `selection` first shows: a fixed version with no `selection` at all means the bug is back) | `part` (`selection` \| `whole`) |
 | `panel_split` | host `track` (desktop) | The details panel was split into two panes, or joined back | `on` |
 | `panel_maximized` | host `track` (desktop) | The details panel took the conversation's place, or was restored | `on` |
 | `preview_opened` | host `track` (desktop) | A page was opened in the details panel's Browser tab | `from` (`address`: typed; `dev_server`: one of the bot's dev servers) |

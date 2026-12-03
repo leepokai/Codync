@@ -3,6 +3,8 @@
 
 #[cfg(unix)]
 use super::protocol::HelperStatus;
+#[cfg(unix)]
+use super::quality::Profile;
 use super::{HELPER_TIMEOUT, Screen};
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
@@ -262,7 +264,7 @@ async fn run_link(screen: Arc<Screen>, stream: UnixStream) {
 
 /// Applies one message from the helper; true when clients should hear about the change.
 #[cfg(unix)]
-fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
+fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
     match (msg["method"].as_str(), msg["id"].as_i64()) {
         (None, Some(id)) => {
             if let Some(waiter) = link.pending.locked().remove(&id) {
@@ -290,6 +292,20 @@ fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
             }
             false
         }
+        (Some("stats"), _) => {
+            let Some(session) = msg["params"]["session"].as_str() else { return false };
+            let sample = match serde_json::from_value(msg["params"].clone()) {
+                Ok(sample) => sample,
+                Err(error) => {
+                    tracing::warn!(session, %error, "bad stats from the screen helper");
+                    return false;
+                }
+            };
+            if let Some((previous, profile)) = screen.session_stats(session, &sample) {
+                tune(screen.clone(), link.clone(), session.to_owned(), previous, profile);
+            }
+            false
+        }
         (Some("session"), _) => {
             let Some(session) = msg["params"]["session"].as_str() else { return false };
             match msg["params"]["state"].as_str() {
@@ -309,6 +325,22 @@ fn handle_message(screen: &Screen, link: &Link, msg: &Value) -> bool {
     }
 }
 
+/// Moves a session to the encoding its path calls for; a failure is asked again at the next report.
+#[cfg(unix)]
+fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile, profile: Profile) {
+    tokio::spawn(async move {
+        let mut params = profile.params();
+        params["session"] = json!(session);
+        match link.request("tune", params).await {
+            Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
+            Err(error) => {
+                tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session");
+                screen.tune_failed(&session, profile, previous);
+            }
+        }
+    });
+}
+
 #[cfg(unix)]
 impl Screen {
     /// Nothing from a previous helper carries over to the next one.
@@ -319,5 +351,6 @@ impl Screen {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

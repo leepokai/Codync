@@ -3,7 +3,7 @@ package com.codync.android.core
 import kotlinx.serialization.Serializable
 
 /** Private summaries only: widget storage never contains chat text or credentials. */
-@Serializable data class WidgetBot(val id: String, val name: String, val status: String,
+@Serializable data class WidgetBot(val id: String, val name: String, @Serializable(with = BotStatusSerializer::class) val status: String,
     val unread: Int = 0, val avatarColor: String = "blue", val avatarShape: String = "blob", val customIcon: CustomIcon? = null,
     /** The computer it lives on: bot IDs are only unique per computer. */
     val computerId: String = "",
@@ -31,7 +31,7 @@ fun usageLimits(report: UsageReport): List<ProviderLimit> {
 }
 
 /** The Bots tile's bot: waiting for you, then working, then the most recent (iOS `mostUrgent`); none while every bot is quiet. */
-fun mostUrgentBot(bots: List<WidgetBot>): WidgetBot? = bots.filter { it.status == "needsInput" || it.status == "working" }
+fun mostUrgentBot(bots: List<WidgetBot>): WidgetBot? = bots.filter { it.status == "needsYou" || it.status == "working" }
     .minWithOrNull(compareBy<WidgetBot> { widgetRank(it.status) }.thenByDescending { it.lastAt })
 
 /**
@@ -45,7 +45,7 @@ fun teamSlots(bots: List<WidgetBot>, picks: List<String?>): List<WidgetBot?> {
 }
 
 /** Who needs you comes first in the widgets: waiting for you, working, failed, then the rest. */
-fun widgetRank(status: String): Int = when (status) { "needsInput" -> 0; "working" -> 1; "error" -> 2; else -> 3 }
+fun widgetRank(status: String): Int = when (status) { "needsYou" -> 0; "working" -> 1; "failed" -> 2; else -> 3 }
 
 /** Every computer's bots (group rooms left out: a room isn't a bot), [bots] by computer ID, who needs you first: each as it stands outside its chat, so one whose tasks work reads as working. */
 fun widgetBots(bots: Map<String, List<Bot>>): List<WidgetBot> = bots.flatMap { (computer, list) -> list.map { computer to it } }

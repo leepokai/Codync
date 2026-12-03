@@ -31,7 +31,7 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 7] = [
+const SETTINGS: [(&str, &str); 8] = [
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
     ("setHostAutomaticUpdates", "automatic_updates"),
@@ -39,6 +39,7 @@ const SETTINGS: [(&str, &str); 7] = [
     ("setAssistants", "cloud_assistants"),
     ("setAutoOrder", "auto_order"),
     ("setBotThreadStatus", "bot_thread_status"),
+    ("setAutoResend", "auto_resend"),
 ];
 
 /// `setVoiceServer`'s setting, the one switch whose failure is reported (`failed`).
@@ -65,6 +66,9 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else if let Some(steer) = Steer::of_method(method) {
         p.insert("how".into(), serde_json::json!(steer));
         p.insert("by".into(), "user".into());
+        if b["via"] == "doubleEsc" {
+            p.insert("via".into(), "double_esc".into());
+        }
         Event::WorkSteered
     } else {
         call_event(method, b, &mut p)?
@@ -135,6 +139,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         // Never the model's name: whether it went back to the agent's default, and how many settings it carries.
         "setThreadModel" => {
+            // Follow the bot: the thread drops its own pick.
+            p.insert("follow".into(), (b["follow"] == true).into());
             p.insert("default".into(), b["model"]["id"].as_str().is_none_or(str::is_empty).into());
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched
@@ -161,7 +167,12 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("attachments".into(), b["attachments"].as_array().map_or(0, Vec::len).into());
             Event::MessageSent
         }
-        "stop" => Event::TurnStopped,
+        "stop" => {
+            // How the user stopped it: a press on Stop, or Esc twice in the chat (`doubleEsc`). A fixed name only.
+            let via = if b["via"] == "doubleEsc" { "double_esc" } else { "button" };
+            p.insert("via".into(), via.into());
+            Event::TurnStopped
+        }
         "unqueue" => Event::QueuedMessageRemoved,
         "newSession" => Event::SessionReset,
         "respondPermission" => Event::PermissionAnswered,
@@ -334,7 +345,7 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = Threshold::deserialize(&b["compaction"]).unwrap_or_default();
                     p.insert("compaction".into(), picked.kind().into());
                 }
-                // Advisor mode turned on or off, and the agent its threads run on.
+                // Thread settings turned on or off, and the agent its threads run on.
                 if fields.iter().any(|f| f == "threadAgent") {
                     let agent = b["threadAgent"]["backend"].as_str();
                     p.insert("advisorMode".into(), agent.is_some().into());
@@ -412,6 +423,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("outcome".into(), "switched".into());
             p.insert("agentChanged".into(), (answer["agentChanged"] == true).into());
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
+            // A thread on a fallback: its step's model switched, or the thread went back to the login picked.
+            p.insert("onFallback".into(), answer["onFallback"].as_str().unwrap_or("no").into());
         }
         Event::ThreadRenamed => {
             p.insert("outcome".into(), "renamed".into());
@@ -431,7 +444,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
-        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        // Connect again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
         Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
             p.insert("outcome".into(), "rebuilt".into());
         }
@@ -478,7 +491,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((event, p))
         }
         // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
-        // `unsupported`: a quote or a call. `on_fallback`: a thread on a fallback agent keeps that step's model.
+        // `unsupported`: a quote or a call.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         // `empty`, `too_long`: the name it was given.
         Event::WorkMessaged | Event::ThreadModelSwitched | Event::ThreadRenamed => {

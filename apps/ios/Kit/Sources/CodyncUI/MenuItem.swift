@@ -12,6 +12,8 @@ public struct MenuItem {
     public var divider: Bool
     /// Shows `title` as it is, never translated: a name the user gave (a section's).
     public var verbatim: Bool
+    /// A line under the title (what a mode does), shown as it is.
+    public var detail: String?
     /// False for a line that only says something: it shows dimmed and can't be picked.
     public var enabled: Bool
     /// The rows of the submenu this row opens ("Move to section ▸") instead of running `action`;
@@ -20,7 +22,7 @@ public struct MenuItem {
     public var action: () -> Void
 
     public init(_ title: String, icon: String? = nil, image: Image? = nil, selected: Bool? = nil, destructive: Bool = false,
-                divider: Bool = false, verbatim: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+                divider: Bool = false, verbatim: Bool = false, detail: String? = nil, enabled: Bool = true, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.image = image
@@ -28,6 +30,7 @@ public struct MenuItem {
         self.destructive = destructive
         self.divider = divider
         self.verbatim = verbatim
+        self.detail = detail
         self.enabled = enabled
         self.action = action
     }
@@ -45,7 +48,7 @@ public struct MenuItem {
 /// Rows are equal when they show the same thing; the action isn't part of it, since closures always differ.
 extension MenuItem: Equatable {
     public static func == (lhs: MenuItem, rhs: MenuItem) -> Bool {
-        lhs.shownTitle() == rhs.shownTitle() && lhs.icon == rhs.icon && lhs.image == rhs.image && lhs.selected == rhs.selected
+        lhs.shownTitle() == rhs.shownTitle() && lhs.icon == rhs.icon && lhs.detail == rhs.detail && lhs.image == rhs.image && lhs.selected == rhs.selected
             && lhs.destructive == rhs.destructive && lhs.divider == rhs.divider && lhs.enabled == rhs.enabled
             && lhs.submenu == rhs.submenu
     }
@@ -161,14 +164,19 @@ extension MenuRows: @MainActor Equatable {
 }
 
 @ViewBuilder private func menuLabel(_ item: MenuItem) -> some View {
-    let title = item.shownTitle()
     if let image = item.image {
-        SwiftUI.Label { Text(title) } icon: { image }
+        SwiftUI.Label { menuTitle(item) } icon: { image }
     } else if let icon = item.icon {
-        SwiftUI.Label(title, systemImage: icon)
+        SwiftUI.Label { menuTitle(item) } icon: { Image(systemName: icon) }
     } else {
-        Text(title)
+        menuTitle(item)
     }
+}
+
+/// The row's title, and under it its `detail` (the system menu shows a second text as a subtitle).
+@ViewBuilder private func menuTitle(_ item: MenuItem) -> some View {
+    Text(item.shownTitle())
+    if let detail = item.detail { Text(detail) }
 }
 
 /// A button that opens the system menu.

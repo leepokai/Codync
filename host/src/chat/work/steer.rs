@@ -259,6 +259,8 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
             ));
         }
         Standing::Wait(Wait::After) => FOLLOWS,
+        // Dispatch never stands a task on a limit's reset: only its thread's turn waits for one (`tasks::shown`).
+        Standing::Wait(Wait::LimitReset { .. }) => LIMIT_RESET,
         // A thread that gave way, or was told to stop, still ends its turn.
         Standing::Wait(Wait::Next | Wait::Behind { .. })
             if dispatch::capacity(hub, &cfg, &tasks, None).running > tasks::working(&tasks) =>
@@ -272,6 +274,8 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
     Some(note.into())
 }
 
+const LIMIT_RESET: &str = "Every agent its thread runs on is out of usage: it goes out again by itself when the first \
+                           limit resets.";
 const AFTER_TURN: &str = "It is first in line and starts as soon as this turn of yours ends: work never starts during \
                           your own turn.";
 const FOLLOWS: &str = "It still follows the unfinished work named in its after, since no seat is free beside it and \
@@ -334,6 +338,12 @@ pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
             .collect::<Vec<_>>())
     })?;
     for task in stopped {
+        // A turn its thread waited to send again once a limit resets stays unsent.
+        if let Some(thread) = &task.thread
+            && let Err(error) = crate::agent::fallback::resend::let_go(hub, thread)
+        {
+            tracing::warn!(thread, error = format!("{error:#}"), "couldn't let go of a waiting resend");
+        }
         // A routine's run is cancelled; the bot that asked hears its request was stopped.
         ended(hub, bot, &task);
     }
@@ -357,7 +367,7 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         sources::deliver(hub, bot, &dropped);
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
-    super::worktree::leave(std::slice::from_ref(&dropped));
+    super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));
     super::plain::forget_folders(std::slice::from_ref(&dropped));
     settle(hub, bot, None);
     Ok(())

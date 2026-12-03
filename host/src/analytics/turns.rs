@@ -3,8 +3,10 @@
 use super::{Event, capture};
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// How an agent's turn ended (`turn_finished`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,12 +47,17 @@ pub struct TurnEnd<'a> {
     /// ended since (a Stop, a run past its limit). Told only of a thread's turn.
     pub work: &'static str,
     pub ms: i64,
+    /// What the host added to the prompt around the message, in bytes (its profile, notices, reminders).
+    pub context_bytes: usize,
+    /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
+    /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
+    pub reminders: usize,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
 /// rule held it to and, for a thread's turn, where its task came from; never its text or the error's.
 pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
-    let TurnEnd { outcome, stop_reason, failure, source, work, ms } = turn;
+    let TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
     // ACP's stop reasons plus ours; anything else an adapter invents is just `other`.
@@ -69,7 +76,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::FollowUp => "follow_up",
         TurnSource::Watchdog => "watchdog",
     };
-    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000});
+    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
     let access = hub.ceilings.access(&bot.id);
     if access.is_ceiling() {
         p["ceiling"] = access.word().into();
@@ -107,11 +114,105 @@ pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crat
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
+pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
+    capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+}
+
+/// How a conversation went back to the agent heading its chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Returned {
+    /// At a turn's start, its rest over.
+    Auto,
+    /// Switch back, or a pick of it.
+    Manual,
+}
+
+/// `agent_returned`: a conversation left a fallback for `agent`, the head of its chain.
+pub fn agent_returned(hub: &Hub, agent: &str, trigger: Returned) {
+    let trigger = match trigger {
+        Returned::Auto => "auto",
+        Returned::Manual => "manual",
+    };
+    capture(hub, Event::AgentReturned, obj(json!({"agent": agent, "trigger": trigger})));
+}
+
+/// `fallback_flapped`: `agent` failed again soon after a conversation went back to it; its rest doubled.
+pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::Reason) {
+    capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `model_fell_back`: model family `from`'s own limit moved a turn to `to` on the same login of `agent`.
+pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
+    capture(hub, Event::ModelFellBack, obj(json!({"agent": agent, "from": from, "to": to})));
+}
+
+/// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
+/// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
+/// `sent` or `cancelled`.
+pub fn resend(hub: &Hub, state: Resend) {
+    let p = match state {
+        Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
+        Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
+        Resend::Sent => json!({"outcome": "sent"}),
+        Resend::Cancelled => json!({"outcome": "cancelled"}),
+    };
+    capture(hub, Event::Resend, obj(p));
+}
+
+/// How a turn waiting for an agent's limit to reset stands (`resend`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resend {
+    /// It waits; `past_sign_in`: it stopped on a fallback that needs a sign-in, and waits for an agent above it.
+    Scheduled {
+        past_sign_in: bool,
+    },
+    Sent,
+    Cancelled,
+}
+
+/// How a turn the network went down under stands (`network_wait`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkWait<'a> {
+    /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
+    Waiting {
+        agent: &'a str,
+        reason: crate::agent::fallback::Reason,
+    },
+    /// The network came back and it went out again; `rests_ended` rests the outage caused ended with it.
+    Resent {
+        rests_ended: usize,
+    },
+    Cancelled,
+}
+
+/// `network_wait`: a turn waiting for the network.
+pub fn network_wait(hub: &Hub, state: NetworkWait) {
+    let p = match state {
+        NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
+        NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
+    };
+    capture(hub, Event::NetworkWait, obj(p));
+}
+
+fn obj(v: Value) -> serde_json::Map<String, Value> {
+    match v {
+        Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    }
+}
+
 /// `agent_switched_by_user`: the user moved a bot's chat or a thread (also in `thread_model_switched`) with a
 /// conversation to `agent` (`login_profile`: on a login profile, never which), and its next message carries a recap.
 pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
     let p = on_login_profile(json!({"agent": agent}), login_profile);
     capture(hub, Event::AgentSwitchedByUser, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `memory_notice`: what a session's next message said of a memory change (`chat::memory::Notice`).
+pub fn memory_notice(hub: &Hub, outcome: crate::chat::memory::Notice) {
+    capture(hub, Event::MemoryNotice, serde_json::Map::from_iter([("outcome".into(), json!(outcome))]));
 }
 
 /// `p` with `loginProfile: true` when a login profile is involved, as the sign-in events mark it (`observe`).
@@ -134,6 +235,8 @@ pub enum Carried {
     Model,
     /// A session it had before: what happened since it left.
     CatchUp,
+    /// A new session after the user rewound the chat: the conversation up to that point, told as its own.
+    Rewind,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
@@ -149,7 +252,7 @@ pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carrie
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Retired {
-    /// Every session sat unused for 30 minutes.
+    /// Every session sat unused for its [`IdleStop`].
     Idle,
     /// A routine run ended with no other session open.
     RoutineFinished,
@@ -160,10 +263,44 @@ pub enum Retired {
     ServersLost,
 }
 
-/// `agent_retired`: a bot's `agent` stopped to give back its processes, and why.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired) {
-    let p = json!({"agent": agent, "reason": reason});
+/// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleTimer {
+    /// Its reopened session reads the provider's still-warm cache, so a short wait costs only a relaunch.
+    ResumeWarm,
+    /// Just past how long the provider keeps the bot's prompts cached.
+    CacheLife,
+    /// 30 minutes: a thread's agent, or one whose cache life isn't known.
+    Fixed,
+}
+
+/// How long an unused agent waits before it stops, counted from its last turn's end, and what set that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleStop {
+    pub timer: IdleTimer,
+    pub after: Duration,
+}
+
+/// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
+/// waited and what set that.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+    let mut p = json!({"agent": agent, "reason": reason});
+    if let Some(stop) = idle {
+        p["timer"] = json!(stop.timer);
+        p["idle_minutes"] = json!(stop.after.as_secs() / 60);
+    }
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
+/// report (`background`: minutes since its last reported background work ended, if any did).
+pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {
+    let mut p = json!({"agent": agent});
+    if let Some(minutes) = background {
+        p["background"] = json!(minutes);
+    }
+    capture(hub, Event::ThreadIdleReport, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
@@ -194,6 +331,20 @@ pub enum Steer {
 pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     let p = json!({"agent": agent, "how": how});
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
+/// composer chip), and how many: Codync's (`skills`), the agent's own named later in the text (`agent_skills`), and
+/// those of the agent's whose file was gone, so they went as plain text (`agent_skills_missing`).
+/// Never which skills: a custom one's name can be the user's own.
+pub fn skill_command_sent(hub: &Hub, asked: crate::market::SkillsAsked) {
+    let p = json!({
+        "place": asked.place,
+        "skills": asked.skills,
+        "agent_skills": asked.agent_skills,
+        "agent_skills_missing": asked.agent_skills_missing,
+    });
+    capture(hub, Event::SkillCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `agent_command_sent`: the user sent one of the agent's own `/` commands, which went to it as typed. Only which
@@ -325,6 +476,8 @@ mod tests {
             source: TurnSource::Routine,
             work: "routine",
             ms: 0,
+            context_bytes: 0,
+            reminders: 0,
         };
         for cfg in [&own, &thread] {
             turn_finished(&hub, cfg, turn);

@@ -14,7 +14,7 @@ use tokio::sync::OnceCell;
 type InFlightKey = (String, Option<String>);
 
 /// Model lists being fetched, by agent and login profile: a settings screen asks for one from several places at once
-/// (the model picker, Approvals), and each would otherwise start the agent. An ask after one came fetches afresh.
+/// (the model picker, Permissions), and each would otherwise start the agent. An ask after one came fetches afresh.
 #[derive(Default)]
 pub struct InFlight(Mutex<HashMap<InFlightKey, Slot>>);
 
@@ -67,13 +67,54 @@ pub async fn models(store: &Store, backend: &str, login_profile: Option<&str>) -
     .await;
     acp.kill().await;
     drop(running);
-    result.context("the agent's model list timed out")?
+    let mut catalog = result.context("the agent's model list timed out")??;
+    offer_own_modes(&mut catalog);
+    Ok(catalog)
+}
+
+/// An agent that lists no modes is offered Codync's two instead, in the same place: Ask (what it asks about waits
+/// for the user) and Approve automatically (`codync_agent::modes::{ASK, APPROVE}`).
+fn offer_own_modes(catalog: &mut Value) {
+    if catalog["modes"].as_array().is_none_or(Vec::is_empty) {
+        catalog["modes"] = own_modes();
+    }
+}
+
+/// The model list of a bot's own command (`custom`), which only its sessions can tell: no models, and Codync's two
+/// modes, so its Permissions still choose between asking and approving.
+pub fn custom_models() -> Value {
+    json!({"models": [], "modes": own_modes()})
+}
+
+fn own_modes() -> Value {
+    json!([
+        {"id": codync_agent::modes::ASK, "name": "Ask me",
+         "description": "You'll get an approval card and a notification whenever the agent asks."},
+        {"id": codync_agent::modes::APPROVE, "name": "Approve automatically",
+         "description": "Tool requests are approved automatically. Your agent's own settings (like Claude Code's permission rules) still apply."},
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hub::Hub;
+
+    #[test]
+    fn an_agent_without_modes_is_offered_codyncs_own() {
+        let ids = |modes: Value| {
+            let mut catalog = json!({"models": [], "modes": modes});
+            offer_own_modes(&mut catalog);
+            catalog["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(json!([])), ["ask", "approveAll"]);
+        assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
+    }
 
     #[tokio::test]
     async fn asks_at_once_start_the_agent_once_and_later_ones_again() {

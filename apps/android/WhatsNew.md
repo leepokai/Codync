@@ -7,27 +7,40 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.57.2
 ### zh-Hant
-- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
-- Thread 右上角：方案用量圓環（預設每週，點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
-- 工作因 agent 用量接近上限而等待時，列上會寫出原因，並提供「仍然開始」和前往設定的按鈕。
-- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
-- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
-- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
-- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
-- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
-- 分頁上的通知點變小了。
+- 壓縮對話移到模型面板底部中間。
+- 「顧問模式」改名為「Thread 設定」。
+- 「設定」新增每週用量卡片。
+- 模型按鈕標出備援、可切回；用量重置或斷網恢復後自動重送。
+- 連接器有自己的頁面，按「連線」才連。
+- 「依狀態分組」取代「依狀態排序」，標題附數量。
+- 專案的 agent 設定即時連結，可依 agent 收合、篩選。
+- Bot 開的 thread 預設不顯示狀態。
+- Thread 右上角：用量圓環、「再試一次」和「…」選單。
+- 接近用量上限的工作會寫原因，也可選擇放慢。
+- 「推理強度」滑桿有觸感回饋；Android 12 以下打開 artifact 不再閃退。
+- 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
+- 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
+- 權限在模型面板右下角選。
+- 技能在輸入框裡是膠囊；中間打 / 也列出 agent 技能。
+- 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
+- 開發伺服器開了很多埠時，列上仍看得到它的名稱。
+- 遠端螢幕在外更順。
+- 隱藏的 bot 在列表底部「已隱藏」，長按取消隱藏。
+
 ### en-US
-- Bot threads show no status by default; Show bot threads' status brings it back.
-- Threads: plan usage ring, Try again, … menu with Rename.
-- Tasks waiting near a limit say so, with Start anyway.
-- New bot setting, off by default: Slow down near usage limit.
-- Work no longer waits on an unreadable or reset limit.
-- Effort slider: a visible track and haptic ticks.
-- Artifacts no longer crash Android 12 and earlier.
-- Mac/Linux updates say bots keep working.
-- Smaller tab dots.
+- Summarize: model panel. Advisor mode → Thread settings.
+- Settings: weekly usage.
+- Fallbacks: back, resend; offline waits.
+- Group by status; agent settings fold, filter.
+- Thread menu, usage, Try again; bot threads hide status.
+- Near limits: why; Slow down.
+- Effort haptics; Android ≤12 fix. Connectors: own page.
+- Permissions: model panel. Skill capsules, / mid-text.
+- Rewind: long-press a message.
+- Dev servers keep names; remote screen smoother.
+- Hidden bots: Hidden section.
 
 ## 2.56.0
 ### zh-Hant

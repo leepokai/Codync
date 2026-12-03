@@ -101,7 +101,7 @@ mod tests {
         assert!(lines[0].contains("─ Work ─"), "{lines:?}");
         let ada = at("ADA  1 working · 2 waiting");
         assert_eq!(at("◆ MIKA › Review the PR · Needs you"), ada + 1, "what needs you first, with who asked");
-        assert_eq!(at("● Write docs · Reading files"), ada + 2);
+        assert_eq!(at("⠋ Write docs · Reading files"), ada + 2);
         assert_eq!(at("1 Refactor · Next up"), ada + 3);
         assert_eq!(at("2 ↻ Summary · 1 ahead"), ada + 4, "a routine's run");
         assert_eq!(at("MIKA  1 waiting"), ada + 6, "a gap, then the next bot of the roster");

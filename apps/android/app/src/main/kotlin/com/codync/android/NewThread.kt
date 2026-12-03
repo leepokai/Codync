@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.AgentMode
 import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
@@ -53,9 +54,10 @@ import com.codync.android.design.*
 // that starts one so, else on the lead bot. The folder chip lists the bot's projects (its default first) and its own
 // folder, or without a bot a folder of its own (an older host: the computer's home folder), then Browse other folders:
 // the folder picker, with the computer's recent folders and its folders to browse. With a bot the model chip picks the
-// thread's model and its settings on the agent the bot's threads start on (in Advisor mode its threads' agent); the
-// bot's own setup (approvals…) stays. Without a bot it runs on the agent and model its chip picks (the model panel),
-// asking before anything it does, in the agent's Auto mode. Text only: the phones don't send files with a new thread.
+// thread's model and its settings on the agent the bot's threads start on (with Thread settings on its threads' agent); the
+// bot's own setup (permissions…) stays. Without a bot it runs on the agent and model its chip picks (the model panel,
+// with its permission control), at first in the last such thread's mode, else in the agent's Auto mode. Text only: the
+// phones don't send files with a new thread.
 
 /** The bots a thread can start with now (desktop `threadBots`): [roster]'s own bots, no group chats, on computers online that start threads. */
 internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.filter { of ->
@@ -87,7 +89,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     var login by remember(plain?.computer?.id) { mutableStateOf(initial) }
     var model by remember(plain?.computer?.id) { mutableStateOf<String?>(null) }
     var options by remember(plain?.computer?.id) { mutableStateOf(emptyMap<String, String>()) }
-    // Without a bot, the approvals the last one started on, while on its agent; null: ask, in the agent's Auto mode.
+    // Without a bot, the mode the last one started in, while on its agent; null: the agent's Auto mode.
     var approval by remember(plain?.computer?.id) { mutableStateOf<ThreadSetup.Approval?>(null) }
     // Without a bot it starts on what the last one did on that computer (while that can still run), unless the user
     // picked already (iOS `NewThreadView`, desktop `ThreadStart`).
@@ -117,7 +119,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // folder of its own the computer makes, or on an older host its home folder.
     val fallback = if (bot != null) bot.bot.projects.firstOrNull() ?: bot.bot.cwd.ifEmpty { null }
         else if (plain?.threadFolders == true) null else plain?.home?.ifEmpty { null }
-    // With a bot, the agent its threads start on (in Advisor mode the threads' agent), its model, and the one picked.
+    // With a bot, the agent its threads start on (with Thread settings on the threads' agent), its model, and the one picked.
     val botAgent = bot?.bot?.threadsAgent
     val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
     val shownBotModel = botModel ?: botDefault
@@ -171,6 +173,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
             if (plain != null && plainStore != null)
                 ModelPanel(plain, plainStore, backend = login.backend, loginProfile = login.loginProfile, model = model, options = options,
                     choose = { m, o -> model = m; options = o }, fast = null, setFast = null, bot = null, seats = readySeats(plain, login),
+                    mode = approval.let { if (it == null) AgentMode.AUTO else it.mode }, setMode = { approval = ThreadSetup.Approval(it) },
                     pickSeat = { if (it.backend != login.backend) approval = null; login = it; model = null; options = emptyMap() })
         } else if (bot != null && store != null && botAgent != null && shownBotModel != null) {
             // With a bot: the thread's model on the agent and login its threads start on, which stay.

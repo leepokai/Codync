@@ -4,7 +4,7 @@ use super::model::Graph;
 use super::service::Workflows;
 use super::store;
 use crate::agent::bot::Cmd;
-use crate::chat::manage::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL};
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -97,7 +97,7 @@ async fn bound(
                     .into(),
             )
             .await?;
-            workflows.start_run(hub, workflow, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
+            super::start_run(hub, workflow, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
         }
         _ => bail!("unknown workflow tool"),
     }
@@ -190,7 +190,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                     .into(),
             )
             .await?;
-            workflows.start_run(hub, id, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
+            super::start_run(hub, id, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
         }
         _ => bail!("unknown workflow tool"),
     }

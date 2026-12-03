@@ -617,3 +617,24 @@ textarea.market-field {
     transition: none;
   }
 }
+
+/* A connector's page (ConnectorDetail.tsx): the logo, name and what it does centered over the Connection card,
+   and its one action pinned at the bottom. */
+.connector-detail .card-form {
+  flex: 1;
+  min-height: 0;
+}
+.connector-hero {
+  padding: 4px 16px 0;
+  text-align: center;
+}
+.connector-hero-text {
+  max-width: 400px;
+}
+.connector-action {
+  padding: 12px 20px 20px;
+}
+.connector-action .styled-button {
+  min-width: 160px;
+  min-height: calc(40px * var(--scale));
+}

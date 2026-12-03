@@ -250,6 +250,9 @@ enum McpServer {
     Local {
         #[arg(long)]
         connector: String,
+        /// The bot whose chat hears when it can't start (none from sessions started before hosts sent it).
+        #[arg(long)]
+        bot: Option<String>,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
@@ -321,6 +324,20 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+    },
+    /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
+    Project {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        /// The server's command and its arguments.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
     },
     /// A remote connector, with its sign-in handled by the host.
     Remote {
@@ -533,8 +550,12 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
-        Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
+        Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
+        }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
     }
@@ -579,16 +600,17 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
-    tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
-    agent::shim::enable(&hub);
+    agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }

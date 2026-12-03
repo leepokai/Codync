@@ -98,6 +98,23 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<ImageFailure>,
     },
+    /// A connector's detail sheet opened; nothing connects until Connect.
+    ConnectorDetailOpened {
+        from: ConnectorFrom,
+        state: ConnectorState,
+    },
+    /// Connect tapped on a connector's detail sheet: `step` says what the tap did.
+    ConnectorConnectTapped {
+        from: ConnectorFrom,
+        step: ConnectStep,
+    },
+    /// How a Connect ended; `error` only when it failed.
+    ConnectorConnectFinished {
+        from: ConnectorFrom,
+        outcome: ConnectOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<ConnectFailure>,
+    },
     /// Find in a conversation opened (desktop ⌘F, terminal `/` or ^f).
     ConversationFindOpened,
     ConversationFindSearched {
@@ -205,7 +222,7 @@ pub enum Reported {
     PreviewOpened {
         from: PreviewFrom,
     },
-    /// Group by computer or Sort by status switched on a desktop list.
+    /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
         list: ListName,
         option: ListOption,
@@ -217,8 +234,27 @@ pub enum Reported {
         source: ThreadSource,
         bot_status: bool,
     },
+    /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
+    /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
+    BotDragRefused {
+        grouped: bool,
+    },
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    HiddenSectionToggled {
+        open: bool,
+    },
+    /// A hidden bot was shown in the Bots list again: from its row's menu in the Hidden section (`list`) or the
+    /// terminal's command palette (`palette`).
+    BotUnhidden {
+        source: UnhideSource,
+    },
     DesktopNotificationsSet {
         on: bool,
+    },
+    /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
+    /// Where it stood (`start` | `text`); never which skill.
+    SkillChipRemoved {
+        place: ChipPlace,
     },
     DesktopNotificationOpened {
         kind: AlertKind,
@@ -234,6 +270,26 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnhideSource {
+    List,
+    Palette,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a removed skill chip stood in the message box (`market::SkillPlace`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChipPlace {
+    Start,
+    Text,
     #[serde(other)]
     Other,
 }
@@ -332,6 +388,62 @@ pub enum ImageAction {
 pub enum ImageFrom {
     Viewer,
     Menu,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a connector's detail sheet was opened: Extensions' catalog, or a connection request in a chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorFrom {
+    Extensions,
+    Chat,
+    #[serde(other)]
+    Other,
+}
+
+/// What a connector's detail sheet showed as it opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorState {
+    NotConnected,
+    Connected,
+    NeedsSignIn,
+    NeedsRuntime,
+    #[serde(other)]
+    Other,
+}
+
+/// What a Connect tap did: showed the way to run and keys to fill in, installed, or started the sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectStep {
+    Setup,
+    Install,
+    SignIn,
+    #[serde(other)]
+    Other,
+}
+
+/// How a Connect ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOutcome {
+    Connected,
+    /// The sign-in was cancelled; the sheet stays as it was.
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Which step of a Connect failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectFailure {
+    Install,
+    SignIn,
+    Verify,
     #[serde(other)]
     Other,
 }
@@ -770,6 +882,19 @@ mod tests {
                 Event::VoiceCallQuality,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded"}), Event::WindowRecovery),
+            (
+                json!({"event": "connector_detail_opened", "app": "desktop", "from": "chat", "state": "needs_runtime"}),
+                Event::ConnectorDetailOpened,
+            ),
+            (
+                json!({"event": "connector_connect_tapped", "app": "tui", "from": "extensions", "step": "setup"}),
+                Event::ConnectorConnectTapped,
+            ),
+            (
+                json!({"event": "connector_connect_finished", "app": "desktop", "from": "extensions", "outcome": "failed",
+                    "error": "sign_in"}),
+                Event::ConnectorConnectFinished,
+            ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
@@ -801,6 +926,10 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
+            (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
+            (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

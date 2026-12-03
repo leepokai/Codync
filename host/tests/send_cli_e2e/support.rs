@@ -1,6 +1,6 @@
 //! A real host (`common::host::Host`) and `codync-host send` run against it.
 
-use super::common::host::Host as RealHost;
+use common::host::Host as RealHost;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
@@ -28,7 +28,7 @@ impl std::ops::Deref for Host {
 impl Host {
     pub async fn start() -> Self {
         // Isolate process-heavy cases from each other on small Windows runners.
-        let serial = HOSTS.clone().acquire_owned().await.unwrap();
+        let serial = HOSTS.clone().acquire_owned().await.expect("the semaphore is never closed");
         let host = RealHost::start().await;
         host.call("setAnalytics", json!({"enabled":false})).await;
         Self { host, _serial: serial }
@@ -37,16 +37,16 @@ impl Host {
     /// A bot running `send_cli_agent.py` that asks before using tools.
     pub async fn bot(&self, name: &str) -> String {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/send_cli_agent.py");
-        let bot = json!({"name":name,"backend":"custom","command":super::common::python_agent(&fixture),
+        let bot = json!({"name":name,"backend":"custom","command":common::python_agent(&fixture),
             "permission":"ask","connectors":[],"notify":false});
-        self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
     pub fn command(&self, args: &[&str]) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_codync-host"));
         command.arg("send");
         if !args.contains(&"--port") {
-            command.args(["--port", self.base.rsplit(':').next().unwrap()]);
+            command.args(["--port", self.base.rsplit(':').next().expect("rsplit yields at least one part")]);
         }
         command
             .env("CODYNC_HOME", &self.home)
@@ -60,15 +60,27 @@ impl Host {
     }
 
     pub async fn run(&self, args: &[&str]) -> Output {
-        tokio::time::timeout(Duration::from_secs(45), self.command(args).output()).await.unwrap().unwrap()
+        tokio::time::timeout(Duration::from_secs(45), self.command(args).output())
+            .await
+            .expect("finish within the timeout")
+            .expect("run codync-host send")
     }
 
     pub async fn stdin(&self, bot: &str, message: &str) -> Output {
         let mut command = self.command(&["--bot", bot, "--file", "-", "--wait"]);
         command.stdin(Stdio::piped());
-        let mut child = command.spawn().unwrap();
-        child.stdin.take().unwrap().write_all(message.as_bytes()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(45), child.wait_with_output()).await.unwrap().unwrap()
+        let mut child = command.spawn().expect("start the process");
+        child
+            .stdin
+            .take()
+            .expect("the child's stdin is piped")
+            .write_all(message.as_bytes())
+            .await
+            .expect("write to the pipe");
+        tokio::time::timeout(Duration::from_secs(45), child.wait_with_output())
+            .await
+            .expect("finish within the timeout")
+            .expect("run codync-host send")
     }
 
     /// The newest entry of `bot`'s chat that matches, once there is one.
@@ -76,7 +88,9 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let value = self.call("history", json!({"botId":bot})).await;
-            if let Some(entry) = value["entries"].as_array().unwrap().iter().rev().find(|entry| predicate(entry)) {
+            if let Some(entry) =
+                value["entries"].as_array().expect("entries is a list").iter().rev().find(|entry| predicate(entry))
+            {
                 return entry.clone();
             }
             assert!(Instant::now() < deadline, "missing expected fixture entry");
@@ -87,7 +101,7 @@ impl Host {
 
 pub fn json_output(output: &Output, code: i32) -> Value {
     assert_eq!(output.status.code(), Some(code), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-    let text = String::from_utf8(output.stdout.clone()).unwrap();
+    let text = String::from_utf8(output.stdout.clone()).expect("the output is UTF-8");
     assert_eq!(text.lines().count(), 1, "JSON output must occupy one line");
-    serde_json::from_str(&text).unwrap()
+    serde_json::from_str(&text).expect("valid JSON")
 }

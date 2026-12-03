@@ -492,7 +492,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::many_single_char_names, reason = "vector sections, named as in the JSON")]
     fn sas_offer_claim_and_request_sig_vectors() {
         let v = vectors();
         let k = keys(&v);

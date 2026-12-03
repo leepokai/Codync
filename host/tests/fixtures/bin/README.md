@@ -1,9 +1,9 @@
 # Stand-in agent CLIs
 
-Scripts named like a real agent's CLI. `npm run dev -- --cdp` puts this folder first on the sandbox host's `PATH`
-(`apps/desktop/tools/dev.mjs`), and the host finds an agent by its CLI's name on `PATH`, so each script here is that
-agent for an e2e sandbox: installed, signed in by the host's own sign-in command, started by the host's own ACP
-command. The host has no code for them. Why and what runs on them:
+Scripts named like a real agent's CLI. `npm run dev -- --cdp` puts this folder first on the sandbox host's search path,
+ahead of the login shell's `PATH` too (`CODYNC_PATH_FIRST`, `apps/desktop/tools/dev.mjs`), and the host finds an agent
+by its CLI's name on `PATH`, so each script here is that agent for an e2e sandbox: installed, signed in by the host's
+own sign-in command, started by the host's own ACP command. The host has no code for them. Why and what runs on them:
 [test stack: stand-in agents](../../../../docs/guides/test-stack.md#stand-in-agents).
 
 They exist so the desktop e2e suite can walk the screens that need an agent the host knows by name (its sheet, its
@@ -35,4 +35,4 @@ CODYNC_AGENT_ACCOUNT=a1 XDG_DATA_HOME=/tmp/standin host/tests/fixtures/bin/devin
    and never on the computer's own login.
 5. Add its row to the table above (the test stack guide links here), and say in the guide what runs on it.
 
-The scripts don't run on Windows (no `#!` line there): `dev.mjs` leaves `PATH` alone and their specs are skipped.
+The scripts don't run on Windows (no `#!` line there): `dev.mjs` doesn't add them and their specs are skipped.

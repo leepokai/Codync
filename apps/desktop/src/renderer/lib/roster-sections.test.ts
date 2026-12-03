@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Dot } from '../../shared/dot.ts'
-import { chainedMoves, foldsAfterRename, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
+import { byStatusGroup, chainedMoves, foldsAfterRename, hiddenSection, keepPlaces, rosterStatus, statusRuns, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
 
 const item = (id: string, section?: string, { pinned = false, dot = null as Dot | null } = {}) => ({ id, bot: { pinned, section, dot } })
 type Item = ReturnType<typeof item>
@@ -70,6 +70,28 @@ test('a bot moves past bots with the same pin state and section; pinned bots ign
   assert.equal(sameRosterGroup(bot(), bot('')), true)
   assert.equal(sameRosterGroup(bot('Work', true), bot('Home', true)), true)
   assert.equal(sameRosterGroup(bot('Work', true), bot('Work')), false)
+})
+
+test('Group by status stands the bots in no section by status group, each in its order; pins and sections stay', () => {
+  const bot = (id: string, status: string, change: { pinned?: boolean; section?: string; dot?: Dot | null } = {}) =>
+    ({ bot: { id, status, outside: null, dot: null, work: [], pinned: false, ...change } })
+  const items = [bot('idle1', 'idle'), bot('pin', 'needsYou', { pinned: true }), bot('work', 'working'), bot('sec', 'needsYou', { section: 'Work' }), bot('asks', 'needsYou'), bot('new', 'idle', { dot: 'unread' }), bot('idle2', 'idle')]
+  assert.deepEqual(byStatusGroup(items).filter((i) => rosterStatus(i.bot)).map((i) => i.bot.id), ['asks', 'new', 'work', 'idle1', 'idle2'])
+  assert.deepEqual(items.map((i) => rosterStatus(i.bot)), ['rest', null, 'working', null, 'needsYou', 'unread', 'rest'])
+  assert.deepEqual(statusRuns(items.filter((i) => rosterStatus(i.bot)), rosterStatus).map((run) => `${run.group}=${run.items.map((i) => i.bot.id).join(',')}`),
+    ['needsYou=asks', 'unread=new', 'working=work', 'rest=idle1,idle2'], 'together whatever order they come in')
+  // A drag stays in its group, and only moves the bot among that group's places in the user's order.
+  assert.equal(sameRosterGroup(items[0]!.bot, items[6]!.bot, rosterStatus), true)
+  assert.equal(sameRosterGroup(items[0]!.bot, items[2]!.bot, rosterStatus), false)
+  assert.equal(sameRosterGroup(items[0]!.bot, items[2]!.bot), true, 'off, one group')
+  const group = (key: string) => key.startsWith('i') ? 'rest' : key
+  assert.deepEqual(keepPlaces(['i1', 'w', 'i2', 'n'], ['n', 'w', 'i2', 'i1'], group), ['i2', 'w', 'i1', 'n'])
+  // The groups as the drag began: a bot whose status changed meanwhile isn't moved by it.
+  const lifted = new Map([['a', 'rest'], ['b', 'working'], ['c', 'rest']])
+  assert.deepEqual(keepPlaces(['a', 'b', 'c'], ['b', 'c', 'a'], (key) => lifted.get(key)), ['c', 'b', 'a'])
+  // A bot added or gone during the drag keeps its place, and none shows twice.
+  assert.deepEqual(keepPlaces(['new', 'a', 'b', 'c'], ['b', 'a', 'c'], () => 'rest'), ['new', 'b', 'a', 'c'])
+  assert.deepEqual(keepPlaces(['a', 'c'], ['c', 'gone', 'a'], () => 'rest'), ['c', 'a'])
 })
 
 test('every section once, sorted by name', () => {
@@ -170,4 +192,12 @@ test('sections show only on hosts from 2.32.0, dev builds included', () => {
   assert.equal(hostHasSections('2.31.2'), false)
   assert.equal(hostHasSections('2.32.0'), true)
   assert.equal(hostHasSections('2.32.1-dev'), true)
+})
+
+test('the Hidden section lists its bots by name and shows their rows only while open', () => {
+  const items = [{ bot: { name: 'zeta' } }, { bot: { name: 'Alpha' } }, { bot: { name: 'beta' } }]
+  const folded = hiddenSection(items, false)
+  assert.deepEqual(folded.items.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
+  assert.deepEqual(folded.shown, [])
+  assert.deepEqual(hiddenSection(items, true).shown.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
 })

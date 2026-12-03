@@ -15,6 +15,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
+    /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).
+    LoginPathUnreadable,
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
@@ -37,6 +40,12 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
+    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    ConnectorDetailOpened,
+    /// Connect tapped on a connector's detail sheet.
+    ConnectorConnectTapped,
+    /// What a Connect on a connector's detail sheet came to.
+    ConnectorConnectFinished,
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
@@ -51,6 +60,10 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
+    SkillCommandSent,
+    /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
+    SkillChipRemoved,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
@@ -62,6 +75,23 @@ pub enum Event {
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
+    /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
+    /// `agent`, and `onFallback` when the bot ran on a fallback then.
+    ChatModelPicked,
+    /// A conversation went back to the agent heading its chain (`trigger`: `auto` at a turn's start, `manual` for
+    /// Switch back or a pick), from a fallback.
+    AgentReturned,
+    /// An agent failed again within ten minutes of being gone back to, so its rest doubled (`rest::record`).
+    FallbackFlapped,
+    /// A model's own limit moved a turn to the next model on the same login (`from`, `to`: model families).
+    ModelFellBack,
+    /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
+    /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
+    Resend,
+    /// A turn failed while the computer was offline, so the chain didn't move on and it waits for the network
+    /// (`outcome`: `waiting`, with the `reason` the agent's error would have moved on for; `resent` once back online, with
+    /// `restsEnded`; `cancelled`): `agent::fallback::network`.
+    NetworkWait,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -69,6 +99,10 @@ pub enum Event {
     HandoffCarried,
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
+    /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
+    /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
+    /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
+    MemoryNotice,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
@@ -79,6 +113,9 @@ pub enum Event {
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
     SessionReset,
+    /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
+    /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
+    ChatRewound,
     PermissionAnswered,
     DecisionAsked,
     DecisionAnswered,
@@ -131,6 +168,26 @@ pub enum Event {
     BotProjectRemoved,
     /// At host start, once: bots that worked in a project moved to their own folder, the project kept (`count`).
     BotProjectsMigrated,
+    /// At host start, once: bots that moving home had stamped `sharedMemory: false` use "yours" again (`count`).
+    SharedMemoryUnstamped,
+    /// The user turned a bot's project agent settings on or off (`on`, `via`: `offer` | `settings`, `files`: how many
+    /// the project has, `agent`; `agent::project_settings`).
+    ProjectSettingsSet,
+    /// A bot got a default project with agent config of its own, and its chat offers to use it (`files`).
+    ProjectSettingsOffered,
+    /// At host start, once: bots with a project that has agent config started using it (`count`).
+    ProjectSettingsMigrated,
+    /// A project file couldn't be linked into a bot's folder (`reason`: `permission` | `other`).
+    ProjectSettingsLinkFailed,
+    /// An account's slot couldn't be given the user's setup, so its agent didn't start (`agent`, `reason`:
+    /// `permission` | `other`).
+    LoginProfileSetupFailed,
+    /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
+    ProjectMcpFailed,
+    /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
+    /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
+    /// | `custom`; `market::unavailable`).
+    ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
@@ -150,6 +207,10 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
+    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
+    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
+    /// ended, in minutes, or none if it reported none).
+    ThreadIdleReport,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -268,10 +329,14 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
-    /// Group by computer or Sort by status was switched on the desktop's Bots or Threads list.
+    /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
+    BotDragRefused,
+    /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
+    HiddenSectionToggled,
+    BotUnhidden,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -290,8 +355,11 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
-    /// A bot's Approvals didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
+    /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
+    /// card (`OwnAction`, `Approved`).
+    OwnActionApproval,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
@@ -312,6 +380,7 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
@@ -331,6 +400,9 @@ impl Event {
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
             Self::ImagePreviewAction => "image_preview_action",
+            Self::ConnectorDetailOpened => "connector_detail_opened",
+            Self::ConnectorConnectTapped => "connector_connect_tapped",
+            Self::ConnectorConnectFinished => "connector_connect_finished",
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
@@ -343,6 +415,8 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::SkillCommandSent => "skill_command_sent",
+            Self::SkillChipRemoved => "skill_chip_removed",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::CodexSessionFiled => "codex_session_filed",
@@ -350,15 +424,23 @@ impl Event {
             Self::TurnStopped => "turn_stopped",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
+            Self::ChatModelPicked => "chat_model_picked",
+            Self::AgentReturned => "agent_returned",
+            Self::FallbackFlapped => "fallback_flapped",
+            Self::ModelFellBack => "model_fell_back",
+            Self::Resend => "resend",
+            Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
+            Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::SessionReset => "session_reset",
+            Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
@@ -389,6 +471,14 @@ impl Event {
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
+            Self::SharedMemoryUnstamped => "shared_memory_unstamped",
+            Self::ProjectSettingsSet => "project_settings_set",
+            Self::ProjectSettingsOffered => "project_settings_offered",
+            Self::ProjectSettingsMigrated => "project_settings_migrated",
+            Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
+            Self::LoginProfileSetupFailed => "login_profile_setup_failed",
+            Self::ProjectMcpFailed => "project_mcp_failed",
+            Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
@@ -396,6 +486,7 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::ThreadIdleReport => "thread_idle_report",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",
@@ -468,6 +559,9 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
+            Self::BotDragRefused => "bot_drag_refused",
+            Self::HiddenSectionToggled => "hidden_section_toggled",
+            Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
@@ -479,6 +573,7 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::OwnActionApproval => "own_action_approval",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
             Self::AssistantTool => "assistant_tool",

@@ -38,15 +38,16 @@ import com.codync.android.core.UsageWindow
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
 
 /**
- * One computer's usage, opened from the State tab (iOS `UsageSheet` + `UsageView`): its name, what its agents
+ * One computer's usage, opened from the Settings tab's Usage card (iOS `UsageSheet` + `UsageView`): its name, what its agents
  * have used, and behind a button which agents show and in what order. Pull down to refresh.
  */
 @Composable fun UsageScreen(state: AppState?, refresh: (force: Boolean) -> Unit, reload: suspend () -> Unit,
     setShown: (id: String, shown: Boolean) -> Unit, setOrder: suspend (ids: List<String>) -> Unit, trailing: @Composable () -> Unit = {}) {
     val dismiss = LocalDismissModal.current
-    val report = remember(state?.usage) { state?.let { runCatching { UsageReport.decode(it.usage) }.getOrNull() } ?: UsageReport() }
+    val report = rememberUsageReport(state?.usage)
     val online = state?.actualConnection is LinkState.Ready
     // Opening Usage asks the computer for a current report (it answers from cache when it can).
     LaunchedEffect(online) { if (online) refresh(false) }
@@ -113,6 +114,33 @@ import kotlin.math.roundToInt
             if (login.isOutOfDate) Text(tr("Out of date"), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
         }
     }
+}
+
+/**
+ * The Settings tab's Usage card (iOS `UsageSummary`): each shown agent's tightest limit (the weekly one, most often)
+ * as a bar, so how much is left shows without opening anything; a tap opens the whole Usage sheet.
+ */
+@Composable internal fun UsageSummary(state: AppState) {
+    val report = rememberUsageReport(state.usage)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        RowLabel("Usage limits", "chart.bar.fill", chevron = true)
+        val limits = report.providers.mapNotNull { provider -> provider.tightest?.let { provider to it } }
+        if (limits.isEmpty()) Text(tr("No usage information yet."), style = Type.subheadline, color = Palette.secondary)
+        for ((provider, window) in limits) key(provider.id) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProviderMascot(provider, 20.dp)
+                    Text(provider.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                WindowLimit(window, provider.widgetTint())
+            }
+        }
+    }
+}
+
+/** The computer's usage report, or an empty one when it can't be read (logged once per report). */
+@Composable internal fun rememberUsageReport(usage: JsonObject?): UsageReport = remember(usage) {
+    usage?.let { runCatching { UsageReport.decode(it) }.onFailure { android.util.Log.w("Codync", "Couldn't read the usage report", it) }.getOrNull() } ?: UsageReport()
 }
 
 /** A limit's name and when it resets, how much is used, and under them the bar; or the note an agent gives instead. */

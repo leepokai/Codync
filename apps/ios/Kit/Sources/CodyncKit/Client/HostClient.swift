@@ -29,6 +29,8 @@ public enum HostEvent: Sendable {
     case autoOrder(Bool)
     /// *Show bot threads' status* was switched (from any device): its `hello` says it from now on.
     case botThreadStatus(Bool)
+    /// *Resend when the limit resets* was switched (from any device): its `hello` says it from now on.
+    case autoResend(Bool)
     /// How long the computer keeps ended threads changed (from any device): its `hello` says it from now on.
     case threadKeepDays(Int)
     case resync
@@ -61,7 +63,7 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
-        // Advisor mode off, on a host that has it; an older one gets neither key.
+        // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
 }
@@ -188,6 +190,9 @@ public struct HostClient: Sendable {
         case "botThreadStatus":
             struct StatusWrap: Decodable { var enabled: Bool }
             return (try? d.decode(StatusWrap.self, from: data)).map { .botThreadStatus($0.enabled) }
+        case "autoResend":
+            struct ResendWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(ResendWrap.self, from: data)).map { .autoResend($0.enabled) }
         case "threadKeepDays":
             struct KeepWrap: Decodable { var days: Int }
             return (try? d.decode(KeepWrap.self, from: data)).map { .threadKeepDays($0.days) }
@@ -346,6 +351,12 @@ public extension HostClient {
 
     /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
     /// next turn, its bot's setup stays.
+    /// `botId`'s task `taskId` drops the agent, login and model picked for it and runs on its bot's again.
+    func followBot(botId: String, taskId: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var follow = true }
+        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId))
+    }
+
     func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
         struct Req: Encodable {
             var botId: String
@@ -483,6 +494,14 @@ public extension HostClient {
         let _: Empty = try await self.call("setLead", ["botId": botId])
     }
 
+    /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
+    func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var on: Bool; var via: String? }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setProjectSettings", Body(botId: botId, on: on, via: via))
+        return res.bot
+    }
+
     /// A call's audio is live: a lead opens it, and its opening is the call's.
     func callStarted(_ botId: String, call: String) async throws {
         let _: Empty = try await self.call("callStarted", ["botId": botId, "callId": call])
@@ -532,6 +551,21 @@ public extension HostClient {
 
     func stop(_ botId: String) async throws {
         let _: Empty = try await call("stop", ["botId": botId])
+    }
+
+    /// Whether a rewind to the user's message `entryId` can take the bot's folder back too (host 2.57.2). `taskId`: the
+    /// bot's task whose thread the message is in.
+    func rewindPoint(botId: String, entryId: String, taskId: String? = nil) async throws -> Bool {
+        struct Res: Decodable { var folder: Bool }
+        let res: Res = try await call("rewindPoint", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+        return res.folder
+    }
+
+    /// Takes the chat back to the user's message `entryId` (host 2.57.2): it and what followed leave every client
+    /// through sync; the message's text comes back for the message box. `folder`: the bot's folder goes back too.
+    func rewind(botId: String, entryId: String, taskId: String? = nil, folder: Bool) async throws -> Rewound {
+        struct Body: Encodable { var botId: String; var entryId: String; var taskId: String?; var folder: Bool }
+        return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
     }
 
     /// The bot's agent starts over with a fresh context; the chat stays.

@@ -4,9 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
-/// there. A leading `/` lists commands (a group's act on its bots); in a group, typing `@`
-/// lists its bots. Under a task's thread (`workThread`) it takes text, and files where the computer takes them: no
-/// dictation, commands or call. A new thread's (`start`) takes text only, with what the thread runs on in its row.
+/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills, each of which
+/// then stands on a chip; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
+/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
     /// The message the next send quotes, shown above the field until sent or cancelled.
@@ -31,6 +32,7 @@ struct Composer: View {
     @State private var input = ComposerText()
     /// Programmatic edits must discard indices into the previous string. Keyboard edits
     /// bind directly to `input.text` so SwiftUI can maintain selection and IME composition.
+    /// The draft is the text that is sent, its skills' `/<id>` words drawn as chips (`skillCapsules`).
     private var draft: String {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
@@ -95,10 +97,22 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The bot's `/` commands while the draft is `/partial`.
+    /// The skills a chip may stand for (Codync's and the agent's own), among the bot's chat's whole `/` list.
+    private var chipSkills: ChipSkills {
+        guard thread == nil, start == nil else { return [] }
+        return SlashCommands.skills(in: SlashCommands.all(for: botId, in: model))
+    }
+
+    /// Whether the computer's host reads a skill later in a message: else only a leading one is a chip.
+    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
+
+    /// The `/partial` at the caret, in a bot's or group's own box.
+    private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
+
+    /// The bot's `/` commands while the draft is `/partial`; mid-text, its skills.
     private var commands: [SlashCommand] {
-        guard thread == nil, start == nil, let query = SlashCommands.query(draft) else { return [] }
-        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills,
+        guard let slash else { return [] }
+        return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
                                    hostVersion: model.hostVersion?.version)
     }
 
@@ -271,6 +285,8 @@ struct Composer: View {
                 .focused($focused)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
+                // Each skill it names stands on a chip, wherever it is (only leading it on a host that reads no other).
+                .skillCapsules(chipSkills, later: readsMidText, text: input.text)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -297,6 +313,9 @@ struct Composer: View {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
+        .onChange(of: input.text) { old, _ in
+            if let place = input.edited(from: old, skills: chipSkills, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
+        }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -304,10 +323,12 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in
-            model.setComposerDraft(value, for: draftKey)
-            // Starting a command: list the computer's skills again.
-            if value == "/" { Task { await model.refreshPlugins() } }
+        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A draft put back from elsewhere (a rewind's message) shows in the box.
+        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
+        // Starting a command (a `/` that opens the list): list the computer's skills again.
+        .onChange(of: slash?.query.isEmpty == true) { _, opened in
+            if opened { Task { await model.refreshPlugins() } }
         }
     }
 
@@ -422,11 +443,16 @@ struct Composer: View {
             model.toggleFastMode(bot)
             draft = ""
         case .side:
-            draft = "/side "
-        case .skill(let id), .agent(let id, _):
-            draft = "/\(id) "
+            fill("side")
+        case .skill(let id), .agent(let id, _, _):
+            fill(id)
         }
         focused = true
+    }
+
+    /// `/<name> ` in place of the `/partial` at the caret (the whole draft, when that's all it is).
+    private func fill(_ name: String) {
+        if let slash { input.fill(name, at: slash) } else { draft = "/\(name) " }
     }
 
     /// Return on a hardware keyboard: a new line at the cursor, and the field keeps the keyboard.

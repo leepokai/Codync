@@ -140,6 +140,10 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
         #expect(update.method == "updateBot")
         #expect(fields["maxAgents"] as? Int == 2 && fields["taskWorktrees"] as? Bool == false)
         #expect(fields["maxThreads"] as? Int == 2 && fields["threadWorktrees"] as? Bool == false)
+        // Hosts before 2.57.0 (goes when minHost reaches 2.57.0): a thread's setup carries the permission they require.
+        let started = OldHostWire.request("startThread", Data(#"{"text":"x","setup":{"approval":{"mode":"approveAll"}}}"#.utf8), speaksThreads: client.speaksThreads)
+        let setup = try #require((JSONSerialization.jsonObject(with: started.body) as? [String: Any])?["setup"] as? [String: Any])
+        #expect(setup["approval"] as? [String: String] == ["mode": "approveAll", "permission": "auto"])
         // A call that names no task or thread goes as it is.
         #expect(OldHostWire.request("markRead", Data("{}".utf8), speaksThreads: client.speaksThreads).body == Data("{}".utf8))
     }

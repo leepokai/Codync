@@ -79,6 +79,7 @@ impl Actor {
         // An end the adapter reports twice (with its output file the second time) is one.
         let Some(task) = ended else { return };
         self.capture(task.kind, outcome(end));
+        self.idle_from_now();
         // The agent hears nothing of a stop, so no turn of its own follows: one that ended its task's last work
         // is asked to report.
         if end == TaskEnd::Stopped && self.turn.is_none() && !self.runs_in_background() {

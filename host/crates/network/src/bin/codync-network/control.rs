@@ -85,7 +85,7 @@ mod other {
     use std::path::Path;
     use std::sync::Arc;
 
-    #[expect(clippy::unnecessary_wraps, reason = "the same signature as the Unix version")]
+    #[expect(clippy::unnecessary_wraps, reason = "Windows stub: keeps the Unix version's signature")]
     pub fn serve(_dir: &Path, _daemon: Arc<Daemon>) -> Result<()> {
         Ok(())
     }

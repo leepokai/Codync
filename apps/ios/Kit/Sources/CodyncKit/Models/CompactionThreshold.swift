@@ -31,6 +31,43 @@ public enum CompactionThreshold: Codable, Hashable, Sendable {
     }
 }
 
+/// A choice as the apps name it: an English phrase to translate, or a size shown as it is (`verbatim`); Auto with the
+/// size the agent compacts at by the user's settings also carries that size (`own`, shown after "Default · ").
+public struct CompactionText: Equatable, Sendable {
+    public var title: String
+    public var verbatim: Bool
+    public var own: String?
+
+    public init(_ title: String, verbatim: Bool = false, own: String? = nil) {
+        self.title = title
+        self.verbatim = verbatim
+        self.own = own
+    }
+}
+
+public extension CompactionThreshold {
+    /// The three choices and their menu titles, Auto (the default) first.
+    static let presets: [(CompactionThreshold, String)] = [(.off, "Auto (default)"), (.early, "Early"), (.nearLimit, "Near the limit")]
+
+    /// "120K".
+    static func size(_ tokens: Int) -> String { "\(tokens / 1000)K" }
+
+    /// The full choice, as its menu names it ("Default · 400K" for Auto with the agent's own size `own`).
+    func label(own: Int?) -> CompactionText {
+        if case .tokens(let tokens) = self { return CompactionText(Self.size(tokens), verbatim: true) }
+        if self == .off, let own { return CompactionText("Default", own: Self.size(own)) }
+        return CompactionText((Self.presets.first { $0.0 == self } ?? Self.presets[0]).1)
+    }
+
+    /// A model panel's short value: a size, Auto as the agent's own size `own` (else "Auto"), another preset's name.
+    func value(own: Int?) -> CompactionText {
+        switch self {
+        case .tokens, .early, .nearLimit: label(own: own)
+        case .off: own.map { CompactionText(Self.size($0), verbatim: true) } ?? CompactionText("Auto")
+        }
+    }
+}
+
 /// The sizes a bot's `CompactionThreshold` may take (`compactionTokens`): `min` to `max` tokens by `step`, and the few
 /// its menu lists.
 public struct TokenRange: Codable, Hashable, Sendable {

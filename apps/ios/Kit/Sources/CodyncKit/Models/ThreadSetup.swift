@@ -29,11 +29,12 @@ public struct ThreadSetup: Codable, Hashable, Sendable {
         }
     }
 
+    /// The mode it works in (`ModeChoice`).
     public struct Approval: Codable, Hashable, Sendable {
-        /// `ask` / `auto`.
-        public var permission: String
         /// Nil: the agent's default mode.
         public var mode: String?
+
+        public init(mode: String?) { self.mode = mode }
     }
 
     /// The agent: a thread without a bot names it.
@@ -53,12 +54,12 @@ public struct ThreadSetup: Codable, Hashable, Sendable {
         self.approval = approval
     }
 
-    /// A thread without a bot on `login`'s agent, in `home`, on `model`, approved as `approval` (the last one's); nil:
-    /// it asks, in the agent's Auto mode, as a new bot does (the desktop's `PLAIN_APPROVAL`).
+    /// A thread without a bot on `login`'s agent, in `home`, on `model`, in `approval`'s mode (the last one's); nil: the
+    /// agent's Auto mode, as a new bot (the desktop's `PLAIN_APPROVAL`).
     public static func plain(_ login: AgentLogin, home: String?, model: String?, options: [String: String],
                              approval: Approval? = nil) -> ThreadSetup {
         ThreadSetup(backend: login.backend, loginProfile: login.loginProfile ?? "", cwd: home,
-                    model: Model(id: model, options: options), approval: approval ?? Approval(permission: "ask", mode: "auto"))
+                    model: Model(id: model, options: options), approval: approval ?? Approval(mode: AgentMode.auto))
     }
 
     /// A thread with a bot, changing from its setup only the folder and model picked (nil: the bot's); nil when it
@@ -69,7 +70,7 @@ public struct ThreadSetup: Codable, Hashable, Sendable {
 }
 
 extension Bot {
-    /// What its threads start on, as the host starts them (`fallback::threads`): in Advisor mode its threads' agent,
+    /// What its threads start on, as the host starts them (`fallback::threads`): with Thread settings on its threads' agent,
     /// else its own; with that agent's login and model.
     public var threadsAgent: BotFallback {
         threadAgent ?? BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)

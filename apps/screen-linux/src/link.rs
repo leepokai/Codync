@@ -87,7 +87,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
     use std::sync::{
         Arc,

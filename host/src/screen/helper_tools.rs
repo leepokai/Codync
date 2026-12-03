@@ -243,9 +243,10 @@ impl Display {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "display sizes are a few thousand points: always in range"
+            reason = "float to integer, which std can't check: each side is clamped to 0..=SHOT_MAX_EDGE first"
         )]
-        ((self.width * s).round() as u32, (self.height * s).round() as u32)
+        let side = |points: f64| (points * s).round().clamp(0.0, SHOT_MAX_EDGE) as u32;
+        (side(self.width), side(self.height))
     }
 
     /// Agent image pixels → display points, rejecting points off the image.

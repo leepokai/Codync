@@ -66,6 +66,7 @@ import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.fill
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
@@ -168,6 +169,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val connect = ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item })
     val addFallback = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.fallbacks(owner.id)) } }
     val talks = task.talk && threadId != null
+    // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
+    var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
+    val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, task.id, threadDraftKey(bot.id, task.id)) }.takeIf {
+        talks && state.rewinds && state.mismatch == null
+    }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
@@ -186,6 +192,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
                 // Dropped, the task is gone from the box: nothing is left to show here.
                 if (action == WorkAction.Drop) back()
+            }, switchBack = task.fallback?.let { fallback ->
+                StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
             }) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
@@ -210,7 +218,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 items(items, key = { it.id }) { item ->
                     when (item) {
                         is ChatItem.Separator -> TimeSeparator(item.at)
-                        is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact)
+                        is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind)
                         is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                             discard = { store.discardThreadSend(taskId, item.send.nonce) })
                         is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
@@ -219,19 +227,20 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 // Offline, "working" is only what the computer last said; it isn't shown as live.
                 if (live && online) item("working") {
                     // The bot as the working line reads it, with the thread's own activity and time.
-                    val working = bot.copy(status = if (needsYou) "needsInput" else "working", activity = task.activity, startedAt = task.startedAt)
+                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = task.activity, startedAt = task.startedAt)
                     WorkingIndicator(working, workingSteps(all), details)
                 }
             }
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
+    RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
     CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
-    CodyncSheet(connector, { connector = null; setupEntry = null }) { InstallConnectorSheet(it, state, store, setupEntry) }
+    CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
 
 /**
@@ -267,7 +276,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * opened here as there.
  */
 @Composable private fun ThreadMessage(item: ChatItem.Message, toldId: String?, bot: Bot, state: AppState, store: AppStore,
-    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit) {
+    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?) {
     val entry = item.entry
     val own = entry.botId != bot.id
     when {
@@ -277,7 +286,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Text("“${entry.text}”", Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), style = Type.subheadline, color = Palette.secondary)
         }
         own && (entry.kind == "user" || entry.kind == "agent") -> Box(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
-            PlainMessageRow(entry, state, store)
+            PlainMessageRow(entry, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
         else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
             connect = connect, addFallback = addFallback, openArtifact = openArtifact)
@@ -357,7 +366,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 @Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
+        // A row with no model: an older host.
         if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store)
         else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)

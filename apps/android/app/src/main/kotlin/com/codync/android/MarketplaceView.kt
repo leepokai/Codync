@@ -76,7 +76,6 @@ import kotlinx.coroutines.launch
     var skills by remember { mutableStateOf(emptyList<MarketSkill>()) }
     var loadingSkills by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var installing by remember { mutableStateOf<MarketConnector?>(null) }
     var viewingConnector by remember { mutableStateOf<MarketConnector?>(null) }
     var busySkill by remember { mutableStateOf<String?>(null) }
     var addingConnector by remember { mutableStateOf(false) }
@@ -98,7 +97,6 @@ import kotlinx.coroutines.launch
     }
     val backends = agentBackends(state)
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
-    val installedSkills = state.plugins?.skills.orEmpty()
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
@@ -145,8 +143,10 @@ import kotlinx.coroutines.launch
                 else -> {
                     val rows = connectors.items.items
                     items(rows, key = { it.name }) { c ->
-                        MarketRow(c.title, c.description ?: c.name, c.installed, open = if (c.installed) null else ({ viewingConnector = c }),
-                            icon = { ServiceLogo(c.website, c.title, c.name) }) { installing = c }
+                        val added = state.plugins?.hasConnector(c.name) == true
+                        // Its page, where Connect is: neither the row nor its Add connects anything.
+                        MarketRow(c.title, c.description ?: c.name, added, open = { viewingConnector = c },
+                            icon = { ServiceLogo(c.website, c.title, c.name) }) { viewingConnector = c }
                     }
                     connectors.cursor?.let { cursor -> item { LoadMoreRow(cursor, connectors.error != null) { connectors.loadMore() } } }
                 }
@@ -155,9 +155,9 @@ import kotlinx.coroutines.launch
             else if (query.isNotEmpty() && shownSkills.isEmpty()) item {
                 Text(tr("No skills match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(shownSkills, key = { it.source }) { s ->
-                val added = s.installed || installedSkills.any { it.id == s.source.lowercase() }
+                val added = state.plugins?.hasSkill(s) == true
                 MarketRow(s.name, s.description, added, busy = busySkill == s.source,
-                    open = { viewingSkill = SkillRef("catalog/${s.source}", s.name, s.description, s.source, added) }, icon = { SkillGlyph() }) {
+                    open = { viewingSkill = SkillRef("catalog/${s.source}", s.name, s.description, s) }, icon = { SkillGlyph() }) {
                     busySkill = s.source
                     scope.launch {
                         try { store.installSkill(s.source) }
@@ -207,8 +207,7 @@ import kotlinx.coroutines.launch
         // The sheet's own close, over the page.
         Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { IconButton("Close", "xmark", action = dismiss) }
     }
-    CodyncSheet(installing, { installing = null }) { InstallConnectorSheet(it, state, store) { submit() } }
-    CodyncSheet(viewingConnector, { viewingConnector = null }) { InstallConnectorSheet(it, state, store, addsAtOnce = false) { submit() } }
+    CodyncSheet(viewingConnector, { viewingConnector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Extensions) { submit() } }
     CodyncSheet(showCredentials, { showCredentials = false }) { CredentialsView(state, store) }
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }

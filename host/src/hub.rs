@@ -10,7 +10,7 @@ use crate::service;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,11 +18,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod auto_resend;
 mod bot_thread_status;
 mod bots;
 mod dot;
 mod groups;
 mod lead;
+pub(crate) mod once;
 mod order;
 mod patch;
 pub(crate) mod projects;
@@ -35,15 +37,15 @@ pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
-/// What a bot is doing right now (wire values: `idle` / `working` / `needsInput` / `error`).
+/// What a bot is doing right now (wire values: `idle` / `working` / `needsYou` / `failed`; a task's `Status` and a `Dot` use the same two words).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BotStatus {
     #[default]
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -67,8 +69,15 @@ pub struct Runtime {
     pub background: Vec<BackgroundTask>,
 }
 
+impl Runtime {
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
+    pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
+        self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
+    }
+}
+
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     /// The agent's id for it.
@@ -82,7 +91,7 @@ pub struct BackgroundTask {
     pub started_at: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     Shell,
@@ -178,6 +187,10 @@ pub struct Hub {
     pub model_lists: crate::agent::auth::InFlight,
     /// The programs bots keep running, and what they left running through their own shells.
     pub dev_servers: crate::dev_servers::DevServers,
+    /// Each bot's `projectSettings`, so its snapshot never reads the disk under `emit_lock`.
+    pub project_settings: crate::agent::project_settings::Cache,
+    /// This hub, for work a `&self` method hands to another thread.
+    me: std::sync::Weak<Self>,
 }
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
@@ -192,7 +205,7 @@ fn entry_event(e: &Entry) -> Value {
 
 impl Hub {
     pub fn busy(&self) -> bool {
-        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsInput))
+        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsYou))
             || self.terms.busy()
     }
 
@@ -202,7 +215,9 @@ impl Hub {
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
         let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            project_settings: crate::agent::project_settings::Cache::default(),
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
             workflows: crate::workflows::Workflows::default(),
@@ -253,6 +268,8 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        projects::unstamp_shared_memory(self);
+        crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
@@ -263,6 +280,8 @@ impl Hub {
             }
         }
         crate::chat::work::restore(self);
+        crate::agent::fallback::resend::arm_all(self);
+        crate::agent::fallback::watch_rests(self);
         crate::chat::team::restart::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
@@ -390,7 +409,12 @@ impl Hub {
         rx
     }
 
-    fn bot_value(&self, id: &str) -> Option<Value> {
+    /// This hub, while it lives.
+    pub(crate) fn me(&self) -> Option<Arc<Self>> {
+        self.me.upgrade()
+    }
+
+    pub(crate) fn bot_value(&self, id: &str) -> Option<Value> {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
     }
 
@@ -447,7 +471,7 @@ impl Hub {
         }
         // Waiting on the user (a card, a choice, a sign-in) can last hours: it gives the computer back meanwhile, and
         // takes it again at its next computer call (`screen::lock`).
-        if before.status != after.status && after.status == BotStatus::NeedsInput {
+        if before.status != after.status && after.status == BotStatus::NeedsYou {
             self.screen.release(id);
         }
         if before.status != after.status && crate::store::is_room_id(id) {
@@ -475,6 +499,11 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
+    pub fn running_agent(&self, cfg: &BotConfig) -> String {
+        self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()
     }
 
     /// A bot's runtime as what shows it outside its chat reads it (a Live Activity, an ongoing notification): its
@@ -611,6 +640,17 @@ impl Hub {
                 None
             }
         }
+    }
+
+    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
+    /// client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let _g = self.emit_lock.locked();
+        let rewound = self.store.rewind_entries(bot, from_seq)?;
+        for e in &rewound {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(rewound)
     }
 
     /// Changes part of an entry and broadcasts it, reading and writing under the emission lock: an edit made

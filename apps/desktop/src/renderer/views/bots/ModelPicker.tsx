@@ -231,8 +231,9 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
                 {(value) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={value} />}
               </CompactionMenu>
             ) : null}
+            {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
             {modes ? (
-              <DropdownMenu items={modes.items} title={tr('Permissions')} className="model-picker-footer-menu model-picker-permissions">
+              <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
               </DropdownMenu>
             ) : null}

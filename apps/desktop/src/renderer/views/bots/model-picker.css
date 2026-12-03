@@ -287,10 +287,10 @@
 .model-picker-footer-menu {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 28px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: var(--radius-s);
   color: var(--secondary);
   transition: background-color var(--hover);

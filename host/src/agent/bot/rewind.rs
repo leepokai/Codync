@@ -166,7 +166,8 @@ impl Actor {
 
     fn rewind_failed(&self, error: &anyhow::Error) {
         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't rewind the chat");
-        let p = json!({"outcome": "failed", "reason": error.downcast_ref::<Refused>().map_or("other", |r| r.as_str()), "thread": self.cfg.is_thread()});
+        let reason = error.downcast_ref::<Refused>().map_or("other", |r| r.as_str());
+        let p = json!({"outcome": "failed", "reason": reason, "thread": self.cfg.is_thread()});
         analytics::capture(&self.hub, Event::ChatRewound, p.as_object().cloned().unwrap_or_default());
     }
 

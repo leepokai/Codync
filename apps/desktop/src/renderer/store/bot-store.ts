@@ -35,7 +35,7 @@ import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
 import { filesToResend, type OutgoingFile } from './outgoing-files.ts'
-import { refilled } from '../views/chat/rewind'
+import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 

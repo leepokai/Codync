@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { canRewind } from '../src/renderer/views/chat/rewind.ts'
+import { canRewind } from '../src/shared/rewind.ts'
 import { api, attach, echoBot, steerBot } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string } }[] }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@shared/models'
+import type { Entry } from './models.ts'
 import { canRewind, refilled, rewindable } from './rewind.ts'
 
 const user = (data: Entry['data']): Entry => ({ id: 'e', botId: 'b', seq: 1, rev: 1, kind: 'user', turn: 1, data, createdAt: 0, updatedAt: 0 }) as Entry

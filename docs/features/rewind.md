@@ -28,7 +28,7 @@ stops a running turn, is described at the end.
    the chat's start mark), the compaction handoff, then a handoff owed with `Change::Rewind` (`owe_rewind`). The next
    message opens a new session whose first prompt carries the recap.
 5. With `folder`, the bot's folder goes back (below). The reply is `{text, removed, folder}`; the client puts `text`
-   in that chat's or thread's draft.
+   in that chat's or thread's draft, with an unsent draft kept after it (every client).
 
 ### The new session's recap
 
@@ -61,7 +61,7 @@ bot's own folder. The confirm dialog says so in one line.
 
 - Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
-  and, when offered, **Rewind with folder**. Gated on the host version (`rewind.ts`, 2.57.2).
+  and, when offered, **Rewind with folder**. Gated on the host version (`shared/rewind.ts`, 2.57.2).
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same
   dialog (`RewindDialog.swift`, `Rewind.kt`). The composer shows a draft put back from elsewhere.
 - Terminal: pick a message (`v`) in a bot's own chat, then `z`; Enter rewinds the chat, `f` the folder too

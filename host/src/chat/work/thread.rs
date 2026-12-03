@@ -246,8 +246,10 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
-/// whether it was started here, for [`rest`] once that is done.
+/// whether it was started here, for [`rest`] once that is done. Under the box's lock, as a message's check and start
+/// is, so the two never start it twice.
 pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
+    let _g = hub.work.boxes.locked();
     if hub.has_actor(thread) {
         return Ok(false);
     }

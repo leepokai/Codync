@@ -37,6 +37,16 @@ internal data class RewindTarget(val entry: Entry, val botId: String, val taskId
 /** Rewind to here, in a message's long-press menu. */
 internal fun rewindItem(rewind: () -> Unit) = MenuItem("Rewind to here", icon = "clock.arrow.circlepath", action = rewind)
 
+/** The message box after a rewind: the rewound message's [text], and after it an unsent [draft] that was there. */
+internal fun refilled(text: String, draft: String?): String {
+    val kept = draft?.trim().orEmpty()
+    return when {
+        kept.isEmpty() -> text
+        text.isEmpty() -> kept
+        else -> "$text\n\n$kept"
+    }
+}
+
 private fun RewindTarget.body(folder: Boolean? = null) = buildJsonObject {
     put("botId", botId)
     put("entryId", entry.id)
@@ -50,11 +60,12 @@ internal suspend fun AppStore.rewindPoint(target: RewindTarget): Boolean =
 
 /**
  * Takes the chat back to [target]'s message (`rewind`): sync takes it and what followed out of every client, and its text goes
- * back to the message box. With [folder] the bot's folder goes back too; the error dialog says when it couldn't.
+ * back to the message box, before an unsent draft. With [folder] the bot's folder goes back too; the error dialog says when it couldn't.
  */
 internal fun AppStore.rewind(target: RewindTarget, folder: Boolean) = action("rewind:" + target.entry.id) {
     val done = hostCall("rewind", target.body(folder)).jsonObject
-    editDraft(target.draftKey, done["text"]?.jsonPrimitive?.content.orEmpty())
+    val text = done["text"]?.jsonPrimitive?.content.orEmpty()
+    editDraft(target.draftKey, refilled(text, state.value.drafts[target.draftKey]?.text))
     when (done["folder"]?.jsonPrimitive?.content) {
         "unavailable" -> showError(Exception("The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is."))
         "failed" -> showError(Exception("The chat was rewound, but the bot's folder couldn't go back."))

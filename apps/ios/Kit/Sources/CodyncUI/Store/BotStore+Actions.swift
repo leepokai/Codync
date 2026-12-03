@@ -92,14 +92,14 @@ extension BotStore {
     }
 
     /// Takes the chat back to the user's `entry` (`rewind`): sync takes it and what followed out of every client, and
-    /// its text goes back to the message box. With `folder` the bot's folder goes back too; the dialog says when it
-    /// couldn't.
+    /// its text goes back to the message box, before an unsent draft. With `folder` the bot's folder goes back too; the
+    /// dialog says when it couldn't.
     public func rewind(_ entry: Entry, folder: Bool, in thread: WorkThread?) {
         let draftKey = thread?.draftKey ?? entry.botId
         perform { client in
             let done = try await client.rewind(botId: thread?.botId ?? entry.botId, entryId: entry.id,
                                                taskId: thread?.taskId, folder: folder)
-            self.setComposerDraft(done.text, for: draftKey)
+            self.setComposerDraft(done.refilled(keeping: self.composerDraft(for: draftKey)), for: draftKey)
             switch done.folder {
             case .unavailable:
                 self.lastError = L10n.tr("The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.")

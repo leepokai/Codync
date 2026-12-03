@@ -113,8 +113,9 @@ the search path from three places and exports it as the process's `PATH` (every 
 1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
    `java`/`python3` stubs ahead of the user's own: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written
    to a file in a folder only this user can open, as a background job from an rc file can hold a pipe open), on
-   Windows the user's and the machine's from the registry (`shell::user_path`; unreadable: the
-   `login_path_unreadable` event);
+   Windows the machine's and then the user's from the registry, as Windows orders them (`shell::user_path`;
+   unreadable: the `login_path_unreadable` event). Only `CODYNC_PATH_FIRST`'s folders come before it: the e2e
+   sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
 2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
    `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and

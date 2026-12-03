@@ -64,8 +64,8 @@ pub enum PathStage {
     Refresh,
 }
 
-/// `login_path_unreadable` when `state` says the login shell's PATH couldn't be read.
-pub fn login_path_read(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
+/// `login_path_unreadable` (and a warning) when `state` says the login shell's PATH couldn't be read.
+pub fn login_path_checked(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
     if state == codync_agent::backends::LoginPath::Read {
         return;
     }
@@ -253,6 +253,24 @@ mod tests {
             "a host from before this was kept"
         );
         assert_eq!(started(None, "2.20.0", true, true)["loopback"], json!(true));
+    }
+
+    #[test]
+    fn an_unreadable_login_path_is_reported_with_its_stage() {
+        use codync_agent::backends::LoginPath;
+        let sent = queued(|hub| {
+            login_path_checked(hub, LoginPath::Read, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Refresh);
+        });
+        let own = |e: &Value| json!({"event": e["event"], "stage": e["properties"]["stage"]});
+        assert_eq!(
+            sent.iter().map(own).collect::<Vec<_>>(),
+            [
+                json!({"event": "login_path_unreadable", "stage": "startup"}),
+                json!({"event": "login_path_unreadable", "stage": "refresh"}),
+            ]
+        );
     }
 
     #[test]

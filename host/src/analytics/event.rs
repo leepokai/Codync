@@ -167,6 +167,9 @@ pub enum Event {
     ProjectSettingsMigrated,
     /// A project file couldn't be linked into a bot's folder (`reason`: `permission` | `other`).
     ProjectSettingsLinkFailed,
+    /// An account's slot couldn't be given the user's setup, so its agent didn't start (`agent`, `reason`:
+    /// `permission` | `other`).
+    LoginProfileSetupFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
@@ -450,6 +453,7 @@ impl Event {
             Self::ProjectSettingsOffered => "project_settings_offered",
             Self::ProjectSettingsMigrated => "project_settings_migrated",
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
+            Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",

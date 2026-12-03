@@ -220,30 +220,9 @@ fn file_wire(
     v
 }
 
-/// Why a project file couldn't be linked, for analytics.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Reason {
-    /// The file system refused it (on Windows: links need Developer Mode).
-    Permission,
-    Other,
-}
-
-impl Reason {
-    fn of(error: &anyhow::Error) -> Self {
-        /// Windows' "a required privilege is not held by the client": a link without Developer Mode.
-        const PRIVILEGE_NOT_HELD: i32 = 1314;
-        let refused = error.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|io| {
-            io.kind() == std::io::ErrorKind::PermissionDenied
-                || (cfg!(windows) && io.raw_os_error() == Some(PRIVILEGE_NOT_HELD))
-        });
-        if refused { Self::Permission } else { Self::Other }
-    }
-}
-
 fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't link the project's agent settings");
-    let properties = Map::from_iter([("reason".to_owned(), json!(Reason::of(error)))]);
+    let properties = Map::from_iter([("reason".to_owned(), json!(analytics::LinkFailure::of(error)))]);
     analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
 }
 

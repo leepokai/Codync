@@ -185,6 +185,7 @@ host answers and sends it once the host is up.
 | `project_settings_offered` | host | A bot got a default project with agent config, and its chat offers to use it | `files` |
 | `project_settings_migrated` | host | At host start, once: bots with a project that has agent config started using it; sent only when some did | `count` |
 | `project_settings_link_failed` | host | A project file couldn't be linked into a bot's folder | `reason` (`permission` \| `other`) |
+| `login_profile_setup_failed` | host | An account's slot couldn't be given the user's setup, so its agent didn't start ([login profiles](../features/login-profiles.md)) | `agent`, `reason` (`permission` \| `other`) |
 | `project_mcp_failed` | host | A server of a project's `.mcp.json` didn't start for a bot's chat | `stage` (`start` \| `exit`) |
 | `connector_unavailable` | host | A connector a bot has on went without in its chat, and the chat was told (once in 10 minutes per connector) | `stage` (`missing`: its command isn't on the computer, left out of the session \| `credentials` \| `start`: `codync-host mcp local` couldn't start it and answered with no tools), `runtime` (`docker` \| `npx` \| `uvx` \| `dnx` \| `custom`) |
 | `bot_projects_migrated` | host | At host start, once: bots that worked in a project moved to their own folder, the project kept as their first ([where a thread works](../features/work.md#where-a-thread-works)); sent only when some moved | `count` (how many bots) |

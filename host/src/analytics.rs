@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 pub mod errors;
 mod event;
 mod lifecycle;
+mod link_failure;
 mod observe;
 pub mod reported;
 mod session;
@@ -28,6 +29,7 @@ pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, SleepOutcome, Via, cloud_keeper_checked, cloud_sleep_asked,
     device_paired, discovery_failed, host_started, join_from_phone_answered, phone_connected, remote_screen_finished,
 };
+pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
@@ -473,8 +475,26 @@ async fn send(batch: &[Value]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The events `report` queued on a throwaway host.
+    pub(crate) fn queued(report: impl FnOnce(&Hub)) -> Vec<Value> {
+        use crate::LockExt as _;
+        let dir = std::env::temp_dir().join(format!("codync-analytics-event-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
+        report(&hub);
+        let mut rx = hub.analytics.rx.locked().take().unwrap();
+        let mut sent = Vec::new();
+        while let Ok(Msg::Event(event)) = rx.try_recv() {
+            sent.push(event);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        sent
+    }
 
     #[test]
     fn on_until_the_owner_turns_it_off() {

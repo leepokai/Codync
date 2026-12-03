@@ -155,8 +155,11 @@ internal object FoldedSections {
  * name. Never a section the user made: one may be named "Hidden" too.
  */
 internal fun <T> hiddenRoster(owners: List<T>, bots: (T) -> List<Bot>): List<Pair<T, Bot>> =
-    owners.flatMap { owner -> bots(owner).filter { it.hidden && !it.plain && !it.deleted }.map { owner to it } }
+    owners.flatMap { owner -> hiddenBots(bots(owner)).map { owner to it } }
         .sortedWith(compareBy(Collator.getInstance()) { it.second.name })
+
+/** The bots of the Hidden section, unsorted (iOS `BotStore.hiddenBots`). */
+internal fun hiddenBots(bots: List<Bot>): List<Bot> = bots.filter { it.hidden && !it.plain && !it.deleted }
 
 /** Where the Hidden section is unfolded on this device, by computer id or [MERGED] (iOS `@AppStorage("openHiddenSections")`):
  *  folded until then. */

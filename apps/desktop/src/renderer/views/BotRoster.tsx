@@ -242,7 +242,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const section = roster.hidden(scope)
     if (!section.items.length) return null
     return <RosterSection name={tr('Hidden')} count={section.items.length} dot={null} folded={!section.open}
-      toggle={() => roster.toggleHidden(scope)} onContext={() => {}}>
+      toggle={() => roster.toggleHidden(scope)}>
       {section.items.map((item) => row(item, scope, [], true))}
     </RosterSection>
   }

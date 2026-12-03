@@ -469,8 +469,8 @@ struct BotListView: View {
         let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
         let bots = roster.filter { $0.ref.computerId == id }
         return VStack(spacing: 0) {
-            // Not synced while it needs an update: "No bots yet" wouldn't be true.
-            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty,
+            // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
+            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty && store.hiddenBots.isEmpty,
                             collapsed: folded || collapsedIDs.contains(id), dot: bots.highestDot(\.bot.dot), toggle: fold, move: move,
                             extensions: store.connection == .online && store.mismatch == nil
                                 ? { headingTapped(.extensions) { app.marketplace = id } } : nil,
@@ -555,11 +555,7 @@ struct BotListView: View {
             var items = [MenuItem(bot.pinned ? "Unpin" : "Pin", icon: bot.pinned ? "pin.slash" : "pin") { store.setPinned(bot, !bot.pinned) }]
             // Below Pin, like the desktop; an older computer has no sections.
             if store.supportsSections { items.append(sectionMenu(bot, store: store)) }
-            items += editAndReadItems(item, store: store)
-            // A group has no agent session of its own.
-            if !bot.isGroup {
-                items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item })
-            }
+            items += sharedItems(item, store: store)
             if !bot.lead && !bot.isGroup && store.supportsLeadChoice {
                 items.append(MenuItem("Make lead agent", icon: "star") { store.setLead(bot) })
             }
@@ -592,21 +588,26 @@ struct BotListView: View {
                     Analytics.shared.capture(.botUnhidden(.list))
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.setHidden(bot, false) }
                 },
-            ] + editAndReadItems(item, store: store) + [
+            ] + sharedItems(item, store: store) + [
                 MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item },
             ]
         }
     }
 
-    /// Edit profile (Edit group) and Mark as read: in every row's menu, hidden or not.
-    private func editAndReadItems(_ item: RosterItem, store: BotStore) -> [MenuItem] {
+    /// Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not.
+    private func sharedItems(_ item: RosterItem, store: BotStore) -> [MenuItem] {
         let bot = item.bot
-        return [
+        var items = [
             bot.isGroup
                 ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
                 : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
             MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
         ]
+        // A group has no agent session of its own.
+        if !bot.isGroup {
+            items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item })
+        }
+        return items
     }
 
     /// "Move to section ▸": the computer's other sections (merged: every shown computer's, as a section

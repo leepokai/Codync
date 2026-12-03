@@ -237,7 +237,7 @@ private class RosterBlock(private val context: Context, val key: String, private
                 accounts.store(state.computer.id)?.let { store -> UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
             } }
             // Only hidden bots: the Hidden section is the list.
-            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null } && hiddenRoster(shown, AppState::bots).isEmpty()) item("empty") {
+            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
                 // Computers that turned this phone away count as none: the way on is in Computers.
                 EmptyRoster(canCreate = available.isNotEmpty(), hasComputer = states.any { !app.isStale(it, states) },
                     create = { (online.firstOrNull() ?: available.firstOrNull())?.let { newBot(it.computer.id) } }, showComputers = manage)
@@ -304,8 +304,8 @@ private class RosterBlock(private val context: Context, val key: String, private
     toggle: () -> Unit, extensions: () -> Unit) {
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update: "No bots yet" wouldn't be true.
-        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale,
+        // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
+        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
             extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
             drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot })
@@ -401,19 +401,21 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
                 Analytics.capture(AnalyticsEvent.BotUnhiddenFromList)
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
             },
-        ) + editAndReadItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
+        ) + sharedItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
     }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
         BotRow(bot, state)
     }
 }
 
-/** Edit profile (Edit group) and Mark as read: in every row's menu, hidden or not (iOS `editAndReadItems`). */
-private fun editAndReadItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOf(
+/** Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not (iOS `sharedItems`). */
+private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOfNotNull(
     if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
     else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
     MenuItem("Mark as read", icon = "checkmark.message") {
         store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
     },
+    // A group has no agent session of its own.
+    MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
 )
 
 /**
@@ -495,9 +497,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("pinned", !bot.pinned) }, "roster:" + bot.id)
             },
             if (state.supportsSections) sectionMenu(bot, sections, { store.setSection(bot.id, it) }, { actions.newSection(id, bot) }) else null,
-        ) + editAndReadItems(bot, id, store, actions) + listOfNotNull(
-            // A group has no agent session of its own.
-            MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
+        ) + sharedItems(bot, id, store, actions) + listOfNotNull(
             MenuItem("Make lead agent", icon = "star") {
                 store.command("setLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
             }.takeIf { !bot.lead && bot.kind != "group" && state.supportsLeadChoice },

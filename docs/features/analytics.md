@@ -155,7 +155,10 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   Processes `desktop-main`, `desktop-renderer`. The renderer is built unminified so function
   names stay readable.
 - **iPhone** (`CodyncKit` `CrashReports`): MetricKit's crash diagnostics, delivered on the next
-  launch, straight to PostHog with the version that crashed and the session it ended. Frames are
+  launch, straight to PostHog with the version that crashed and the session it ended. Its hang
+  diagnostics (a main thread that stopped answering, like the folder picker's endless relayout in
+  2.57.2) come as soon as the hang ends and go as type `AppHang`, level `error`, with the stuck
+  thread's frames and `hang_seconds`, in the session they happened in. Frames are
   code addresses with the binaries they ran in (`$debug_images`: each binary's UUID and load
   address). A crash whose stack can't be read says why in `stack_problem`
   (`no callStacks`, `no frames`, `attributed thread has no frames` when another thread stands in, or
@@ -166,7 +169,9 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   it can't resolve, such as the system's, shows `binary + offset`. Process `ios`. Reading one,
   older versions and fixes: [iPhone crash tracing](../guides/iphone-crash-tracing.md).
 - **Android** (`CrashReports.kt`): an uncaught exception is written down as it happens and sent
-  on the next launch: its type and frames (class, method, file name, line), never the message.
+  on the next launch: its type and frames (class, method, file name, line), never the message. An
+  ANR the system ended the app for since the last launch (Android 11+, `ApplicationExitInfo`) is
+  sent on the next one as type `AppHang`, level `error`, without frames, with the version that hung.
   Process `android`.
 
 What leaves the device: the error's type (`Panic`, `TypeError`, `EXC_BAD_ACCESS`), how it was

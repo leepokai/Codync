@@ -158,7 +158,9 @@ screen helper's Swift sources (on macOS), the PR validation script against the P
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
 `tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
 (`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
-`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the worktree seeding hook
+`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the review-issue-pr workflow's tier rules and routing
+(`tools/review-issue-pr/plan-test.mjs` and `workflow-test.mjs`, which no CI job runs, when `tools/review-issue-pr/`,
+`tools/after-change/plan.mjs`, `tools/pr-security-scan.py` or `review-issue-pr.js` change: [issue and PR review](issue-pr-review.md#tiers)), the worktree seeding hook
 (`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
 [build cache](build-cache.md)), the dev leftovers cleanup (`tools/cleanup-dev-leftovers-test.py`, which no CI job runs, when
 `tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages

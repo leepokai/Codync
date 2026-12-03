@@ -81,18 +81,21 @@ the plan; the workflow runs it first through a small agent.
 | Tier | When | Security | Confirm | after-change |
 | --- | --- | --- | --- | --- |
 | skip | A closed or merged item, or a draft PR | none | none | none |
-| **lite** | A PR of at most 150 changed lines outside tests and docs, 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | A PR that brings a test: that test alone; otherwise as usual | The tier its own diff picks (light for a small one) |
+| **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | A PR that brings a unit test: that test alone; otherwise (end-to-end specs and Maestro flows included) as usual | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | As usual | At least standard |
-| **full** | A PR touching agent instructions, CI, hooks, dependencies or build tooling, a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, crypto, signing, `cloud/`, `relay/`, the network crate), after-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all | Two lenses | As usual | At least standard (after-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions, CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all | Two lenses | As usual | At least standard (after-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
-matters most (agent instructions, CI, tooling, dependencies, trust boundaries), since those make it full. The test
+matters most (agent instructions, CI, tooling, dependencies, trust boundaries), since those make it full. The plan
+names an item's paths only when they are plain, so no text from the item reaches the agent that runs it. The test
 that confirms a lite PR is shown failing without the fix, and after-change still walks the apps its diff reaches
-before anything merges; the gate (CI, Greptile 4/5 on the head) is unchanged. An issue's fix is our own code, so
+before anything merges (a diff that reaches no app, such as the terminal UI or tests alone, rests on that test);
+the gate (CI, Greptile 4/5 on the head) is unchanged. An issue's fix is our own code, so
 it gets after-change the way our own changes do. `{e2e: "full"}` raises every item's after-change to full.
 
-The batch shares what doesn't depend on an item: the plan, and one read of dev's failing CI checks while the
+The batch shares what doesn't depend on an item: the plan, and one read of dev's failing CI checks (push runs of
+dev's current commit only; a later step counts a failure preexisting only when the same test fails the same way) while the
 security checks run. Mechanical steps run on cheaper models (the planner and dev's CI on Haiku, pushing, gate
 polling, landing and drafting on Sonnet); security, judgment and confirmation stay on Opus.
 
@@ -123,7 +126,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | Outcome | When | Then |
 | --- | --- | --- |
 | `skip` | Closed, merged, or a draft at planning | Nothing: nothing was read or run. |
-| `close` | The judge found it already fixed on dev, superseded or obsolete | Check the named evidence, post the drafted comment and close the item. |
+| `close` | The judge found it already fixed on dev, superseded by merged work (never by an open PR) or obsolete | Check the named evidence, post the drafted comment and close the item. |
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item. |
 | `ask` | Excessive, not a bug fix, or a marginal or farming contribution | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
 | `reply` | Not reproduced, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |

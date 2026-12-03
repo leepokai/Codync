@@ -1,5 +1,6 @@
 // Self-check for the review-issue-pr workflow's routing, with canned agent results: node tools/review-issue-pr/workflow-test.mjs
 import { readFileSync } from 'node:fs'
+import { planItem } from './plan.mjs'
 
 const src = readFileSync(new URL('../../.claude/workflows/review-issue-pr.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
@@ -166,9 +167,12 @@ try { await run('#12', {}) } catch { threw = true }
 check(threw, 'kindless item rejected')
 
 // Tiers (tools/review-issue-pr/plan.mjs): the planner's answer shapes each item's run.
-const tier = (number, t, extra = {}) => ({ kind: 'pr', number, tier: t, security: t === 'lite' ? 'single' : 'two', confirm: 'auto', afterChangeAtLeast: t === 'lite' ? 'none' : 'standard', head_sha: head, reasons: [`${t}: x`], ...extra })
+// Plans come from the real planner, fed canned GitHub metadata: one small file for lite, a tooling path for full.
+const PATHS = { lite: [{ path: 'host/src/chat/a.rs', additions: 10 }], test: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }], full: [{ path: 'tools/x.py', additions: 1 }] }
+const tier = (number, t, meta = {}) => planItem('pr', number, { state: 'OPEN', isDraft: false, headRefOid: head, files: PATHS[t], ...meta })
 const planOf = (...p) => ({ plan: { items: p } })
-x = await run('pr 40', { ...pr, ...planOf(tier(40, 'lite', { confirm: 'test' })), baseline: { dev_sha: 'd', known_failures: ['desktop-e2e: find.spec.ts'] } })
+check(tier(1, 'test').confirm === 'test' && tier(1, 'full').tier === 'full', 'the canned plans have the tiers they are named for')
+x = await run('pr 40', { ...pr, ...planOf(tier(40, 'test')), baseline: { dev_sha: 'd', known_failures: ['desktop-e2e: find.spec.ts'] } })
 check(x.outcome === 'merged' && x.ran('security:both:pr#40') && !x.ran('security:code') && !x.ran('security:injection'), `a lite PR gets one combined lens: ${x.calls}`)
 check(x.passed['after-change'].atLeast === undefined, `a lite PR's after-change picks its own tier: ${x.passed['after-change'].atLeast}`)
 check(x.prompts['confirm:pr#40'].includes('no app run') && x.prompts['confirm:pr#40'].includes('find.spec.ts'), 'a lite PR with a test confirms with it, and knows dev\'s failures')
@@ -178,13 +182,13 @@ x = await run({ items: 'pr 41', e2e: 'full' }, { ...pr, ...planOf(tier(41, 'lite
 check(x.passed['after-change'].atLeast === 'full', `full e2e still raises a lite PR: ${x.passed['after-change'].atLeast}`)
 x = await run('pr 42', { ...pr, ...planOf(tier(42, 'full')) })
 check(x.ran('security:code:pr#42') && x.ran('security:injection:pr#42') && x.passed['after-change'].atLeast === 'standard', 'a full PR gets two lenses and at least standard')
-x = await run('issue 43', { ...issue, ...planOf({ kind: 'issue', number: 43, tier: 'lite', security: 'single', confirm: 'auto', afterChangeAtLeast: 'none', reasons: [] }) })
+x = await run('issue 43', { ...issue, ...planOf(planItem('issue', 43, { state: 'OPEN' })) })
 check(x.outcome === 'landed' && x.passed['after-change'].atLeast === undefined, `an issue's fix gets after-change at its own tier: ${x.outcome}`)
 
 // A head that moved between the plan and the security check, or the planner skipping an item.
-x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { head_sha: 'c'.repeat(40) })) })
+x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { headRefOid: 'c'.repeat(40) })) })
 check(x.outcome === 'stop' && !x.ran('judge:') && x.results[0].why.includes('planned'), `head moved after planning stops: ${x.outcome}`)
-x = await run('pr 45, issue 46', { ...pr, ...planOf({ kind: 'pr', number: 45, skip: 'pr is merged', reasons: [] }, { kind: 'issue', number: 46, skip: 'issue is closed', reasons: [] }) })
+x = await run('pr 45, issue 46', { ...pr, ...planOf(planItem('pr', 45, { state: 'MERGED' }), planItem('issue', 46, { state: 'CLOSED' })) })
 check(x.outcome === 'skip,skip' && !x.ran('security:') && !x.ran('baseline'), `closed items are skipped before anything runs: ${x.calls}`)
 x = await run('pr 47', { ...pr, plan: null })
 check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-change'].atLeast === 'standard', 'no plan: the standard tier')
@@ -192,6 +196,11 @@ check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-change
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.
 x = await run('pr 48', { ...pr, 'judge:': { ...bug, status: 'superseded', status_evidence: '#700' } })
 check(x.outcome === 'close' && !x.ran('confirm:') && x.ran('drafts:'), `superseded closes: ${x.outcome}`)
+check(x.prompts['judge:pr#48'].includes('An open PR never supersedes'), 'only merged work supersedes an item')
+x = await run('issue 53', { ...issue, 'judge:': { ...bug, status: 'already_fixed', status_evidence: 'abc123' } })
+check(x.outcome === 'close' && !x.ran('confirm:') && !x.ran('workflow:'), `an issue already fixed closes: ${x.outcome}`)
+x = await run('pr 54', { ...pr, 'security:injection': { ...clean, verdict: 'stop' }, 'judge:': { ...bug, status: 'superseded' } })
+check(x.outcome === 'stop' && !x.ran('judge:') && !x.ran('drafts:'), `a security stop wins over a close: ${x.outcome}`)
 
 // Small features the maintainer pre-approved go on like bug fixes; anything else excessive still asks.
 x = await run({ items: 'pr 49', approveSmallFeatures: true }, { ...pr, ...planOf(tier(49, 'lite')), 'judge:': feature })
@@ -202,6 +211,17 @@ x = await run({ items: 'pr 51', approveSmallFeatures: true }, { ...pr, ...planOf
 check(x.outcome === 'ask', `a full-tier feature still asks: ${x.outcome}`)
 x = await run('pr 52', { ...pr, ...planOf(tier(52, 'lite')), 'judge:': feature })
 check(x.outcome === 'ask', `without the pre-approval a small feature asks: ${x.outcome}`)
+for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' }], ['a wrong approach', { ...feature, approach: 'wrong' }], ['a refactor', { ...feature, kind: 'refactor' }]]) {
+  x = await run({ items: 'pr 55', approveSmallFeatures: true }, { ...pr, ...planOf(tier(55, 'lite')), 'judge:': judged })
+  check(x.outcome === 'ask' && !x.ran('confirm:'), `pre-approval doesn't cover ${what}: ${x.outcome}`)
+}
+
+// A lite item whose diff reaches no app: after-change's plan walks nothing, and the reproduction's test carries it.
+const noWalk = { ...ac, plan: { tier: 'light', e2e: { walk: false } }, e2e: { checks: [{ flow: 'nothing to walk', result: 'not_run' }] } }
+x = await run('pr 56', { ...pr, ...planOf(tier(56, 'lite')), afterChange: noWalk })
+check(x.outcome === 'merged', `a change after-change finds nothing to walk for merges on its test: ${x.outcome}`)
+x = await run('pr 57', { ...pr, ...planOf(tier(57, 'lite')), 'confirm:': { ...real, test: undefined }, afterChange: noWalk })
+check(x.outcome === 'unfinished', `without a test, nothing walked is no proof: ${x.outcome}`)
 
 if (failures) process.exit(1)
 console.log('ok')

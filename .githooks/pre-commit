@@ -200,7 +200,7 @@ if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflow
 fi
 
 # No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
-if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|\.claude/workflows/review-issue-pr\.js)'; then
+if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|tools/pr-security-scan\.py|\.claude/workflows/review-issue-pr\.js)'; then
     staged_copy
     echo "Checking the review-issue-pr tiers and workflow routing..."
     node "$snapshot/tools/review-issue-pr/plan-test.mjs"

@@ -23,7 +23,9 @@ stops a running turn, is described at the end.
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.
-3. Queued messages after the point leave the actor's queue; an open choice card among them is let go.
+3. Queued messages after the point leave the actor's queue; an open choice card among them is let go. Messages
+   waiting to go out again once a limit resets are withdrawn (`fallback::resend::withdraw`): the resend is let go
+   when none of its messages or notices remain, saved and armed again without the removed ones otherwise.
 4. The session goes: `forget_session`, every parked fallback session (`drop_parked`, which unlike `newSession` keeps
    the chat's start mark), the compaction handoff, then a handoff owed with `Change::Rewind` (`owe_rewind`). The next
    message opens a new session whose first prompt carries the recap.

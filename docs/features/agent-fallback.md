@@ -178,7 +178,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
-  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. No push.
+  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. A
+  rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages or
+  notices remain, and goes out without the removed ones otherwise. No push.
   A sign-in, credits or an agent that won't start need the user, so they never wait. A routine run's 1/5/15-minute
   retries still follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets
   `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not

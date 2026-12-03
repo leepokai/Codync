@@ -55,6 +55,30 @@ pub enum KeeperState {
     Missing,
 }
 
+/// When the host reads the login shell's PATH for its agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStage {
+    /// As the host starts.
+    Startup,
+    /// After an install, or a client's `refreshBackends`.
+    Refresh,
+}
+
+/// `login_path_unreadable` when `state` says the login shell's PATH couldn't be read.
+pub fn login_path_read(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
+    if state == codync_agent::backends::LoginPath::Read {
+        return;
+    }
+    tracing::warn!(?stage, "couldn't read the login shell's PATH: agents may miss the user's tools");
+    let stage = match stage {
+        PathStage::Startup => "startup",
+        PathStage::Refresh => "refresh",
+    };
+    let mut p = Map::new();
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::LoginPathUnreadable, p);
+}
+
 /// `cloud_keeper_checked`, once per start of a cloud computer's host: how its keeper stood, and whether `sudo` still
 /// worked for its agents (which would leave the keeper's secrets open to them).
 pub fn cloud_keeper_checked(hub: &Hub, state: KeeperState, sudo: bool) {

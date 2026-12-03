@@ -26,8 +26,9 @@ mod turns;
 
 pub use event::Event;
 pub use lifecycle::{
-    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, SleepOutcome, Via, cloud_keeper_checked, cloud_sleep_asked,
-    device_paired, discovery_failed, host_started, join_from_phone_answered, phone_connected, remote_screen_finished,
+    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
+    cloud_sleep_asked, device_paired, discovery_failed, host_started, join_from_phone_answered, login_path_read,
+    phone_connected, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};

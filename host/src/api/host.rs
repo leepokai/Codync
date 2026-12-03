@@ -158,7 +158,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello
         }
         "refreshBackends" => {
-            tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            crate::analytics::login_path_read(hub, login_path, crate::analytics::PathStage::Refresh);
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
         }

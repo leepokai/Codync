@@ -600,7 +600,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
-    tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
@@ -610,6 +610,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    analytics::login_path_read(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }

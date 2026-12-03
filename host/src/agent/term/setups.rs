@@ -141,10 +141,22 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             match finished.recv().await {
                 Ok(f) => {
-                    if f.outcome == Outcome::Done
-                        && let Err(e) = tokio::task::spawn_blocking(backends::hydrate_path).await
-                    {
-                        tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
+                    if f.outcome == Outcome::Done {
+                        match tokio::task::spawn_blocking(backends::hydrate_path).await {
+                            Ok(login_path) => {
+                                crate::analytics::login_path_read(
+                                    &hub,
+                                    login_path,
+                                    crate::analytics::PathStage::Refresh,
+                                );
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = format!("{e:#}"),
+                                    "couldn't read the PATH again after an install"
+                                );
+                            }
+                        }
                     }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));

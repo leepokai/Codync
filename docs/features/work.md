@@ -35,8 +35,8 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 | Status | Meaning |
 | --- | --- |
 | `waiting` | In the box; no thread works on it |
-| `working` | A thread works on it |
-| `needsYou` | Its thread waits on an approval, a choice or its agent's [sign-in](#fallbacks-and-sign-in) (never saved: a working task reads so while its thread's card is open) |
+| `working` | A thread works on it (also while it waits for the network to come back: activity "Waiting for the network to come back", [offline](agent-fallback.md#the-network); it needs no one) |
+| `needsYou` | Its thread waits on an approval, a choice, its agent's [sign-in](#fallbacks-and-sign-in) or a usage limit to reset (never saved: a working task reads so while its thread's card is open) |
 | `done` | Finished; `result` is what its thread reported |
 | `failed` | It could not be finished; `result` says why |
 | `stopped` | The user or the bot stopped it |

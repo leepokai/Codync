@@ -12,13 +12,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 壓縮對話移到模型面板底部中間。
 - 「顧問模式」改名為「Thread 設定」。
 - 「設定」新增每週用量卡片。
-- 模型按鈕標出備援、可切回；用量重置時自動重送。
+- 模型按鈕標出備援、可切回；用量重置或斷網恢復後自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
 - 專案的 agent 設定即時連結，可依 agent 收合、篩選。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
 - Thread 右上角：用量圓環、「再試一次」和「…」選單。
-- 接近用量上限而等待的工作會寫原因；bot 設定可選「接近用量上限時放慢」。
+- 接近用量上限的工作會寫原因，也可選擇放慢。
 - 「推理強度」滑桿有觸感回饋；Android 12 以下打開 artifact 不再閃退。
 - 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
@@ -31,7 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Summarize chats: model panel.
 - Advisor mode → Thread settings.
 - Weekly usage in Settings.
-- Fallbacks: Switch back, resend.
+- Fallbacks: back, resend; offline waits.
 - Group by status.
 - Agent settings: fold, filter.
 - Bot threads hide status.
@@ -42,8 +42,9 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Permissions: model panel.
 - Skills as tags; / mid-text.
 - Rewind: long-press a message.
-- Many-port dev servers keep their name.
+- Dev servers keep their name.
 - Remote screen: smoother away.
+
 ## 2.56.0
 ### zh-Hant
 - 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是 thread 失敗；只有你開的 thread 會通知。

@@ -2634,6 +2634,7 @@
   "Resend cancelled": "Reenvío cancelado",
   "{from} reached its weekly limit; {to} carries on": "{from} alcanzó su límite semanal; {to} continúa",
   "Waiting: resends at {time}": "En espera: se reenvía a las {time}",
+  "Waiting for the network to come back": "Esperando a que vuelva la red",
   "Waiting for a usage limit to reset": "Esperando a que se restablezca un límite de uso",
   "Resend when the limit resets": "Reenviar cuando se restablezca el límite",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "Cuando todos los agentes de un bot se quedan sin uso, su mensaje espera y se vuelve a enviar en cuanto se restablece el primer límite. Desactivado: prueba con el agente que se recupere primero.",

@@ -88,6 +88,10 @@ pub enum Event {
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
     /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
     Resend,
+    /// A turn failed while the computer was offline, so the chain didn't move on and it waits for the network
+    /// (`outcome`: `waiting`, with the `reason` the agent's error would have moved on for; `resent` once back online, with
+    /// `restsEnded`; `cancelled`): `agent::fallback::network`.
+    NetworkWait,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -418,6 +422,7 @@ impl Event {
             Self::FallbackFlapped => "fallback_flapped",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
+            Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",

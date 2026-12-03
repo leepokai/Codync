@@ -54,6 +54,9 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_VAULT", "folder")
             // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
             .env("CODYNC_AGENT_SHIMS", "off")
+            // And reads itself as online, so an agent's failure never depends on the machine's network
+            // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
+            .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))

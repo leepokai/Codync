@@ -148,15 +148,52 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
 }
 
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
-/// waits), `sent` or `cancelled`.
-pub fn resend(hub: &Hub, state: crate::agent::fallback::resend::State) {
-    use crate::agent::fallback::resend::State;
-    let outcome = match state {
-        State::Pending => "scheduled",
-        State::Sent => "sent",
-        State::Cancelled => "cancelled",
+/// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
+/// `sent` or `cancelled`.
+pub fn resend(hub: &Hub, state: Resend) {
+    let p = match state {
+        Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
+        Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
+        Resend::Sent => json!({"outcome": "sent"}),
+        Resend::Cancelled => json!({"outcome": "cancelled"}),
     };
-    capture(hub, Event::Resend, obj(json!({"outcome": outcome})));
+    capture(hub, Event::Resend, obj(p));
+}
+
+/// How a turn waiting for an agent's limit to reset stands (`resend`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resend {
+    /// It waits; `past_sign_in`: it stopped on a fallback that needs a sign-in, and waits for an agent above it.
+    Scheduled {
+        past_sign_in: bool,
+    },
+    Sent,
+    Cancelled,
+}
+
+/// How a turn the network went down under stands (`network_wait`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkWait<'a> {
+    /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
+    Waiting {
+        agent: &'a str,
+        reason: crate::agent::fallback::Reason,
+    },
+    /// The network came back and it went out again; `rests_ended` rests the outage caused ended with it.
+    Resent {
+        rests_ended: usize,
+    },
+    Cancelled,
+}
+
+/// `network_wait`: a turn waiting for the network.
+pub fn network_wait(hub: &Hub, state: NetworkWait) {
+    let p = match state {
+        NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
+        NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
+    };
+    capture(hub, Event::NetworkWait, obj(p));
 }
 
 fn obj(v: Value) -> serde_json::Map<String, Value> {

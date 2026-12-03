@@ -2634,6 +2634,7 @@
   "Resend cancelled": "다시 보내기 취소됨",
   "{from} reached its weekly limit; {to} carries on": "{from}이(가) 주간 한도에 도달해 {to}이(가) 이어받습니다",
   "Waiting: resends at {time}": "대기 중: {time}에 다시 보냄",
+  "Waiting for the network to come back": "네트워크가 돌아오기를 기다리는 중",
   "Waiting for a usage limit to reset": "사용 한도 초기화를 기다리는 중",
   "Resend when the limit resets": "한도가 초기화되면 다시 보내기",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "봇의 모든 에이전트가 사용량을 다 쓰면 메시지는 기다렸다가 첫 번째 한도가 초기화될 때 다시 보내집니다. 끄면 가장 먼저 복구되는 에이전트를 시도합니다.",

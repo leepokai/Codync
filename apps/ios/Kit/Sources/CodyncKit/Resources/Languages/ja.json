@@ -2634,6 +2634,7 @@
   "Resend cancelled": "再送信をキャンセルしました",
   "{from} reached its weekly limit; {to} carries on": "{from} が週の上限に達したため、{to} が引き継ぎます",
   "Waiting: resends at {time}": "待機中：{time} に再送信",
+  "Waiting for the network to come back": "ネットワークの復旧を待っています",
   "Waiting for a usage limit to reset": "使用量の上限のリセットを待っています",
   "Resend when the limit resets": "上限のリセット時に再送信",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "ボットのすべてのエージェントが使用量を使い切ると、メッセージは待機し、最初の上限がリセットされたときに再送信されます。オフの場合は、最初に復帰したエージェントを試します。",

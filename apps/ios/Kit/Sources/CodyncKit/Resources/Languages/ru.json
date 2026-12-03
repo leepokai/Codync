@@ -2634,6 +2634,7 @@
   "Resend cancelled": "Повторная отправка отменена",
   "{from} reached its weekly limit; {to} carries on": "{from} исчерпал недельный лимит; продолжает {to}",
   "Waiting: resends at {time}": "Ожидание: повторная отправка в {time}",
+  "Waiting for the network to come back": "Ожидание восстановления сети",
   "Waiting for a usage limit to reset": "Ожидание сброса лимита",
   "Resend when the limit resets": "Отправлять снова после сброса лимита",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "Когда у всех агентов бота заканчивается лимит, сообщение ждёт и отправляется снова, как только сбросится первый лимит. Выкл.: пробуется агент, который восстановится первым.",

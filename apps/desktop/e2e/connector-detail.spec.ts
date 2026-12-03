@@ -92,6 +92,8 @@ test('Connect shows where it runs and its keys before connecting', async () => {
     await expect(sheet.getByText('Runs', { exact: true })).toHaveCount(0)
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(sheet.getByText('Runs', { exact: true })).toBeVisible()
+    // The first runnable choice leads: the local package where Docker is installed, so pick the hosted one by name.
+    await sheet.getByRole('button', { name: 'Hosted by GitHub', exact: true }).click()
     await expect(sheet.getByPlaceholder('Authorization', { exact: true })).toBeVisible()
     expect(await installedFrom(page, registryName)).toHaveLength(0)
   } finally {

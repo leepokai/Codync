@@ -68,6 +68,11 @@ pub(super) struct Relay {
     stopped: Option<(Reason, Option<i64>)>,
     /// Every agent of the chain failed this turn: its failure notice says how each one is.
     exhausted: bool,
+    /// The attempt failed while the computer was offline: the chain stays, and the turn waits for the network.
+    offline: bool,
+    /// The agent the turn moved down to needs a sign-in while one above it comes back by time alone: the turn goes
+    /// back to the top then (`resend_at`), its sign-in card holding nothing.
+    back_to_top: bool,
     /// The main session moved off this agent (and its session): its next turn there starts with a recap or a
     /// catch-up. Kept until the main session comes up on an agent.
     recap: Option<(String, Option<String>)>,
@@ -79,6 +84,22 @@ pub(super) struct Relay {
     pub(super) carried: Option<String>,
     /// The turn's messages, held for a sign-in or sent again: a thread's task goes on past the turn (`task_goes_on`).
     pub(super) held: Option<Held>,
+}
+
+impl Relay {
+    /// What this attempt alone knew is forgotten: a new attempt, or a hidden turn, starts.
+    fn new_attempt(&mut self) {
+        self.exhausted = false;
+        self.offline = false;
+        self.back_to_top = false;
+        self.carried = None;
+        self.handing_off = false;
+    }
+
+    /// The attempt failed while the computer was offline (`went_offline`).
+    pub(super) fn offline(&self) -> bool {
+        self.offline
+    }
 }
 
 /// The bot as it runs on `current`'s agent with `base`'s settings, also when that agent is no longer in its chain.
@@ -127,10 +148,8 @@ impl Actor {
             self.relay.stopped = None;
             self.relay.held = None;
         }
-        self.relay.exhausted = false;
+        self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.carried = None;
-        self.relay.handing_off = false;
         self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
         let now = now_ms();
         let target = self.pick_step(now);
@@ -465,7 +484,11 @@ impl Actor {
         if self.stop_requested || self.routine_timed_out || self.compacting.is_some() || self.turn.is_none() {
             return false;
         }
-        let (Some(mut reason), Some(attempt)) = (fallback::reason::of(error), self.relay.attempt.clone()) else {
+        let reason = fallback::reason::of(error);
+        if self.went_offline(reason).await {
+            return false;
+        }
+        let (Some(mut reason), Some(attempt)) = (reason, self.relay.attempt.clone()) else {
             return false;
         };
         let mut start_error: Option<anyhow::Error> = None;
@@ -492,7 +515,9 @@ impl Actor {
                 self.relay.exhausted = true;
                 // No agent answers the turn's messages: they go out again once the first one left signed out is
                 // signed in (the last agent's own card holds them only when there is none, `held_for_sign_in`).
-                if let Some(first) = self.relay.signed_out.first().filter(|_| !self.turn_entries.is_empty()).cloned() {
+                // Unless they go out again by themselves once an agent's limit ends (`resend_at`).
+                let held = self.relay.signed_out.first().filter(|_| !self.turn_entries.is_empty());
+                if let Some(first) = held.filter(|_| self.resend_at().is_none()).cloned() {
                     let entries = self.turn_entries.clone();
                     self.sign_in_card(&first, &entries);
                 }
@@ -562,13 +587,18 @@ impl Actor {
         if self.relay.exhausted && !self.relay.signed_out.is_empty() { &[] } else { &self.turn_entries }
     }
 
+    /// The agent this turn is on needs a sign-in (`invite_sign_in`): its messages go back to the top of the chain once
+    /// an agent above it recovers by time (`back_to_top`, read by `resend_at`). Whether they do, so its card holds none.
+    pub(super) fn go_back_to_top_when_ready(&mut self) -> bool {
+        self.relay.back_to_top = !self.relay.exhausted && self.earlier_back_at(now_ms()).is_some();
+        self.resend_at().is_some()
+    }
+
     /// A hidden turn (a compaction, a resume) stays on its agent and isn't started again elsewhere.
     pub(super) fn hidden_turn(&mut self) {
         self.relay.attempt = None;
         self.relay.retrying = false;
-        self.relay.exhausted = false;
-        self.relay.carried = None;
-        self.relay.handing_off = false;
+        self.relay.new_attempt();
         self.relay.held = None;
     }
 
@@ -577,6 +607,9 @@ impl Actor {
     /// `reason` (see `stop_notice`).
     pub(super) fn failure_notice(&mut self, error: &anyhow::Error, text: &str, reason: &str) {
         let mut data = json!({"text": text, "style": NoticeStyle::Error, "stopReason": reason});
+        if self.relay.offline {
+            return self.offline_notice(data, text);
+        }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         let resend = self.resend_at();
         if let Some(at) = resend {

@@ -2634,6 +2634,7 @@
   "Resend cancelled": "已取消自动重发",
   "{from} reached its weekly limit; {to} carries on": "{from} 已达周额度，改用 {to}",
   "Waiting: resends at {time}": "等待中：{time} 重发",
+  "Waiting for the network to come back": "等待网络恢复",
   "Waiting for a usage limit to reset": "等待用量重置",
   "Resend when the limit resets": "用量重置时自动重发",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "bot 的每个 agent 都用完用量时，消息会等到最早的用量重置后自动重发。关闭时，会改试最早恢复的 agent。",

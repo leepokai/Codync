@@ -35,10 +35,10 @@ pub use observe::{answered, failed, observe_call};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
-    Carried, IdleStop, IdleTimer, Retired, Returned, Steer, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
-    agent_fell_back, agent_retired, agent_returned, agent_switched_by_user, chat_model_picked, context_compacted,
-    fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back, resend, skill_command_sent,
-    turn_finished,
+    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, TurnEnd, TurnOutcome, TurnSource,
+    agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_switched_by_user, chat_model_picked,
+    context_compacted, fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back,
+    network_wait, resend, skill_command_sent, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

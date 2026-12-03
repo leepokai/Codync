@@ -7,6 +7,7 @@
 pub mod carry;
 pub mod chain;
 pub mod login;
+pub mod network;
 pub mod reason;
 pub mod resend;
 pub mod rest;
@@ -153,11 +154,16 @@ fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
     std::iter::once(Cow::Borrowed(cfg)).chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
 }
 
+/// Whether a login `is` picks out is a step of one of `cfg`'s chains.
+fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
+    chains(cfg).any(|c| (0..steps(&c)).any(|s| is(&login(&c, s))))
+}
+
 /// Login `rested` started or stopped resting: every bot that uses it shows it.
 pub fn tell_bots(hub: &Hub, rested: &str) {
     let Ok(rows) = hub.store.bots() else { return };
     for row in rows.iter().filter(|r| !r.deleted && !r.config.is_group()) {
-        if chains(&row.config).any(|cfg| (0..steps(&cfg)).any(|s| login(&cfg, s) == rested)) {
+        if uses(&row.config, |l| l == rested) {
             hub.emit_bot(&row.config.id);
             // A thread's row, which says how its head rests, is its bot's.
             if let Some(owner) = &row.config.thread_of {
@@ -194,11 +200,13 @@ pub fn end_rest(hub: &Hub, login: &str) {
 
 /// Agent `backend` is signed in now on `login_profile`, or on the computer's own login: that login's rests for
 /// being signed out are over (one for usage stays), so bots that moved on to a fallback come back on their next
-/// message.
+/// message. A turn waiting on a chain with that login goes out now, rested for it or not (one that stopped there while
+/// an agent above it rests for a limit, `go_back_to_top_when_ready`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
+    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
 }
 
 /// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no login twice

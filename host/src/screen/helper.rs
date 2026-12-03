@@ -326,7 +326,6 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
 }
 
 /// Moves a session to the encoding its path calls for; a failure is asked again at the next report.
-/// A helper without `tune` keeps the first one.
 #[cfg(unix)]
 fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile, profile: Profile) {
     tokio::spawn(async move {
@@ -335,11 +334,8 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
         match link.request("tune", params).await {
             Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
             Err(error) => {
-                let error = format!("{error:#}");
-                tracing::warn!(session, error, "couldn't tune the screen session");
-                if !error.starts_with("unknown method") {
-                    screen.tune_failed(&session, profile, previous);
-                }
+                tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session");
+                screen.tune_failed(&session, profile, previous);
             }
         }
     });

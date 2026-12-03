@@ -100,7 +100,7 @@ impl Profile {
 /// Picks a session's profile from its reports.
 #[derive(Debug)]
 pub struct Tuner {
-    pub profile: Profile,
+    profile: Profile,
     /// Reports in a row above [`WIDE_BPS`] while narrow.
     wide: u32,
 }
@@ -108,6 +108,18 @@ pub struct Tuner {
 impl Tuner {
     pub fn new(profile: Profile) -> Self {
         Self { profile, wide: 0 }
+    }
+
+    pub fn profile(&self) -> Profile {
+        self.profile
+    }
+
+    /// The helper didn't apply `tried`: back to `previous`, unless a later report has moved on already.
+    pub fn revert(&mut self, tried: Profile, previous: Profile) {
+        if self.profile == tried {
+            self.profile = previous;
+            self.wide = 0;
+        }
     }
 
     /// The profile to switch to after `sample` (whose pair is on `path`), when it differs from the current one.

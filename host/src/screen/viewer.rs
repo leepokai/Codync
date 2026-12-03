@@ -92,7 +92,7 @@ impl Screen {
             if let Some(signaling) = &mut viewer.signaling {
                 signaling.begin_offer()?;
             }
-            (viewer.ice.clone(), trickle, viewer.tuner.profile)
+            (viewer.ice.clone(), trickle, viewer.tuner.profile())
         };
         let mut params = profile.params();
         params.as_object_mut().expect("profile params are an object").extend([
@@ -173,17 +173,15 @@ impl Screen {
         let path = sample.path();
         sample.log(session, path);
         viewer.summary.add(sample, path);
-        let previous = viewer.tuner.profile;
+        let previous = viewer.tuner.profile();
         viewer.tuner.next(sample, path).map(|next| (previous, next))
     }
 
     /// The helper didn't apply `tried`: the session is back on `previous`, so the next report asks again.
     #[cfg(any(unix, test))]
     pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) {
-        if let Some(viewer) = self.sessions.locked().get_mut(session)
-            && viewer.tuner.profile == tried
-        {
-            viewer.tuner.profile = previous;
+        if let Some(viewer) = self.sessions.locked().get_mut(session) {
+            viewer.tuner.revert(tried, previous);
         }
     }
 
@@ -326,6 +324,13 @@ mod tests {
         assert_eq!(ended.summary.path, Some(Path::Tailscale));
         assert_eq!(ended.summary.min_size, Some((1600, 900)));
         assert_eq!(ended.summary.median_rtt_ms(), Some(40.0));
+        let sent = crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &ended));
+        let p = &sent[0]["properties"];
+        assert_eq!(
+            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["min_height"]]),
+            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900]),
+            "remote_screen_finished carries the summary"
+        );
         assert!(screen.session_stats("gone", &sample).is_none());
     }
 

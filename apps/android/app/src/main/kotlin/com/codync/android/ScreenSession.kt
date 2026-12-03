@@ -365,7 +365,8 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
      * a lost scroll step costs less than one stuck behind a lost packet. Clicks and keys stay reliable.
      */
     fun send(event: JsonObject) {
-        val lossy = event["type"]?.jsonPrimitive?.content in setOf("move", "scroll")
+        val type = event["type"]?.jsonPrimitive?.content
+        val lossy = type == "move" || type == "scroll"
         val channel = (if (lossy && fast?.state() == DataChannel.State.OPEN) fast else reliable) ?: return
         if (channel.state() != DataChannel.State.OPEN) return
         channel.send(DataChannel.Buffer(ByteBuffer.wrap(event.toString().toByteArray()), false))

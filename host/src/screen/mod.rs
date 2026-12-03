@@ -45,7 +45,7 @@ mod helper_tools;
 mod lock;
 mod permissions;
 mod protocol;
-#[cfg_attr(all(windows, not(test)), allow(dead_code, reason = "Windows has no screen helper to report stats yet"))]
+#[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
 mod quality;
 mod signaling;
 mod viewer;

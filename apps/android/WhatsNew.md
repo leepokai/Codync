@@ -30,12 +30,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Summarize chats: model panel.
 - Advisor mode → Thread settings.
-- Weekly usage card in Settings.
+- Weekly usage in Settings.
 - Fallbacks: Switch back, resend.
 - Group by status.
 - Agent settings: fold, filter.
 - Bot threads hide status.
-- Threads: usage ring, Try again, menu.
+- Thread menu, usage, Try again.
 - Near limits: why; Slow down.
 - Effort haptics; Android ≤12 fix.
 - Connectors: own page, Connect.

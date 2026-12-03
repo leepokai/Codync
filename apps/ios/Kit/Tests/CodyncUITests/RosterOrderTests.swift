@@ -350,9 +350,10 @@ private func refused(_ moves: [SectionMove], in order: [Int]) -> String? {
     let (store, done) = rosterStore([
         try bot(#"{"id":"z","name":"Zed","hidden":true}"#), try bot(#"{"id":"a","name":"alpha","hidden":true,"section":"Work"}"#),
         try bot(#"{"id":"s","name":"Shown"}"#), try bot(#"{"id":"box","plain":true,"hidden":true}"#),
+        try bot(#"{"id":"s2","name":"Sprint 2","hidden":true}"#), try bot(#"{"id":"s10","name":"Sprint 10","hidden":true}"#),
     ])
     defer { done() }
-    #expect(HiddenRoster.items([store], accountId: nil).map(\.bot.id) == ["a", "z"])
+    #expect(HiddenRoster.items([store], accountId: nil).map(\.bot.id) == ["a", "s10", "s2", "z"])
     #expect(!HiddenRoster.isOpen("mac", stored: ""))
     let opened = HiddenRoster.toggled("mac", stored: "")
     #expect(HiddenRoster.isOpen("mac", stored: opened) && !HiddenRoster.isOpen(MergedRoster.scope, stored: opened))

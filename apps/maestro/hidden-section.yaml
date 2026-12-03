@@ -70,6 +70,7 @@ onFlowComplete:
     timeout: 20000
 - longPressOn: ${output.bot.name}
 - assertNotVisible: "Hide from list"
+- assertVisible: "New session"
 - tapOn: "Unhide"
 - runScript:
     file: hidden-section.js

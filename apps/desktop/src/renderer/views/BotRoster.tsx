@@ -207,8 +207,9 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     settle.current = setTimeout(endDrag, SETTLE_MS)
   }
 
-  /** `hidden`: a row of the Hidden section, dimmed, which doesn't drag. */
-  const row = (item: RosterItem, scope: string, siblings: RosterItem[], hidden = false) => {
+  const row = (item: RosterItem, scope: string, siblings: RosterItem[]) => {
+    // A hidden bot's row (the Hidden section's) shows dimmed and doesn't drag.
+    const hidden = item.bot.hidden
     const key = refKey(item.ref)
     const isSelected = sameRef(item.ref, selected)
     // The held row shows as hovered, or as an empty slot while its lifted copy follows the pointer.
@@ -243,7 +244,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (!section.items.length) return null
     return <RosterSection name={tr('Hidden')} count={section.items.length} dot={null} folded={!section.open}
       toggle={() => roster.toggleHidden(scope)}>
-      {section.items.map((item) => row(item, scope, [], true))}
+      {section.items.map((item) => row(item, scope, []))}
     </RosterSection>
   }
 

@@ -35,9 +35,11 @@ test('hidden bots sit in a folded Hidden section at the bottom of the list, open
     await page.locator('.sidebar').screenshot({ path: info.outputPath('hidden-unfolded.png') })
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('openHiddenSections') ?? '[]'))).not.toEqual([])
 
-    // Its menu has Unhide and nothing that places it in the list.
+    // Its menu has Unhide and New session, and nothing that places it in the list.
     await row.click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'New session' })).toHaveCount(1)
     await expect(page.getByRole('menuitem', { name: 'Pin' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Move to section' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'Hide from sidebar' })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('hidden-menu.png') })
     await page.getByRole('menuitem', { name: 'Unhide' }).click()

@@ -105,7 +105,8 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     }
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
     // Claude's adapter sends the Agent SDK's assistant error (`rate_limit`…); codex-acp its `codexErrorInfo`
-    // (`usage_limit_exceeded`…); CodeBuddy its `category` (`auth`…).
+    // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same; CodeBuddy its
+    // `category` (`auth`…).
     Some(match r.kind.as_deref() {
         Some("usage_limit_exceeded") => Reason::UsageLimit,
         Some("rate_limit" | "billing_error" | "account_on_hold") if usage_text => Reason::UsageLimit,

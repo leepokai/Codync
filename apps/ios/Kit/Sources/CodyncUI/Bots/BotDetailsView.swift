@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// The details sheet's pages, as on the desktop inspector.
-enum DetailsTab: Hashable {
+public enum DetailsTab: Hashable, Sendable {
     case details, computer, library, memory, settings
 }
 
@@ -14,8 +14,6 @@ struct DetailsRequest: Identifiable {
     var routineId: String?
     /// Another bot's details than the chat's: a group member's, from its notice.
     var botId: String?
-    /// A task whose thread the details open on (from the view of all bots' work).
-    var thread: WorkTask?
 
     /// Where a bot's fallbacks are set (the chat's "Add a fallback"): the Agent card, on Settings.
     static func fallbacks(of botId: String) -> DetailsRequest {
@@ -24,49 +22,46 @@ struct DetailsRequest: Identifiable {
 }
 
 /// A bot's details (Grok Bot's): who it is, then what it does (Details), its computer, library, memory and how it
-/// is set up (Settings). A Threads or Recent row pushes its task's thread inside the sheet, under a header of its own
-/// (Back to details) with the system's swipe back.
+/// is set up (Settings). A Threads or Recent row pushes its task's thread chat (`ThreadChatView`) inside the sheet, with
+/// Back and the system's swipe back.
 /// Settings save as you edit.
 struct BotDetailsView: View {
     let botId: String
     let routineId: String?
     /// Shows the card in the bot's chat that a task waits on; nil where the details aren't over that chat.
     let openCard: ((WorkTask) -> Void)?
-    /// Shows the bot's chat at an entry a task's thread put there, from that thread; nil as `openCard`.
-    let openInChat: ((Entry) -> Void)?
     /// An artifact picked in the Library, for the chat's viewer.
     let openArtifact: (ArtifactTarget) -> Void
     @State var tab: DetailsTab
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: BotDraft?
     @State private var saveError: String?
     /// Off once the page closes: a save that fails after that shows over the app instead.
     @State private var presence = PagePresence()
     @State private var saving: Task<Void, Never>?
     @State private var template: EditorRequest?
-    /// The task whose thread is pushed over the pages.
+    /// The task whose thread chat is pushed over the pages.
     @State private var thread: WorkTask?
 
-    init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openInChat: ((Entry) -> Void)? = nil,
-         openArtifact: @escaping (ArtifactTarget) -> Void) {
+    init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
         self.botId = botId
         self.openCard = openCard
-        self.openInChat = openInChat
         self.openArtifact = openArtifact
         routineId = request.routineId
         _tab = State(initialValue: request.tab)
-        _thread = State(initialValue: request.thread)
     }
 
     private var bot: Bot? { model.bots[botId] }
 
     var body: some View {
-        NavigationStack {
-            pages
-                .hidesSystemNavigationBar()
-                .navigationDestination(item: $thread) { WorkThreadView(botId: botId, task: $0, openInChat: openInChat) }
-        }
+        // In the stack `.codyncSheet` gives it.
+        pages
+            .toolbar { actions }
+            .navigationBarTitleDisplayMode(.inline)
+            .showsSystemBar()
+            .navigationDestination(item: $thread) { ThreadChatView(botId: botId, task: $0, showsDetails: false) }
         // What the computer refused here (a message to a thread, a row's action) shows over this sheet, not under it
         // at the root, where the same error clears with this one.
         .codyncDialog("Something went wrong", isPresented: Binding(
@@ -90,7 +85,6 @@ struct BotDetailsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
-        .overlay(alignment: .topTrailing) { actions }
         .tracked(.screenViewed(.botDetails))
         .task(id: botId) { draft = bot.map(BotDraft.init) }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
@@ -103,31 +97,14 @@ struct BotDetailsView: View {
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
     }
 
-    private var actions: some View {
-        HStack(spacing: 8) {
-            if let bot {
-                cornerButton("Create template", "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
+    /// The system bar's corner buttons: Close, and Create template for a bot.
+    @ToolbarContentBuilder private var actions: some ToolbarContent {
+        ModalCloseItem("Close details") { dismiss() }
+        if let bot {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("Create template"), systemImage: "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
             }
-            cornerButton("Close details", "xmark") { dismiss() }
         }
-        .padding(.top, 14)
-        .padding(.trailing, 14)
-    }
-
-    /// Grok Bot's corner buttons: the page color, ringed by a soft shadow.
-    private func cornerButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.text)
-                .frame(width: 36, height: 36)
-                .background(Palette.background, in: Circle())
-                .shadow(color: .black.opacity(0.12), radius: 0.5)
-                .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .help(title)
     }
 
     /// The bot's avatar and name, and what runs it.
@@ -154,7 +131,9 @@ struct BotDetailsView: View {
         switch tab {
         case .details:
             if let bot {
-                WorkTimeline(bot: bot, openCard: openCard, openThread: { thread = $0 }) {
+                WorkTimeline(bot: bot, openCard: openCard, openThread: { thread = $0 }, openSettings: {
+                    withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { tab = .settings }
+                }) {
                     RoutinesView(botId: botId, initialId: routineId)
                     if !bot.devServers.isEmpty { DevServersSection(bot: bot) }
                 }

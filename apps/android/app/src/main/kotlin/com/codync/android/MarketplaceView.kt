@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
+import com.codync.android.core.latest
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -50,7 +52,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Extensions (iOS `MarketplaceView`): Agents, Connectors and Skills, one at a time, each a lazy list; the connectors
+ * Extensions (iOS `MarketplaceView`): Agents, Login profiles, Connectors and Skills, one at a time, each a lazy list; the connectors
  * load more from the registry as their end comes into view. Installing happens on the computer; each bot turns
  * connectors and skills on in its settings.
  */
@@ -74,13 +76,12 @@ import kotlinx.coroutines.launch
     var skills by remember { mutableStateOf(emptyList<MarketSkill>()) }
     var loadingSkills by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var installing by remember { mutableStateOf<MarketConnector?>(null) }
     var viewingConnector by remember { mutableStateOf<MarketConnector?>(null) }
     var busySkill by remember { mutableStateOf<String?>(null) }
     var addingConnector by remember { mutableStateOf(false) }
     var writingSkill by remember { mutableStateOf(false) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
-    var agent by remember { mutableStateOf<AgentBackend?>(null) }
+    var agent by remember { mutableStateOf<AgentTarget?>(null) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(ExtensionSection.Agents) }
@@ -96,14 +97,17 @@ import kotlinx.coroutines.launch
     }
     val backends = agentBackends(state)
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
-    val installedSkills = state.plugins?.skills.orEmpty()
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
-    val pinned = section != ExtensionSection.Agents || needsNode
+    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
+        (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
     // Each section opens at its top.
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
+        if (section == ExtensionSection.Agents) SetupNotices(state, store) { b ->
+            if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
+        }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
         if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
@@ -117,8 +121,18 @@ import kotlinx.coroutines.launch
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (backend in row) AgentCard(backend, Modifier.weight(1f)) { agent = backend }
+                    for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) { agent = AgentTarget(backend) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
+            ExtensionSection.Logins -> item {
+                val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
+                if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
+                    style = Type.body, color = Palette.secondary)
+                else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Text(tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."), style = Type.footnote, color = Palette.secondary)
+                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store) { agent = AgentTarget(backend) } }
                 }
             }
             ExtensionSection.Connectors -> when {
@@ -129,8 +143,10 @@ import kotlinx.coroutines.launch
                 else -> {
                     val rows = connectors.items.items
                     items(rows, key = { it.name }) { c ->
-                        MarketRow(c.title, c.description ?: c.name, c.installed, open = if (c.installed) null else ({ viewingConnector = c }),
-                            icon = { ServiceLogo(c.website, c.title, c.name) }) { installing = c }
+                        val added = state.plugins?.hasConnector(c.name) == true
+                        // Its page, where Connect is: neither the row nor its Add connects anything.
+                        MarketRow(c.title, c.description ?: c.name, added, open = { viewingConnector = c },
+                            icon = { ServiceLogo(c.website, c.title, c.name) }) { viewingConnector = c }
                     }
                     connectors.cursor?.let { cursor -> item { LoadMoreRow(cursor, connectors.error != null) { connectors.loadMore() } } }
                 }
@@ -139,9 +155,9 @@ import kotlinx.coroutines.launch
             else if (query.isNotEmpty() && shownSkills.isEmpty()) item {
                 Text(tr("No skills match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(shownSkills, key = { it.source }) { s ->
-                val added = s.installed || installedSkills.any { it.id == s.source.lowercase() }
+                val added = state.plugins?.hasSkill(s) == true
                 MarketRow(s.name, s.description, added, busy = busySkill == s.source,
-                    open = { viewingSkill = SkillRef("catalog/${s.source}", s.name, s.description, s.source, added) }, icon = { SkillGlyph() }) {
+                    open = { viewingSkill = SkillRef("catalog/${s.source}", s.name, s.description, s) }, icon = { SkillGlyph() }) {
                     busySkill = s.source
                     scope.launch {
                         try { store.installSkill(s.source) }
@@ -182,7 +198,7 @@ import kotlinx.coroutines.launch
                             SourceLine()
                         }
                     }
-                    if (pinned) item { Box(Modifier.padding(bottom = 12.dp)) { Pins() } }
+                    if (pinned) item { Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Pins() } }
                     lists()
                     item { Foot() }
                 } }
@@ -191,15 +207,17 @@ import kotlinx.coroutines.launch
         // The sheet's own close, over the page.
         Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { IconButton("Close", "xmark", action = dismiss) }
     }
-    CodyncSheet(installing, { installing = null }) { InstallConnectorSheet(it, state, store) { submit() } }
-    CodyncSheet(viewingConnector, { viewingConnector = null }) { InstallConnectorSheet(it, state, store, addsAtOnce = false) { submit() } }
+    CodyncSheet(viewingConnector, { viewingConnector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Extensions) { submit() } }
     CodyncSheet(showCredentials, { showCredentials = false }) { CredentialsView(state, store) }
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(writingSkill, { writingSkill = false }) { NewSkillSheet(store) }
-    CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store) }
-    CodyncSheet(addingNode, { addingNode = false }) { SetupTerminal(null, "node", null, state, store) { addingNode = false } }
+    CodyncSheet(agent, { agent = null }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
+    CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
+
+/** The agent sheet Extensions shows; [opensInstall]: on its install's progress (a notice). */
+private data class AgentTarget(val backend: AgentBackend, val opensInstall: Boolean = false)
 
 /** The computer it all lives on, credentials beside the title, and the way to what's installed. */
 @Composable private fun Header(state: AppState, modifier: Modifier, showInstalled: () -> Unit, showCredentials: () -> Unit) {

@@ -1,5 +1,6 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
 
+mod access;
 mod agent;
 mod analytics;
 mod analytics_cli;
@@ -57,6 +58,7 @@ pub trait LockExt<T> {
 }
 
 impl<T> LockExt<T> for Mutex<T> {
+    #[expect(clippy::disallowed_methods, reason = "the one place that locks a std mutex directly")]
     fn locked(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -131,6 +133,8 @@ enum Sub {
     Network(network_cli::NetworkArgs),
     /// Import bots from another app's export file (`--skill` prints the skill that writes one in Grok Bot).
     Import(import_cli::ImportArgs),
+    /// Write this computer's bots and group chats to a file another computer's import reads.
+    Export(import_cli::ExportArgs),
     /// Install and start the host as a background service (launchd / systemd --user).
     Install {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -221,6 +225,9 @@ enum Sub {
     /// One workflow script, outside the host process. The host spawns this itself.
     #[command(hide = true)]
     WorkflowScript,
+    /// Hold one agent's stdio so it outlives a host restart (`agent::shim`). The host spawns this itself.
+    #[command(hide = true, name = "agent-shim")]
+    AgentShim { socket: std::path::PathBuf },
     /// Built-in MCP servers that bots are started with (stdio).
     #[command(hide = true)]
     Mcp {
@@ -243,6 +250,9 @@ enum McpServer {
     Local {
         #[arg(long)]
         connector: String,
+        /// The bot whose chat hears when it can't start (none from sessions started before hosts sent it).
+        #[arg(long)]
+        bot: Option<String>,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
@@ -298,13 +308,15 @@ enum McpServer {
     /// For a Claude Code, Codex or other coding agent's session on this computer that isn't a Codync
     /// bot: each session gets its own Network address and mailbox, lists the user's bots and the
     /// other sessions (here and on their other computers), messages them and reads its mail.
-    /// Add it to the agent, for example `claude mcp add codync -- codync-host mcp network`.
+    /// It also starts and follows threads on this computer's agents, at the level the user gave.
+    /// `codync-host network setup` adds it to the agents installed here.
     Network {
-        /// The address to start from when this session first calls (`set_name` changes it later).
-        #[arg(long)]
-        name: Option<String>,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+        /// An outside app's token from Codync's settings (MCP access): its level, bots and folders
+        /// apply; without one, the computer's level for its own sessions does.
+        #[arg(long, env = "CODYNC_MCP_TOKEN", hide_env_values = true)]
+        token: Option<String>,
     },
     /// Tools of the apps connected through Composio.
     Composio {
@@ -312,6 +324,20 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+    },
+    /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
+    Project {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        /// The server's command and its arguments.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
     },
     /// A remote connector, with its sign-in handled by the host.
     Remote {
@@ -383,6 +409,7 @@ async fn main() -> Result<()> {
         Sub::Info { port, json } => info(port, json).await,
         Sub::Send(args) => send_cli::run(args).await,
         Sub::Import(args) => import_cli::run(args).await,
+        Sub::Export(args) => import_cli::export(args).await,
         Sub::Devices { port, action } => match action.unwrap_or(DevicesAction::List) {
             DevicesAction::List => {
                 let v = local_call(port, "devices", json!({})).await?;
@@ -471,6 +498,8 @@ async fn main() -> Result<()> {
         }
         Sub::Uninstall => {
             service::uninstall();
+            // The service stopped leaves a running turn to its agent's shim: nothing comes back for it.
+            agent::shim::stop_all().await;
             if environment::Environment::current() == environment::Environment::Main
                 && let Some(home) = dirs::home_dir()
                 && let Err(e) = service::restore_statusline(&home.join(".claude/settings.json"))
@@ -520,12 +549,15 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
-        Sub::Mcp { server: McpServer::Network { name, port } } => {
-            mcp::serve(name.unwrap_or_default(), port, mcp::Server::Network).await
-        }
-        Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
+        Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
+        Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
+        }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
+        Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
     }
 }
 
@@ -568,13 +600,17 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
-    tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
+    agent::shim::enable(&hub).await;
+    // Before any actor starts, as each takes its own.
+    hub.adoptions.restore(&hub).await;
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }

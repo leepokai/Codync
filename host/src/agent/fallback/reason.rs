@@ -1,6 +1,9 @@
 //! Which failures move a bot on to its next agent, read from what the agent answered over ACP: the JSON-RPC code,
 //! the adapter's category (`errorKind`, codex-acp's `codexErrorInfo`), and the host's own `Failure`. The agents
-//! retry what is worth retrying before they answer with an error, so Codync never asks the same agent again.
+//! retry what is worth retrying before they answer with an error, so Codync never asks the same agent again in that
+//! turn. The one exception is a failure while the computer is offline, which no category tells apart (Claude's adapter
+//! calls a refused connection `server_error`): the actor checks the network first (`network`), and then the turn
+//! waits for it on the same chain instead (`agent::bot::fallback::went_offline`).
 
 use codync_agent::acp::{Failure, FailureKind, RpcError, signed_out};
 use serde::{Deserialize, Serialize};
@@ -26,6 +29,24 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// Its rest ends by time alone: a usage limit, a rate limit, an overload. A sign-in, credits or an agent that won't
+    /// start need the user.
+    pub fn ends_by_time(self) -> bool {
+        match self {
+            Self::UsageLimit | Self::RateLimited | Self::Overloaded => true,
+            Self::OutOfCredits | Self::SignedOut | Self::NotStarting | Self::ModelMissing | Self::ModeMissing => false,
+        }
+    }
+
+    /// A network failure may read as it (Claude's adapter calls a refused connection an overload; an unreachable
+    /// sign-in server, signed out); the others only the agent's account explains (`went_offline`).
+    pub fn may_be_network(self) -> bool {
+        match self {
+            Self::Overloaded | Self::SignedOut | Self::NotStarting => true,
+            Self::UsageLimit | Self::OutOfCredits | Self::RateLimited | Self::ModelMissing | Self::ModeMissing => false,
+        }
+    }
+
     /// How the chat says it: "Claude Code reached its usage limit".
     pub fn phrase(self) -> &'static str {
         match self {
@@ -63,7 +84,9 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     for cause in error.chain() {
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return Some(match f.kind {
-                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited => Reason::NotStarting,
+                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {
+                    Reason::NotStarting
+                }
                 FailureKind::NoModel => Reason::ModelMissing,
                 FailureKind::ModeMissing => Reason::ModeMissing,
             });
@@ -105,6 +128,17 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
 mod tests {
     use super::*;
     use codync_agent::acp::AUTH_REQUIRED;
+
+    #[test]
+    fn only_a_failure_the_network_may_explain_is_checked_and_only_limits_end_by_time() {
+        use Reason::*;
+        let all =
+            [UsageLimit, OutOfCredits, RateLimited, Overloaded, SignedOut, NotStarting, ModelMissing, ModeMissing];
+        let network: Vec<Reason> = all.into_iter().filter(|r| r.may_be_network()).collect();
+        assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
+        let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
+        assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
+    }
 
     fn rpc(code: i64, message: &str, kind: Option<&str>) -> anyhow::Error {
         RpcError { code, message: message.into(), kind: kind.map(Into::into) }.into()

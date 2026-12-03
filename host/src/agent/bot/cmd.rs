@@ -27,7 +27,8 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
-    /// A thread answered the bot's `ask_task` after the call gave up waiting: a turn in its chat with the answer.
+    /// A thread answered the bot's `ask_thread` after the call gave up waiting, or asks the bot something
+    /// (`ask_chat`): a turn in its chat with it.
     TaskAnswer {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
@@ -106,10 +107,11 @@ pub enum Cmd {
         deadline: std::time::Instant,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
-    /// The user pressed one of a card's options (`respondDecision`).
+    /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,
         choice: String,
+        by: Option<crate::chat::work::external::StartedBy>,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
     Permission {
@@ -123,6 +125,13 @@ pub enum Cmd {
         reply: tokio::sync::oneshot::Sender<bool>,
     },
     NewSession,
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
@@ -130,6 +139,11 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
+    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// its reply, for the bot's dreaming as its own chat's turns are.
+    Dream(crate::chat::naming::Turn),
+    /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.
+    DreamRecount,
     Shutdown,
 }
 
@@ -176,8 +190,8 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A thread's answer to the bot's `ask_task` that came after the call gave up (`Cmd::TaskAnswer`): the bot acts on
-    /// it, which alerts like a reply. A restart doesn't resume it.
+    /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
+    /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
 }
 

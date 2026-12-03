@@ -10,6 +10,10 @@ import type { BotStore } from '../../store/bot-store'
 import { useApp } from '../../store/context'
 import { copyOf, network, refreshNetwork } from '../../store/network'
 import { NetworkCard, type RulesOf } from './NetworkCard'
+import { CloudAssistantsCard } from './CloudAssistantsCard'
+import { SessionsCard } from './SessionsCard'
+import { AccessRulesCard } from './AccessRulesCard'
+import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
 import { errorText } from './parts'
 import { RuleSheet } from './RuleSheet'
@@ -20,6 +24,7 @@ type Open =
   | { kind: 'create' | 'join' }
   | { kind: 'invite' | 'recover' | 'leave'; net: Network }
   | { kind: 'rule'; of: RulesOf }
+  | { kind: 'access' }
   | { kind: 'remove'; net: Network; computer: NetworkComputer }
 
 /**
@@ -54,7 +59,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   // A host without networks shows its page empty, with what they are for when it is the only computer.
   if (!view) return heading ? null : <Text size="callout" tone="secondary">{tr('Connect your computers so bots on one can message bots on another.')}</Text>
   const nets = master ? view.networks.filter((net) => !copyOf(net, master)) : view.networks
-  if (master && nets.length === 0) return null
+  // The account's assistants are the same on each of its computers: a managed one shows them only when this one can't.
+  const assistants = !master || !master.network?.cloudAssistants?.length ? (view.cloudAssistants ?? []) : []
+  if (master && nets.length === 0 && assistants.length === 0) return null
 
   const run = (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -73,6 +80,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   const invite = sheetFor('invite')
   const recover = sheetFor('recover')
   const rule = open?.kind === 'rule' ? open.of : null
+  const accessRule = open?.kind === 'access'
   const removing = open?.kind === 'remove' ? open : null
   const leaving = open?.kind === 'leave' ? open.net : null
 
@@ -99,10 +107,27 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
             remove: (computer) => setOpen({ kind: 'remove', net, computer }),
             add: (other) => run(() => network.add(store, net, other)),
             addRule: (of) => setOpen({ kind: 'rule', of }),
-            setRules: (of, rules) => run(() => network.setRules(of.store, of.net.id, rules)),
+            setRules: (of, rules) => run(() => network.setRules(of.store, of.net, rules)),
           }}
         />
       ))}
+      {!master && view.sessions?.length ? <SessionsCard sessions={view.sessions} /> : null}
+      {assistants.length ? (
+        <CloudAssistantsCard
+          assistants={assistants}
+          disabled={busy || store.connection.kind !== 'online'}
+          rename={(a, name) => run(() => network.renameAssistant(store, a.clientId, name))}
+          forget={(a) => run(() => network.forgetAssistant(store, a.clientId))}
+        />
+      ) : null}
+      {!master && view.accessRules ? (
+        <AccessRulesCard
+          store={store}
+          disabled={busy || !manageable}
+          add={() => setOpen({ kind: 'access' })}
+          change={(kind, at, level) => run(() => network.setAccessRow(store, kind, at, level))}
+        />
+      ) : null}
       {master ? null : (
         <VStack gap={10} className="settings-appear">
           {view.joined ? null : <Text size="callout" tone="secondary">{tr('Connect your computers so bots on one can message bots on another.')}</Text>}
@@ -124,6 +149,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
       </Sheet>
       <Sheet open={rule !== null} onClose={close}>
         {rule ? <RuleSheet key={`${rule.store.computer.id}/${rule.net.id}`} store={rule.store} net={rule.net} /> : null}
+      </Sheet>
+      <Sheet open={accessRule} onClose={close}>
+        {accessRule ? <AccessRuleSheet store={store} /> : null}
       </Sheet>
       {/* Escape and the dim don't close it: only "I saved it" does. */}
       <Sheet open={store.recoveryCode !== null} onClose={() => {}}>

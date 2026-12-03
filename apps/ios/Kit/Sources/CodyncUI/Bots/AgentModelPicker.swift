@@ -20,8 +20,11 @@ struct AgentModelPicker: View {
     var command: Binding<String?>?
     var installHint: String?
     var restLine: String?
-    /// Retry model list, for the rows that read the same list (Permissions).
-    var onReload: (() -> Void)?
+    /// The mode the bot works in (its permissions, `ModeMenu`); nil for a fallback's or the threads' agent, which run
+    /// in the bot's.
+    var mode: Binding<String?>?
+    /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
+    var compaction: Binding<CompactionThreshold>?
     /// Starts open on its choices (a fallback just added).
     var expanded = false
     private enum Stage { case closed, agents, models, settings }
@@ -68,9 +71,13 @@ struct AgentModelPicker: View {
     private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.0 == value.wrappedValue }?.1 ?? value.wrappedValue }
     private var summary: String {
         let settings = modelOptions.compactMap { option in
-            option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
+            // The effort names the level in use, as its row does.
+            option.isReasoning && !option.values.isEmpty ? option.values[option.restingLevel(options[option.id])].name
+                : option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
         }
-        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : [])).joined(separator: " · ")
+        let permissions = mode.map { ModeChoice.choices(mode: $0.wrappedValue, catalog: models.catalog).selected.shownLabel }
+        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : []) + [permissions].compactMap(\.self))
+            .joined(separator: " · ")
     }
 
     private func open(_ next: Stage) {
@@ -137,6 +144,7 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {
@@ -148,7 +156,7 @@ struct AgentModelPicker: View {
         .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) {
             await models.load(store, backend: backend, loginProfile: loginProfile, animation: Motion.reduced(Motion.fade, reduceMotion))
         }
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0) }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
         .onAppear { if expanded, stage == .closed { stage = .settings } }
     }
 
@@ -218,7 +226,6 @@ struct AgentModelPicker: View {
         ZStack {
             IconButton(models.failure == nil ? "Refresh model list" : "Retry model list", systemImage: "arrow.clockwise") {
                 models.retry += 1
-                onReload?()
             }
             .opacity(models.loading ? 0 : 1)
             .disabled(models.loading)

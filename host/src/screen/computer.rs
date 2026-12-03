@@ -1,16 +1,15 @@
-//! Bots operating the computer: the `computer` MCP tools, who is in control, and signing in.
+//! Bots operating the computer: the `computer` MCP tools and signing in; who is in control is the computer lock
+//! (`lock.rs`).
 //! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, on
 //! Codync Screen's portal input (`helper_tools.rs`).
 
 #[cfg(target_os = "linux")]
 use super::helper_tools;
-use super::{AGENT_HOLD, Screen, cua};
-use crate::LockExt;
+use super::{Screen, cua};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Instant;
 
 const TYPE_LOGIN: &str = "type_login";
 
@@ -38,24 +37,6 @@ impl Screen {
     pub(super) fn computer_use(&self) -> bool {
         cfg!(windows) || self.enabled()
     }
-
-    /// Marks `bot` as the one using the computer. Returns whether that's news.
-    fn claim(&self, bot: &str, read_only: bool) -> Result<bool> {
-        let mut c = self.control.locked();
-        if c.user.is_some() && !read_only {
-            bail!(
-                "The user has taken over the screen from their phone. Wait until they hand it back, or ask them what to do."
-            );
-        }
-        if let Some(other) = c.active_agent()
-            && other != bot
-        {
-            bail!("Another bot is using the computer right now. Try again in a minute.");
-        }
-        let fresh = c.active_agent().is_none();
-        c.agent = Some((bot.to_owned(), Instant::now()));
-        Ok(fresh)
-    }
 }
 
 /// The `computer` MCP tools on this computer.
@@ -72,16 +53,36 @@ pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
     json!({"tools": tools})
 }
 
-/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
-pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+/// `bot`'s config, when it may use the computer now.
+fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-    if !row.config.computer {
+    // A thread uses the computer only while its bot does, as `manage::call` checks both.
+    let bot_on = !row.config.is_thread()
+        || hub.store.bot(row.config.owner())?.is_some_and(|owner| !owner.deleted && owner.config.computer);
+    if !(row.config.computer && bot_on) {
         bail!("Computer use is turned off for this bot.");
     }
-    let screen = &hub.screen;
-    if !screen.computer_use() {
+    if !hub.screen.computer_use() {
         bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
     }
+    Ok(row.config)
+}
+
+/// `bot`'s switches again once `call` has the computer, as they may have been turned off while it waited: one turned
+/// off gives the computer back.
+fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<super::lock::Call<'a>> {
+    if let Err(error) = allowed(hub, bot) {
+        drop(call);
+        hub.screen.release(bot);
+        return Err(error);
+    }
+    Ok(call)
+}
+
+/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
+pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+    let cfg = allowed(hub, bot)?;
+    let screen = &hub.screen;
     let backend = backend();
     let read_only = match backend {
         _ if name == TYPE_LOGIN => false,
@@ -90,20 +91,7 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::read_only(name),
     };
-    if screen.claim(bot, read_only)? {
-        screen.emit();
-        let screen = screen.clone();
-        tokio::spawn(async move {
-            // Say when the bot stops, so phones drop the live chip.
-            loop {
-                tokio::time::sleep(AGENT_HOLD).await;
-                if screen.control.locked().active_agent().is_none() {
-                    screen.emit();
-                    return;
-                }
-            }
-        });
-    }
+    let _call = recheck(hub, bot, super::lock::take(hub, &cfg, read_only).await?)?;
     if name == TYPE_LOGIN {
         return type_login(hub, bot, backend, args).await;
     }
@@ -200,18 +188,23 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::sync::broadcast;
 
-    #[test]
-    fn user_takeover_blocks_bot_actions_but_not_looking() {
-        let (tx, _) = broadcast::channel(8);
-        let s = Screen::new(Some(true), tx);
-        assert!(s.claim("a", false).unwrap());
-        assert!(!s.claim("a", false).unwrap());
-        assert!(s.claim("b", true).is_err(), "one bot at a time");
-        s.takeover("phone", true);
-        assert!(s.claim("a", false).is_err());
-        assert!(s.claim("a", true).is_ok());
+    #[tokio::test]
+    async fn a_call_whose_computer_use_was_turned_off_while_it_waited_gives_the_computer_back() {
+        let dir = std::env::temp_dir().join(format!("codync-computer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "computer-test".into(), identity, "t".into(), 0);
+        let mika: crate::store::BotConfig =
+            serde_json::from_value(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp"})).unwrap();
+        hub.store.save_bot(&mika).unwrap();
+        let call = super::super::lock::take(&hub, &mika, false).await.unwrap();
+        assert_eq!(hub.screen.state()["agentBot"], "mika");
+        let refused = recheck(&hub, "mika", call).err().expect("refused").to_string();
+        assert_eq!(refused, "Computer use is turned off for this bot.");
+        assert!(hub.screen.state()["agentBot"].is_null(), "it gave the computer back");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

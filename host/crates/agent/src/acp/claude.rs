@@ -1,4 +1,5 @@
-//! claude-agent-acp's own session `_meta`: what it passes to the Claude Agent SDK.
+//! claude-agent-acp's own `_meta`: what a session passes to the Claude Agent SDK, and the extension that reports the
+//! work Claude runs in the background.
 
 use serde_json::{Value, json};
 
@@ -7,6 +8,54 @@ use serde_json::{Value, json};
 /// cached system prompt, and `options` for the SDK's query (`settings`, `extraArgs`).
 pub fn session_meta(append: &str, options: &Value) -> Value {
     json!({"systemPrompt": {"append": append, "excludeDynamicSections": true}, "claudeCode": {"options": options}})
+}
+
+/// Claude Code ignores an `autoCompactWindow` under this many tokens.
+const MIN_COMPACT_WINDOW: u64 = 100_000;
+
+/// Has Claude Code compact on its own once the context reaches about `tokens`, in a session's `settings`. A top-level
+/// value there replaces the user's own (`modelSettings` too: a settings source that sets it drops the per-model ones
+/// of the sources before it); one larger than the model's window is held to it. Under Claude Code's minimum it is
+/// left out, and Claude Code keeps the user's.
+pub fn set_compact_window(settings: &mut Value, tokens: u64) {
+    if tokens >= MIN_COMPACT_WINDOW {
+        settings["autoCompactWindow"] = tokens.into();
+    }
+}
+
+/// The size Claude Code compacts `model` at on its own, by the user's `settings` (a login's `settings.json`): the
+/// model's `modelSettings.<model>.autoCompactWindow`, which replaces the top-level `autoCompactWindow` in its file, else that one. None
+/// for `"auto"` (the window tuned for the model), unset, or under Claude Code's minimum. `model` is a model list's
+/// entry, `names` its name then its description ("Opus 5.5", or for `default` the model it stands for): Claude Code
+/// keys `modelSettings` by the canonical id, `claude-opus-5-5`.
+// ponytail: the login's settings.json only; a project's or managed settings that set it too aren't read.
+pub fn own_compact_window(settings: &Value, names: &[&str]) -> Option<u64> {
+    let models = settings["modelSettings"].as_object();
+    let own = names.iter().find_map(|n| models?.get(&canonical_id(n))?.get("autoCompactWindow"));
+    own.unwrap_or(&settings["autoCompactWindow"]).as_u64().filter(|n| *n >= MIN_COMPACT_WINDOW)
+}
+
+/// "Opus 5.5" → `claude-opus-5-5`; an id stays as it is.
+fn canonical_id(name: &str) -> String {
+    if name.starts_with("claude-") {
+        return name.to_owned();
+    }
+    let words: Vec<String> = name.split_whitespace().map(|w| w.to_lowercase().replace('.', "-")).collect();
+    format!("claude-{}", words.join("-"))
+}
+
+/// What `initialize`'s `clientCapabilities._meta` adds to hear about the work Claude runs apart from its turn: a
+/// command or workflow it started in the background, a monitor, a turn it began by itself
+/// ([`Event::Task`](crate::events::Event::Task)). The adapter gives its `asyncTasks` extension only to a client in
+/// its AIR form, which also leaves out of later messages what an earlier one said about a tool call; the reader puts
+/// that back, so every event reads as for any other client. A turn still waits for the subagents it started.
+pub fn background_tasks_meta() -> Value {
+    json!({"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}})
+}
+
+/// Whether an `initialize` answer says the agent reports its background work ([`background_tasks_meta`]).
+pub(super) fn reports_tasks(init: &Value) -> bool {
+    init["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
 }
 
 #[cfg(test)]
@@ -18,5 +67,31 @@ mod tests {
         let meta = session_meta("Be brief.", &json!({"settings": {}}));
         assert_eq!(meta["systemPrompt"], json!({"append": "Be brief.", "excludeDynamicSections": true}));
         assert_eq!(meta["claudeCode"]["options"], json!({"settings": {}}));
+    }
+
+    #[test]
+    fn a_compact_window_under_claude_codes_minimum_is_left_out() {
+        let mut settings = json!({});
+        set_compact_window(&mut settings, 90_000);
+        assert!(settings.get("autoCompactWindow").is_none());
+        set_compact_window(&mut settings, 300_000);
+        assert_eq!(settings["autoCompactWindow"], 300_000);
+    }
+
+    #[test]
+    fn claude_codes_own_size_is_the_models_entry_else_the_top_level_one() {
+        let settings = json!({"autoCompactWindow": 200_000, "modelSettings": {
+            "claude-opus-5-5": {"autoCompactWindow": 400_000},
+            "claude-fable-5-2": {"autoCompactWindow": "auto"},
+            "claude-haiku-5-5": {"effortLevel": "low"},
+        }});
+        let own = |names: &[&str]| own_compact_window(&settings, names);
+        assert_eq!(own(&["Opus 5.5"]), Some(400_000));
+        assert_eq!(own(&["Default (recommended)", "Opus 5.5"]), Some(400_000), "default: the model it stands for");
+        assert_eq!(own(&["Fable 5.2"]), None, "auto replaces the top-level size");
+        assert_eq!(own(&["Haiku 5.5"]), Some(200_000), "an entry without a size keeps the top-level one");
+        assert_eq!(own(&["Sonnet 5.5"]), Some(200_000));
+        assert_eq!(own(&["claude-opus-5-5"]), Some(400_000), "a model picked by its id");
+        assert_eq!(own_compact_window(&json!({"autoCompactWindow": 50_000}), &["Opus 5.5"]), None);
     }
 }

@@ -880,11 +880,12 @@ dependencies = [
 
 [[package]]
 name = "codync-agent"
-version = "0.3.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "chrono",
+ "core-foundation 0.10.1",
  "dirs",
  "futures",
  "libc",
@@ -895,16 +896,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "system-configuration",
  "tokio",
  "toml_edit",
  "tracing",
+ "url",
  "uuid",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "codync-host"
-version = "2.54.0"
+version = "2.57.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -920,10 +923,12 @@ dependencies = [
  "codync-agent",
  "codync-mem",
  "codync-network",
+ "codync-test-support",
  "croner",
  "crossterm",
  "dbus-secret-service",
  "dirs",
+ "dunce",
  "ed25519-dalek",
  "flate2",
  "fs2",
@@ -972,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "codync-mem"
-version = "0.6.0"
+version = "0.6.2"
 dependencies = [
  "rusqlite",
  "serde",
@@ -982,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "codync-network"
-version = "0.4.0"
+version = "0.5.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -993,6 +998,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "codync-test-support"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "futures",
+ "reqwest",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -5784,6 +5803,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
@@ -5795,6 +5815,12 @@ checksum = "1d38ac1cf9b95face32296c0a3ede1fdc270627c9d9c02a7274dd6d960dc4d56"
 dependencies = [
  "winnow",
 ]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"

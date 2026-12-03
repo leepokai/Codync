@@ -47,10 +47,22 @@ onFlowComplete:
     env:
       ON: "false"
 # The menu's device-local layout options sit beside it: each toggled on and back off, so later flows see the defaults.
+# Grouped by status, the bots in no section show under a status heading with their count ("Idle, 3").
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Group by status"
 - runFlow:
-    file: subflows/toggle-layout.yaml
-    env:
-      OPTION: "Sort by status"
+    when:
+      visible: "Group by status"
+    file: subflows/close-menu.yaml
+- extendedWaitUntil:
+    visible: "(Needs you|Unread|Working|Idle), \\d+"
+    timeout: 10000
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Group by status"
+- runFlow:
+    when:
+      visible: "Group by status"
+    file: subflows/close-menu.yaml
 - runFlow:
     file: subflows/toggle-layout.yaml
     env:

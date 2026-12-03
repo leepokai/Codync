@@ -3,7 +3,7 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
@@ -31,18 +31,20 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure } from './analytics'
+import { reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
-import { resolvedLanguage } from '../renderer/lib/l10n'
+import { resolvedLanguage } from '../shared/l10n'
 
 /** macOS's user-facing computer name, else the host name. */
 function computerName() {
   if (process.platform === 'darwin') {
     try {
       return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8' }).trim()
-    } catch {}
+    } catch (error) {
+      console.error('scutil: could not read the computer name', error)
+    }
   }
   return hostname()
 }
@@ -178,8 +180,12 @@ function registerIPC(tray: Tray) {
     return result.canceled ? [] : readFiles(result.filePaths)
   })
   ipcMain.handle('app:pickExport', async (e) => {
-    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Bot export', extensions: ['zip'] }] })
+    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: BOT_EXPORT })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle('app:saveExport', async (e) => {
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
+    return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
   ipcMain.on('app:traySummary', (_e, summary: TraySummary) => {
@@ -201,9 +207,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('app:resetAllData', async () => {
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
-    await host.call('unclaim', {}, 30_000).catch(() => {})
+    await host.call('unclaim', {}, 30_000).catch((error: unknown) => console.error('reset: could not unclaim this computer', error))
     const devices = await host.call<{ devices: { key: string }[] }>('devices').catch(() => ({ devices: [] }))
-    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch(() => {})
+    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch((error: unknown) => console.error('reset: could not revoke a device', error))
     await account.signOutAll()
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
     // Codync Screen is a login item of its own, which deleting the data leaves behind.
@@ -223,6 +229,14 @@ function openDialog(e: IpcMainInvokeEvent, options: OpenDialogOptions) {
   const window = BrowserWindow.fromWebContents(e.sender)
   return window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options)
 }
+
+function saveDialog(e: IpcMainInvokeEvent, options: SaveDialogOptions) {
+  const window = BrowserWindow.fromWebContents(e.sender)
+  return window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options)
+}
+
+/** The files Import bots… reads and Export… writes. */
+const BOT_EXPORT = [{ name: 'Bot export', extensions: ['zip'] }]
 
 if (yieldsToInstall()) {
   app.exit(0)
@@ -263,7 +277,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows())
+    registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))

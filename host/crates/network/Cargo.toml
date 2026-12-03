@@ -1,6 +1,6 @@
 [package]
 name = "codync-network"
-version = "0.4.0"
+version = "0.5.2"
 edition = "2024"
 # iroh 1.4 needs 1.91.
 rust-version = "1.91"
@@ -40,6 +40,13 @@ unsafe_code = "forbid"
 unused_qualifications = "warn"
 
 [lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }
@@ -52,4 +59,7 @@ must_use_candidate = "allow"
 module_name_repetitions = "allow"
 unwrap_used = "warn"
 dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 todo = "warn"

@@ -64,9 +64,12 @@ final class Capture {
     private var crop: CGRect?
     /// Largest frame the viewer can use, in pixels (long edge, short edge).
     private var limit = (long: 2560.0, short: 1600.0)
+    /// The host's cap on the long edge for this session's path, in pixels; `nil` = none.
+    private(set) var maxLongEdge: Double?
 
-    init(display: CGDirectDisplayID, source: RTCVideoSource) {
+    init(display: CGDirectDisplayID, source: RTCVideoSource, maxLongEdge: Double?) {
         self.display = display
+        self.maxLongEdge = maxLongEdge
         sink = FrameSink(source: source)
     }
 
@@ -100,12 +103,26 @@ final class Capture {
         return (self.display, self.crop)
     }
 
+    /// A new long-edge cap, applied to the running stream.
+    /// Kept only once the stream took it, so a failed one is applied again when the host retries.
+    func cap(_ long: Double?) async throws {
+        guard long != maxLongEdge else { return }
+        let previous = maxLongEdge
+        maxLongEdge = long
+        do {
+            try await stream?.updateConfiguration(configuration())
+        } catch {
+            maxLongEdge = previous
+            throw error
+        }
+    }
+
     private func configuration() -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
         let region = crop ?? CGRect(origin: .zero, size: CGDisplayBounds(display).size)
         let scale = Self.backingScale(display)
         let w = region.width * scale, h = region.height * scale
-        let fit = min(1, limit.long / max(w, h), limit.short / min(w, h))
+        let fit = min(1, min(limit.long, maxLongEdge ?? .infinity) / max(w, h), limit.short / min(w, h))
         // 4:2:0 needs even sizes.
         c.width = max(2, Int(w * fit / 2) * 2)
         c.height = max(2, Int(h * fit / 2) * 2)

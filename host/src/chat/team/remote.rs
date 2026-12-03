@@ -13,7 +13,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics::NetworkStage;
 use crate::hub::Hub;
 use crate::network::Target;
-use crate::network::sessions::Session;
+use crate::network::sessions::{Mail, Session};
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
@@ -226,19 +226,21 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     }
     let target = hub.network.bot_for(&m.to).ok_or_else(|| anyhow!("no bot called {} here", m.to));
     let target = target.and_then(|bot| visible_bot(hub, &bot)).and_then(|bot| {
-        // The cloud assistant asking through another computer: this one's cloud switches decide too.
+        // A cloud assistant asking through another computer: this one's rows for it decide too, and the stricter of
+        // those and the sending computer's row holds the bot's work.
         if m.from.agent == super::assistant::HANDLE && m.reply_to.is_none() {
-            super::assistant::admit_letter(hub, &bot)?;
+            let cloud = super::assistant::letter_access(hub, cloud_client(m), &[&m.to], Some(&bot))?;
+            return Ok((bot, crate::access::stricter(m.access, cloud)));
         }
-        Ok(bot)
+        Ok((bot, m.access))
     });
     match target {
         // A note, or a reply this computer no longer waits for (it restarted): the chat shows it.
-        Ok(target) if !m.wake || m.reply_to.is_some() => {
+        Ok((target, _)) if !m.wake || m.reply_to.is_some() => {
             note(hub, network, &target, m);
             Ok(())
         }
-        Ok(target) => requested(hub, network, &target, m, back),
+        Ok((target, access)) => requested(hub, network, &target, m, access, back),
         // The bot went away after this computer took the request, or it doesn't take the sender's
         // requests: the sender would wait for good.
         Err(error) if m.wake && m.reply_to.is_none() => {
@@ -253,11 +255,11 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
 /// answers it (`replyTo`) with a letter of its own, which reaches the sender's waiting request.
 fn to_session(hub: &Arc<Hub>, session: &Session, m: &Message, back: &Return) -> Result<()> {
     let request = m.wake && m.reply_to.is_none();
-    // The cloud assistant writing through another computer: this one's cloud switch decides too.
+    // A cloud assistant writing through another computer: this one's rows for it decide too.
     // Any `replyTo` here matched none of this computer's requests (`take` ends those first), so
     // it gets no pass.
     if m.from.agent == super::assistant::HANDLE
-        && let Err(error) = super::assistant::switched_on(hub)
+        && let Err(error) = super::assistant::letter_access(hub, cloud_client(m), &[&session.address], None)
     {
         if request {
             send_back(hub, back, format!("Couldn't take it: {error:#}"), RequestStatus::Failed, m.hops);
@@ -266,7 +268,7 @@ fn to_session(hub: &Arc<Hub>, session: &Session, m: &Message, back: &Return) -> 
     }
     // Named with its network while this computer is in several, so the session can answer it.
     let from = hub.network.address_text(&Target { network: back.network.clone(), address: m.from.clone() });
-    super::mailbox::post(hub, session, Some(&m.id), &from, &m.body, m.reply_to.as_deref())?;
+    super::mailbox::post(hub, session, Mail::new(Some(&m.id), &from, &m.body, m.reply_to.as_deref()))?;
     Ok(())
 }
 
@@ -404,7 +406,7 @@ pub(super) fn to_local_session(
     let failed = || crate::analytics::network_session(hub, crate::analytics::SessionAction::AskFailed, to.kind);
     let (entry, heading) =
         open_request(hub, source, &id, &to.address, &to.address, message, session).inspect_err(|_| failed())?;
-    if let Err(error) = super::mailbox::post(hub, to, Some(&id), &from, message, None) {
+    if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
         return Err(fail_request(hub, &id, &entry, error));
     }
@@ -469,19 +471,25 @@ pub(super) fn dropped_unread(hub: &Hub, to: &Session, ids: &[String]) {
 pub(super) fn ask_for_replies(
     hub: &Arc<Hub>,
     asker: &str,
+    mailbox: &str,
     from: &str,
     to: &Target,
     message: &str,
+    meta: Option<Value>,
 ) -> Result<(String, String)> {
     let node = hub.network.slot(Some(&to.network))?.node;
     hub.network.send_as(from)?;
     let letter = Letter::new(from, to.address.clone(), message);
+    let letter = match meta {
+        Some(meta) => letter.meta(meta),
+        None => letter,
+    };
     let (id, peer) = (letter.id.clone(), peer_name(hub, &to.network, &to.address));
     // Kept before the letter goes, so an outcome as quick as a refusal finds them: the route first,
     // so the reply record that may push out older ones (and their routes) never outlives its own.
     expire(hub);
     awaits_in_replies(hub, &id, &peer, message, wait_until(hub, to));
-    let reply = super::assistant::Reply::queued(asker, &id, &peer, message);
+    let reply = super::assistant::Reply::queued(asker, mailbox, &id, &peer, &hub.network.address_text(to), message);
     // Refused before the letter goes when there's no room to track its reply.
     if let Err(error) = keep_reply(hub, if offers_bot(hub, to) { reply } else { reply.unlimited() }) {
         hub.waiting.take(&id);
@@ -495,7 +503,7 @@ pub(super) fn ask_for_replies(
             Err(error) => {
                 hub.waiting.take(&request);
                 crate::analytics::network_failed(&hub, NetworkStage::Send);
-                hub.assistant.answered(&request, Err(format!("{error:#}")));
+                super::assistant::answered(&hub, &request, Err(format!("{error:#}")));
             }
         }
     });
@@ -521,6 +529,15 @@ pub(super) fn keep_reply(hub: &Hub, reply: super::assistant::Reply) -> Result<()
     Ok(())
 }
 
+/// The computer changed its account: the cloud assistants' requests are forgotten with their waits, so no reply of
+/// the old account's lands in a mailbox of the next one's (`remote::assistants::forget_account`).
+pub fn forget_cloud_requests(hub: &Hub) {
+    let clouds: Vec<String> = hub.network.sessions.clouds(&hub.store).into_iter().map(|s| s.key).collect();
+    for request in hub.assistant.forget(|mailbox| clouds.iter().any(|c| c == mailbox)) {
+        hub.waiting.take(&request);
+    }
+}
+
 /// The answer to letter `id` goes to its asker's replies.
 /// `until`: when it stops waiting (`wait_until`).
 pub(super) fn awaits_in_replies(hub: &Hub, id: &str, peer: &str, message: &str, until: Option<i64>) {
@@ -544,8 +561,20 @@ fn waiting(hub: &Hub, id: &str, text: &str, status: RequestStatus) {
     });
 }
 
-/// A bot on another computer (or any agent there) asks one of this computer's bots.
-fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, back: Return) -> Result<()> {
+/// Which cloud assistant a letter signed `cloud-assistant` is from (`meta.cloud.client`); none from an older computer.
+fn cloud_client(m: &Message) -> Option<&str> {
+    m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
+}
+
+/// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
+fn requested(
+    hub: &Arc<Hub>,
+    network: &str,
+    target: &BotConfig,
+    m: &Message,
+    access: codync_network::Access,
+    back: Return,
+) -> Result<()> {
     let peer = peer_name(hub, network, &m.from);
     let from = m.from.to_string();
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
@@ -559,7 +588,7 @@ fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, bac
     };
     lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {peer}: {}", m.body), true)?);
     let who = format!("{peer}, an agent on another of the user's computers,");
-    lifetime.deliver(&target.id, m.access, request_prompt(&who, &peer, m.access, &m.body))
+    lifetime.deliver(&target.id, access, request_prompt(&who, &peer, access, &m.body))
 }
 
 /// A letter that starts no turn: the bot's chat shows it.
@@ -618,9 +647,9 @@ fn replied(
     let peer = &waiter.peer;
     let ReplyTo::Bot { id: sender, entry } = waiter.to else {
         match status {
-            Some(RequestStatus::Cancelled) => hub.assistant.cancelled(id),
-            Some(RequestStatus::Failed) => hub.assistant.answered(id, Err(body.to_owned())),
-            _ => hub.assistant.answered(id, Ok(truncate(body, MAX_MESSAGE_BYTES))),
+            Some(RequestStatus::Cancelled) => super::assistant::cancelled(hub, id),
+            Some(RequestStatus::Failed) => super::assistant::answered(hub, id, Err(body.to_owned())),
+            _ => super::assistant::answered(hub, id, Ok(truncate(body, MAX_MESSAGE_BYTES))),
         }
         return;
     };

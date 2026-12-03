@@ -138,7 +138,6 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     fn temp_dir() -> PathBuf {

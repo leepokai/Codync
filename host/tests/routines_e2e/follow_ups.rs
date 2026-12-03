@@ -12,14 +12,16 @@ async fn restart_with_follow_ups_due(host: &mut Host) {
 async fn restart_with_follow_ups_due_in_chain(host: &mut Host, chain: u32) {
     common::stop(&mut host.child);
     {
-        let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
-        let raw: String = db.query_row("SELECT v FROM kv WHERE k = 'routines.v1'", [], |r| r.get(0)).unwrap();
-        let mut state: Value = serde_json::from_str(&raw).unwrap();
-        for follow_up in state["follow_ups"].as_array_mut().unwrap() {
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's store");
+        let raw: String =
+            db.query_row("SELECT v FROM kv WHERE k = 'routines.v1'", [], |r| r.get(0)).expect("read the host's store");
+        let mut state: Value = serde_json::from_str(&raw).expect("valid JSON");
+        for follow_up in state["follow_ups"].as_array_mut().expect("follow_ups is a list") {
             follow_up["at"] = 0.into();
             follow_up["chain"] = chain.into();
         }
-        db.execute("UPDATE kv SET v = ?1 WHERE k = 'routines.v1'", [state.to_string()]).unwrap();
+        db.execute("UPDATE kv SET v = ?1 WHERE k = 'routines.v1'", [state.to_string()])
+            .expect("write the host's store");
     }
     (host.child, host.base) = common::serve(&host.home).await;
 }
@@ -103,7 +105,7 @@ async fn a_follow_up_is_refused_in_a_room_and_taken_in_the_bots_own_chat() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The room would see neither the line nor the later turn: the member is told why, to say so there.
+    // The room would see neither the line nor the later turn: the member's reply thread there has no follow_up.
     host.send(&room, "FOLLOW_UP_HERE[Check CI]").await;
     host.wait_event("member", "follow_up_refused", "only in your own chat").await;
     assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"], json!([]));

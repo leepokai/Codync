@@ -5,8 +5,20 @@ class ConversationCollectionView: UICollectionView {
     let keyboardDismissTapDelegate = ConversationBackgroundTapDelegate()
     static let nearEnd: CGFloat = 32
     var following = true {
-        didSet { if !following { needsViewportFollow = false } }
+        didSet {
+            if !following {
+                needsViewportFollow = false
+                atEnd = false
+            }
+        }
     }
+    /// Following, and brought to the end since it began or the reader last dragged (a jump back down is still on its
+    /// way). Rows going in or growing at the end are laid out below it, under the composer, before the list moves up to
+    /// them: the container hides that part, so new content rises from the composer's edge instead of showing over it.
+    private(set) var atEnd = true {
+        didSet { if atEnd != oldValue { atEndChanged?() } }
+    }
+    var atEndChanged: (() -> Void)?
     private(set) var updatingViewport = false
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
@@ -65,6 +77,7 @@ class ConversationCollectionView: UICollectionView {
         needsViewportFollow = false
         let end = endOffset
         if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
+        atEnd = following
     }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {
@@ -105,6 +118,12 @@ class ConversationCollectionView: UICollectionView {
         let link = CADisplayLink(target: ConversationScrollFrames(self), selector: #selector(ConversationScrollFrames.tick(_:)))
         displayLink = link
         link.add(to: .main, forMode: .common)
+    }
+
+    /// The reader's drag moves the list: rows show under the composer again until it rests at the end.
+    func beginDragging() {
+        cancelScrollingToEnd()
+        atEnd = false
     }
 
     func cancelScrollingToEnd() {
@@ -175,10 +194,16 @@ final class ConversationContainer: UIView {
         didSet { if hold != oldValue { setNeedsLayout() } }
     }
 
+    /// The list's visible part: all of it, or only above the composer while the list is at its end.
+    private let visible = UIView()
+
     init(list: ConversationCollectionView) {
         self.list = list
         super.init(frame: .zero)
         addSubview(list)
+        visible.backgroundColor = .black
+        mask = visible
+        list.atEndChanged = { [weak self] in self?.layoutVisible() }
     }
 
     @available(*, unavailable)
@@ -189,6 +214,14 @@ final class ConversationContainer: UIView {
         let frame = CGRect(origin: .zero, size: size).inset(by: UIEdgeInsets(top: -outsets.top, left: 0, bottom: -outsets.bottom, right: 0))
         let insets = UIEdgeInsets(top: outsets.top + hold, left: 0, bottom: outsets.bottom, right: 0)
         list.updateViewport(frame: frame, insets: insets, indicators: outsets)
+        layoutVisible()
+    }
+
+    /// Set inside the keyboard's or the composer's animation, the edge moves with them.
+    private func layoutVisible() {
+        var frame = list.frame
+        if list.atEnd { frame.size.height = size.height - frame.minY }
+        visible.frame = frame
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {

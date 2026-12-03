@@ -30,12 +30,12 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     if cfg.mode.as_deref().is_some_and(|m| m.trim().is_empty() || m.len() > 64) {
         bail!("mode must be one of the agent's mode ids, or null for its default");
     }
-    if !(1..=crate::store::MAX_THREADS).contains(&cfg.max_threads) {
-        bail!("maxThreads is 1 to {}", crate::store::MAX_THREADS);
+    if cfg.max_threads.is_some_and(|n| !(1..=crate::store::MAX_THREADS).contains(&n)) {
+        bail!("maxThreads is 1 to {}, or null for no limit", crate::store::MAX_THREADS);
     }
     cfg.compaction.check().map_err(anyhow::Error::msg)?;
     crate::agent::fallback::check(cfg)?;
-    // Advisor mode: the threads' agent and its fallbacks hold to the rules a bot's own do.
+    // Thread settings: the threads' agent and its fallbacks hold to the rules a bot's own do.
     if let Some(agent) = &cfg.thread_agent
         && agent.command.as_deref().map(str::trim).unwrap_or_default().is_empty()
         && !codync_agent::backends::is_known(&agent.backend)

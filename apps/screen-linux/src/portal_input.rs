@@ -10,6 +10,8 @@ use ashpd::desktop::remote_desktop::{Axis, KeyState, NotifyPointerAxisOptions};
 const BTN_LEFT: i32 = 0x110;
 const BTN_RIGHT: i32 = 0x111;
 const BTN_MIDDLE: i32 = 0x112;
+/// Scroll lines one event sends at most, like the X11 backend's `MAX_CLICKS`.
+const MAX_LINES: f64 = 50.0;
 
 fn code(button: Button) -> i32 {
     match button {
@@ -96,10 +98,19 @@ pub async fn perform(portal: &Portal, d: &Display, event: &Event) -> Result<()> 
                     .await?;
                 }
                 ScrollUnit::Line => {
-                    #[expect(clippy::cast_possible_truncation, reason = "a few scroll lines")]
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "float to integer, which std can't check: clamped to MAX_LINES"
+                    )]
                     for (axis, steps) in [
-                        (Axis::Vertical, dy.round() as i32),
-                        (Axis::Horizontal, dx.round() as i32),
+                        (
+                            Axis::Vertical,
+                            dy.round().clamp(-MAX_LINES, MAX_LINES) as i32,
+                        ),
+                        (
+                            Axis::Horizontal,
+                            dx.round().clamp(-MAX_LINES, MAX_LINES) as i32,
+                        ),
                     ] {
                         if steps != 0 {
                             rd.notify_pointer_axis_discrete(

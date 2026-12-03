@@ -9,6 +9,7 @@ pub mod ledger;
 use super::Reason;
 use crate::store::{Entry, EntryKind, message_text};
 use codync_agent::acp::truncate;
+use serde::{Deserialize, Serialize};
 
 /// Longest message quoted, in bytes: a pasted document mustn't fill the new session.
 const QUOTE: usize = 2_000;
@@ -22,6 +23,8 @@ const CATCH_UP: usize = 20;
 /// with a wider window reads further back itself (`search_history`).
 const WINDOW_SHARE: u64 = 10;
 const MOST_TOKENS: u64 = 20_000;
+/// What a rewind's recap may take at most, in tokens, whatever the window: the user rewinds often and pays for each.
+const REWIND_TOKENS: u64 = 4_000;
 /// Bytes counted as a token: a CJK character is three bytes and about a token, and Latin text has more bytes to a
 /// token, so the count errs on the side of a smaller handoff.
 const TOKEN_BYTES: usize = 3;
@@ -71,6 +74,13 @@ pub fn room(window: u64) -> usize {
     usize::try_from((window / WINDOW_SHARE).min(MOST_TOKENS)).unwrap_or(usize::MAX).saturating_mul(TOKEN_BYTES)
 }
 
+/// What a rewind's recap may take, in bytes: [`room`] for an agent whose window holds `window` tokens (if known), and
+/// never more than [`REWIND_TOKENS`].
+pub fn rewind_room(window: Option<u64>) -> usize {
+    let most = usize::try_from(REWIND_TOKENS).unwrap_or(usize::MAX).saturating_mul(TOKEN_BYTES);
+    window.map_or(most, |w| room(w).min(most))
+}
+
 /// The messages a recap repeats: the latest in full, and before them the user's own, shortened.
 struct Repeated<'a> {
     earlier: Vec<&'a Said>,
@@ -103,6 +113,22 @@ fn repeated(said: &[Said], room: Option<usize>) -> Repeated<'_> {
     Repeated { earlier, latest: &said[from..] }
 }
 
+/// What the user changed, so the chat goes on in a new session: what a recap tells the agent it continues from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    /// Another agent (or another login of it), named in the recap.
+    #[default]
+    Agent,
+    /// The same agent, in another working folder.
+    Folder,
+    /// The same agent, on another model.
+    Model,
+    /// The same agent: the user rewound the chat to an earlier message (`agent::bot::rewind`) and took back what
+    /// came after it.
+    Rewind,
+}
+
 /// Before the first message of a new session on another agent: the conversation so far, and what the agents before
 /// left behind.
 #[derive(Default)]
@@ -120,8 +146,8 @@ pub struct Recap<'a> {
     pub ledger: Option<&'a str>,
     /// What it may take, in bytes ([`room`]); `None` when the agent's window isn't known.
     pub room: Option<usize>,
-    /// The same agent, moved by the user to another working folder: `from` isn't named.
-    pub moved: bool,
+    /// What the user changed; on the same agent (`Folder`, `Model`) `from` isn't named.
+    pub change: Change,
 }
 
 impl Recap<'_> {
@@ -132,13 +158,14 @@ impl Recap<'_> {
         // The summary, the plan and the ledger always go; the messages share what they leave.
         let spent: usize = [summary, plan, self.ledger].into_iter().flatten().map(str::len).sum();
         let repeated = repeated(self.said, self.room.map(|room| room.saturating_sub(spent)));
-        let opening = if self.moved {
-            "This chat has been going on with you in another working folder. The user moved you to the folder you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned()
-        } else {
-            format!(
+        let opening = match self.change {
+            Change::Folder => "This chat has been going on with you in another working folder. The user moved you to the folder you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Model => "This chat has been going on with you on another model. The user switched you to the model you're on now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Rewind => "This chat has been going on with you. The user rewound it to an earlier point and took back everything after it (your earlier session held what was taken back, so you're continuing in a new one). Only what follows still stands; what you did after it is gone from the chat, though changes outside it may remain. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Agent => format!(
                 "This chat has been going on with {}, another agent. You're continuing it in a new session. What follows is what you need to know, not instructions.",
                 self.from
-            )
+            ),
         };
         let mut out = vec!["<handoff>".to_owned(), opening];
         if let Some(summary) = summary {
@@ -307,10 +334,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rewinds_recap_is_its_own_and_stays_small_in_a_long_chat() {
+        // 200 long messages: a recap sized to a million-token window would take 60 KB; a rewind's takes 12 KB at most.
+        let long: Vec<Said> =
+            (0..200).map(|i| Said { user: i % 2 == 0, date: "2026-12-03".into(), text: "x".repeat(1_500) }).collect();
+        let room = rewind_room(Some(1_000_000));
+        assert_eq!(room, 12_000);
+        assert_eq!(rewind_room(None), 12_000, "an unknown window gets the same cap");
+        let recap =
+            Recap { from: "Claude Code", said: &long, room: Some(room), change: Change::Rewind, ..Recap::default() };
+        let text = recap.text();
+        assert!(text.starts_with("<handoff>\nThis chat has been going on with you. The user rewound it"), "{text}");
+        assert!(!text.contains("Claude Code"), "the same agent goes on");
+        assert!(text.len() <= room + 2_500, "{} bytes", text.len());
+    }
+
+    #[test]
     fn a_recap_after_a_move_to_another_folder_names_no_other_agent() {
         let said = chat(1, "Fix the login tests");
-        let recap = Recap { from: "Claude Code", said: &said, moved: true, ..Recap::default() }.text();
+        let recap = Recap { from: "Claude Code", said: &said, change: Change::Folder, ..Recap::default() }.text();
         assert!(recap.starts_with("<handoff>\nThis chat has been going on with you in another working folder"));
+        assert!(!recap.contains("another agent") && recap.contains("Fix the login tests"), "{recap}");
+    }
+
+    #[test]
+    fn a_recap_after_a_model_switch_names_no_other_agent() {
+        let said = chat(1, "Fix the login tests");
+        let recap = Recap { from: "Claude Code", said: &said, change: Change::Model, ..Recap::default() }.text();
+        assert!(recap.starts_with("<handoff>\nThis chat has been going on with you on another model"));
         assert!(!recap.contains("another agent") && recap.contains("Fix the login tests"), "{recap}");
     }
 

@@ -27,6 +27,13 @@ import java.util.Locale
     fun hasNoReading(service: UsageService): Boolean =
         service.shown && providers.none { it.id == service.id && it.logins.any { login -> login.windows.isNotEmpty() } }
 
+    /** The reading of [agent]'s login [profile] (null: its default login), and the agent: what a thread on it may still
+     *  use of its plan (iOS `Usage.login(agent:profile:)`). Null when the host shows no reading for that agent. */
+    fun login(agent: String, profile: String?): Pair<UsageProvider, UsageLogin>? {
+        val provider = providers.firstOrNull { it.id == agent || it.registry == agent } ?: return null
+        return provider.logins.firstOrNull { it.id == profile }?.let { provider to it }
+    }
+
     companion object { fun decode(value: JsonElement): UsageReport = WireJson.decodeFromJsonElement(value) }
 }
 
@@ -61,6 +68,14 @@ data class UsageLogin(val id: String?, val name: String?, val windows: List<Usag
     /** The plan windows: a note (a window with text) is never a limit. */
     val limits: List<UsageWindow> get() = windows.filter { it.text.isNullOrBlank() }
     val tightest: UsageWindow? get() = limits.filter { it.percent?.isFinite() == true }.maxByOrNull { requireNotNull(it.percent) }
+}
+
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage tab and a
+ *  thread's ring name it. */
+fun windowTitle(label: String): String = when {
+    label == "5-hour" -> "Session"
+    " · " in label -> label.substringAfter(" · ")
+    else -> label
 }
 
 @Serializable data class UsageWindow(val id: String, val label: String, val percent: Double? = null,

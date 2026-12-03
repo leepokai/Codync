@@ -111,7 +111,6 @@ pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::stream::Session;
     use serde_json::Value;

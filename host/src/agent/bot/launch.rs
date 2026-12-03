@@ -4,12 +4,14 @@
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Acp, Capabilities};
+use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends;
 use codync_agent::registry::{Candidate, Cmd};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 /// ACP's `systemPrompt`: the bot's instructions added to the agent's own.
 pub(crate) fn system_prompt(system: &str) -> Value {
@@ -35,7 +37,20 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if !crate::agent::own_memory::kept(cfg) {
         codync_agent::own_memory::claude_settings_off(&mut settings);
     }
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        acp::claude::set_compact_window(&mut settings, tokens);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+}
+
+/// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
+/// and the size the user set, where Codex compacts on its own.
+pub(super) fn codex_config(cfg: &BotConfig) -> Value {
+    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        config["model_auto_compact_token_limit"] = tokens.into();
+    }
+    config
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
@@ -166,6 +181,14 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
     Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
 }
 
+/// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
+/// A thread's is: its task waits on that work, and the user follows it there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Background {
+    Reported,
+    Unreported,
+}
+
 /// Spawns `backend`'s ACP agent and completes the `initialize` handshake. An agent that quits during it fails
 /// with what it printed on the way out (`backends::exit_reason`).
 pub(crate) async fn start_agent(
@@ -174,8 +197,21 @@ pub(crate) async fn start_agent(
     cwd: &str,
     env: &[(String, String)],
     budget: Duration,
+    background: Background,
 ) -> Result<Conn> {
-    let (acp, mut rx) = Acp::spawn(command, cwd, env)?;
+    let turn = acp::first_session::turn(backend).await;
+    let (acp, mut rx) = match crate::agent::shim::shim() {
+        Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
+        None => Acp::spawn(command, cwd, env)?,
+    };
+    acp.until_session(turn);
+    let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
+    // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
+    if background == Background::Reported
+        && let Value::Object(asks) = acp::claude::background_tasks_meta()
+    {
+        meta.extend(asks);
+    }
     let init = tokio::time::timeout(
         budget,
         acp.request(
@@ -191,7 +227,7 @@ pub(crate) async fn start_agent(
                     "terminal": false,
                     "session": {"compaction": {}},
                     "elicitation": crate::agent::elicitation::capability(),
-                    "_meta": {"parameterizedModelPicker": true},
+                    "_meta": meta,
                 },
                 "clientInfo": {"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")},
             }),
@@ -211,25 +247,34 @@ pub(crate) async fn start_agent(
             return Err(acp::Failure::error(acp::FailureKind::Timeout, message));
         }
     };
-    let sessions = Capabilities::from_initialize(&init);
-    Ok(Conn {
-        acp,
-        rx,
-        servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
-        sessions,
-        loaded: HashMap::new(),
-        spent: false,
-        started: Instant::now(),
-        opening: false,
-        fast_options: HashMap::new(),
-        modes: HashMap::new(),
-        mode_set: HashSet::new(),
-        reports_compaction: false,
-        usage: HashMap::new(),
-        renamed: HashMap::new(),
-        on_profile: None,
-        codex_home: None,
-    })
+    Ok(Conn::new(acp, rx, init, command))
+}
+
+impl Conn {
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`.
+    pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
+        let sessions = Capabilities::from_initialize(&init);
+        Self {
+            acp,
+            rx,
+            init,
+            command: command.to_owned(),
+            servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
+            sessions,
+            loaded: HashMap::new(),
+            spent: false,
+            started: Instant::now(),
+            opening: false,
+            fast_options: HashMap::new(),
+            modes: HashMap::new(),
+            mode_set: HashSet::new(),
+            reports_compaction: false,
+            usage: HashMap::new(),
+            renamed: HashMap::new(),
+            on_profile: None,
+            codex_home: None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -243,7 +288,15 @@ mod tests {
         let command = format!(
             r#"{python} -c "import sys; sys.stderr.write('Error: profile acp does not exist\n'); sys.exit(1)""#
         );
-        let Err(e) = start_agent("dsh", &command, env!("CARGO_MANIFEST_DIR"), &[], Duration::from_secs(10)).await
+        let Err(e) = start_agent(
+            "dsh",
+            &command,
+            env!("CARGO_MANIFEST_DIR"),
+            &[],
+            Duration::from_secs(10),
+            Background::Unreported,
+        )
+        .await
         else {
             panic!("the agent quit, so it can't start");
         };
@@ -264,7 +317,7 @@ mod tests {
                 let Candidate::Ready(Cmd { program: version, .. }) = candidate else { unreachable!() };
                 anyhow::ensure!(version != "broken", "didn't start");
                 let command = format!("sh -c '{}' {version}", AGENT.replace('\'', "'\\''"));
-                start_agent("opencode", &command, "/tmp", &env, Duration::from_secs(10)).await
+                start_agent("opencode", &command, "/tmp", &env, Duration::from_secs(10), Background::Unreported).await
             }
         })
         .await
@@ -335,6 +388,37 @@ mod tests {
             kept.get("autoMemoryEnabled").is_none() && kept.get("autoDreamEnabled").is_none(),
             "Claude Code decides"
         );
+    }
+
+    #[test]
+    fn a_size_the_user_set_is_where_claude_code_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let window = |c: Value| claude_options(&bot(c))["settings"]["autoCompactWindow"].clone();
+        assert_eq!(window(json!(300_000)), 300_000);
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit"), json!(60_000)] {
+            assert_eq!(window(agents_own.clone()), Value::Null, "{agents_own}: the user's Claude Code setting");
+        }
+    }
+
+    #[test]
+    fn a_size_the_user_set_is_where_codex_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "codex", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
+        assert_eq!(limit(json!(300_000)), 300_000);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
+            assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
+        }
     }
 
     #[test]

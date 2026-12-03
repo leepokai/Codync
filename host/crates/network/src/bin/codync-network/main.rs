@@ -7,7 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use codync_network::{Access, Address, Agent, AgentKind, Connector, Letter, Node, Reach, Rule, Sent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 const USAGE: &str = "usage: codync-network [--dir DIR] [--connector public|private|RELAY_URL] <command>
@@ -132,6 +132,11 @@ async fn daemon(dir: &Path, connector: &Connector, args: &[String]) -> Result<()
 }
 
 impl Daemon {
+    #[expect(clippy::disallowed_methods, reason = "the one place the daemon locks, recovering a poisoned lock")]
+    fn agents(&self) -> MutexGuard<'_, Vec<LocalAgent>> {
+        self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Runs one command, typed here or sent by `codync-network <command>`.
     async fn command(&self, words: &[String]) -> Result<String> {
         let mut args = words.to_vec();
@@ -248,7 +253,7 @@ impl Daemon {
             bail!("pick another agent name (not {TERMINAL}, shorter, no spaces or /)");
         }
         let id = local.agent.id.clone();
-        let mut agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut agents = self.agents();
         agents.retain(|a| a.agent.id != id);
         agents.push(local);
         save(&self.dir, AGENTS_FILE, &agents)?;
@@ -258,7 +263,7 @@ impl Daemon {
     }
 
     fn forget(&self, id: &str) -> Result<String> {
-        let mut agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut agents = self.agents();
         let before = agents.len();
         agents.retain(|a| a.agent.id != id);
         if agents.len() == before {
@@ -271,7 +276,7 @@ impl Daemon {
     }
 
     fn listing(&self) -> String {
-        let agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let agents = self.agents();
         let mut out = vec![format!("{TERMINAL:<16} this terminal")];
         for a in agents.iter() {
             let how = match &a.reach {
@@ -293,7 +298,7 @@ impl Daemon {
             about: "A person at a terminal".into(),
             kind: AgentKind::Terminal,
         };
-        let agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let agents = self.agents();
         let offered = agents.iter().map(|a| (a.agent.clone(), a.reach.clone()));
         self.node.set_agents(std::iter::once((terminal, Reach::App)).chain(offered).collect::<Vec<_>>());
     }

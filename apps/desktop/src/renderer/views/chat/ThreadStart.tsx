@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AUTO_MODE } from '@shared/agent-mode'
 import { folderName, type Bot } from '@shared/models'
-import type { ThreadPlace, ThreadSetup } from '@shared/work'
+import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
@@ -8,7 +9,8 @@ import type { MenuItem } from '../../components/Menu'
 import { Sheet } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
-import { refKey, sameRef, type BotRef, type RosterItem } from '../../store/app-model'
+import { refKey, sameRef, type BotRef } from '../../lib/bot-ref'
+import type { RosterItem } from '../../store/app-model'
 import type { BotStore } from '../../store/bot-store'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useRecentFolders } from '../../store/use-folder-picker'
@@ -19,7 +21,8 @@ import { ChatLog, useDockHeight } from './ChatLog'
 import { Composer } from './Composer'
 import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
-import { Option, useApprovalMenu } from './RunOptions'
+import { Option } from './RunOptions'
+import { useModeMenu } from '../bots/mode-menu'
 import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
 import './chat.css'
 import './composer.css'
@@ -37,8 +40,8 @@ export interface ThreadWith {
 /** Where in a git project a new thread can work, as its place menu lists them. */
 const PLACES: { id: ThreadPlace; label: string }[] = [{ id: 'here', label: 'Here' }, { id: 'worktree', label: 'New worktree' }]
 
-/** How a thread without a bot is approved until the user picks: it asks, in the agent's Auto mode, as a new bot. */
-const PLAIN_APPROVAL = { permission: 'ask', mode: 'auto' }
+/** How a thread without a bot is approved until the user picks: in the agent's Auto mode, as a new bot. */
+const PLAIN_APPROVAL = { mode: AUTO_MODE }
 
 /**
  * The page a thread starts from, in the form of a chat nothing was said in yet: the bot it is with in the middle, and
@@ -70,6 +73,13 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const bot = of.bot?.plain ? null : of.bot
   const [setup, setSetup] = useState<ThreadSetup>({})
   const change = (part: ThreadSetup) => setSetup((s) => ({ ...s, ...part }))
+  // Without a bot it starts on what the last one did on this computer (while that can still run), unless the user picked.
+  useEffect(() => {
+    if (bot) return
+    let shown = true
+    void store.lastPlainThread().then((last) => { if (shown && last) setSetup((s) => withLastChoice(s, last)) })
+    return () => { shown = false }
+  }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
   const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false)
@@ -136,8 +146,8 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
 
   // On another agent than its bot's, a thread starts from that agent's own defaults.
   const own = bot && backend === bot.backend ? bot : null
-  const approval = setup.approval ?? (own ? { permission: own.permission, mode: own.mode } : PLAIN_APPROVAL)
-  const ways = useApprovalMenu(approval, models, (a) => change({ approval: { permission: a.permission, mode: a.mode ?? null } }))
+  const approval = setup.approval ?? (own ? { mode: own.mode } : PLAIN_APPROVAL)
+  const ways = useModeMenu(approval.mode, models, (mode) => change({ approval: { mode } }))
   const model = setup.model ?? (own ? { id: own.model ?? null, options: own.modelOptions } : { id: null, options: {} })
 
   // In a git project of the bot, where there: the bot's worktree mode until the user picks (none shown for side by side).
@@ -191,7 +201,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
             {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
             <ModelPicker
-              backend={backend} model={model} models={models} set={(m) => change({ model: m })} approval={ways} seats={seats}
+              backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
             />
           </> }} />
           {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}

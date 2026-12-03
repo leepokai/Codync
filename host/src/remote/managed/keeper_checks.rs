@@ -124,20 +124,20 @@ fn restart_agents(hub: &Hub) {
     }
 }
 
-/// The actors whose agent may hold the keeper's grants: every bot, and the threads at work (a thread's agent holds
-/// them as its bot's does).
+/// The actors whose agent may hold the keeper's grants: every bot, the threads at work (a thread's agent holds
+/// them as its bot's does) and the group reply threads, whose agent waits for the room's next turn.
 fn agents(store: &crate::store::Store) -> Vec<String> {
     let bots = store.bots().unwrap_or_else(|e| {
         tracing::warn!(error = format!("{e:#}"), "couldn't list the bots to restart their agents");
         Vec::new()
     });
     let bots = bots.into_iter().filter(|row| !row.deleted).map(|row| row.config);
-    bots.chain(crate::chat::work::working_threads(store)).map(|cfg| cfg.id).collect()
+    let rooms = crate::chat::group::thread::all(store);
+    bots.chain(crate::chat::work::working_threads(store)).chain(rooms).map(|cfg| cfg.id).collect()
 }
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

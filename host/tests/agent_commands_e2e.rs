@@ -1,10 +1,6 @@
 //! The agent's own `/` commands, through a real host and a fixture agent that lists some: the apps get the list
 //! with the bot, and a message that starts with one reaches the agent as typed, so the agent runs it.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::json;
 
@@ -54,4 +50,33 @@ async fn a_reopened_session_keeps_the_commands_the_agent_lists_while_it_loads() 
     assert_eq!(host.requests(&bot, "session/load").len(), 1, "the session was reopened");
     assert_eq!(host.prompts(&bot).last().unwrap(), "/plan the release", "the new command goes as typed");
     assert_eq!(common::bot(&host.snapshot().await, &bot)["agentCommands"], plan);
+}
+
+#[tokio::test]
+async fn the_agents_own_skill_later_in_a_message_is_read_from_its_file() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Skills", "commands_agent.py", "skills").await;
+    host.reply(&bot, "hello").await;
+    let sync = host.snapshot().await;
+    assert_eq!(
+        common::bot(&sync, &bot)["agentCommands"][0],
+        json!({"name": "tidy", "description": "Tidy up the text", "skill": true}),
+        "a skill Codync found the file of"
+    );
+    assert!(common::bot(&sync, &bot)["agentCommands"][1].get("skill").is_none(), "a plain command isn't one");
+
+    // Later in the text the agent is told to read it first; the words stay as written.
+    host.reply(&bot, "fix this /tidy please").await;
+    let file = host.workspace(&bot).join(".agents/skills/tidy/SKILL.md");
+    let asked = host.prompts(&bot).last().unwrap().clone();
+    let line = format!("[Codync: the user picked the \"tidy\" skill for this message. Read {} first", file.display());
+    assert!(asked.contains(&line), "{asked}");
+    assert!(asked.ends_with("fix this /tidy please"), "{asked}");
+
+    // Leading, it is the agent's own command and goes as typed.
+    host.reply(&bot, "/tidy the notes").await;
+    assert_eq!(host.prompts(&bot).last().unwrap(), "/tidy the notes");
 }

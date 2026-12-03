@@ -1,10 +1,6 @@
 //! Cancellation through the actual chat MCP stdio process and HTTP bridge, not a direct chatCall.
 //! Synthetic history only. Run with --nocapture to retain the request IDs and protocol replies.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -46,23 +42,32 @@ impl ChatMcp {
             }
         })
         .await;
-        let chat = servers.as_array().unwrap().iter().find(|s| s["name"] == "chat").unwrap();
-        let binary = PathBuf::from(chat["command"].as_str().unwrap());
+        let chat = servers
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|s| s["name"] == "chat")
+            .expect("the bot has the chat server");
+        let binary = PathBuf::from(chat["command"].as_str().expect("command is a string"));
         assert_eq!(
-            binary.canonicalize().unwrap(),
-            PathBuf::from(env!("CARGO_BIN_EXE_codync-host")).canonicalize().unwrap()
+            binary.canonicalize().expect("the path exists"),
+            PathBuf::from(env!("CARGO_BIN_EXE_codync-host")).canonicalize().expect("the path exists")
         );
-        let args: Vec<_> = chat["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        let args: Vec<_> =
+            chat["args"].as_array().expect("args is a list").iter().map(|a| a.as_str().expect("a string")).collect();
         assert!(args.contains(&bot));
-        assert!(args.contains(&host.base.rsplit(':').next().unwrap()));
+        assert!(args.contains(&host.base.rsplit(':').next().expect("rsplit yields at least one part")));
         let env: Vec<_> = chat["env"]
             .as_array()
-            .unwrap()
+            .expect("env is a list")
             .iter()
-            .map(|e| (e["name"].as_str().unwrap(), e["value"].as_str().unwrap()))
+            .map(|e| (e["name"].as_str().expect("name is a string"), e["value"].as_str().expect("value is a string")))
             .collect();
-        let home = env.iter().find(|(key, _)| *key == "CODYNC_HOME").unwrap().1;
-        assert_eq!(PathBuf::from(home).canonicalize().unwrap(), host.home.canonicalize().unwrap());
+        let home = env.iter().find(|(key, _)| *key == "CODYNC_HOME").expect("the MCP command names the host home").1;
+        assert_eq!(
+            PathBuf::from(home).canonicalize().expect("the path exists"),
+            host.home.canonicalize().expect("the path exists")
+        );
         let mut child = Command::new(&binary)
             .args(args)
             .env_remove("CODYNC_HOME")
@@ -71,14 +76,14 @@ impl ChatMcp {
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .unwrap();
+            .expect("start the process");
         eprintln!("chat MCP binding: pid={:?}, candidate={}", child.id(), binary.display());
         let input = child.stdin.take();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut lines = BufReader::new(child.stdout.take().expect("the child's stdout is piped")).lines();
         let (tx, replies) = mpsc::unbounded_channel();
         let reader = tokio::spawn(async move {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                let reply: Value = serde_json::from_str(&line).unwrap();
+            while let Some(line) = lines.next_line().await.expect("read the MCP stdout") {
+                let reply: Value = serde_json::from_str(&line).expect("valid JSON");
                 if tx.send(reply).is_err() {
                     break;
                 }
@@ -90,15 +95,24 @@ impl ChatMcp {
         probe.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await;
         probe.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})).await;
         assert!(
-            probe.reply(2).await["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "request_decision")
+            probe.reply(2).await["result"]["tools"]
+                .as_array()
+                .expect("tools is a list")
+                .iter()
+                .any(|t| t["name"] == "request_decision")
         );
         probe
     }
 
     async fn send(&mut self, request: Value) {
         eprintln!("MCP request: {request}"); // These tests send only synthetic content, no credentials.
-        self.input.as_mut().unwrap().write_all(format!("{request}\n").as_bytes()).await.unwrap();
-        self.input.as_mut().unwrap().flush().await.unwrap();
+        self.input
+            .as_mut()
+            .expect("stdin is open until close")
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .expect("write to the MCP stdin");
+        self.input.as_mut().expect("stdin is open until close").flush().await.expect("flush the MCP stdin");
     }
 
     async fn reply(&mut self, id: i64) -> Value {
@@ -131,9 +145,9 @@ impl ChatMcp {
         let status = tokio::time::timeout(Duration::from_secs(10), self.child.wait())
             .await
             .expect("MCP did not exit after stdin EOF")
-            .unwrap();
+            .expect("wait for the MCP process");
         assert!(status.success());
-        let mut reader = self.reader.take().unwrap();
+        let mut reader = self.reader.take().expect("the reader is taken once");
         let finished = tokio::time::timeout(Duration::from_secs(5), &mut reader).await;
         if finished.is_err() {
             reader.abort();
@@ -152,7 +166,7 @@ async fn wait_card(host: &Host, bot: &str, question: &str, status: &str) -> Valu
         let history = host.call("history", json!({"botId":bot})).await;
         found = history["entries"]
             .as_array()
-            .unwrap()
+            .expect("entries is a list")
             .iter()
             .find(|e| {
                 e["data"]["decision"] == true && e["data"]["question"] == question && e["data"]["status"] == status
@@ -181,9 +195,17 @@ async fn working_bot(host: &Host) -> String {
 
 async fn assert_unanswered_and_working(host: &Host, bot: &str) {
     let history = host.call("history", json!({"botId":bot})).await;
-    assert!(history["entries"].as_array().unwrap().iter().all(|e| e["data"]["from"] != "decision"));
+    assert!(history["entries"].as_array().expect("entries is a list").iter().all(|e| e["data"]["from"] != "decision"));
     let snapshot = host.snapshot().await;
-    assert_eq!(snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap()["status"], "working");
+    assert_eq!(
+        snapshot["bots"]
+            .as_array()
+            .expect("bots is a list")
+            .iter()
+            .find(|b| b["id"] == bot)
+            .expect("the bot is in the snapshot")["status"],
+        "working"
+    );
     assert_eq!(host.log(bot, "prompts.jsonl").len(), 1, "cancellation must not prompt another turn");
 }
 

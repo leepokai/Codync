@@ -48,7 +48,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
 
     await panel.getByRole('button', { name: 'Refresh model list' }).click()
     await expect.poll(async () => (await calls()).slice(3)).toEqual([
-      { backend: 'antigravity', loginProfile: 'ultra-8' },
+      { backend: 'antigravity', loginProfile: 'ultra-8', refresh: true },
     ])
     await page.keyboard.press('Escape')
 
@@ -77,7 +77,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     // Clicking Refresh model list keeps Ultra #8 loginProfile.
     await panel.getByRole('button', { name: 'Refresh model list' }).click()
     await expect.poll(async () => (await calls()).slice(6)).toEqual([
-      { backend: 'antigravity', loginProfile: 'ultra-8' },
+      { backend: 'antigravity', loginProfile: 'ultra-8', refresh: true },
     ])
 
     // Switch main Login profile back to Default -> omits loginProfile and reverts dropdown.
@@ -105,6 +105,14 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     await step('Low').focus()
     await page.keyboard.press('Space')
     await expect(step('Low')).toHaveAttribute('aria-checked', 'true')
+    const savedOptions = () =>
+      page.evaluate(() => (window as unknown as { __agentModelsHandle: { savedOptions: () => unknown } }).__agentModelsHandle.savedOptions())
+    await expect.poll(savedOptions).toEqual({ reasoning_effort: 'low' })
+    // The agent's own level removes the override, so the bot follows the agent again.
+    await step('Medium').focus()
+    await page.keyboard.press('Space')
+    await expect(step('Medium')).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(savedOptions).toEqual({})
   } finally {
     await page
       .evaluate((previous) => {

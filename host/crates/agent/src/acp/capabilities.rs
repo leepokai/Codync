@@ -5,7 +5,6 @@ use serde_json::Value;
 
 /// An agent's capabilities, from its `initialize` answer.
 // Each flag is one capability the agent advertised, independent of the others.
-#[allow(clippy::struct_excessive_bools, reason = "independent facts the agent advertised")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Capabilities {
@@ -26,6 +25,8 @@ pub struct Capabilities {
     pub fork: bool,
     /// `session/delete`: a session leaves the agent's saved history.
     pub delete: bool,
+    /// It reports the work it runs in the background ([`background_tasks_meta`](super::claude::background_tasks_meta)).
+    pub tasks: bool,
     pub adapter: Adapter,
     /// The agent's name and version (`agentInfo`).
     pub name: Option<String>,
@@ -46,6 +47,7 @@ impl Capabilities {
             steering: init["_meta"]["steering"]["supported"] == true,
             fork: session("fork"),
             delete: session("delete"),
+            tasks: super::claude::reports_tasks(init),
             adapter: Adapter::of(init),
             name: info("name"),
             version: info("version"),
@@ -72,6 +74,11 @@ impl Capabilities {
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }
+}
+
+/// Whether `method` opens a session.
+pub fn opens_session(method: &str) -> bool {
+    method == "session/new" || [Reopen::Load, Reopen::Resume].iter().any(|r| r.method() == method)
 }
 
 /// How a session reopens.
@@ -104,6 +111,14 @@ pub enum Adapter {
 }
 
 impl Adapter {
+    /// Whether a session reopened in a new process (`session/load`) sends the same prompt prefix, so its next turn
+    /// reads the provider's cache while that is still warm. Claude: measured on Codync Dev's turns (2026-12-03), the
+    /// first turn after a reopen 31–60 minutes into a one-hour cache wrote only its new message (0.8k–31k tokens
+    /// against 256k–862k read, 12 of 12). Codex looked the same on a few small October sessions: not enough yet.
+    pub fn resume_reads_cache(self) -> bool {
+        matches!(self, Self::Claude)
+    }
+
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude

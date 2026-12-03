@@ -35,6 +35,7 @@ async function call(baseURL: string, token: string, method: string, body: unknow
     let message = `Host error ${res.status}`
     try {
       message = (JSON.parse(text) as { error?: string }).error ?? message
+    // eslint-disable-next-line no-restricted-syntax -- a body that isn't JSON keeps the status as the message
     } catch {}
     throw { status: res.status, message } satisfies CallError
   }

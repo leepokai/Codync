@@ -42,18 +42,18 @@ fun AppStore.requestCall(botId: String) {
     }
 }
 
-/** Opens [botId]'s chat with its details over it, at the thread of its task [taskId] when one is named; the chat takes the request (`takeDetailsRequest`). */
-internal fun AppStore.openDetails(botId: String, taskId: String? = null) {
+/** Opens [botId]'s chat with its details over it, on [tab]; the chat takes the request (`takeDetailsRequest`). */
+internal fun AppStore.openDetails(botId: String, tab: DetailsTab = DetailsTab.Details) {
     openBot(botId)
-    mutableState.update { it.copy(detailsRequest = botId to taskId) }
+    mutableState.update { it.copy(detailsRequest = botId to tab) }
 }
 
 /** Once: what [botId]'s details were asked to open on, or null when they weren't. */
 internal fun AppStore.takeDetailsRequest(botId: String): DetailsRequest? {
-    val (asked, taskId) = state.value.detailsRequest ?: return null
+    val (asked, tab) = state.value.detailsRequest ?: return null
     if (asked != botId) return null
     mutableState.update { it.copy(detailsRequest = null) }
-    return DetailsRequest(taskId = taskId)
+    return DetailsRequest(tab)
 }
 
 /** Opens [botId]'s chat at the card its [task] waits on (iOS `requestCard`); the chat takes the request (`takeCardRequest`). */
@@ -83,6 +83,19 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
     }
 }
 
+/**
+ * Keeps [botId]'s chat in memory while one of its threads is open outside it, for what the thread put there, and pages
+ * it back for the card [task] waits on (null: none) while the rows loaded don't hold it (desktop `cardOf`, iOS
+ * `card(for:in:)`).
+ */
+internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
+    residents.touch(botId)
+    refresh()
+    if (task == null) return@action
+    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
+    pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
+}
+
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
 private const val CARD_PAGES = 5
 
@@ -104,33 +117,78 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
 /** The chat being read (iOS `ReadingConversation`): the open one, still on screen under Full conversation. */
 internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
 
-/** The chats events make unread while they're on screen: a message in one, or its bot counting unread messages. */
+/** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which
+ *  `markRead` takes to mark a thread seen); one in a hidden tab isn't. */
+internal val AppStore.reading: List<String> get() = readingNow(state.value, threadViews)
+
+internal fun readingNow(state: AppState, views: ThreadViews): List<String> = state.readingChats + views.onScreen
+
+/** The threads among [chats] a thread chat on screen shows: these are seen as they're read. */
+internal fun threadsSeen(chats: List<String>, views: ThreadViews): List<String> = chats.filter { it in views.onScreen }
+
+/** The chats events make unread while they're on screen: a message in one, or its bot counting unread messages. A
+ *  thread on screen likewise: a message in it, or its row turning white or red (it said something, it ended); amber
+ *  waits for the answer. */
 internal fun readAfter(events: List<MirrorEvent>, chats: List<String>): List<String> = chats.filter { chat ->
     events.any { event ->
         when (event) {
             is MirrorEvent.EntryChanged -> event.entry.isChat && event.entry.botId == chat
-            is MirrorEvent.BotChanged -> event.bot.id == chat && event.bot.unseen > 0
+            is MirrorEvent.ThreadEntryChanged -> event.entry.isChat && event.thread == chat
+            is MirrorEvent.BotChanged -> event.bot.id == chat && event.bot.unseen > 0 ||
+                event.bot.work.any { it.thread == chat && it.dot?.clearsOnOpen == true }
             else -> false
         }
     }
 }
 
-/** The chats whose alert (`alerts`: bot → the alert's kind) events have dealt with, here or on another device: a reply
- *  once nothing is unread, a question once the bot (or a thread of its) no longer waits. A failure never counted unread, so it stays. */
-internal fun readChats(events: List<MirrorEvent>, alerts: Map<String, String>): List<String> =
-    events.filterIsInstance<MirrorEvent.BotChanged>().associateBy { it.bot.id }.values.map { it.bot }.filter { bot ->
+/** [bots] with the rows of the [seen] threads without their white or red dot; an amber one stays until answered. */
+internal fun withSeenThreads(bots: List<Bot>, seen: Set<String>): List<Bot> {
+    if (seen.isEmpty()) return bots
+    fun cleared(task: WorkTask) = task.thread in seen && task.dot?.clearsOnOpen == true
+    return bots.map { bot ->
+        if (bot.work.none(::cleared)) bot else bot.copy(work = bot.work.map { if (cleared(it)) it.copy(dot = null) else it })
+    }
+}
+
+/** The chats whose alert (`alerts`: bot, or a thread, → the alert's kind) events have dealt with, here or on another
+ *  device: a reply once nothing is unread, a question once the bot (or a thread of its) no longer waits. A failure
+ *  never counted unread, so a chat's stays. A thread's alert goes with its row's dot: once seen (on any device), and a
+ *  question once its card is answered. */
+internal fun readChats(events: List<MirrorEvent>, alerts: Map<String, String>): List<String> {
+    val bots = events.filterIsInstance<MirrorEvent.BotChanged>().associateBy { it.bot.id }.values.map { it.bot }
+    val chats = bots.filter { bot ->
         bot.unread == 0 && when (alerts[bot.id]) {
             "done" -> true
             // A thread's question waits outside the chat.
-            "needsInput" -> "needsInput" !in setOf(bot.status, bot.outsideStatus)
+            "needsInput" -> "needsYou" !in setOf(bot.status, bot.outsideStatus)
             else -> false
         }
     }.map { it.id }
+    val threads = bots.flatMap { it.work }.filter { task ->
+        val thread = task.thread ?: return@filter false
+        when (alerts[thread]) {
+            "needsInput" -> task.dot != NotificationDot.NeedsYou
+            null -> false
+            else -> task.dot == null
+        }
+    }.mapNotNull { it.thread }
+    return chats + threads
+}
 
-/** Marks the chats on screen read (`chats`: only these); the host ignores it when nothing there is unread. */
-internal fun AppStore.acknowledgeVisible(chats: List<String> = state.value.readingChats) {
+/** Marks the chats on screen read (`chats`: only these), and the threads on screen seen: a thread's white or red dot
+ *  goes here at once, as the host clears it on every device. The host ignores it when nothing there is new. */
+internal fun AppStore.acknowledgeVisible(chats: List<String> = reading) {
     if (!foreground || channel?.state?.value !is LinkState.Ready) return
     for (chat in chats) action("read:" + chat) { channel?.call("markRead", body("botId" to chat)) }
+    val threads = threadsSeen(chats, threadViews)
+    if (threads.isEmpty()) return
+    seenThreads += threads
+    mutableState.update { it.copy(bots = withSeenThreads(it.bots, seenThreads)) }
+}
+
+/** The bots [events] changed have the host's word on their threads again: what was seen here no longer lies over them. */
+internal fun AppStore.forgetSeenThreads(events: List<MirrorEvent>) {
+    for (event in events) if (event is MirrorEvent.BotChanged) event.bot.work.mapNotNull { it.thread }.forEach(seenThreads::remove)
 }
 
 /** The entries of a host reply (`callEntries`, `botConversation`). */
@@ -167,10 +225,11 @@ private suspend fun AppStore.pageHistory(id: String) {
     if (!withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) } && !fetchHistoryPage(id, before)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
-    if (state.value.selectedBot == id) windows[id] = residency().widened(id)
+    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until the store resets; drop it as the thread closes if memory shows.
+    windows[id] = residency().widened(id)
     refresh()
     // The window grew and the same rows came back: this chat's memory budget is spent.
-    if (floors[id] == before && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
+    if (floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
 }
 
 /** Stores the computer's page of [id]'s rows older than [before]. Whether it held any. */

@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { SANDBOX_PREFIX } from '../src/shared/dev-sandbox.ts'
-import { api, attach, sandbox } from './sandbox.ts'
+import { api, attach, openDetails, sandbox } from './sandbox.ts'
 
 /** A port nothing listens on yet, below the range the system picks from. */
 const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
@@ -11,7 +11,7 @@ const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
 /** A bot of its own, its chat open, whose agent never runs: the servers come through the host's API. */
 async function openBot(page: Page, name: string) {
   await page.reload()
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], permission: 'auto' })
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' })
   await page.locator('.roster-row', { hasText: name }).click()
   return bot.id
 }
@@ -36,7 +36,9 @@ test('a dev server shows its port in the title, and the details open, log, stop,
     await expect(pill).toContainText(name)
     await expect(pill).not.toContainText(`:${port}`)
 
-    await start(page, botId, `python3 -m http.server ${port} --bind 127.0.0.1`, 'web')
+    // A bare listener, not `python3 -m http.server`: that one binds, then looks up the address's host name before it
+    // listens, which on a CI runner can take longer than the 5 s the port is waited for.
+    await start(page, botId, `python3 -c "import socket, time; s = socket.create_server(('127.0.0.1', ${port})); time.sleep(3600)"`, 'web')
     await expect(pill).toContainText(`:${port}`)
 
     await pill.click()
@@ -47,7 +49,7 @@ test('a dev server shows its port in the title, and the details open, log, stop,
     await row.locator('.dev-server-more').click()
     await expect(page.getByText('Copy address')).toBeVisible()
     await page.locator('.menu-row', { hasText: 'Logs' }).click()
-    await expect(page.locator('.modal-content')).toContainText('python3 -m http.server')
+    await expect(page.locator('.modal-content')).toContainText('socket.create_server')
     await page.keyboard.press('Escape')
     await expect(page.locator('.modal-content')).toBeHidden()
 
@@ -92,13 +94,34 @@ test('a failing command shows Failed to start, and its row opens the log with ho
   }
 })
 
+test('a server on many ports stays one line: the ports give way and the name keeps its room', async () => {
+  const { browser, page } = await attach()
+  const first = freePort()
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, `Dev server ports e2e ${Date.now()}`)
+    const listen = `import socket, time; held = [socket.create_server(('127.0.0.1', p)) for p in range(${first}, ${first + 9})]; time.sleep(3600)`
+    await start(page, botId, `python3 -c "${listen}"`, 'many')
+    await openDetails(page, 'Details')
+    const row = page.locator('.dev-server-row', { hasText: 'many' })
+    await expect(row).toContainText(`:${first + 8}`)
+    const [rowBox, nameBox, card] = await Promise.all([row.boundingBox(), row.locator('.dev-server-name').boundingBox(), row.locator('..').boundingBox()])
+    expect(nameBox?.width).toBeGreaterThanOrEqual(79)
+    expect(rowBox?.height).toBeLessThan(60)
+    expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0) + 1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("a log that can't be read says why, and a missing one reads as no output", async () => {
   const { browser, page } = await attach()
   let botId: string | undefined
   try {
     botId = await openBot(page, `Dev server log e2e ${Date.now()}`)
     const { id } = await start(page, botId, 'echo finished', 'docs')
-    await page.locator('.title-pill').click()
+    await openDetails(page, 'Details')
     const row = page.locator('.dev-server-row', { hasText: 'docs' })
     await expect(row).toContainText('Stopped')
 

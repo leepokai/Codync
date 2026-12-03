@@ -209,7 +209,7 @@ fn look(hub: &Hub, awake: i64) {
 /// What looks wrong with `task`'s `thread` now, if anything.
 fn see(hub: &Hub, task: &Task, thread: &str, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let turn = rt.started_at.filter(|_| matches!(rt.status, BotStatus::Working | BotStatus::NeedsInput));
+    let turn = rt.started_at.filter(|_| matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou));
     let entries = hub
         .store
         .history(thread, i64::MAX, RECENT)
@@ -488,7 +488,7 @@ mod tests {
         let waiting = card("thread-1", "pending");
         card("thread-2", "pending");
         card("thread-1", "allowed");
-        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         look(&hub, 0);
         let reminded = || hub.work.watch.locked().reminded.clone();
         assert_eq!(reminded(), HashSet::from([waiting.clone()]), "its own card, still waiting");
@@ -530,9 +530,9 @@ mod tests {
         assert_eq!(
             prompt,
             "[Codync watchdog] Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: tell_task it what to change, steer_task it (stop, or replace \
-             it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on your work, \
-             not the user speaking: if you act, tell the user in a sentence what you did."
+             (work_status, recall_task) and do one thing: tell_thread its thread what to change, steer_task it (stop, \
+             or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
+             your work, not the user speaking: if you act, tell the user in a sentence what you did."
         );
         let elsewhere = Stuck { thread: "thread-2".into(), ..stuck };
         assert!(elsewhere.turn(&hub.store, "b1").is_none(), "set aside, or another thread has it now");

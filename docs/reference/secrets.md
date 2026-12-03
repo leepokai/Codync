@@ -94,7 +94,7 @@ Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](
 
 | Where | What | Template |
 |---|---|---|
-| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
+| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, and `--prune` lists and deletes those `sandbox-*+clerk_test` accounts with it: without the key a prune fails, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
 | `.env.production` (same place) | The production copies of `CODYNC_DEVICE_CERT_KEY`, `CODYNC_CLOUD_SECRET_KEYS` and `CODYNC_HOST_UPDATE_SIGNING_KEY` | `.env.production.example` |
 | `~/.codync-e2e/` | The provider keys cloud computer tests use: a Boat key limited to its `codync` environment and 7 days, and an InstaBox key ([cloud computer testing](../guides/cloud-computer-testing.md)) | none |
 

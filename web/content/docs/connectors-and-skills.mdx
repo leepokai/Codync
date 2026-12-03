@@ -12,20 +12,19 @@ The header names the computer everything installs on. **Credentials** sits on th
 
 ## Add a connector from the registry
 
-Extensions opens on one section at a time: **Agents**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
-1. Pick a connector. The **Add connector** sheet opens.
-2. If it can run more than one way, choose under **Runs**: hosted by the service, or on your computer as a package.
-3. Fill in any **Setup** fields it asks for, such as an API key. Keys are saved on that computer only.
-4. Press **Add**. Codync installs it, opens the service's sign-in page if it has one, and checks that the connector starts and lists its tools.
+1. Pick a connector, or press **Add** on its row. Its page opens: the logo, the name, what it lets a bot do, and a **Connection** card that says **Not connected**, **Connected**, **Not signed in** or **Needs** a runtime.
+2. Press **Connect**. If it can run more than one way, or needs keys, those appear first: choose under **Runs** (hosted by the service, or on your computer as a package) and fill in any **Setup** fields, such as an API key. Keys are saved on that computer only. Then press **Connect** again.
+3. Codync installs it, opens the service's sign-in page if it has one, and checks that the connector starts and lists its tools. The card then reads **Connected**.
 
-Tapping a connector only opens its sheet; nothing installs until you press **Add**. Pressing **Add** on the row itself installs a connector with nothing to fill in right away.
+Opening a connector's page never connects anything: nothing installs, signs in or runs until you press **Connect**. Once it's connected, the button at the bottom becomes **Disconnect**, which removes the connector and the keys saved for it after you confirm. In the terminal, ↵ on a registry connector opens its form, which says **Not connected**, and ↵ on that form connects it.
 
-Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists.
+Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists. A way to run a connector whose runtime is missing shows **Needs** and the runtime (for example **Needs docker**) and can't be connected. Pick another way, such as Hosted, or install the runtime first. If a connector you added can't start later (its runtime was removed, say), the chat says so and goes on without it.
 
 MCPB bundles and packages that serve HTTP locally aren't listed. Add those as a custom connector.
 
-If the check fails because a key was wrong, type the correct key in the same sheet and press **Add** again: Codync replaces the connector it just saved with the new values. Pressing **Add** with nothing typed checks the saved connector again, for example after you finished signing in. You can also change a saved key later under **Extensions → Credentials → Saved connections**.
+If the check fails because a key was wrong, type the correct key on the same page and press **Connect** again: Codync replaces the connector it just saved with the new values. Pressing **Connect** with nothing typed checks the saved connector again, for example after you finished signing in. You can also change a saved key later under **Extensions → Credentials → Saved connections**.
 
 ### Sign in to a hosted connector
 
@@ -62,7 +61,7 @@ If you'd rather use a Composio consumer key, add `https://connect.composio.dev/m
 
 A bot can search the registry and ask you to connect something. The request shows up as a card in the chat:
 
-- **Connect a connector:** press **Connect**. The setup and sign-in open as if you'd picked it in Extensions. When it's done, the connector is turned on for that bot and the bot is told.
+- **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
 The cards themselves hold no credentials. You can answer them in the iPhone app, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one.
@@ -91,7 +90,7 @@ The bot picks up the change on its next turn, in the same conversation.
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 
-What that agent already brings is on its own page, not the bot's. Open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
+What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Extensions → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet.
 
 ## Skills
 
@@ -103,11 +102,13 @@ A skill is a folder with a `SKILL.md` file: a name, a line saying when to use it
 
 ### Use a skill with a slash command
 
-Type `/` at the start of a message to see that bot's commands: built-in ones first (such as `/fast` for [Fast mode](/docs/agents), when the bot's agent offers it), then the skills the bot has on, then the commands of the bot's agent, marked with its logo ([Commands](/docs/conversations#commands)). Picking a skill fills in `/<skill id>`; write the rest of your message and send it. The bot is told to read that skill first.
+Type `/` at the start of a message to see that bot's commands: built-in ones first (such as `/fast` for [Fast mode](/docs/agents), when the bot's agent offers it), then the skills the bot has on, then the commands of the bot's agent, marked with its logo ([Commands](/docs/conversations#commands)). Picking a skill puts it at the start of the message box as a chip; write the rest of your message and send it. The bot is told to read that skill first.
 
-- **Desktop app:** the list floats above the message box. Use ↑ and ↓, then Tab or Return. Escape hides it.
-- **iPhone:** the list sits above the message box. Tap a command.
-- **Terminal UI:** the list appears over the transcript. Use ↑ and ↓, then Tab or ↵.
+You can also type `/` in the middle of a message, after a space or at the start of a line: the list then shows only skills, and the one you pick goes where you typed the `/`. Those are the bot's skills and, in a bot's own chat, the agent's own skills Codync can find on your computer (such as the ones in `~/.claude/skills` or `.agents/skills`), under the agent's name; the bot reads one you name this way before it starts. At the start of a message an agent's skill is the agent's own command and goes as you typed it.
+
+- **Desktop app:** the list floats above the message box. Use ↑ and ↓, then Tab or Return. Escape hides it. A picked skill shows in the box as a chip with its name: the caret skips over it and Backspace removes it whole, and hovering it shows what the skill does. Typing or pasting a skill's full `/<skill id>` turns it into a chip too.
+- **iPhone and Android:** the list sits above the message box. Tap a command. Every skill in the message, at the start or later, shows as its `/<skill id>` on a capsule; Backspace at its end removes it whole.
+- **Terminal UI:** the list appears over the transcript. Use ↑ and ↓, then Tab or ↵; in the middle of a message ↵ sends and only Tab picks. Esc hides the list. Each skill in the message is highlighted; Backspace at the end of a skill's `/<skill id>` deletes the whole word.
 
 Any other `/command` goes to the agent as you typed it, so your agent's own commands keep working. In a [group chat](/docs/groups), the list shows every member's skills, and a skill message reaches each member that has it on.
 

@@ -33,6 +33,7 @@
 		48DAAA1384E5B8D0BA27C895 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1E47C60032C326157E0386B8 /* SwiftUI.framework */; };
 		49590B82B61AE569E572C4F9 /* Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 35C132DDB8BCFC1CF33B6F63 /* Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4C9ADD8046382132129B1302 /* CodyncBot-squircle-Ink.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CEF1A5792B9675FDA7E07740 /* CodyncBot-squircle-Ink.ttf */; };
+		4DBC1C7563CAABF852587160 /* SessionStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF5B2E2624C4B116F9C6F2FB /* SessionStats.swift */; };
 		4DDC38E58D673047B332FDD5 /* AccessRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97102DEC6029268332DF901 /* AccessRequestView.swift */; };
 		501377099B6CF42761B230CB /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57A7C09154869DD84BACE19 /* WelcomeView.swift */; };
 		518BD325D0FE6D7AAE973588 /* BotRosterLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70093609851E57B883D23DB9 /* BotRosterLine.swift */; };
@@ -56,6 +57,7 @@
 		7C20764DC05D499075BC5E8C /* CodyncApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65FE0504B741D0B44DB2516 /* CodyncApp.swift */; };
 		7E5F670CFFA0E4373F44DB41 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31BFDAD6DCCE1CC98642ACDD /* AccountSession.swift */; };
 		8157F3E9CFB390CBCB1A9F9A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4815867922559696EDCA47FD /* Assets.xcassets */; };
+		82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E447E36F16C5CD5BDC933EA1 /* Encoding.swift */; };
 		8517F8FC5AFAFF1527369829 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6932F782C1B87C9608359A6 /* NotificationService.swift */; };
 		864E7C2DC7600E9DA58E2BD6 /* RosterSectionHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C62636FD789C49762696A3 /* RosterSectionHeader.swift */; };
 		8673CA603A158ED5655D6F96 /* WorkflowsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4067D99D0A47DAC5B08147CE /* WorkflowsTab.swift */; };
@@ -235,8 +237,10 @@
 		D827E43025A592B41CB68EFD /* CodyncBot-hex-Tint.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-hex-Tint.ttf"; sourceTree = "<group>"; };
 		DC3927FC6343A00B3970BC08 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		DD3DE9A4EEB369C4F75C9448 /* ActivityGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityGalleryView.swift; sourceTree = "<group>"; };
+		DF5B2E2624C4B116F9C6F2FB /* SessionStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStats.swift; sourceTree = "<group>"; };
 		E3BF4D3B82FE8274F610C703 /* Push.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Push.swift; sourceTree = "<group>"; };
 		E3E35BCE6E7037B78D22F927 /* ComputersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputersView.swift; sourceTree = "<group>"; };
+		E447E36F16C5CD5BDC933EA1 /* Encoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Encoding.swift; sourceTree = "<group>"; };
 		ECD0B4EA4BBA2BB2826C4362 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
 		EF63D42D709B9E474C47AF51 /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
 		F1162D95B42A1BF2EB5EC0E9 /* CallControlIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallControlIntents.swift; sourceTree = "<group>"; };
@@ -444,6 +448,7 @@
 				D4D13418ABB5FD7CFC087677 /* AXTree.swift */,
 				CE63C84233B14A2D63640EAA /* Capture.swift */,
 				8D16AD9979C77D976BC832D1 /* Driver.swift */,
+				E447E36F16C5CD5BDC933EA1 /* Encoding.swift */,
 				8CC3E47D480A5F15CA95C504 /* HostLink.swift */,
 				445DB0A03CFBB5CC7A830139 /* Info.plist */,
 				8BA06CEE98A7CDED62678522 /* Input.swift */,
@@ -452,6 +457,7 @@
 				F99C11684BFBEB49006600A9 /* Session.swift */,
 				D55F2906A970053C26B95A41 /* SessionCandidate.swift */,
 				46538A6E6E6B7C5E212F5CDF /* SessionCandidates.swift */,
+				DF5B2E2624C4B116F9C6F2FB /* SessionStats.swift */,
 				2C0E04490F5C56FD070539E6 /* ViewingBadge.swift */,
 			);
 			path = "screen-macos";
@@ -812,6 +818,7 @@
 				54CEEA0734C2940E2D9FAC7D /* AXTree.swift in Sources */,
 				75C4B7F344DF1E52A1EADEFC /* Capture.swift in Sources */,
 				F6A380E8A026CA849620F2F7 /* Driver.swift in Sources */,
+				82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */,
 				9638BAA981354C4CE72884A0 /* HostLink.swift in Sources */,
 				974A5D8D89758A61E7D8D1B6 /* Input.swift in Sources */,
 				A1B7C7774E7FAF6D45D1BEF8 /* Permissions.swift in Sources */,
@@ -819,6 +826,7 @@
 				921ED46A1643AB90BB3D4CF7 /* Session.swift in Sources */,
 				17EFF498D834DBBE41BD0FDB /* SessionCandidate.swift in Sources */,
 				FFCAB62428CD3D4FB479B4AB /* SessionCandidates.swift in Sources */,
+				4DBC1C7563CAABF852587160 /* SessionStats.swift in Sources */,
 				17DD96A91B1EC2AE699F4A2F /* ViewingBadge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -967,7 +975,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.54.0;
+				MARKETING_VERSION = 2.57.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1065,7 +1073,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.54.0;
+				MARKETING_VERSION = 2.57.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1408,7 +1416,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.54.0;
+				MARKETING_VERSION = 2.57.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1558,7 +1566,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.54.0;
+				MARKETING_VERSION = 2.57.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

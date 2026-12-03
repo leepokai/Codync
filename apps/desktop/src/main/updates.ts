@@ -185,7 +185,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     if (!this.state.autoCheck || this.state.checking || this.state.staged) return
     if (this.state.lastCheck && Date.now() - this.state.lastCheck < 24 * 3600_000 - 60_000) return
     this.userInitiated = false
-    void autoUpdater.checkForUpdates().catch(() => {})
+    reportedByEvent(autoUpdater.checkForUpdates())
   }
 
   /** Checks, downloads, or once a release is staged, restarts into it. */
@@ -195,7 +195,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     if (this.state.downloadPercent !== null) return
     this.userInitiated = true
     this.set({ error: null })
-    void autoUpdater.checkForUpdates().catch(() => {})
+    reportedByEvent(autoUpdater.checkForUpdates())
   }
 
   /** The sidebar's Update badge: restarts into the available release, downloading it first. */
@@ -211,7 +211,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     this.requestedUntil = Date.now() + REQUEST_WAIT
     if (this.state.staged) return this.installWhenIdle()
     if (this.state.checking || this.state.downloadPercent !== null) return
-    void autoUpdater.checkForUpdates().catch(() => {})
+    reportedByEvent(autoUpdater.checkForUpdates())
   }
 
   private get requested() {
@@ -226,7 +226,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     this.checked({ availableVersion: info.version })
     if (this.userInitiated || this.state.autoDownload || this.requested) {
       this.set({ downloadPercent: 0 })
-      void autoUpdater.downloadUpdate().catch(() => {})
+      reportedByEvent(autoUpdater.downloadUpdate())
     }
   }
 
@@ -307,4 +307,10 @@ function shipItRunning() {
     // Not submitted.
     return false
   }
+}
+
+/** autoUpdater reports a failed check or download through its 'error' event as well, handled in the constructor. */
+function reportedByEvent(promise: Promise<unknown>) {
+  // eslint-disable-next-line no-restricted-syntax -- the 'error' event already handles the failure
+  void promise.catch(() => {})
 }

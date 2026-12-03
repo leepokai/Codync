@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { addAccount, api, attach, loginProfilesOf, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
+import { addAccount, api, attach, dropLoginProfile, loginProfilesOf, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
 
 // Both tests run on the stand-in Devin CLI of an e2e sandbox (`npm run dev -- --cdp`,
 // docs/guides/test-stack.md#stand-in-agents): its sign-in and its agent are that script, so nothing here starts a
@@ -120,20 +120,18 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     expect(await loginOf()).toBe(profileId)
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
-    await page.getByRole('button', { name: `${name}, view details` }).click()
-    await page.locator('.details-panel').getByRole('tab', { name: 'Settings' }).click()
+    await openDetails(page, 'Settings')
     // Its agent's login, shown without opening the panel. The bot's own comes before any fallback's.
     const chosen = page.locator('.details-panel .model-picker-field').first()
     await expect(chosen).toContainText(`${agent.name} · ${WORK}`)
     const seat = (login: string) => page.locator(`.model-picker .model-picker-agent[aria-label="${agent.name} · ${login}"]`)
 
-    // + adds a step, open in place, that can be the bot's own agent again, on a login the chain doesn't have: with the
-    // bot on the new login profile, that is the default one.
-    await page.locator('.details-panel').getByRole('button', { name: 'Add fallback' }).click()
+    // A step can be the bot's own agent again, on a login the chain doesn't have: with the bot on the new login
+    // profile, that is the default one. (The stand-in's default login reads signed out by now, which the editor's +
+    // and rail don't offer; + itself is fallback-resend.spec.ts's.)
+    await api(page, 'updateBot', { id: botId, fallbacks: [{ backend: agent.id, loginProfile: null, model: null, modelOptions: {} }] })
     const adding = page.locator('.details-panel .fallback-number').locator('..')
-    await seat(OWN).click()
     await expect(adding.locator('.model-picker-field')).toContainText(`${agent.name} · ${OWN}`)
-    await page.keyboard.press('Escape')
     const saved = async () => (await api<{ bot: { fallbacks: { backend: string; loginProfile?: string | null }[] } }>(page, 'updateBot', { id: botId })).bot.fallbacks
     await expect.poll(async () => (await saved()).map((f) => [f.backend, f.loginProfile ?? null])).toEqual([[agent.id, null]])
 
@@ -176,7 +174,7 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     profileId = undefined
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    if (profileId) await api(page, 'removeLoginProfile', { loginProfile: profileId }).catch(() => {})
+    if (profileId) await dropLoginProfile(page, profileId).catch(() => {})
     if (agentId) await api(page, 'renameLoginProfile', { backend: agentId, name: ownLabel ?? '' }).catch(() => {})
     await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
@@ -212,8 +210,7 @@ test('an API key login profile gets its keys from its sign-in card and its key f
     })).bot.id
     await page.reload()
     await page.locator('.roster-row', { hasText: name }).click()
-    await page.getByRole('button', { name: `${name}, view details` }).click()
-    await page.locator('.details-panel').getByRole('tab', { name: 'Settings' }).click()
+    await openDetails(page, 'Settings')
     expect(await editFallbackModel(page, botId, 'New login profile')).toEqual([[agent.id, profileId, null]])
     await api(page, 'deleteBot', { botId })
     botId = undefined
@@ -266,7 +263,7 @@ test('an API key login profile gets its keys from its sign-in card and its key f
     profileId = undefined
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    if (profileId) await api(page, 'removeLoginProfile', { loginProfile: profileId }).catch(() => {})
+    if (profileId) await dropLoginProfile(page, profileId).catch(() => {})
     await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }

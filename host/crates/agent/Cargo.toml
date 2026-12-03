@@ -1,6 +1,6 @@
 [package]
 name = "codync-agent"
-version = "0.3.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Coding agents on one computer: find, install and start each, drive it over ACP, give it more than one login, and read its plan usage"
@@ -29,6 +29,7 @@ sha2 = "0.11.0"
 tokio = { version = "1.53.1", features = ["full"] }
 toml_edit = { version = "0.25.15", default-features = false, features = ["parse"] }
 tracing = "0.1.44"
+url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4"] }
 
 [package.metadata.docs.rs]
@@ -43,6 +44,11 @@ usage = ["dep:chrono", "dep:portable-pty", "dep:rusqlite"]
 [dev-dependencies]
 rusqlite = { version = "0.41.0", features = ["bundled"] }
 
+# The system proxy agents get on macOS (`proxy`); both already come with iroh's DNS resolver.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+system-configuration = "0.8.0"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -56,6 +62,13 @@ unsafe_op_in_unsafe_fn = "deny"
 unused_qualifications = "warn"
 
 [lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }
@@ -69,5 +82,8 @@ module_name_repetitions = "allow"
 too_many_lines = "allow"
 unwrap_used = "warn"
 dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 todo = "warn"
 undocumented_unsafe_blocks = "warn"

@@ -1,20 +1,28 @@
 # Codync documentation
 
-Current documentation describes the checked-out implementation. Index last checked against the tree: **2026-10-19**.
+Current documentation describes the checked-out implementation. Index last checked against the tree: **2026-12-03**.
 Source review, a passing build, local integration tests and production acceptance are different checks; a feature documented here is not a claim that its deployed service has been verified.
 
 ## Start here
 
 | Task | Read |
 |---|---|
+| Brief another agent or thread, answer its design question, or propose a design | The pages for that area in this index; name them in the brief as its source of truth |
+| See where the product is heading | [Roadmap](roadmap.md) |
 | Find a module or decide where a file belongs | [File structure](architecture/file-structure.md) |
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
+| Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](architecture/connections.md) |
+| Change how a bot's agent process survives a host restart | [Agent shim](architecture/agent-shim.md) |
+| Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
-| Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md) |
+| Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
+| Review, test and land a finished change | [After every change](guides/clean-code.md#after-every-change-review-e2e-cleanup), [after-change tiers](guides/after-change-tiers.md), [test stack](guides/test-stack.md) |
+| Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
 | Change an iPhone or desktop screen or button | [UI conventions](design/ui-conventions.md) |
 | Decide how something looks (color, type, spacing, cards) | [Visual language](design/visual-language.md) |
+| Show that something is new (dots) | [Notification dots](design/notification-dots.md) |
 | Change the composer | [Composer behavior and checks](guides/composer.md) |
 | Ship app and host updates | [Updates](guides/updates.md), [client and host compatibility](reference/compatibility.md) |
 | Add, rotate or remove a key or secret | [Secrets](reference/secrets.md) |
@@ -24,13 +32,16 @@ Source review, a passing build, local integration tests and production acceptanc
 | Configure dev/main or deploy the services | [Environments and deployment](guides/environments-and-deployment.md) |
 | Run the host on a Linux server or cloud VM | [Linux servers](guides/linux-servers.md) |
 | Reproduce or check something on Windows (UTM VM) | [Windows testing](guides/windows-testing.md) |
+| Test on a real second computer (build and install Codync Dev on the Mac mini) | [Mac mini testing](guides/mac-mini-testing.md) |
+| Test codync-network locally (crate tests and two daemons, Mac and Lima VM) | [codync-network testing](guides/codync-network-testing.md) |
+| Triage issues and PRs against the roadmap | [Roadmap maintenance](guides/roadmap-maintenance.md) |
 | Set up accounts, approvals or desktop SSH | [Accounts and SSH](guides/accounts-and-ssh.md) |
 | Check connectors against live services | [Connector verification](guides/connector-verification.md) |
 | Change what bots on other computers may do here (codync-network rules) | [codync-network](features/codync-network.md#ceilings-auto-and-ask), [network request risks](reference/network-request-risks.md) |
 | Change transport or cryptography | [Remote protocol](reference/remote-relay.md) and [shared vectors](reference/fixtures/README.md) |
 | Review an issue or pull request | [Issue and PR review](guides/issue-pr-review.md) (the `review-issue-pr` workflow) and its [security check](guides/security-check.md) |
 | Record or patch around an agent's bug, or check whether upstream fixed one | [Upstream agent bugs](upstream-agents/README.md) (one page per agent) |
-| Look into errors or failed turns users hit | [Usage analytics](features/analytics.md), [iPhone crash tracing](guides/iphone-crash-tracing.md), [investigations](#investigations) |
+| Look into errors or failed turns users hit | [Usage analytics](features/analytics.md), [analytics events](reference/analytics-events.md), [iPhone crash tracing](guides/iphone-crash-tracing.md), [investigations](#investigations) |
 
 ## Features
 
@@ -40,20 +51,23 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Bot-to-bot collaboration](features/bot-collaboration.md)
 - [codync-network](features/codync-network.md) (your computers' network: bots message bots on the user's other computers)
 - [Cloud assistants](features/cloud-assistants.md) (ChatGPT, Claude and others message the bots through the Codync connector)
+- [MCP access](features/mcp-access.md) (outside apps start and follow threads, run routines and workflows, at a level the user picks)
 - [codync-network and cloud assistants: design](design/codync-network.md) (why iroh, connectors and relays, trust, addresses, quiet letters, the connector's choices, next steps)
 - [Context and memory](features/context-and-memory.md)
 - [Usage limits](features/usage-limits.md) (which agents show, how each one is read, and which can't be)
 - [Bot memory and compaction](design/bot-memory.md) (design; storage, gate and dreaming built, compaction to come)
 - [Bot memory research](design/bot-memory-research.md) (files vs. database, embeddings, open-source systems, harness instructions)
 - [Bot workspaces](features/bot-workspaces.md)
+- [Project agent settings in the chat](features/project-agent-settings.md)
 - [Bot import](features/bot-import.md) (agents from a Grok Bot export file become bots)
+- [codync-agent](features/codync-agent.md) (the crate that knows the coding agents: which are supported and how each is found, installed, started, signed in, driven over ACP and read for usage; known limits)
 - [Login profiles](features/login-profiles.md) (more than one login per agent, by account or API key; each bot picks its own)
 - [Agent fallbacks](features/agent-fallback.md) (the next agent carries a turn on when the bot's own runs out of usage)
 - [Routines](features/routines.md)
 - [Work: tasks and threads](features/work.md) (a bot puts long work in its event box as tasks, its threads take them, and the chat stays free to answer; plan: [plans/event-box.md](plans/event-box.md))
 - [Follow-ups](features/follow-ups.md) (a bot sets itself one later turn in its chat, to look at something again)
 - [Dev servers](features/dev-servers.md) (programs a bot keeps running: the host runs them, every client shows their port)
-- [Workflows](features/workflows.md)
+- [Workflows](features/workflows.md) and their [spec](design/workflows.md) (canvas graph and script)
 - [Voice calls](features/voice-call.md)
 - [iOS Shortcuts](features/ios-shortcuts.md)
 - [File attachments](features/file-attachments.md)
@@ -65,20 +79,32 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Extensions and agent setup](features/marketplace.md)
 - [Connector setup and credentials](features/connector-credentials.md)
 - [Usage analytics and error tracking](features/analytics.md)
+- [Rewind](features/rewind.md) (take a chat back to one of the user's messages; Double Esc)
+- [Custom bot icons](features/custom-icons.md)
+- [Rating invitations](features/review-invitation.md) (the phone asks its store for a review after the fifth prompt)
 - [What's new](features/whats-new.md) (an important release's highlights, once after updating to it)
 - [Widgets, Live Activities and onboarding](design/mobile-widgets.md)
 - [Notifications and background Live Activity updates](design/push-and-live-activity.md)
 
 ## Plans
 
+- [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
+- [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
+- [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
+- [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
+- [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
+- [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
 - [Optional sign-in](plans/optional-sign-in.md) (signed-out phones, computers in no account, the relay only within an account; built, the rollout steps remain)
 - [Windows remote screen](plans/windows-remote-screen.md) (a screen helper for Windows; planned)
 - [Android parity and acceptance](plans/android-app.md)
-- [Event box](plans/event-box.md) (a bot's long work as tasks in a box, taken by a bounded number of its threads; the host and the apps being built, other sources and the rest in its stages)
+- [Event box](plans/event-box.md) (a bot's long work as tasks in a box, taken by a bounded number of its threads; built, stage by stage)
 - [codync-network and cloud assistants: what's left](plans/codync-network-next.md) (network screens in every app, access rules, Codync's own relays, and the rest, in build order)
 - [Agent sessions](plans/agent-sessions.md) (per coding agent: where its session id, title and busy state come from, its hooks, plugins and MCP config; research for a Network mailbox per session)
 - [Harness memory](plans/harness-memory.md) (the switch that keeps a harness's own memory on; a choice of it instead of Codync's, planned)
 - [Error tracking detail](plans/error-tracking-detail.md) (symbolicated iPhone crashes and sessions, built; consented problem reports, proposed)
+- [Voice calls owned by the host](plans/voice-architecture.md) (shipped), with the [voice call transcripts](plans/voice-call-transcripts.md) it superseded and [CallKit](plans/callkit.md) (built, then taken out)
+- [Threads, kept for the team plan](plans/threads-for-teams.md) (reply threads removed in 2.20.1; what they were)
+- [UI and device access follow-up, 2026-10-22](plans/2026-10-22-ui-and-device-access.md) (a dated task ledger)
 - [Codync Cloud](plans/codync-cloud.md) (a cloud computer Codync runs on the user's own cloud provider account, Boat or InstaBox, bring your own cloud; phase 1 built), its [provider survey](plans/codync-cloud-providers.md), [Boat trial log](plans/codync-cloud-boat-trial.md) and a not-adopted alternative for [updates](plans/codync-cloud-updates.md)
 
 ## Investigations
@@ -96,6 +122,7 @@ records: the fixes they name have shipped or are listed as open.
 ```text
 docs/
 ├── README.md                  # Navigation and maintenance rules
+├── roadmap.md                 # Product direction and stages
 ├── architecture/              # Current boundaries, data flow and file ownership
 ├── features/                  # Current behavior and implementation entry points
 ├── design/                    # UI rules, system integration and design write-ups for larger features
@@ -103,10 +130,13 @@ docs/
 ├── guides/                    # Build, configuration, testing and deployment steps
 ├── reference/                 # Wire contracts, shared executable fixtures, adapter workarounds
 │   └── fixtures/
-├── plans/                     # Work planned or in progress, not released yet
+├── plans/                     # Plans: planned, in progress, or kept as the record of what was built
 ├── investigations/            # Dated root-cause records of production errors
+├── upstream-agents/           # Upstream agent bugs, one page per agent (index: upstream-agents/README.md)
+├── reviews/                   # Frozen review evidence (screenshots); new evidence goes in the PR description
+├── images/                    # README and doc figures
 ├── archive/                   # Dated plans/audits; never current instructions
-└── screenshots/               # Images the repository README shows
+└── screenshots/               # Existing README images (frozen: new README and doc figures go in images/; review evidence goes in the PR description)
 ```
 
 Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules remain in [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md).

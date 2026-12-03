@@ -12,19 +12,26 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(unix)]
+mod shimmed;
+#[cfg(not(unix))]
+mod unshimmed;
+
 pub mod auth;
+pub(crate) mod calls;
 mod capabilities;
 pub mod claude;
 pub mod codebuddy;
-mod exit;
+pub(crate) mod exit;
+pub mod first_session;
 pub mod models;
 mod request;
 mod session;
-pub use capabilities::{Adapter, Capabilities, Reopen};
+pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
@@ -34,10 +41,8 @@ pub(crate) fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// stderr lines kept to explain a crash.
-const STDERR_TAIL_LINES: usize = 12;
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
-const EXIT_GRACE: Duration = Duration::from_secs(10);
+pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(10);
 
 /// Agents [`Acp::kill`] is still stopping, for the host to wait for before it exits.
 static STOPPING: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
@@ -77,9 +82,39 @@ pub enum Incoming {
     Closed { stderr_tail: String },
 }
 
-/// The agent's stdin, which every message to it goes through. `None` once stopped: the closed pipe tells the agent
-/// to exit.
-pub(crate) struct Writer(tokio::sync::Mutex<Option<ChildStdin>>);
+/// Where messages to the agent go: its stdin, or the socket of the shim that holds it ([`shimmed`]).
+enum Sink {
+    Pipe(ChildStdin),
+    #[cfg(unix)]
+    Shim(tokio::net::unix::OwnedWriteHalf),
+}
+
+impl Sink {
+    /// One message as written: a line on stdin, a `Line` message to a shim.
+    fn bytes(&self, msg: &Value) -> Result<Vec<u8>> {
+        match self {
+            Self::Pipe(_) => {
+                let mut line = serde_json::to_vec(msg)?;
+                line.push(b'\n');
+                Ok(line)
+            }
+            #[cfg(unix)]
+            Self::Shim(_) => Ok(crate::shim::frame(&crate::shim::ToShim::Line { line: serde_json::to_string(msg)? })),
+        }
+    }
+
+    fn stream(&mut self) -> &mut (dyn AsyncWrite + Send + Unpin) {
+        match self {
+            Self::Pipe(stdin) => stdin,
+            #[cfg(unix)]
+            Self::Shim(socket) => socket,
+        }
+    }
+}
+
+/// What every message to the agent goes through. `None` once stopped: the closed pipe tells the agent to exit (a
+/// shim's closed socket tells the shim to stop it).
+pub(crate) struct Writer(tokio::sync::Mutex<Option<Sink>>);
 
 impl Writer {
     /// Closes the agent's stdin; writes fail as stopped after it.
@@ -88,13 +123,13 @@ impl Writer {
     }
 
     async fn write(&self, msg: Value) -> Result<()> {
-        let mut line = serde_json::to_vec(&msg)?;
-        line.push(b'\n');
-        let mut stdin = self.0.lock().await;
-        let stdin = stdin.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
+        let mut sink = self.0.lock().await;
+        let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
+        let line = sink.bytes(&msg)?;
+        let stream = sink.stream();
         let written = async {
-            stdin.write_all(&line).await?;
-            stdin.flush().await
+            stream.write_all(&line).await?;
+            stream.flush().await
         };
         match written.await {
             // The agent exited before reading it.
@@ -173,6 +208,8 @@ pub enum FailureKind {
     NoModel,
     /// The agent doesn't have the mode the bot works in.
     ModeMissing,
+    /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
+    StartRace,
 }
 
 #[derive(Debug)]
@@ -182,8 +219,12 @@ pub struct Failure {
 }
 
 impl Failure {
+    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
     pub fn error(kind: FailureKind, message: impl Into<String>) -> anyhow::Error {
-        Self { kind, message: message.into() }.into()
+        Self::new(kind, message).into()
     }
 }
 
@@ -200,9 +241,16 @@ pub struct Answer {
     id: i64,
     pending: Pending,
     rx: Option<oneshot::Receiver<std::result::Result<Value, Value>>>,
+    /// A start's turn ([`first_session`]): the next agent waiting for it starts once this is answered or dropped.
+    _turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl Answer {
+    /// Its JSON-RPC id.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     pub async fn response(mut self) -> Result<Value> {
         let receiver = self.rx.take().expect("a response is consumed once");
         match receiver.await {
@@ -251,18 +299,28 @@ fn codex_kind(info: &Value) -> Option<String> {
     Some(kind)
 }
 
+/// What holds the agent's process tree.
+enum Owner {
+    /// This process: dropping it kills what the agent started.
+    Local(Arc<tokio::sync::Mutex<Process>>),
+    /// A shim ([`shimmed`]): ending the connection without detaching stops it.
+    #[cfg(unix)]
+    Shim(shimmed::Link),
+}
+
 pub struct Acp {
     writer: Arc<Writer>,
     next_id: AtomicI64,
     pending: Pending,
-    /// Owns the agent's whole process tree: dropping it kills what the agent started.
-    child: Arc<tokio::sync::Mutex<Process>>,
+    owner: Owner,
     /// The process and process group leader.
     #[cfg(unix)]
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
     held: std::sync::Mutex<Option<Box<dyn Send>>>,
+    /// Its start's turn ([`first_session`]), given up once its session request is answered.
+    opening: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
 }
 
 impl Acp {
@@ -273,11 +331,7 @@ impl Acp {
         cwd: &str,
         env: &[(String, String)],
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>)> {
-        let mut process = crate::shell::exec(command).tokio();
-        crate::shell::apply_env(process.as_std_mut(), env);
-        process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        // So `kill` can stop everything it started.
-        super::process::own_tree(&mut process);
+        let mut process = agent_command(command, cwd, env);
         // Held until it is noted: `stop_all` either sees it or has already closed the list.
         let mut started = STARTED.locked();
         anyhow::ensure!(!started.closed, "the host is stopping");
@@ -295,20 +349,16 @@ impl Acp {
         // queue would stall this reader, and with it the response — a deadlock.
         let (tx, rx) = mpsc::unbounded_channel();
         let pending = Pending::default();
-        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(stdin))));
+        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(stdin)))));
 
-        let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(STDERR_TAIL_LINES)));
+        let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES)));
         let stderr_read = {
             let tail = tail.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::debug!(target: "agent", stderr = %line);
-                    let mut t = tail.locked();
-                    if t.len() == STDERR_TAIL_LINES {
-                        t.pop_front();
-                    }
-                    t.push_back(line);
+                    exit::push_tail(&mut tail.locked(), line);
                 }
             })
         };
@@ -318,36 +368,9 @@ impl Acp {
             tokio::spawn(async move {
                 let read = async {
                     let mut lines = BufReader::new(stdout).lines();
+                    let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-                            tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-                            continue;
-                        };
-                        let method = msg["method"].as_str().map(str::to_owned);
-                        match (method, msg.get("id").cloned()) {
-                            (Some(method), Some(id)) if !id.is_null() => {
-                                let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-                                let _ = tx.send(Incoming::Request(request));
-                            }
-                            (Some(method), _) if method == "session/update" => {
-                                let _ = tx.send(Incoming::Update(Update::parse(&msg["params"])));
-                            }
-                            (Some(method), _) => {
-                                let _ = tx.send(Incoming::Notification { method, params: msg["params"].clone() });
-                            }
-                            (None, Some(id)) => {
-                                if let Some(id) = id.as_i64()
-                                    && let Some(waiter) = pending.locked().remove(&id)
-                                {
-                                    let res = match msg.get("error") {
-                                        Some(err) => Err(err.clone()),
-                                        None => Ok(msg["result"].clone()),
-                                    };
-                                    let _ = waiter.send(res);
-                                }
-                            }
-                            _ => {}
-                        }
+                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -377,10 +400,11 @@ impl Acp {
             writer,
             next_id: AtomicI64::new(1),
             pending,
-            child,
+            owner: Owner::Local(child),
             #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
+            opening: std::sync::Mutex::default(),
         });
         started.note(&acp);
         Ok((acp, rx))
@@ -396,6 +420,11 @@ impl Acp {
         *self.held.locked() = Some(Box::new(guard));
     }
 
+    /// Keeps `turn` ([`first_session::turn`]) until its first session request is answered or given up, or it stops.
+    pub fn until_session(&self, turn: Option<tokio::sync::OwnedMutexGuard<()>>) {
+        *self.opening.locked() = turn;
+    }
+
     /// Whether it holds something from [`hold`](Self::hold).
     pub fn holds(&self) -> bool {
         self.held.locked().is_some()
@@ -404,7 +433,8 @@ impl Acp {
     /// Everything still running in the agent's job.
     #[cfg(windows)]
     pub async fn job_processes(&self) -> Result<Vec<super::process::JobProcess>> {
-        self.child.lock().await.processes().await
+        let Owner::Local(child) = &self.owner;
+        child.lock().await.processes().await
     }
 
     async fn write(&self, msg: Value) -> Result<()> {
@@ -422,7 +452,8 @@ impl Acp {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
-        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx) };
+        let turn = if opens_session(method) { self.opening.locked().take() } else { None };
+        let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
         Ok(answer)
     }
@@ -438,17 +469,101 @@ impl Acp {
         // Its requests fail now as `FailureKind::Exited`, not at stdout EOF: a process that left its tree (its own
         // session, or a job escapee on Windows) can hold stdout open forever, and with it the turn (#466).
         self.pending.locked().clear();
-        let mut child = self.child.lock().await;
-        if !child.begin_stop() {
-            return;
-        }
+        let stopping = match &self.owner {
+            Owner::Local(child) => {
+                let mut process = child.lock().await;
+                if !process.begin_stop() {
+                    return;
+                }
+                self.let_go();
+                self.writer.close().await;
+                let owned = child.clone();
+                tokio::spawn(async move { owned.lock().await.stop_within(EXIT_GRACE).await })
+            }
+            #[cfg(unix)]
+            Owner::Shim(link) => {
+                let Some(stopped) = link.stop() else { return };
+                self.let_go();
+                self.writer.kill_shim().await;
+                tokio::spawn(stopped)
+            }
+        };
+        let mut tasks = STOPPING.locked();
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(stopping);
+    }
+
+    /// Drops what is tied to the process's life: the embedder's guard and its start's turn.
+    fn let_go(&self) {
         let held = self.held.locked().take();
         drop(held);
-        self.writer.close().await;
-        let owned = self.child.clone();
-        let mut stopping = STOPPING.locked();
-        stopping.retain(|task| !task.is_finished());
-        stopping.push(tokio::spawn(async move { owned.lock().await.stop_within(EXIT_GRACE).await }));
+        let turn = self.opening.locked().take();
+        drop(turn);
+    }
+}
+
+/// How an agent starts, here or in its shim (`shim::serve`): through the shell so user-provided commands (npx, env vars)
+/// just work, with `env` off the command line (it can hold API keys), its stdio piped, and its whole process tree its
+/// own, so stopping it stops everything it started.
+pub(crate) fn agent_command(command: &str, cwd: &str, env: &[(String, String)]) -> tokio::process::Command {
+    let mut process = crate::shell::exec(command).tokio();
+    crate::shell::apply_env(process.as_std_mut(), env);
+    // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
+    crate::proxy::apply(process.as_std_mut());
+    process.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::process::own_tree(&mut process);
+    process
+}
+
+/// An agent a shim holds again, as [`Acp::attach`] found it (never on Windows).
+pub struct Attached {
+    pub acp: Arc<Acp>,
+    pub inbox: mpsc::UnboundedReceiver<Incoming>,
+    /// The answer to the request the app asked to adopt, when the agent hasn't answered it yet or the app that left
+    /// never read the answer. `None`: the app that left read it.
+    pub answer: Option<Answer>,
+}
+
+/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
+/// `inbox`. Whether it went to `inbox`.
+fn dispatch(
+    line: &str,
+    calls: &mut calls::Calls,
+    inbox: &mpsc::UnboundedSender<Incoming>,
+    pending: &Pending,
+    requests_writer: &Weak<Writer>,
+) -> bool {
+    let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
+        tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
+        return false;
+    };
+    let method = msg["method"].as_str().map(str::to_owned);
+    match (method, msg.get("id").cloned()) {
+        (Some(method), Some(id)) if !id.is_null() => {
+            if method == PERMISSION {
+                calls.permission(&mut msg["params"]);
+            }
+            let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
+            inbox.send(Incoming::Request(request)).is_ok()
+        }
+        (Some(method), _) if method == "session/update" => {
+            calls.update(&mut msg["params"]);
+            inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
+        }
+        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
+        (None, Some(id)) => {
+            if let Some(id) = id.as_i64()
+                && let Some(waiter) = pending.locked().remove(&id)
+            {
+                let res = match msg.get("error") {
+                    Some(err) => Err(err.clone()),
+                    None => Ok(msg["result"].clone()),
+                };
+                let _ = waiter.send(res);
+            }
+            false
+        }
+        _ => false,
     }
 }
 

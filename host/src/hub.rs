@@ -10,7 +10,7 @@ use crate::service;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,28 +18,34 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod auto_resend;
+mod bot_thread_status;
 mod bots;
+mod dot;
 mod groups;
 mod lead;
+pub(crate) mod once;
 mod order;
 mod patch;
 pub(crate) mod projects;
 mod reactions;
 mod sections;
+mod switch;
 mod sync;
 mod validate;
+pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
 
-/// What a bot is doing right now (wire values: `idle` / `working` / `needsInput` / `error`).
+/// What a bot is doing right now (wire values: `idle` / `working` / `needsYou` / `failed`; a task's `Status` and a `Dot` use the same two words).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BotStatus {
     #[default]
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -58,6 +64,40 @@ pub struct Runtime {
     pub fast_mode: codync_agent::config::FastModeSupport,
     /// The fallback the bot is on; `None` on its own agent (see `agent::fallback`).
     pub agent_step: Option<AgentStep>,
+    /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
+    /// on it.
+    pub background: Vec<BackgroundTask>,
+}
+
+impl Runtime {
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
+    pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
+        self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
+    }
+}
+
+/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTask {
+    /// The agent's id for it.
+    pub id: String,
+    pub kind: BackgroundKind,
+    /// What the agent calls it (a workflow's name, a command's description).
+    pub name: String,
+    /// What it does now, when the agent says (a workflow's phase and agent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    pub started_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundKind {
+    Shell,
+    Workflow,
+    Monitor,
+    Other,
 }
 
 /// The bot runs on one of its fallbacks: which, since when, and why it left the agent before.
@@ -93,6 +133,10 @@ pub struct Hub {
     pub workflows: crate::workflows::Workflows,
     pub team: crate::chat::team::Requests,
     pub ceilings: crate::chat::team::Ceilings,
+    /// The team lock: changes to the team through `manage`, one at a time.
+    pub team_writes: crate::chat::manage::Writes,
+    /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
+    pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
     pub groups: crate::chat::group::Rooms,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -112,6 +156,10 @@ pub struct Hub {
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
+    /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
+    stopping: AtomicBool,
+    /// Turns the last host left running in their agents' shims, until each bot takes its own.
+    pub adoptions: crate::agent::shim::Adoptions,
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
@@ -139,6 +187,10 @@ pub struct Hub {
     pub model_lists: crate::agent::auth::InFlight,
     /// The programs bots keep running, and what they left running through their own shells.
     pub dev_servers: crate::dev_servers::DevServers,
+    /// Each bot's `projectSettings`, so its snapshot never reads the disk under `emit_lock`.
+    pub project_settings: crate::agent::project_settings::Cache,
+    /// This hub, for work a `&self` method hands to another thread.
+    me: std::sync::Weak<Self>,
 }
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
@@ -153,7 +205,7 @@ fn entry_event(e: &Entry) -> Value {
 
 impl Hub {
     pub fn busy(&self) -> bool {
-        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsInput))
+        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsYou))
             || self.terms.busy()
     }
 
@@ -162,12 +214,17 @@ impl Hub {
         crate::agent::init_runtime();
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
-        Arc::new(Self {
+        let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            project_settings: crate::agent::project_settings::Cache::default(),
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
             workflows: crate::workflows::Workflows::default(),
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
+            team_writes: crate::chat::manage::Writes::default(),
+            control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             network: crate::network::Network::default(),
@@ -192,9 +249,11 @@ impl Hub {
             pairing_requests: crate::remote::pairing_requests::PairingRequests::default(),
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
+            adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
-            terms: Arc::default(),
+            terms,
             model_lists: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
@@ -209,6 +268,8 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        projects::unstamp_shared_memory(self);
+        crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
@@ -219,25 +280,40 @@ impl Hub {
             }
         }
         crate::chat::work::restore(self);
+        crate::agent::fallback::resend::arm_all(self);
+        crate::agent::fallback::watch_rests(self);
         crate::chat::team::restart::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
         crate::analytics::start(self);
+        crate::agent::term::setups::start(self);
         Ok(())
     }
 
     pub(crate) fn spawn_bot(self: &Arc<Self>, cfg: BotConfig) {
+        if self.stopping.load(Ordering::SeqCst) {
+            return;
+        }
         let id = cfg.id.clone();
         self.runtime.locked().insert(id.clone(), Runtime::default());
         let handle = bot::spawn(self.clone(), cfg);
-        self.bots.locked().insert(id, handle);
+        let mut bots = self.bots.locked();
+        if self.stopping.load(Ordering::SeqCst) {
+            let _ = handle.tx.send(Cmd::Shutdown);
+            return;
+        }
+        bots.insert(id, handle);
     }
 
     /// Stops every bot actor (and so every agent process), waiting briefly for them to exit.
     pub async fn shutdown(&self) {
         self.routines.stop().await;
-        let handles: Vec<BotHandle> = self.bots.locked().drain().map(|(_, h)| h).collect();
+        let handles: Vec<BotHandle> = {
+            let mut bots = self.bots.locked();
+            self.stopping.store(true, Ordering::SeqCst);
+            bots.drain().map(|(_, h)| h).collect()
+        };
         let tasks: Vec<_> = handles
             .into_iter()
             .map(|h| {
@@ -250,6 +326,17 @@ impl Hub {
         }
         self.dev_servers.shutdown().await;
         self.keep_awake.locked().set(false);
+    }
+
+    /// Whether `shutdown` began.
+    pub fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.
+    pub fn end_turn(&self, bot_id: &str) {
+        self.team.end_turn(bot_id);
+        self.screen.release(bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -291,10 +378,11 @@ impl Hub {
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted
-    /// until answered), so clients may call it whenever a chat is on screen. So is a thread bot: no client lists it, so it has no unread to show.
+    /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
+    /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
         if crate::store::is_thread_id(id) {
-            return Ok(());
+            return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
         if self.store.badge(id, row.read_rev).unseen() == 0 {
@@ -321,7 +409,12 @@ impl Hub {
         rx
     }
 
-    fn bot_value(&self, id: &str) -> Option<Value> {
+    /// This hub, while it lives.
+    pub(crate) fn me(&self) -> Option<Arc<Self>> {
+        self.me.upgrade()
+    }
+
+    pub(crate) fn bot_value(&self, id: &str) -> Option<Value> {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
     }
 
@@ -340,11 +433,15 @@ impl Hub {
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
-        let _g = self.emit_lock.locked();
-        if self.store.touch_bot(id).is_ok()
-            && let Some(v) = self.bot_value(id)
-        {
+        // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
+        for _ in 0..3 {
+            let g = self.emit_lock.locked();
+            let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
             let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            drop(g);
+            if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
+                return;
+            }
         }
     }
 
@@ -361,6 +458,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
+            || before.background != after.background
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -371,14 +469,22 @@ impl Hub {
             }
             self.update_keep_awake();
         }
-        if before.status != after.status && crate::store::is_thread_id(id) {
+        // Waiting on the user (a card, a choice, a sign-in) can last hours: it gives the computer back meanwhile, and
+        // takes it again at its next computer call (`screen::lock`).
+        if before.status != after.status && after.status == BotStatus::NeedsYou {
+            self.screen.release(id);
+        }
+        if before.status != after.status && crate::store::is_room_id(id) {
+            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+            for lane in [&before.lane, &after.lane].into_iter().flatten() {
+                if let Ok(Some(group)) = self.store.bot(&lane.chat) {
+                    push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
+                }
+            }
+        } else if before.status != after.status && crate::store::is_thread_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);
-                // Waiting on the user, it gives its seat up (`work::dispatch`).
-                if after.status == BotStatus::NeedsInput {
-                    self.work.seat_freed(&owner);
-                }
             }
         } else if before.status != after.status {
             self.outside_changed(id);
@@ -393,6 +499,11 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
+    pub fn running_agent(&self, cfg: &BotConfig) -> String {
+        self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()
     }
 
     /// A bot's runtime as what shows it outside its chat reads it (a Live Activity, an ongoing notification): its
@@ -416,7 +527,7 @@ impl Hub {
     }
 
     pub(crate) fn update_keep_awake(&self) {
-        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working);
+        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working || !r.background.is_empty());
         self.keep_awake
             .locked()
             .set(busy || self.routines.keeps_awake() || crate::workflows::Workflows::keeps_awake(&self.store));
@@ -531,6 +642,17 @@ impl Hub {
         }
     }
 
+    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
+    /// client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let _g = self.emit_lock.locked();
+        let rewound = self.store.rewind_entries(bot, from_seq)?;
+        for e in &rewound {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(rewound)
+    }
+
     /// Changes part of an entry and broadcasts it, reading and writing under the emission lock: an edit made
     /// meanwhile elsewhere (a reaction from another device) isn't written over. `edit` returns `false` to leave the
     /// entry as it is.
@@ -551,9 +673,12 @@ impl Hub {
         let mut usage = self.usage.locked();
         let before = usage.clone();
         change(&mut usage);
-        if *usage != before {
-            let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        if *usage == before {
+            return;
         }
+        let _ = self.events.send(json!({"type": "usage", "usage": usage.visible()}));
+        // A thread's header ring reads the plan: the boxes whose rings moved go out again.
+        crate::chat::work::plan_ring::resend_moved(self, usage);
     }
 
     // MARK: devices

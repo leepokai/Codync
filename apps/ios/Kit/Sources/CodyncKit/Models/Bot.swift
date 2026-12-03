@@ -20,8 +20,6 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var cwd: String
     /// The bot's own folder, which the host made and keeps versions of, rather than a project the user chose.
     public var managedWorkspace: Bool = false
-    /// `ask` or `auto`: whether Codync asks about what the agent asks, or approves it.
-    public var permission: String
     /// The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode
     /// under any id. Nil keeps the agent's default.
     public var mode: String?
@@ -38,9 +36,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var fallbacks: [BotFallback]?
     /// The bot may set its own fallbacks. Nil from an older host.
     public var selfFallbacks: Bool?
-    /// Advisor mode: the agent its threads run on; nil while they run on the bot's own.
+    /// Thread settings: the agent its threads run on; nil while they run on the bot's own.
     public var threadAgent: BotFallback?
-    /// In Advisor mode, the threads' fallbacks. Nil from an older host: no Advisor mode there.
+    /// With Thread settings on, the threads' fallbacks. Nil from an older host: no Thread settings there.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool
     /// The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it.
@@ -77,6 +75,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var compaction: CompactionThreshold?
     /// The sizes `compaction` may take; nil until the agent has told its context window.
     public var compactionTokens: TokenRange?
+    /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
+    /// Auto; nil when unknown.
+    public var agentCompactSize: Int?
     /// Moves whenever memory changes, so an open memory screen fetches it again.
     public var memoryRev: Int64?
     /// Created without a name: the host names it after its first few conversations.
@@ -87,7 +88,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
 
     // Runtime, filled in by the host.
     public var rev: Int64
-    /// idle | working | needsInput | error
+    /// idle | working | needsYou | failed (`Bot.status(wire:)`)
     public var status: String
     public var activity: String
     public var startedAt: Int64?
@@ -104,11 +105,14 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Its box (`WorkTask.swift`): live and waiting tasks, then the ones ended in the last day. Empty from an
     /// older host: the feature doesn't show.
     public var work: [WorkTask] = []
-    /// The most threads it runs at once (1 to 6). Nil from an older host: no setting to show.
-    public var maxThreads: Int?
+    /// The most threads it runs at once. Nil from an older host: no setting to show.
+    public var maxThreads: ThreadLimit?
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
+    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
+    /// from an older host: no setting to show.
+    public var slowNearLimit: Bool?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -121,6 +125,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Per project path: folders of its main checkout, relative to it, linked into each new worktree of it
     /// (`node_modules`). Nil from an older host: no setting to show.
     public var sharedFolders: [String: [String]]?
+    /// Whether its chat uses its default project's agent settings, and the files that brings (`ProjectSettings`).
+    /// Nil without a default project, when that project has no agent config, or from an older host.
+    public var projectSettings: ProjectSettings?
 
     /// `path` is one of its projects and in a git repository: looked up by path, so a reorder or an unsaved add in
     /// a form can't shift it.
@@ -136,18 +143,31 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var waiting: Int = 0
     /// The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted).
     public var unseen: Int { unread - waiting }
+    /// Its chat's dot in the roster (`NotificationDot`): amber while a card waits, else white while something is
+    /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
+    public var dot: NotificationDot?
     public var lastMessage: String?
     public var lastAt: Int64
 
     public var isGroup: Bool { kind == "group" }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
-    public var isWorking: Bool { status == "working" || status == "needsInput" }
+    public var isWorking: Bool { status == "working" || status == "needsYou" }
     /// Working right now in this chat (not in a group it's in, or the reverse).
     public func isWorking(in chat: String) -> Bool {
         isWorking && (workingChat ?? id) == chat
     }
-    public var needsInput: Bool { status == "needsInput" }
+    public var needsYou: Bool { status == "needsYou" }
+
+    /// A bot's status (its chat's, or `outside`'s) in today's words: a host before 2.57.0 says `needsInput` and
+    /// `error`. The Live Activity's `ContentState` keeps the old words (`init(outside:)`).
+    public static func status(wire: String) -> String {
+        switch wire {
+        case "needsInput": "needsYou"
+        case "error": "failed"
+        default: wire
+        }
+    }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
@@ -174,7 +194,6 @@ extension Bot {
         loginProfile = try? c.decodeIfPresent(String.self, forKey: .loginProfile)
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
         managedWorkspace = try c.decodeIfPresent(Bool.self, forKey: .managedWorkspace) ?? false
-        permission = try c.decodeIfPresent(String.self, forKey: .permission) ?? "ask"
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         modelOptions = try c.decodeIfPresent([String: String].self, forKey: .modelOptions) ?? [:]
@@ -184,7 +203,7 @@ extension Bot {
         // A chain that doesn't decode stays unknown (nil), so saving the settings never sends an empty one.
         fallbacks = try? c.decodeIfPresent([BotFallback].self, forKey: .fallbacks)
         selfFallbacks = try? c.decodeIfPresent(Bool.self, forKey: .selfFallbacks)
-        // Advisor mode that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
+        // Thread settings that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
         do {
             threadAgent = try c.decodeIfPresent(BotFallback.self, forKey: .threadAgent)
             threadFallbacks = try c.decodeIfPresent([BotFallback].self, forKey: .threadFallbacks)
@@ -210,12 +229,13 @@ extension Bot {
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
+        agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
         autoName = try c.decodeIfPresent(Bool.self, forKey: .autoName) ?? false
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 0
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
@@ -225,17 +245,26 @@ extension Bot {
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
         // Hosts before 2.51.0 (`maxAgents`, `taskWorktrees`): goes when minHost reaches 2.51.0.
-        maxThreads = ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map { min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound) }
+        // Null is no ceiling; no field, a host before the box.
+        maxThreads = c.contains(.maxThreads) && (try? c.decodeNil(forKey: .maxThreads)) == true ? .unlimited
+            : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
+                .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
+            }
         threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []
         worktreeMode = try? c.decodeIfPresent(WorktreeMode.self, forKey: .worktreeMode)
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
+        projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
         waiting = try c.decodeIfPresent(Int.self, forKey: .waiting) ?? 0
+        // One this app doesn't know (a newer host's) shows none.
+        dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
+            : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }

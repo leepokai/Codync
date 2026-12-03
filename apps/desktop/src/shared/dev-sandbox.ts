@@ -29,6 +29,17 @@ export function devClerkSecretKey(fromEnv: string | undefined, envFile: string |
   return key || null
 }
 
+/** The Clerk test account a sandbox signs into (tools/dev-account.mjs). */
+export const testAccountEmail = (name: string) => `sandbox-${name}+clerk_test@example.com`
+
+const TEST_ACCOUNT = /^sandbox-.+\+clerk_test@example\.com$/i
+
+/** The Clerk users `--prune` deletes: sandbox test accounts (every email a `sandbox-*+clerk_test` one) that no sandbox folder on this computer owns. Any other user never matches. */
+export function orphanTestAccounts<T extends { id: string; emails: string[] }>(users: T[], sandboxNames: string[]) {
+  const owned = new Set(sandboxNames.map((name) => testAccountEmail(name).toLowerCase()))
+  return users.filter(({ emails }) => emails.length > 0 && emails.every((e) => TEST_ACCOUNT.test(e)) && !emails.some((e) => owned.has(e.toLowerCase())))
+}
+
 /** `Codync Dev (feat-x)` for `~/.codync-dev-feat-x`; any other host data folder shows by its name. */
 export function sandboxLabel(name: string, home: string) {
   const folder = home.split(/[\\/]/).filter(Boolean).pop() ?? home

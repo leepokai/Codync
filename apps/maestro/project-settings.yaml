@@ -1,0 +1,108 @@
+# Project agent settings on the phones (docs/features/project-agent-settings.md): a new bot whose default project has
+# agent config gets an offer in its chat; Use project settings answers it (the buttons give way to "Using the project's
+# agent settings") and the host turns it on; the bot's settings then show Project agent settings. Its 8 files offer
+# Filter files; Codex's Settings group opens by itself (the bot's Codex fallback doesn't trust the config yet: a
+# problem, "1 not trusted"), the Instructions group (folded; found by its summary "1 linked", since the bot's own
+# Instructions section shares its title) opens to the project's CLAUDE.md Linked, a long press on it offers Copy path,
+# the filter shows a skill by its name and says when nothing matches, and Claude Code's heading folds and opens
+# its groups. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
+# `welcome`, whose clearState undoes that; the flow makes its own bot there, with PROJECT_DIR as its project: a
+# CLAUDE.md, a .codex/config.toml and 6 skills:
+#   project=$(mktemp -d) && echo "# Project rules" > "$project/CLAUDE.md" && mkdir "$project/.codex" \
+#     && touch "$project/.codex/config.toml" \
+#     && for s in animate animate-expo apple-design ask-sonner release write-swift; do mkdir -p "$project/.claude/skills/$s"; done
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags project-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - project-settings
+onFlowComplete:
+  - runScript:
+      file: project-settings.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: project-settings.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Use project settings"
+    timeout: 20000
+- assertVisible: "Not now"
+- takeScreenshot: project-settings-offer
+- tapOn: "Use project settings"
+- extendedWaitUntil:
+    visible: "Using the project's agent settings"
+    timeout: 10000
+- assertNotVisible: "Not now"
+- runScript:
+    file: project-settings.js
+    env:
+      STATE: "on"
+- takeScreenshot: project-settings-answered
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Project agent settings"
+    centerElement: true
+- assertVisible: "Filter files"
+- scrollUntilVisible:
+    element: ".*1 not trusted"
+    centerElement: true
+# The row shows the path from the project (".codex/config.toml").
+- assertVisible: ".*config.toml"
+# A run that stopped while Claude Code was folded left the fold on the device: open it again.
+- runFlow:
+    when:
+      visible: ".*7 linked"
+    commands:
+      - tapOn: "Claude Code.*"
+- scrollUntilVisible:
+    element: ".*1 linked"
+    centerElement: true
+- assertNotVisible: "CLAUDE.md"
+- assertNotVisible: "animate"
+# Centered low on the sheet the row sits under its floating share button on iOS: bring it up first.
+- scrollUntilVisible:
+    element: "Filter files"
+    direction: UP
+    centerElement: true
+- tapOn: ".*1 linked"
+- assertVisible: "CLAUDE.md"
+- assertVisible: "Linked"
+- takeScreenshot: project-settings-settings
+- longPressOn: "CLAUDE.md"
+- assertVisible: "Copy path"
+- tapOn: "Copy path"
+- scrollUntilVisible:
+    element: "Filter files"
+    direction: UP
+    centerElement: true
+- tapOn: "Filter files"
+- inputText: "anim"
+- assertVisible: "animate-expo"
+- assertNotVisible: "write-swift"
+- assertNotVisible: "CLAUDE.md"
+- takeScreenshot: project-settings-filtered
+- eraseText: 10
+- inputText: "zzz"
+- assertVisible: "No files match"
+- eraseText: 10
+# On iOS hideKeyboard alone leaves the keyboard over the agent headings; Return closes it.
+- pressKey: Enter
+- hideKeyboard
+- takeScreenshot: project-settings-agent-unfolded
+# Claude Code's heading folds all its groups into one line of totals (its CLAUDE.md and 6 skills: "7 linked"), and
+# opens them again; the fold stays on the device, so the flow leaves it open.
+- scrollUntilVisible:
+    element: "Claude Code.*"
+    centerElement: true
+- tapOn: "Claude Code.*"
+- assertVisible: ".*7 linked"
+- takeScreenshot: project-settings-agent-folded
+- tapOn: "Claude Code.*"
+- assertNotVisible: ".*7 linked"
+- assertVisible: ".*6 linked"

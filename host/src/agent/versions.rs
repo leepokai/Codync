@@ -110,17 +110,22 @@ impl Saves {
     /// Before a turn of `cfg` asked `text`: when it works in its bot's own folder, saves that as it is, so the turn's
     /// changes are a version of their own. Waits a while for that; a save that takes longer goes on by itself
     /// (stopping git halfway would leave its lock behind).
-    pub async fn before(&mut self, hub: &Arc<Hub>, cfg: &BotConfig, text: &str) {
+    /// The version the folder is at once saved (its commit), which a rewind to this turn brings back (`restore`); none
+    /// when the turn works elsewhere, the folder keeps no versions, or the save took too long.
+    pub async fn before(&mut self, hub: &Arc<Hub>, cfg: &BotConfig, text: &str) -> Option<String> {
         self.turn = workspace::own_folder(cfg).map(|dir| (dir, title(text)));
-        let Some((dir, title)) = self.turn.clone() else { return };
+        let (dir, title) = self.turn.clone()?;
         let hub = hub.clone();
+        let saved = dir.clone();
         let saving = self.then(async move {
-            save(&hub, &dir, &format!("Before: {title}")).await;
+            save(&hub, &saved, &format!("Before: {title}")).await;
         });
-        if tokio::time::timeout(BEFORE_WAIT, saving).await.is_ok() {
-            // Done: a finished task is never awaited again.
-            self.last = None;
+        if tokio::time::timeout(BEFORE_WAIT, saving).await.is_err() {
+            return None;
         }
+        // Done: a finished task is never awaited again.
+        self.last = None;
+        current(&dir).await
     }
 
     /// After the turn: saves what it did.
@@ -142,6 +147,35 @@ impl Saves {
             next.await;
         }))
     }
+}
+
+/// Where the version a turn started from is kept, by the id of the user's message that started it (`before`).
+/// Deleted with the bot.
+pub fn at_key(bot: &str, entry: &str) -> String {
+    format!("version.{bot}.{entry}")
+}
+
+/// The commit `dir` is at, when it is a repository Codync keeps versions in and has one.
+async fn current(dir: &Path) -> Option<String> {
+    if !kept(dir) {
+        return None;
+    }
+    let head = git(dir, &["rev-parse", "-q", "--verify", "HEAD"]).await.ok()?;
+    Some(head.trim().to_owned()).filter(|h| !h.is_empty())
+}
+
+/// A rewind of the folder (`agent::bot::rewind`): saves it as it is now (so the rewind can be undone with git), then
+/// brings it back to version `to` (files added since go, changed ones come back; what versions leave out stays as
+/// it is), and saves that as a version named after where it went.
+pub async fn restore(dir: &Path, to: &str, title_of: &str) -> Result<()> {
+    anyhow::ensure!(kept(dir), "the folder keeps no versions");
+    let lock = lock(dir);
+    let _one = lock.lock().await;
+    let name = title(title_of);
+    commit(dir, &format!("Before rewind: {name}")).await.map_err(|(_, e)| e)?;
+    git(dir, &["restore", "--source", to, "--staged", "--worktree", "--", ".", UPLOADS]).await?;
+    commit(dir, &format!("Rewound to: {name}")).await.map_err(|(_, e)| e)?;
+    Ok(())
 }
 
 /// A version's name from what its turn was asked: the first line of its words, past Codync's notes before them (a

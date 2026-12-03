@@ -826,3 +826,58 @@ async fn a_steer_paused_before_it_is_sent_stays_queued_until_resume() {
     let history = host.call("history", json!({"botId": bot})).await;
     assert_eq!(user_status(&history, queued).as_deref(), Some("sent"), "{history}");
 }
+
+/// Reopening admission cannot make a spawned steer from the cancelled turn current again.
+#[tokio::test]
+async fn a_steer_from_before_a_pause_is_refused_even_after_resume() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Steers", "steer_agent.py", "steer 30").await;
+    let (first, second) = common::steer::queue_behind_a_turn(&host, &bot).await;
+
+    gates.arm("before_steer_write");
+    host.call("steer", json!({"botId": bot, "entryId": second})).await;
+    gates.entered("before_steer_write").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_steer_write");
+
+    // The old turn cannot finish while its steer is in flight. A new prompt proves that the
+    // refused steer settled its bookkeeping and left the message queued for resume.
+    wait_for("the held steer to be decided", async || {
+        host.requests(&bot, "session/prompt").len() == 2 || !host.requests(&bot, "_session/steering").is_empty()
+    })
+    .await;
+    assert!(host.requests(&bot, "_session/steering").is_empty(), "a resumed owner admitted a steer from the old turn");
+    let prompts = host.requests(&bot, "session/prompt");
+    assert_eq!(prompts.len(), 2, "the refused steer's message gets its own turn");
+    assert!(prompts[1]["params"]["prompt"].to_string().contains("second"), "{prompts:?}");
+    assert_eq!(common::steer::status(&host, &bot, &second).await, "sent");
+    assert_ne!(
+        common::steer::entry(&host, &bot, &first).await["turn"],
+        common::steer::entry(&host, &bot, &second).await["turn"],
+        "the queued message belongs to a new turn"
+    );
+}
+
+#[tokio::test]
+async fn a_pause_waits_for_the_steer_write_but_not_its_answer() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Slow answer", "steer_agent.py", "steer 30 10").await;
+    let (_, second) = common::steer::queue_behind_a_turn(&host, &bot).await;
+    host.call("steer", json!({"botId": bot, "entryId": second})).await;
+    wait_for("the agent to receive the steer", async || !host.requests(&bot, "_session/steering").is_empty()).await;
+
+    // The fixture waits ten seconds to answer. Pause must finish before either that answer
+    // or the five-second admission deadline, because the request is already written.
+    tokio::time::timeout(Duration::from_secs(3), host.call("updateBot", json!({"id": bot, "paused": true})))
+        .await
+        .expect("pause must not wait for the agent's steering response");
+    wait_for("pause to cancel the running turn", async || !host.requests(&bot, "session/cancel").is_empty()).await;
+}

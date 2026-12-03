@@ -77,7 +77,8 @@ impl Actor {
 
     /// Hands the message to the agent to join its running turn (`steered` gets the answer); false when it can't steer.
     fn hand_to_agent(&mut self, entry_id: String, text: &str) -> bool {
-        let (Some(conn), Some(sid)) = (self.conn.as_ref().filter(|c| c.sessions.steering), self.turn_session.clone())
+        let (Some(conn), Some(sid), Some(epoch)) =
+            (self.conn.as_ref().filter(|c| c.sessions.steering), self.turn_session.clone(), self.turn_epoch)
         else {
             return false;
         };
@@ -99,17 +100,30 @@ impl Actor {
             // A test pauses in this gap, after the steer is queued and before the write. The ticket is taken
             // only once that wait is over, so a pause here is not held behind a write that will not be sent.
             super::race_gate::wait("before_steer_write").await;
-            let outcome = {
-                let epoch = hub.pause.epoch(&owner);
-                let admission = hub.pause.admit_prompt(&owner, epoch);
-                if admission.is_none() || hub.pause.blocked(&owner) {
-                    Err(anyhow!("the bot was paused before the steer was sent"))
-                } else {
-                    let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
-                    drop(admission);
-                    answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")))
-                }
-            };
+            let outcome = async {
+                // Use the running turn's epoch, not a fresh read: a pause followed by a resume also invalidates it.
+                let admission = hub
+                    .pause
+                    .admit_prompt(&owner, epoch)
+                    .ok_or_else(|| anyhow!("the bot was paused before the steer was sent"))?;
+                let written =
+                    tokio::time::timeout(crate::hub::PROMPT_WRITE_TIMEOUT, acp.session(&sid).steer(prompt)).await;
+                let Ok(answer) = written else {
+                    acp.kill().await;
+                    return Err(anyhow!(
+                        "the agent didn't accept the steer within {}s",
+                        crate::hub::PROMPT_WRITE_TIMEOUT.as_secs()
+                    ));
+                };
+                let answer = answer?;
+                // A pause waits for the write, never for the agent to decide whether the message joined its turn.
+                drop(admission);
+                let response = tokio::time::timeout(STEER_ANSWER, answer.response())
+                    .await
+                    .map_err(|_| anyhow!("the agent didn't answer the steer"))??;
+                Ok(Steered::of(&response))
+            }
+            .await;
             // Refused only once the bot was deleted meanwhile: no one is left to tell.
             let _ = hub.send_cmd(&bot, Cmd::Steered { entry_id, outcome });
         });

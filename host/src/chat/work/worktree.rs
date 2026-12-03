@@ -404,7 +404,7 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
         let Ok(mut bots) = tokio::fs::read_dir(root()).await else { return };
         while let Ok(Some(bot)) = bots.next_entry().await {
             let tasks = super::tasks::load(&hub.store, &bot.file_name().to_string_lossy());
-            removed += tidy_orphans(&bot.path(), &known(&tasks)).await;
+            removed += tidy_orphans(&hub, &bot.path(), &known(&tasks)).await;
         }
         if removed > 0 {
             let properties = serde_json::json!({"removed": removed}).as_object().cloned().unwrap_or_default();
@@ -422,7 +422,7 @@ fn known(tasks: &[Task]) -> HashSet<String> {
 
 /// The worktrees in a bot's folder of them, `dir`, whose task isn't one of `known`: each goes when its commits are
 /// merged, as [`settle`] says. How many went.
-async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
+async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> usize {
     let mut removed = 0;
     let Ok(mut tasks) = tokio::fs::read_dir(dir).await else { return 0 };
     while let Ok(Some(task)) = tasks.next_entry().await {
@@ -434,9 +434,21 @@ async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
         let path = dir.to_string_lossy().into_owned();
         // No base known: only its merged commits let it go.
         let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept };
-        removed += usize::from(settle(&orphan).await == Left::Removed);
+        let gone = settle(&orphan).await == Left::Removed;
+        if gone {
+            end_servers_in(hub, &orphan);
+        }
+        removed += usize::from(gone);
     }
     removed
+}
+
+/// A worktree that went takes the dev servers that ran in it along: nothing keeps running out of a deleted folder.
+fn end_servers_in(hub: &Hub, worktree: &Worktree) {
+    let ended = hub.dev_servers.forget_folder(hub, Path::new(&worktree.path));
+    if ended > 0 {
+        tracing::info!(path = worktree.path, ended, "stopped the dev servers of a worktree that went");
+    }
 }
 
 /// The worktrees of `tasks` that are over and that nothing works in any more (`busy`: a thread's turn still runs),
@@ -468,6 +480,9 @@ pub(super) fn settle_then(
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
         let left = settle(&worktree).await;
+        if !left.there() {
+            end_servers_in(&hub, &worktree);
+        }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
             let task = tasks.iter_mut().find(|i| i.id == task);
             if let Some(w) = task.and_then(|i| i.worktree.as_mut()).filter(|w| w.left == Left::Settling) {
@@ -751,7 +766,8 @@ mod tests {
         }
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &orphans[0].branch], LIMIT).await.expect("merged");
 
-        assert_eq!(tidy_orphans(&root().join(&bot), &HashSet::from([known])).await, 1);
+        let hub = crate::chat::calls::context::tests::hub();
+        assert_eq!(tidy_orphans(&hub, &root().join(&bot), &HashSet::from([known])).await, 1);
         let there = |w: &Worktree| Path::new(&w.path).exists();
         assert!(!there(&orphans[0]) && there(&orphans[1]) && there(&working));
         assert_eq!(branches(&repo).await, "codync/not-merged\ncodync/working");

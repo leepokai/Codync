@@ -267,6 +267,28 @@ impl DevServers {
         }
     }
 
+    /// The servers that run in `dir` or below it end with it, whoever's they are: a task's worktree that went (its
+    /// sandbox app, its watch build) leaves nothing running out of a deleted folder. How many there were.
+    pub fn forget_folder(&self, hub: &Hub, dir: &std::path::Path) -> usize {
+        let gone: Vec<Live> = {
+            let mut live = self.live.locked();
+            let ids: Vec<String> = live
+                .iter()
+                .filter(|(_, live)| std::path::Path::new(&live.saved.folder).starts_with(dir))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter().filter_map(|id| live.remove(id)).collect()
+        };
+        for server in &gone {
+            if let Err(error) = forget(&hub.store, &server.saved.id) {
+                tracing::warn!(error = format!("{error:#}"), "couldn't forget a dev server");
+            }
+            report(hub, Event::DevServerStopped, "by", "worktree");
+            hub.emit_bot(&server.saved.bot);
+        }
+        gone.len()
+    }
+
     /// Stops every server and waits for them, keeping what's wanted so the next start brings it back.
     pub async fn shutdown(&self) {
         let ended: Vec<watch::Receiver<bool>> =

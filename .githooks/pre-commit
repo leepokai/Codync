@@ -183,6 +183,13 @@ if touches '^(tools/seed-worktree|\.githooks/post-checkout)'; then
     python3 "$snapshot/tools/seed-worktree-test.py"
 fi
 
+# No CI job runs the dev leftovers cleanup's checks (scratch repos).
+if touches '^tools/cleanup-dev-leftovers'; then
+    staged_copy
+    echo "Checking the dev leftovers cleanup..."
+    python3 "$snapshot/tools/cleanup-dev-leftovers-test.py"
+fi
+
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
 if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
     staged_copy

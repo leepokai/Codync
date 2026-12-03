@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test'
+import { useRunTmp } from './run-tmp.ts'
+
+useRunTmp()
 
 // Desktop e2e attaches to this worktree's running sandbox (`npm run dev -- --cdp`) instead of
 // launching Electron itself: the sandbox owns the host, data and sign-in, and one app runs per
@@ -16,6 +19,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   // Notes the sandbox's bots before the run and deletes the ones its specs left (leftover-bots.ts).
   globalSetup: './leftover-bots.ts',
+  // Deletes the run's temporary folder, Playwright's trace recordings with it (run-tmp.ts).
+  globalTeardown: './run-tmp.ts',
   reporter: [['list']],
   outputDir: '../test-results',
   use: { trace: 'retain-on-failure' },

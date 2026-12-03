@@ -288,3 +288,24 @@ fn a_log_that_cant_be_read_says_so_and_a_missing_one_is_empty() {
     assert!(read_end(&folder).is_err(), "a folder isn't a log");
     std::fs::remove_dir_all(&folder).expect("cleaning up a test's folder");
 }
+
+#[test]
+fn a_worktree_that_went_takes_the_servers_that_ran_in_it() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let server = |id: &str, folder: &str| {
+        let mut server = live();
+        server.saved.id = id.into();
+        server.saved.folder = folder.into();
+        (id.to_owned(), server)
+    };
+    hub.dev_servers.live.locked().extend([
+        server("app", "/w/task/apps/desktop"),
+        server("top", "/w/task"),
+        server("beside", "/w/task-2"),
+        server("other", "/site"),
+    ]);
+    assert_eq!(hub.dev_servers.forget_folder(&hub, Path::new("/w/task")), 2);
+    let mut left: Vec<String> = hub.dev_servers.live.locked().keys().cloned().collect();
+    left.sort();
+    assert_eq!(left, ["beside", "other"], "a folder named like it isn't in it");
+}

@@ -24,6 +24,7 @@ owner agents use), so the agent can be stopped when idle while it runs.
 | Agent stopped when idle, crashed or changed; new session; routine run ended | Keeps running |
 | User or bot stops it | Its whole tree stops: SIGTERM, then what is left after 3 s on Unix; all of it at once on Windows. It ends from its leaves up: a process whose children have ended gets 3 s to finish by itself, and what is left after 15 s is killed (`crates/agent/src/process.rs`) |
 | It ends by itself | Stopped (exit 0) or failed; it doesn't start again |
+| The task worktree it runs in goes (Codync removed it, or the thread did and the task ended) | Stops and is removed, whoever's it is (`DevServers::forget_folder`, `dev_server_stopped` with `by: worktree`): nothing keeps running out of a deleted folder |
 | Bot deleted | Stopped and removed |
 | Host updated or restarted | Stopped, then started again |
 | Computer restarted | Listed as stopped; one action starts it. An abandoned server shouldn't come back at every login |

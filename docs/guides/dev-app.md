@@ -42,6 +42,17 @@ Test devices for a worktree:
 
 Still shared: macOS sees every unpackaged run as the same Electron app, so permissions and notifications are shared and a `codync-dev://` sign-in callback may reach another copy (test sign-in on the default Codync Dev); Codync Screen and computer use need the packaged `Codync Dev.app`; a global shortcut (the approval island's) goes to whichever app registered it first.
 
+## Cleaning up leftovers
+
+What runs and tests leave on the computer cleans itself up at the source: a task worktree that goes takes the dev servers that ran in it along (its sandbox host and app; [dev servers](../features/dev-servers.md)), and an e2e run keeps Playwright's trace recordings in a temporary folder of its own that its teardown deletes (`apps/desktop/e2e/run-tmp.ts`; each DevTools connection's `playwright-artifacts-*` folder grew to about 10 GB and stayed when a run ended its workers). What a run interrupted, a failed task or a worktree removed by hand still leaves, `tools/cleanup-dev-leftovers.py` clears; run it daily (a Codync routine) from any checkout of the repository:
+
+```sh
+python3 tools/cleanup-dev-leftovers.py           # dry run: lists what it would do
+python3 tools/cleanup-dev-leftovers.py --apply   # does it
+```
+
+It removes the worktrees (Codync's task worktrees, `.claude/worktrees`) whose commits are all in `origin/dev`, merged or rebased, with nothing uncommitted or untracked, untouched by git for 6 hours (`--idle-hours`), no agent working in them and no Codync task still running there, with their branch; stops the processes whose program is in a worktree that is gone; runs `npm run dev -- --prune` (which needs the Clerk key: without it, it reports the sandboxes it kept and exits 1); deletes the `Codync <name>` simulators whose sandbox is gone; and deletes Playwright's and the e2e runs' temporary folders and Maestro's test output (`~/.maestro/tests`) untouched for a day (`--stale-hours`). It never touches the main checkout, `/Applications`, any other simulator or the shared Android emulator. Its decisions are tested by `tools/cleanup-dev-leftovers-test.py` (the pre-commit hook runs it).
+
 ## Local secrets
 
 Secrets for running the project locally live in git-ignored env files at the main checkout's root, one per environment: `.env.development` for the Clerk and Cloudflare **development** instances, `.env.production` for production. `.gitignore` covers `.env` and `.env.*` but not `.env.*.example`, so each file has a committed template (`.env.development.example`, `.env.production.example`) listing its variables with placeholders; copy it and fill it in. Linked worktrees read the main checkout's file (through `git rev-parse --git-common-dir`), so a new worktree needs no setup. Real values never go in a template, a commit or a log.

@@ -69,6 +69,8 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 
 A spec never assumes what an earlier one left in the sandbox. The details panel's layout (`prefs.panelLayout`) is shared by every bot and a new panel opens on its chooser alone, so a spec opens a view with `showView` (its tab when the pane has one, else the chooser) or `openDetails` (the panel, then a view), never by clicking a tab it expects to be there. A sandbox in no account (no Clerk test account, as in CI) would open on the welcome, so `attach()` goes on without one as its "Continue without an account" does; a signed-in sandbox clears that again. A login profile a spec made is removed with `dropLoginProfile`, which first leaves an open sign-in and then waits until the host lets go of it, so a failed run leaves nothing for the next one.
 
+A run's temporary files (Playwright's trace recordings of each test, about 10 GB over a full run) go in a folder of its own that its teardown deletes; what an interrupted run leaves, the daily [cleanup](dev-app.md#cleaning-up-leftovers) deletes.
+
 ### Flaky specs
 
 What made specs fail on CI and pass here, and what now stands in its way (counts from the 46 failed `desktop-e2e` runs of 2026-11-30 to 2026-12-02):

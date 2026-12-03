@@ -159,7 +159,10 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
-                    || memory_changed;
+                    || memory_changed
+                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
+                    // under Claude Code's minimum, which it ignores, restarts it all the same).
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
@@ -175,6 +178,10 @@ impl Actor {
                     self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                if new_login || new_model {
+                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    self.set_agents_own_size(None);
+                }
                 if threshold_changed {
                     self.threshold_changed();
                 }

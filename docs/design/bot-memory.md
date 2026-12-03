@@ -444,6 +444,13 @@ default is Auto: the host stays out and the harness compacts on its own.
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
+A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
+Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
+and Near the limit leave the agent's own setting; a change restarts the agent before its next turn. Claude Code
+compacts somewhat before its window (it keeps room for the reply, about 33k by its code), so with a size its own
+compaction usually comes first and the host's end-of-turn one (and its dream flush) runs less often
+([how it is passed](../features/context-and-memory.md)).
+
 The 40k headroom is the compaction turn itself (its prompt and a summary of about 20k). Below 50k, the summary and
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`

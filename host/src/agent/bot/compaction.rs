@@ -23,6 +23,16 @@ pub fn offers_threshold(store: &Store, cfg: &BotConfig) -> bool {
         }
 }
 
+/// The size the user set for the bot's conversations, which the agent itself also compacts at (Claude Code's
+/// `autoCompactWindow`, Codex's `model_auto_compact_token_limit`) in every session it runs, threads included, read when
+/// the agent starts. None: the agent's own setting, the user's Claude Code or Codex config.
+pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
+    match cfg.compaction {
+        Threshold::Tokens(n) => Some(n),
+        _ => None,
+    }
+}
+
 /// The adapter a backend runs, before its agent has answered.
 fn harness_adapter(backend: &str) -> Adapter {
     match backend {
@@ -47,6 +57,30 @@ fn window_key(bot: &str) -> String {
 /// The context window of the bot's own chat, as its agent last reported it; kept only for an agent Codync compacts.
 pub fn context_window(store: &Store, bot: &str) -> Option<u64> {
     store.kv_get(&window_key(bot)).and_then(|v| v.parse().ok())
+}
+
+fn own_size_key(bot: &str) -> String {
+    format!("compaction.own.{bot}")
+}
+
+/// Where Claude Code compacts the bot's chat on its own by the user's settings (Auto), as its last turn read it; the
+/// apps show it beside Auto. None for another agent, `"auto"` or unset.
+pub fn agents_own_size(store: &Store, bot: &str) -> Option<u64> {
+    store.kv_get(&own_size_key(bot)).and_then(|v| v.parse().ok())
+}
+
+/// Reads [`agents_own_size`] from the settings `cfg`'s Claude Code login reads, for its model. Blocking.
+fn read_agents_own_size(store: &Store, cfg: &BotConfig) -> Option<u64> {
+    let home = crate::agent::project_settings::claude_home(store, cfg)?;
+    let model = cfg.model.as_deref().unwrap_or("default");
+    let list = crate::agent::auth::kept_models(store, "claude", cfg.login_profile.as_deref()).unwrap_or_default();
+    let listed = list["models"].as_array().into_iter().flatten().find(|m| m["id"] == model);
+    // Its name ("Opus 5.5"), then its description, which names the model `default` stands for.
+    let names: Vec<&str> = listed.map_or_else(
+        || vec![model],
+        |m| [&m["name"], &m["description"]].into_iter().filter_map(Value::as_str).collect(),
+    );
+    home.own_compact_window(&names)
 }
 
 fn conversation_key(bot: &str, session: &str) -> String {
@@ -160,19 +194,43 @@ impl Actor {
             (_, 0) => return,
             (_, size) => Some(size),
         };
-        if context_window(&self.hub.store, &self.cfg.id) == window {
+        let was = context_window(&self.hub.store, &self.cfg.id);
+        self.record(&window_key(&self.cfg.id), was, window, "couldn't record the window");
+    }
+
+    /// Keeps `now` under `key` (none: drops it) and resyncs the bot, unless it already holds `was`, the same.
+    fn record(&self, key: &str, was: Option<u64>, now: Option<u64>, failed: &'static str) {
+        if was == now {
             return;
         }
-        let key = window_key(&self.cfg.id);
-        let saved = match window {
-            Some(size) => self.hub.store.kv_set(&key, &size.to_string()),
-            None => self.hub.store.kv_delete(&key),
+        let saved = match now {
+            Some(size) => self.hub.store.kv_set(key, &size.to_string()),
+            None => self.hub.store.kv_delete(key),
         };
         if let Err(error) = saved {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the window");
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "{failed}");
             return;
         }
         self.hub.emit_bot(&self.cfg.id);
+    }
+
+    /// Reads where Claude Code compacts on its own ([`agents_own_size`]) before each turn, as the user may have edited
+    /// their settings or switched the model meanwhile; only for the bot's own agent, as with the window.
+    pub(super) async fn note_agents_own_size(&self) {
+        let own = if self.adapter() == Adapter::Claude && self.cfg.backend == self.base.backend {
+            let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
+            tokio::task::spawn_blocking(move || read_agents_own_size(&hub.store, &cfg)).await.ok().flatten()
+        } else {
+            None
+        };
+        self.set_agents_own_size(own);
+    }
+
+    /// Records [`agents_own_size`]; none drops it, as when the bot moves to another agent, login or model, until its
+    /// next turn reads that one's.
+    pub(super) fn set_agents_own_size(&self, own: Option<u64>) {
+        let was = agents_own_size(&self.hub.store, &self.cfg.id);
+        self.record(&own_size_key(&self.cfg.id), was, own, "couldn't record Claude Code's own size");
     }
 
     /// The agent reported its context use.

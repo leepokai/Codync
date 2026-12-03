@@ -1,7 +1,9 @@
 //! The bot's ACP sessions: starting its agent, new/reopen, routine runs' sessions.
 
 use super::fast_mode::Listing;
-use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
+use super::launch::{
+    Background, claude_meta, codex_config, launch_commands, select_model, start_agent, start_first, system_prompt,
+};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
@@ -253,9 +255,7 @@ impl Actor {
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
             if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == "CODEX_CONFIG") {
-                // Codex's `/compact` takes no instructions: the keep-list is its config's `compact_prompt`.
-                let config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-                env.push(("CODEX_CONFIG".into(), config.to_string()));
+                env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
@@ -273,6 +273,7 @@ impl Actor {
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
         }
+        self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;
         }

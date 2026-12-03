@@ -97,7 +97,7 @@ fn codex_configs(store: &Store, cfg: &BotConfig) -> Vec<PathBuf> {
 
 /// Where the Claude Code login of `cfg`'s chat keeps the user's settings: its `CLAUDE_CONFIG_DIR` (its login
 /// profile's, the one saved for Claude Code, or the host's), else the home folder's.
-fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
+pub(crate) fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
     let profile = cfg.login_profile.as_deref();
     let set = crate::agent::auth::launch_value(store, "claude", profile, "CLAUDE_CONFIG_DIR").unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's CLAUDE_CONFIG_DIR");

@@ -112,7 +112,7 @@ Before this version a bot could live in a project folder. The first time Codync 
 
 ## Permissions
 
-**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel, beside **Standard | Fast**: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
+**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel, after **Standard | Fast** and, for a Claude Code or Codex bot, **Summarize long chats**: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
 
 | Setting | What happens |
 | --- | --- |
@@ -138,7 +138,7 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
 ## Summarize long chats
 
-For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the Agent section, under the agent and its fallbacks (on the Settings page of a chat's details).
+For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the Agent section, under the agent and its fallbacks (on the Settings page of a chat's details), and in the bottom right of the chat's model panel, beside the permissions (desktop, iPhone and Android).
 
 | Setting | When Codync summarizes |
 | --- | --- |
@@ -147,7 +147,7 @@ For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes 
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 
-With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits under the fallbacks and Advisor mode: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A size of 100K or more is also where the agent itself summarizes, in every conversation the bot runs, its threads included. The bot's size wins over your own agent setting, the way the panel's Effort wins over your `effortLevel`: it replaces Claude Code's `autoCompactWindow` (your `settings.json`, the `modelSettings` entry for the model too) or Codex's `model_auto_compact_token_limit` for this bot, whether it is smaller or larger, so a size above your own setting lets the chat grow past it. Auto and the other choices leave the agent's own setting as you set it; for Claude Code, once the bot has replied, Auto shows as **Default** with the size your own setting gives the model (**Default · 400K**), and as **Auto (default)** when your setting is `"auto"` or unset. A change takes effect with the bot's next message, which restarts its agent in the same conversation. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits right under Permissions: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
 
 ## Activity
 

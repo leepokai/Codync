@@ -241,17 +241,18 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
+/// bot has them, when its chats are summarized, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
+    thread.compaction = cfg.compaction;
     let approval = tasks::approval_of(cfg, tasks, thread);
     thread.mode = approval.mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team or mode changed: its threads fall back the same way from
-/// their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right away
-/// where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
+/// `cfg`'s fallbacks, computer use, Manage the team, compaction or mode changed: its threads fall back the same way
+/// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
+/// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
 /// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
@@ -320,7 +321,8 @@ fn align_threads(hub: &Hub) {
             if stale {
                 analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale);
             }
-            (stale || (was.computer, was.manage_team) != (aligned.computer, aligned.manage_team)).then_some(aligned)
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
+            (stale || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
@@ -855,6 +857,27 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_threads_compaction_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use codync_mem::compaction::Threshold;
+        let hub = hub();
+        let cfg = BotConfig { compaction: Threshold::Tokens(300_000), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let compaction = || hub.store.bot("thread-1").expect("read").expect("a thread").config.compaction;
+
+        let auto = BotConfig { compaction: Threshold::default(), ..cfg.clone() };
+        hub.store.save_bot(&auto).expect("saved");
+        bot_changed(&hub, &auto);
+        assert_eq!(compaction(), Threshold::default());
+
+        hub.store.save_bot(&cfg).expect("saved");
+        align_threads(&hub);
+        assert_eq!(compaction(), Threshold::Tokens(300_000), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

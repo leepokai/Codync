@@ -45,7 +45,7 @@ pub use cmd::Cmd;
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::listed as agent_commands;
-pub use compaction::{context_window, offers_threshold};
+pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;

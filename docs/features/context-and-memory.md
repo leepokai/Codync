@@ -218,6 +218,24 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (`null` for other agents, or a custom command until it turns out to run Claude's or Codex's adapter) and
   `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
   `context.window.<bot>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
+- **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
+  starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
+  Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
+  settings source, which replaces the user's `autoCompactWindow` and `modelSettings.*.autoCompactWindow`; left out
+  under Claude Code's 100k minimum; one past the model's window is held to it), Codex's
+  `model_auto_compact_token_limit` in `CODEX_CONFIG` (`launch::codex_config`). Auto, Early and Near the limit leave
+  the agent's own setting. Claude Code compacts somewhat before its window (room for the reply, about 33k by its
+  code), so its own compaction usually runs before the host's end-of-turn one. A change restarts the agent before
+  the next turn, into the same session; a bot's threads take the change too (`chat::work::bot_changed`). The apps also show the choice at the
+  bottom right of the chat's model panel, beside the permissions; a thread's panel has none and the thread inherits
+  the bot's.
+- **The agent's own size, beside Auto** (`compaction::agents_own_size`, bot field `agentCompactSize`): before each
+  turn the host reads where Claude Code compacts on its own by the user's settings, in the `settings.json` the bot's
+  login reads (`project_settings::claude_home`): `modelSettings.<model>.autoCompactWindow`, keyed by the canonical id
+  the kept model list names (`opus` → "Opus 5.5" → `claude-opus-5-5`; `default` by its description), else the
+  top-level one (`ClaudeHome::own_compact_window`). `"auto"`, unset or under 100k: none. The apps show it as
+  "Default · 400K"; Codex's is not read. Moving the bot to another agent, login or model drops it until its next turn
+  reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
   fewer than five turns ago, the host rolls over instead of compacting again.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away

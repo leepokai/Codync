@@ -75,6 +75,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var compaction: CompactionThreshold?
     /// The sizes `compaction` may take; nil until the agent has told its context window.
     public var compactionTokens: TokenRange?
+    /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
+    /// Auto; nil when unknown.
+    public var agentCompactSize: Int?
     /// Moves whenever memory changes, so an open memory screen fetches it again.
     public var memoryRev: Int64?
     /// Created without a name: the host names it after its first few conversations.
@@ -226,6 +229,7 @@ extension Bot {
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
+        agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
         autoName = try c.decodeIfPresent(Bool.self, forKey: .autoName) ?? false
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false

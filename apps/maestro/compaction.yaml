@@ -1,7 +1,7 @@
 # A bot's Summarize long chats setting on the phones, in the Agent card of its settings: once its agent has replied and
 # told its window, the menu has the three choices (Auto, the default, first) and Set a size, which lists sizes by 100K
 # up to what the window holds and Custom size… for one typed in; a size picked or typed shows on the pill and the host
-# keeps it, and so does a choice, which reopened details show again. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# keeps it, and so does a choice, which reopened details show again, and one picked in the chat's model panel. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
 # makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
@@ -46,7 +46,8 @@ onFlowComplete:
     centerElement: true
 # The page can still be moving: a pill tapped where it was a moment ago never opens.
 - waitForAnimationToEnd
-- tapOn: "Auto \\(default\\)"
+# Auto shows the size the user's own Claude Code settings give the model, when they set one (`Default · 400K`).
+- tapOn: "(Auto \\(default\\)|Default · \\d+K)"
 - assertVisible: "Early"
 - assertVisible: "Near the limit"
 - tapOn: "Set a size"
@@ -98,8 +99,23 @@ onFlowComplete:
 - waitForAnimationToEnd
 - tapOn: "Early"
 - tapOn: "Auto \\(default\\)"
-- assertVisible: "Auto \\(default\\)"
+- assertVisible: "(Auto \\(default\\)|Default · \\d+K)"
 - runScript:
     file: compaction.js
     env:
       STORED: "off"
+# The chat's model panel has it too, at the bottom right of its settings card beside the permissions.
+- tapOn: "Close details"
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- scrollUntilVisible:
+    element: "Summarize long chats.*"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn: "Summarize long chats.*"
+- tapOn: "Set a size"
+- tapOn: "300K"
+- runScript:
+    file: compaction.js
+    env:
+      STORED: "300000"

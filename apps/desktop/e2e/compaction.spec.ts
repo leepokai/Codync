@@ -16,6 +16,9 @@ async function summarizeRow(page: Page, name: string) {
   return details.locator('.value-row', { hasText: 'Summarize long chats' })
 }
 
+/** Auto, or Auto with the size the user's own agent settings give the bot's model. */
+const autoLabel = /^(Auto \(default\)|Default · \d+K)$/
+
 const menuRow = (page: Page, title: string | RegExp) => page.locator('.menu-row', { hasText: title })
 
 /** The setting as the host keeps it: an update that changes nothing answers with the bot. */
@@ -65,7 +68,8 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
 
     await typeMessage(page, 'USAGE 10000 SIZE 1000000')
     const pill = row.locator('.choice-picker')
-    await expect(pill).toHaveText('Auto (default)', { timeout: 20_000 })
+    // Auto reads the user's own Claude Code window for the model when they set one (`Default · 400K`).
+    await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
     await pill.click()
     await menuRow(page, 'Set a size').click()
     await expect(menuRow(page, /^100K$/)).toBeVisible()
@@ -95,6 +99,44 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await menuRow(page, 'Near the limit').click()
     await expect(pill).toHaveText('Near the limit')
     await expect.poll(() => stored(page, botId!)).toBe('nearLimit')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("the chat's model panel sets it in its footer, Custom size above the panel", async () => {
+  const { browser, page } = await attach()
+  const name = `Summarize panel e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const command = `${fixtureCommand(agent)} claude`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await typeMessage(page, 'USAGE 10000 SIZE 1000000')
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    const chip = page.locator('.thread-option[title="Model"]')
+    const menu = page.locator('.model-picker .model-picker-compaction')
+    await chip.click()
+    await expect(menu).toHaveText(autoLabel)
+    await menu.click()
+    await menuRow(page, 'Set a size').click()
+    await menuRow(page, /^300K$/).click()
+    await expect(menu).toHaveText('300K')
+    await expect.poll(() => stored(page, botId!)).toBe(300_000)
+
+    // Custom size closes the panel, so its dialog isn't drawn under it.
+    await menu.click()
+    await menuRow(page, 'Set a size').click()
+    await menuRow(page, 'Custom size…').click()
+    await expect(page.locator('.model-picker')).toHaveCount(0)
+    const field = page.locator('.dialog-field')
+    await expect(field).toHaveValue('300')
+    await field.fill('500')
+    await page.locator('.dialog-button', { hasText: 'Save' }).click()
+    await expect.poll(() => stored(page, botId!)).toBe(500_000)
+    await chip.click()
+    await expect(menu).toHaveText('500K')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -149,6 +191,9 @@ test('a bot on an agent Codync does not summarize for has no Summarize long chat
     const row = await summarizeRow(page, name)
     await expect(page.locator('.details-panel h3', { hasText: 'Agent' })).toBeVisible()
     await expect(row).toHaveCount(0)
+    await page.locator('.thread-option[title="Model"]').click()
+    await expect(page.locator('.model-picker')).toBeVisible()
+    await expect(page.locator('.model-picker-compaction'), 'nor a menu in the model panel').toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

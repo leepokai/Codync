@@ -143,7 +143,7 @@ For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes 
 | Setting | When Codync summarizes |
 | --- | --- |
 | **Auto** (default) | The agent summarizes on its own when a chat fills its window. Codync doesn't summarize ahead of time or start fresh conversations. |
-| **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K just before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
+| **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K while you're away, before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 

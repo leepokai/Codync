@@ -337,7 +337,8 @@ impl Actor {
                     } else {
                         res
                     };
-                    conn.loaded.insert(sid.clone(), Instant::now());
+                    // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
+                    conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);

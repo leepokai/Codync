@@ -6,6 +6,7 @@ use crate::store::BotConfig;
 use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// How an agent's turn ended (`turn_finished`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,7 +213,7 @@ pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carrie
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Retired {
-    /// Every session sat unused for 30 minutes.
+    /// Every session sat unused for its [`IdleStop`].
     Idle,
     /// A routine run ended with no other session open.
     RoutineFinished,
@@ -223,9 +224,33 @@ pub enum Retired {
     ServersLost,
 }
 
-/// `agent_retired`: a bot's `agent` stopped to give back its processes, and why.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired) {
-    let p = json!({"agent": agent, "reason": reason});
+/// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleTimer {
+    /// Its reopened session reads the provider's still-warm cache, so a short wait costs only a relaunch.
+    ResumeWarm,
+    /// Just past how long the provider keeps the bot's prompts cached.
+    CacheLife,
+    /// 30 minutes: a thread's agent, or one whose cache life isn't known.
+    Fixed,
+}
+
+/// How long an unused agent waits before it stops, counted from its last turn's end, and what set that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleStop {
+    pub timer: IdleTimer,
+    pub after: Duration,
+}
+
+/// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
+/// waited and what set that.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+    let mut p = json!({"agent": agent, "reason": reason});
+    if let Some(stop) = idle {
+        p["timer"] = json!(stop.timer);
+        p["idle_minutes"] = json!(stop.after.as_secs() / 60);
+    }
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 

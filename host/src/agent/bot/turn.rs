@@ -438,12 +438,15 @@ impl Actor {
         if self.turn.is_none() {
             return false;
         }
+        // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
+        let compaction = self.compacting.is_some();
         self.after_turn(done);
         self.forget_tried();
         self.versions.after(&self.hub);
         // The bot's own edits to its memory files, checked and shown in the chat it made them from.
         memory::turns::scan_after_turn(self.hub.clone(), &self.cfg);
-        if let (Some(conn), Some(sid)) = (self.conn.as_mut(), &self.turn_session)
+        if !compaction
+            && let (Some(conn), Some(sid)) = (self.conn.as_mut(), &self.turn_session)
             && let Some(used) = conn.loaded.get_mut(sid)
         {
             *used = Instant::now();

@@ -6,10 +6,10 @@
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Unkept};
 use crate::hub::BotStatus;
-use crate::store::Lane;
+use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached};
 use serde_json::json;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 impl Actor {
@@ -79,7 +79,10 @@ impl Actor {
     /// background. Its process was set up by the last host: a new one, set up by this one, takes the next turn, unless
     /// that would end work it still runs in the background.
     fn restore_conn(&mut self, mut conn: Conn, kept: &Kept) {
-        conn.loaded.insert(kept.session.clone(), Instant::now());
+        // Its idle stop goes on from the last turn's end: a host restart doesn't give an idle agent a new wait.
+        let last_turn = last_turn_at(self.conversation(&kept.session).last_turn, now_ms(), Instant::now());
+        conn.loaded.insert(kept.session.clone(), last_turn);
+        conn.started = last_turn;
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
@@ -270,6 +273,16 @@ async fn attach(kept: &Kept, prompt: Option<i64>, bot: &str) -> Result<Attached,
     })
 }
 
+/// When a turn that ended at `last_turn_ms` (wall clock; 0: none recorded) ended, on this process's clock: `now` at
+/// the latest.
+fn last_turn_at(last_turn_ms: i64, now_ms: i64, now: Instant) -> Instant {
+    if last_turn_ms == 0 {
+        return now;
+    }
+    let ago = Duration::from_millis(u64::try_from(now_ms - last_turn_ms).unwrap_or(0));
+    now.checked_sub(ago).unwrap_or(now)
+}
+
 /// The turn ends with the agent's answer to its prompt.
 fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
     let done_tx = done_tx.clone();
@@ -284,5 +297,19 @@ fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
         None => {
             let _ = done_tx.send(Ok(json!({"stopReason": "end_turn"})));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_adopted_agent_is_idle_since_its_last_turn() {
+        let now = Instant::now();
+        let at = |last_turn_ms| last_turn_at(last_turn_ms, 1_000_000, now);
+        assert_eq!(at(0), now, "no turn recorded");
+        assert_eq!(now.duration_since(at(1_000_000 - 420_000)), Duration::from_mins(7));
+        assert_eq!(at(1_000_000 + 60_000), now, "a turn in the future, from a clock that moved back");
     }
 }

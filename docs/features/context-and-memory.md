@@ -198,7 +198,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
   only (never rooms, routines or bot requests):
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
-  - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires.
+  - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
+    of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
+    it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
 
   It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
   it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its

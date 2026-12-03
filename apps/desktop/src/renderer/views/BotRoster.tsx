@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { runningAgent } from '@shared/fallbacks'
+import { rosterTip } from '@shared/model-path'
 import { isGroup, type Bot } from '@shared/models'
 import type { BotStatusGroup } from '@shared/work'
 import { moveInOrder } from '../lib/computer-roster'
@@ -217,12 +218,14 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const many = roster.sections.length > 1
     const agent = logoAgent(item, agentLogos)
     const name = agent ? `${item.bot.name}, ${item.store.backendName(agent)}` : item.bot.name
+    const heading = many ? `${item.bot.name} · ${item.store.hostName}` : item.bot.name
+    const tip = rosterTip(item.bot, heading, item.store.hello?.backends ?? [], (id) => item.store.backendName(id))
     return (
       <RosterRow
         key={key}
         hovered={hovered === key || held}
         label={many ? `${name}, on ${item.store.hostName}` : name}
-        title={many ? `${item.bot.name} · ${item.store.hostName}` : item.bot.name}
+        title={tip}
         selected={isSelected}
         dragKey={key}
         flipKey={key}

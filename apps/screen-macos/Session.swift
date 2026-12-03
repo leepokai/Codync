@@ -39,8 +39,7 @@ final class Session: NSObject {
         self.helper = helper
         let source = Self.factory.videoSource(forScreenCast: true)
         track = Self.factory.videoTrack(with: source, trackId: "screen")
-        capture = Capture(display: display, source: source)
-        capture.maxLongEdge = encoding.maxLongEdge
+        capture = Capture(display: display, source: source, maxLongEdge: encoding.maxLongEdge)
         super.init()
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan

@@ -1,6 +1,6 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
-use super::quality::{Profile, Sample, Summary, Tuner};
+use super::quality::{Profile, Summary, Tuner};
 use super::{Control, EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -164,14 +164,27 @@ impl Screen {
         }
     }
 
-    /// A `stats` report: logs it, adds it to the session's summary, and returns the profile to switch to
-    /// when the selected pair's path or the link's bandwidth calls for another one.
-    pub(super) fn session_stats(&self, session: &str, sample: &Sample) -> Option<Profile> {
+    /// A `stats` report: logs it, adds it to the session's summary, and returns the profile it was on and
+    /// the one to switch to, when the selected pair's path or the link's bandwidth calls for another one.
+    #[cfg(any(unix, test))]
+    pub(super) fn session_stats(&self, session: &str, sample: &super::quality::Sample) -> Option<(Profile, Profile)> {
         let mut sessions = self.sessions.locked();
         let viewer = sessions.get_mut(session)?;
-        sample.log(session, sample.path());
-        viewer.summary.add(sample);
-        viewer.tuner.next(sample)
+        let path = sample.path();
+        sample.log(session, path);
+        viewer.summary.add(sample, path);
+        let previous = viewer.tuner.profile;
+        viewer.tuner.next(sample, path).map(|next| (previous, next))
+    }
+
+    /// The helper didn't apply `tried`: the session is back on `previous`, so the next report asks again.
+    #[cfg(any(unix, test))]
+    pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) {
+        if let Some(viewer) = self.sessions.locked().get_mut(session)
+            && viewer.tuner.profile == tried
+        {
+            viewer.tuner.profile = previous;
+        }
     }
 
     pub(super) fn remove_session(&self, session: &str) -> bool {
@@ -265,6 +278,7 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
 mod tests {
     use super::*;
     use crate::screen::helper::Link;
+    use crate::screen::quality::{Path, Sample};
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI64;
     use tokio::sync::{broadcast, mpsc};
@@ -284,6 +298,35 @@ mod tests {
         assert!(!ended.relay, "no TURN servers were handed out");
         assert!(screen.take_ended(&id).is_none(), "reported once");
         assert!(!screen.remove_session(&id));
+    }
+
+    #[test]
+    fn stats_reports_tune_the_session_and_add_up_for_its_end() {
+        let (tx, _) = broadcast::channel(8);
+        let screen = Screen::new(Some(true), tx);
+        let (tx, _) = mpsc::unbounded_channel();
+        *screen.link.locked() =
+            Some(Arc::new(Link { id: 1, tx, pending: Mutex::default(), next_id: AtomicI64::new(1) }));
+        let id = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+        let sample: Sample = serde_json::from_value(json!({
+            "localType": "host", "localAddress": "100.101.1.2", "remoteType": "host", "remoteAddress": "100.90.3.4",
+            "rttMs": 40, "fps": 30, "width": 1600, "height": 900, "packetsSent": 100, "packetsLost": 1,
+        }))
+        .unwrap();
+        assert_eq!(screen.session_stats(&id, &sample), Some((Profile::Lan, Profile::Remote)), "no TURN: guessed LAN");
+        assert_eq!(screen.session_stats(&id, &sample), None);
+        screen.tune_failed(&id, Profile::Remote, Profile::Lan);
+        assert_eq!(
+            screen.session_stats(&id, &sample),
+            Some((Profile::Lan, Profile::Remote)),
+            "a failed tune is asked again"
+        );
+        assert!(screen.remove_session(&id));
+        let ended = screen.take_ended(&id).unwrap();
+        assert_eq!(ended.summary.path, Some(Path::Tailscale));
+        assert_eq!(ended.summary.min_size, Some((1600, 900)));
+        assert_eq!(ended.summary.median_rtt_ms(), Some(40.0));
+        assert!(screen.session_stats("gone", &sample).is_none());
     }
 
     #[test]

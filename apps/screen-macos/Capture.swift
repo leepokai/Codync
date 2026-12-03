@@ -65,10 +65,11 @@ final class Capture {
     /// Largest frame the viewer can use, in pixels (long edge, short edge).
     private var limit = (long: 2560.0, short: 1600.0)
     /// The host's cap on the long edge for this session's path, in pixels; `nil` = none.
-    var maxLongEdge: Double?
+    private(set) var maxLongEdge: Double?
 
-    init(display: CGDirectDisplayID, source: RTCVideoSource) {
+    init(display: CGDirectDisplayID, source: RTCVideoSource, maxLongEdge: Double?) {
         self.display = display
+        self.maxLongEdge = maxLongEdge
         sink = FrameSink(source: source)
     }
 
@@ -103,10 +104,17 @@ final class Capture {
     }
 
     /// A new long-edge cap, applied to the running stream.
+    /// Kept only once the stream took it, so a failed one is applied again when the host retries.
     func cap(_ long: Double?) async throws {
         guard long != maxLongEdge else { return }
+        let previous = maxLongEdge
         maxLongEdge = long
-        try await stream?.updateConfiguration(configuration())
+        do {
+            try await stream?.updateConfiguration(configuration())
+        } catch {
+            maxLongEdge = previous
+            throw error
+        }
     }
 
     private func configuration() -> SCStreamConfiguration {

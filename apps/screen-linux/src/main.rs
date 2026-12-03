@@ -10,6 +10,7 @@ mod a11y;
 mod backend;
 mod candidates;
 mod connection;
+mod encoding;
 mod input;
 mod link;
 mod negotiation;
@@ -167,7 +168,7 @@ async fn handle(h: &Arc<Helper>, method: &str, p: &Value) -> Result<Value> {
         }
         "tune" => {
             let id = p["session"].as_str().context("missing session")?;
-            h.sessions.tune(id, stream::Encoding::new(p)).await?;
+            h.sessions.tune(id, encoding::Encoding::new(p)).await?;
             json!({})
         }
         "candidate" => {
@@ -306,10 +307,9 @@ impl Helper {
     }
 
     async fn connected(self: &Arc<Self>, id: &str, peer: &gst::Element) {
-        let live = self.sessions.is_live(id, peer).await;
-        if live {
+        if let Some(first) = self.sessions.connected(id, peer).await {
             self.notify_session(id, "connected");
-            if self.sessions.first_connect(id).await {
+            if first {
                 stats::watch(self.clone(), id.to_owned(), peer.clone());
             }
         }

@@ -33,16 +33,17 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Weekly usage card in Settings.
 - Fallbacks: Switch back, resend.
 - Group by status.
-- Agent settings: live; fold, filter.
+- Agent settings: fold, filter.
 - Bot threads hide status.
 - Threads: usage ring, Try again, menu.
-- Near limits: tasks say why; Slow down.
+- Near limits: why; Slow down.
 - Effort haptics; Android ≤12 fix.
 - Connectors: own page, Connect.
 - Permissions: model panel.
 - Skills as tags; / mid-text.
 - Rewind: long-press a message.
 - Many-port dev servers keep their name.
+- Remote screen: smoother away.
 ## 2.56.0
 ### zh-Hant
 - 通知改成小圓點：白色是新回覆，琥珀色等你回應，珊瑚紅是 thread 失敗；只有你開的 thread 會通知。

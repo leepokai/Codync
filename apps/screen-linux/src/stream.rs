@@ -2,6 +2,7 @@
 //! and sent over GStreamer `webrtcbin` with negotiated trickle ICE, plus one-off JPEG stills.
 
 use crate::backend::{Backend, Display};
+use crate::encoding::{Encoding, encoder, set_bitrate};
 use crate::negotiation::ice_uri;
 use crate::video::{h264_format, h264_payload};
 use crate::{Helper, input};
@@ -12,41 +13,6 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
-/// Hardware encoders first; x264 is the always-there fallback.
-const ENCODERS: &[&str] = &[
-    "vah264lpenc",
-    "vah264enc",
-    "nvh264enc",
-    "vaapih264enc",
-    "x264enc",
-    "openh264enc",
-];
-const BITRATE_KBPS: u32 = 8000;
-
-/// The encoding the host picks for a session's path (`answer` and `tune`, see `host/src/screen/quality.rs`).
-/// `webrtcbin` has no congestion control or bandwidth estimate here, so a remote path gets fixed, lower caps.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Encoding {
-    bitrate_kbps: u32,
-    fps: i32,
-    /// Longest side of the frames sent, in pixels; `None` = whatever the viewer can show.
-    max_long_edge: Option<f64>,
-}
-
-impl Encoding {
-    pub fn new(p: &Value) -> Self {
-        let bps = p["maxBitrateBps"]
-            .as_u64()
-            .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
-            .clamp(100_000, u64::from(BITRATE_KBPS) * 1000);
-        Self {
-            bitrate_kbps: u32::try_from(bps / 1000).unwrap_or(BITRATE_KBPS),
-            fps: i32::try_from(p["maxFramerate"].as_i64().unwrap_or(60).clamp(1, 60)).unwrap_or(60),
-            max_long_edge: p["maxLongEdge"].as_f64().filter(|&l| l >= 320.0),
-        }
-    }
-}
-
 pub struct Session {
     pub(super) pipeline: gst::Pipeline,
     pub(super) webrtc: gst::Element,
@@ -56,7 +22,7 @@ pub struct Session {
     pub(super) task: Option<tokio::task::JoinHandle<()>>,
     /// Into that task: the host's `tune`.
     messages: mpsc::UnboundedSender<Incoming>,
-    /// ICE connected once already (`Sessions::first_connect`).
+    /// ICE connected once already (`Sessions::connected`).
     pub(super) connected: std::sync::atomic::AtomicBool,
 }
 
@@ -388,24 +354,31 @@ impl View {
             .set_property("right", (to_i32(fw) - px(x + w)).max(0));
         self.crop
             .set_property("bottom", (to_i32(fh) - px(y + h)).max(0));
-        let cap = self.encoding.max_long_edge;
-        if self.fit.is_some() || cap.is_some() {
-            let (long, short) = self.fit.unwrap_or((3840.0, 2160.0));
-            let long = long.min(cap.unwrap_or(f64::INFINITY));
-            let (cw, ch) = (w * factor, h * factor);
-            let fit = (long.min(3840.0) / cw.max(ch))
-                .min(short.min(2160.0) / cw.min(ch))
-                .min(1.0);
-            let even = |v: f64| (to_i32(v * fit) / 2 * 2).max(2);
-            self.size.set_property(
-                "caps",
-                gst::Caps::builder("video/x-raw")
-                    .field("width", even(cw))
-                    .field("height", even(ch))
-                    .build(),
-            );
-        }
+        let (width, height) = output_size(
+            (w * factor, h * factor),
+            self.fit,
+            self.encoding.max_long_edge,
+        );
+        self.size.set_property(
+            "caps",
+            gst::Caps::builder("video/x-raw")
+                .field("width", width)
+                .field("height", height)
+                .build(),
+        );
     }
+}
+
+/// The size a `width`×`height` crop is sent at: within the viewer's `fit` (long, short; 4K until it says),
+/// the host's long-edge `cap` and the crop itself, in even pixels for 4:2:0.
+fn output_size((cw, ch): (f64, f64), fit: Option<(f64, f64)>, cap: Option<f64>) -> (i32, i32) {
+    let (long, short) = fit.unwrap_or((3840.0, 2160.0));
+    let long = long.min(3840.0).min(cap.unwrap_or(f64::INFINITY));
+    let scale = (long / cw.max(ch))
+        .min(short.min(2160.0) / cw.min(ch))
+        .min(1.0);
+    let even = |v: f64| (to_i32(v * scale) / 2 * 2).max(2);
+    (even(cw), even(ch))
 }
 
 /// Swaps `old` for `new` in front of `convert`; on failure the old source is put back.
@@ -497,41 +470,10 @@ async fn set_clipboard(backend: &Backend, text: &str) -> Result<()> {
     ))
 }
 
-fn make(name: &str) -> Result<gst::Element> {
+pub(crate) fn make(name: &str) -> Result<gst::Element> {
     gst::ElementFactory::make(name)
         .build()
         .with_context(|| format!("GStreamer element {name} is missing"))
-}
-
-fn encoder(bitrate_kbps: u32) -> Result<gst::Element> {
-    let name = ENCODERS
-        .iter()
-        .find(|n| gst::ElementFactory::find(n).is_some())
-        .ok_or_else(|| {
-            anyhow!("no H.264 encoder: install gstreamer1.0-plugins-ugly (x264) or a VA-API driver")
-        })?;
-    let e = make(name)?;
-    if *name == "x264enc" {
-        e.set_property_from_str("tune", "zerolatency");
-        e.set_property_from_str("speed-preset", "veryfast");
-        e.set_property("key-int-max", 120u32);
-    }
-    set_bitrate(&e, bitrate_kbps);
-    tracing::info!(encoder = name, "video encoder");
-    Ok(e)
-}
-
-/// The encoder's target bitrate; each of `ENCODERS` takes it while playing.
-fn set_bitrate(e: &gst::Element, kbps: u32) {
-    match e.factory().map(|f| f.name()).as_deref() {
-        Some("x264enc") => e.set_property("bitrate", kbps),
-        Some("openh264enc") => e.set_property("bitrate", kbps * 1000),
-        _ => {
-            if e.has_property("bitrate") {
-                e.set_property_from_str("bitrate", &kbps.to_string());
-            }
-        }
-    }
 }
 
 /// One still for agents: `width`×`height` JPEG, base64.
@@ -565,6 +507,22 @@ pub async fn screenshot(src: gst::Element, width: u32, height: u32) -> Result<St
 mod tests {
     use super::*;
     use crate::candidates::Candidate;
+
+    #[test]
+    fn the_long_edge_cap_bounds_the_picture_before_the_viewer_says_its_size() {
+        let crop = (2560.0, 1600.0);
+        assert_eq!(output_size(crop, None, None), (2560, 1600));
+        assert_eq!(output_size(crop, None, Some(1600.0)), (1600, 1000));
+        assert_eq!(
+            output_size(crop, Some((1280.0, 800.0)), Some(1600.0)),
+            (1280, 800)
+        );
+        assert_eq!(
+            output_size((1200.0, 750.0), None, Some(1600.0)),
+            (1200, 750),
+            "never scales up"
+        );
+    }
 
     #[tokio::test]
     async fn a_dropped_session_stops_its_message_task() {

@@ -3,6 +3,8 @@
 
 #[cfg(unix)]
 use super::protocol::HelperStatus;
+#[cfg(unix)]
+use super::quality::Profile;
 use super::{HELPER_TIMEOUT, Screen};
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
@@ -262,7 +264,7 @@ async fn run_link(screen: Arc<Screen>, stream: UnixStream) {
 
 /// Applies one message from the helper; true when clients should hear about the change.
 #[cfg(unix)]
-fn handle_message(screen: &Screen, link: &Arc<Link>, msg: &Value) -> bool {
+fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
     match (msg["method"].as_str(), msg["id"].as_i64()) {
         (None, Some(id)) => {
             if let Some(waiter) = link.pending.locked().remove(&id) {
@@ -299,8 +301,8 @@ fn handle_message(screen: &Screen, link: &Arc<Link>, msg: &Value) -> bool {
                     return false;
                 }
             };
-            if let Some(profile) = screen.session_stats(session, &sample) {
-                tune(link.clone(), session.to_owned(), profile);
+            if let Some((previous, profile)) = screen.session_stats(session, &sample) {
+                tune(screen.clone(), link.clone(), session.to_owned(), previous, profile);
             }
             false
         }
@@ -323,15 +325,22 @@ fn handle_message(screen: &Screen, link: &Arc<Link>, msg: &Value) -> bool {
     }
 }
 
-/// Moves a session to the encoding its path calls for. A helper without `tune` keeps the first one.
+/// Moves a session to the encoding its path calls for; a failure is asked again at the next report.
+/// A helper without `tune` keeps the first one.
 #[cfg(unix)]
-fn tune(link: Arc<Link>, session: String, profile: super::quality::Profile) {
+fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile, profile: Profile) {
     tokio::spawn(async move {
         let mut params = profile.params();
         params["session"] = json!(session);
         match link.request("tune", params).await {
             Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
-            Err(error) => tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session"),
+            Err(error) => {
+                let error = format!("{error:#}");
+                tracing::warn!(session, error, "couldn't tune the screen session");
+                if !error.starts_with("unknown method") {
+                    screen.tune_failed(&session, profile, previous);
+                }
+            }
         }
     });
 }

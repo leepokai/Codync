@@ -44,7 +44,7 @@ impl Path {
         }
         let local = local.and_then(|a| a.parse::<IpAddr>().ok());
         let remote = remote.and_then(|a| a.parse::<IpAddr>().ok());
-        if local.into_iter().chain(remote).any(tailscale) {
+        if local.into_iter().chain(remote).any(crate::service::is_tailscale) {
             return Self::Tailscale;
         }
         let remote_private = match remote {
@@ -56,16 +56,6 @@ impl Path {
             _ => false,
         };
         if (local.is_some_and(private) && remote_private) || same_v6_link { Self::Lan } else { Self::Internet }
-    }
-}
-
-fn tailscale(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            a == 100 && (64..128).contains(&b)
-        }
-        IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
     }
 }
 
@@ -120,9 +110,9 @@ impl Tuner {
         Self { profile, wide: 0 }
     }
 
-    /// The profile to switch to after `sample`, when it differs from the current one.
-    pub fn next(&mut self, sample: &Sample) -> Option<Profile> {
-        let remote = match sample.path() {
+    /// The profile to switch to after `sample` (whose pair is on `path`), when it differs from the current one.
+    pub fn next(&mut self, sample: &Sample, path: Option<Path>) -> Option<Profile> {
+        let remote = match path {
             Some(path) => path != Path::Lan,
             None => self.profile != Profile::Lan,
         };
@@ -223,8 +213,8 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn add(&mut self, sample: &Sample) {
-        self.path = sample.path().or(self.path);
+    pub fn add(&mut self, sample: &Sample, path: Option<Path>) {
+        self.path = path.or(self.path);
         if let Some(rtt) = sample.rtt_ms
             && self.rtts.len() < MAX_RTTS
         {
@@ -290,6 +280,12 @@ mod tests {
         }
     }
 
+    impl Tuner {
+        fn next_for(&mut self, sample: &Sample) -> Option<Profile> {
+            self.next(sample, sample.path())
+        }
+    }
+
     fn report(local: &str, available: f64) -> Sample {
         Sample {
             local_type: Some("host".into()),
@@ -305,21 +301,21 @@ mod tests {
     fn a_remote_session_narrows_at_once_and_widens_after_three_good_reports() {
         let tailscale = "100.100.1.1";
         let mut t = Tuner::new(Profile::Lan);
-        assert_eq!(t.next(&report(tailscale, 2e6)), Some(Profile::Remote), "the first report finds the path");
-        assert_eq!(t.next(&report(tailscale, 2e6)), None);
-        assert_eq!(t.next(&report(tailscale, 250e3)), Some(Profile::Narrow));
-        assert_eq!(t.next(&report(tailscale, 900e3)), None);
-        assert_eq!(t.next(&report(tailscale, 900e3)), None);
-        assert_eq!(t.next(&report(tailscale, 400e3)), None, "a middling report starts the count again");
-        assert_eq!(t.next(&report(tailscale, 900e3)), None);
-        assert_eq!(t.next(&report(tailscale, 900e3)), None);
-        assert_eq!(t.next(&report(tailscale, 900e3)), Some(Profile::Remote));
-        assert_eq!(t.next(&Sample::default()), None, "a report without a pair keeps the profile");
-        assert_eq!(t.next(&report("192.168.1.5", 100e3)), Some(Profile::Lan), "the LAN never narrows");
+        assert_eq!(t.next_for(&report(tailscale, 2e6)), Some(Profile::Remote), "the first report finds the path");
+        assert_eq!(t.next_for(&report(tailscale, 2e6)), None);
+        assert_eq!(t.next_for(&report(tailscale, 250e3)), Some(Profile::Narrow));
+        assert_eq!(t.next_for(&report(tailscale, 900e3)), None);
+        assert_eq!(t.next_for(&report(tailscale, 900e3)), None);
+        assert_eq!(t.next_for(&report(tailscale, 400e3)), None, "a middling report starts the count again");
+        assert_eq!(t.next_for(&report(tailscale, 900e3)), None);
+        assert_eq!(t.next_for(&report(tailscale, 900e3)), None);
+        assert_eq!(t.next_for(&report(tailscale, 900e3)), Some(Profile::Remote));
+        assert_eq!(t.next_for(&Sample::default()), None, "a report without a pair keeps the profile");
+        assert_eq!(t.next_for(&report("192.168.1.5", 100e3)), Some(Profile::Lan), "the LAN never narrows");
 
         let mut relayed = Tuner::new(Profile::Remote);
         assert_eq!(
-            relayed.next(&Sample { available_bitrate: Some(100e3), ..Sample::default() }),
+            relayed.next_for(&Sample { available_bitrate: Some(100e3), ..Sample::default() }),
             Some(Profile::Narrow)
         );
     }
@@ -350,7 +346,7 @@ mod tests {
         for (rtt, fps, w, lost, sent) in
             [(40.0, 30.0, 1600, 0.0, 100.0), (200.0, 20.0, 960, 5.0, 200.0), (60.0, 28.0, 1280, 10.0, 400.0)]
         {
-            s.add(&Sample {
+            let sample = Sample {
                 local_type: Some("host".into()),
                 local_address: Some("100.100.1.1".into()),
                 remote_type: Some("host".into()),
@@ -361,7 +357,8 @@ mod tests {
                 packets_lost: Some(lost),
                 packets_sent: Some(sent),
                 ..Sample::default()
-            });
+            };
+            s.add(&sample, sample.path());
         }
         assert_eq!(s.path, Some(Path::Tailscale));
         assert_eq!(s.median_rtt_ms(), Some(60.0));

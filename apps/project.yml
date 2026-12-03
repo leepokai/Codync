@@ -146,6 +146,7 @@ targets:
           - NotificationService
           - Share
           - WhatsNew.md
+          - .swiftlint.yml
           # The app's shared Swift package (models, client, screens), added as a package below.
           - Kit
       # The widget's bot buttons and the call's Live Activity buttons run these intents in the app.

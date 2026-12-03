@@ -59,6 +59,7 @@ export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅']
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
 const CARD_PAGES = 5
 const CARD_REPLAY_TIMEOUT = 20_000
+const BOT_SNAPSHOT_TIMEOUT = 10_000
 const HISTORY_PAGE_SIZE = 100
 
 const oldestLoadedSeq = (chat: Entry[]) => chat.find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq
@@ -1158,22 +1159,66 @@ export class BotStore extends BotSync {
     const hostId = this.hostId
     const res = await client.call<{ bot: Bot }>(method, draft)
     this.checkMirror(epoch)
-    const bot = normalizeBot(res.bot)
+    const receipt = normalizeBot(res.bot)
+    let snapshot: Bot | undefined
+    let revBeforeRead: number | undefined
     if (generation !== this.streamGeneration) {
       const checking = this.streamGeneration
       const current = this.client
-      if (!current) throw new Error(trNow('Try again'))
-      const head = await current.call<Pick<Hello, 'hostId' | 'rev'>>('hello')
-      if (head.hostId !== hostId || !Number.isSafeInteger(head.rev) || head.rev < bot.rev) throw new Error(trNow('Try again'))
-      // A restored host can pass the save's revision with other writes. Only an existing bot has a library.
-      if (method === 'createBot') await current.library(bot.id)
+      if (!current || !hostId) throw new Error(trNow('Try again'))
+      if (method === 'updateBot') {
+        revBeforeRead = this.bots.get(receipt.id)?.rev
+        snapshot = await this.readBotSnapshot(current, hostId, receipt.id)
+        if (!snapshot) throw new Error(trNow('Try again'))
+      } else {
+        const head = await current.call<Pick<Hello, 'hostId' | 'rev'>>('hello')
+        if (head.hostId !== hostId || !Number.isSafeInteger(head.rev) || head.rev < receipt.rev) throw new Error(trNow('Try again'))
+        await current.library(receipt.id)
+      }
       this.checkMirror(epoch)
       if (checking !== this.streamGeneration) throw new Error(trNow('Try again'))
     }
+    const bot = snapshot ?? receipt
     const deletionRev = this.deletedBotRevisions.get(bot.id)
     if (deletionRev !== undefined && bot.rev <= deletionRev) throw new Error(trNow('Try again'))
     const present = this.bots.get(bot.id)
-    return present && present.rev > bot.rev ? present : this.putHostBot(bot)
+    // A snapshot can replace a pre-restore row, but a newer event during the read takes precedence.
+    const saved = present && present.rev > bot.rev && (!snapshot || present.rev !== revBeforeRead)
+      ? present : this.putHostBot(bot)
+    if (snapshot && saved !== present) this.scheduleSave()
+    if (saved.rev < receipt.rev) {
+      this.onRosterChanged?.()
+      this.changed()
+      throw new Error(trNow('Try again'))
+    }
+    return saved
+  }
+
+  private async readBotSnapshot(client: HostClient, hostId: string, botId: string) {
+    let close: (() => void) | undefined
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await new Promise<Bot | undefined>((resolve, reject) => {
+        let started = false
+        let remaining: number | null = null
+        timeout = setTimeout(() => resolve(undefined), BOT_SNAPSHOT_TIMEOUT)
+        close = client.events(0, 'desktop', (event) => {
+          if (event.type === 'hello') {
+            if (event.hostId !== hostId || event.catchUp === 0) return resolve(undefined)
+            started = true
+            remaining = event.catchUp
+            return
+          }
+          if (!started) return
+          if (event.type === 'bot' && event.bot.id === botId) return resolve(event.bot)
+          if (event.type === 'resync' || (event.type === 'botDeleted' && event.id === botId)) return resolve(undefined)
+          if (remaining !== null && --remaining === 0) resolve(undefined)
+        }, (error) => error ? reject(error) : resolve(undefined))
+      })
+    } finally {
+      clearTimeout(timeout)
+      close?.()
+    }
   }
 
   /** Shows the agent list a call answered with. */

@@ -55,37 +55,38 @@ const hostHello = { version: '2.54.0', name: 'Mac', backends: [] }
 function storeWithStream(t: TestContext, call: HostTransport['call'] = async () => hostHello) {
   let onData!: (line: string) => void
   let onEnd!: Parameters<HostTransport['stream']>[2]
-  let opened: (() => void) | undefined
+  let opened: ((send: (event: object) => void) => void) | undefined
   const requests: number[] = []
+  const closed: number[] = []
   const transport: HostTransport = {
     call,
     stream: (path, receive, end) => {
+      const request = requests.length
       requests.push(Number(new URL(path, 'http://localhost').searchParams.get('since')))
       onData = receive
       onEnd = end
-      opened?.()
+      opened?.((event) => receive(JSON.stringify(event)))
       opened = undefined
-      return () => {}
+      return () => { closed.push(request) }
     },
   }
   const store = new BotStore({ id: 'stream', name: 'Mac', signKey: '', urls: [] }, false, () => transport, '2.54.0')
   t.after(() => store.retire())
   const send = (event: object) => onData(JSON.stringify(event))
-  const nextStream = () => new Promise<void>((resolve) => { opened = resolve })
+  const nextStream = () => new Promise<(event: object) => void>((resolve) => { opened = resolve })
   const connect = async (rev: number, catchUp?: number, hostId = 'host') => {
     const ready = nextStream()
     store.restartStream()
-    await ready
-    const receive = onData
-    send({ type: 'hello', hostId, rev, catchUp })
-    return (event: object) => receive(JSON.stringify(event))
+    const receive = await ready
+    receive({ type: 'hello', hostId, rev, catchUp })
+    return receive
   }
   const update = (id: string, rev: number, status: Bot['status'], completionReplyId?: string | null) => {
     send({ type: 'bot', rev, bot: { id, rev, status, completionReplyId } })
     return store.completionFor(store.bots.get(id)!)
   }
   const drop = (error: Parameters<typeof onEnd>[0] = null) => onEnd(error)
-  return { store, send, connect, update, requests, nextStream, drop }
+  return { store, send, connect, update, requests, closed, nextStream, drop }
 }
 
 const restoredEntry = (id: string, rev: number, text: string, clientNonce?: string): Entry => ({
@@ -447,7 +448,7 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let answerSave!: (answer: unknown) => void
   let hostRev = 100
-  const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method) => {
+  const { store, connect, update, send, drop, nextStream, requests, closed } = storeWithStream(t, async (method) => {
     if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
     if (method === 'send') return new Promise(() => {})
     return { ...hostHello, hostId: 'host', rev: hostRev }
@@ -463,11 +464,15 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
   await nextTurn()
   const opened = nextStream()
   t.mock.timers.tick(1000)
-  await opened
+  const resumed = await opened
   hostRev = 101
+  const checking = nextStream()
   answerSave({ bot: { id: 'a', name: 'Renamed', rev: hostRev } })
+  const snapshot = await checking
+  snapshot({ type: 'hello', hostId: 'host', rev: hostRev })
+  snapshot({ type: 'bot', bot: { id: 'a', name: 'Renamed', rev: hostRev } })
   assert.equal((await saving).rev, 101)
-  send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
+  resumed({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
   await nextTurn()
 
   assert.deepEqual({
@@ -475,10 +480,95 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
     name: store.bots.get('a')?.name,
     entries: store.allEntries('a').map(({ id, data }) => [id, data.status]),
   }, {
-    subscriptions: [0, 100],
+    subscriptions: [0, 100, 0],
     name: 'Renamed',
     entries: [['history', undefined], ['local-pending', 'sending']],
   })
+  assert.ok(closed.includes(2))
+  assert.ok(!closed.includes(1))
+})
+
+test('a late edit reply keeps the restored bot and accepts its next update', async (t) => {
+  let answerSave!: (answer: unknown) => void
+  let hostRev = 100
+  const { store, connect, send, nextStream, closed } = storeWithStream(t, async (method) => {
+    if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    return { ...hostHello, hostId: 'host', rev: hostRev }
+  })
+  await connect(100, 1)
+  send({ type: 'bot', rev: 99, bot: { id: 'a', name: 'In the backup', rev: 99 } })
+  const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Lost edit' })
+    .then((bot) => bot.name, (error: Error) => error.message)
+  await nextTurn()
+
+  hostRev = 140
+  const resumed = await connect(hostRev, 0)
+  const checking = nextStream()
+  answerSave({ bot: { id: 'a', name: 'Lost edit', rev: 130 } })
+  const snapshot = await checking
+  snapshot({ type: 'hello', hostId: 'host', rev: hostRev, catchUp: 1 })
+  snapshot({ type: 'bot', rev: 110, bot: { id: 'a', name: 'Restored settings', rev: 110 } })
+  const outcome = await saving
+  const restoredName = store.bots.get('a')?.name
+  resumed({ type: 'bot', rev: 111, bot: { id: 'a', name: 'New edit', rev: 111 } })
+
+  assert.deepEqual({ outcome, restoredName, nextName: store.bots.get('a')?.name }, {
+    outcome: 'Try again', restoredName: 'Restored settings', nextName: 'New edit',
+  })
+  assert.ok(closed.includes(2))
+})
+
+for (const change of ['update', 'deletion', 'reconnect'] as const) {
+  test(`confirming a late edit preserves an intervening ${change}`, async (t) => {
+    let answerSave!: (answer: unknown) => void
+    const { store, connect, update, nextStream, closed } = storeWithStream(t, async (method) =>
+      method === 'updateBot' ? new Promise((resolve) => { answerSave = resolve }) : hostHello)
+    await connect(100, 1)
+    update('a', 100, 'idle')
+    const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Renamed' })
+      .then((bot) => bot.name, (error: Error) => error.message)
+    await nextTurn()
+
+    const resumed = await connect(130, 0)
+    const checking = nextStream()
+    const saved = { id: 'a', name: 'Renamed', rev: 130 }
+    answerSave({ bot: saved })
+    const snapshot = await checking
+    snapshot({ type: 'hello', hostId: 'host', rev: 130, catchUp: 1 })
+    const live = change === 'reconnect' ? await connect(131, 0) : resumed
+    live({ type: 'bot', rev: 131, bot: { id: 'a', name: 'Latest', rev: 131, deleted: change === 'deletion' } })
+    snapshot({ type: 'bot', rev: 130, bot: saved })
+
+    assert.equal(await saving, change === 'update' ? 'Latest' : 'Try again')
+    assert.equal(store.bots.get('a')?.name, change === 'deletion' ? undefined : 'Latest')
+    assert.ok(closed.includes(2))
+  })
+}
+
+test('a late edit stops reading an old host with no matching bot', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => storage.clear())
+  let answerSave!: (answer: unknown) => void
+  const { store, connect, update, nextStream, closed } = storeWithStream(t, async (method) =>
+    method === 'updateBot' ? new Promise((resolve) => { answerSave = resolve }) : hostHello)
+  await connect(100, 1)
+  update('a', 100, 'idle')
+  const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Lost edit' })
+  const rejected = assert.rejects(saving, { message: 'Try again' })
+  await nextTurn()
+
+  await connect(140, 0)
+  const checking = nextStream()
+  answerSave({ bot: { id: 'a', name: 'Lost edit', rev: 130 } })
+  const snapshot = await checking
+  snapshot({ type: 'hello', hostId: 'host', rev: 140 })
+  snapshot({ type: 'bot', bot: { id: 'b', name: 'Another bot', rev: 131 } })
+  t.mock.timers.tick(10_000)
+  await rejected
+
+  assert.deepEqual([...store.bots.keys()], ['a'])
+  assert.equal(store.bots.get('a')?.rev, 100)
+  assert.ok(closed.includes(2))
 })
 
 for (const host of ['restored', 'restored then active', 'healthy'] as const) {

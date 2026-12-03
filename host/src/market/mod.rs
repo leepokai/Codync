@@ -47,7 +47,7 @@ pub use skills::{
     Askable, SkillsAsked, Words, add_custom_skill, asked_skills, browse_skills, expand_command, install_skill,
     list_skills, remove_skill, skill_details, skills_brief, slash_command, turn_on_installed_once, update_custom_skill,
 };
-pub(crate) use skills::{body as skill_body, front_matter};
+pub(crate) use skills::{body as skill_body, front_matter, slash_words};
 
 pub use updates::{automatic_loop, refresh_connector};
 

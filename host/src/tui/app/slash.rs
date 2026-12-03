@@ -24,8 +24,11 @@ pub enum SlashAction {
     /// A read-only question answered from the chat so far (`chat::side`), filled in as `/side `.
     Side,
     Skill,
-    /// One of the agent's own commands; `title` names the agent.
-    Agent,
+    /// One of the agent's own commands; `title` names the agent. `skill`: one of its skills the host hands over by
+    /// file, which counts later in the text too.
+    Agent {
+        skill: bool,
+    },
 }
 
 /// A skill's `/<id>` leading the draft: one piece the caret stays off and Backspace takes whole.
@@ -43,18 +46,21 @@ pub struct SlashCommand {
     pub title: String,
     pub detail: String,
     pub action: SlashAction,
-    /// A skill: Codync's, or the agent's own the host hands over by file. It is listed later in the text too, and
-    /// shows as a chip.
-    pub skill: bool,
 }
 
 impl SlashCommand {
+    /// A skill: Codync's, or the agent's own the host hands over by file. It is listed later in the text too, and
+    /// shows as a chip.
+    fn is_skill(&self) -> bool {
+        matches!(self.action, SlashAction::Skill | SlashAction::Agent { skill: true })
+    }
+
     /// The row's text after `/name`.
     pub fn about(&self) -> String {
         match self.action {
-            SlashAction::Skill | SlashAction::Agent if self.detail.is_empty() => self.title.clone(),
+            SlashAction::Skill | SlashAction::Agent { .. } if self.detail.is_empty() => self.title.clone(),
             SlashAction::Skill => self.detail.replace('\n', " "),
-            SlashAction::Agent => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
+            SlashAction::Agent { .. } => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
             SlashAction::Fast | SlashAction::DevServers | SlashAction::Side => {
                 format!("{} · {}", self.title, self.detail)
             }
@@ -131,14 +137,12 @@ impl App {
             title: "Fast mode".into(),
             detail,
             action: SlashAction::Fast,
-            skill: false,
         });
         let servers = self.bot().filter(|bot| !bot.dev_servers.is_empty()).map(|bot| SlashCommand {
             name: "servers".into(),
             title: "Dev servers".into(),
             detail: bot.dev_servers.iter().map(|server| server.name.as_str()).collect::<Vec<_>>().join(", "),
             action: SlashAction::DevServers,
-            skill: false,
         });
         let side =
             self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|_| {
@@ -148,7 +152,6 @@ impl App {
                     detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)"
                         .into(),
                     action: SlashAction::Side,
-                    skill: false,
                 }
             });
         fast.into_iter().chain(servers).chain(side).collect()
@@ -168,27 +171,26 @@ impl App {
             // Later in the text only skills, and only on a host that reads them there.
             .filter(|c| {
                 place == SlashPlace::WholeDraft
-                    || (c.skill && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
+                    || (c.is_skill() && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
             })
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
                 c.name.to_lowercase().contains(&query)
-                    || (c.action != SlashAction::Agent && c.title.to_lowercase().contains(&query))
+                    || (!matches!(c.action, SlashAction::Agent { .. }) && c.title.to_lowercase().contains(&query))
             })
             .collect()
     }
 
     /// `text` as runs, `true` for each `/<id>` word naming a skill the chat offers (the desktop's `draftPieces`): one
-    /// starting the text or following whitespace, up to the next whitespace. A text starting with another `/name` (the
-    /// agent's own command) has none; one later in the text counts only in the user's own words (`market::Words`) and
+    /// starting the text or following whitespace, up to the next whitespace. A text starting with another `/name` than
+    /// one of Codync's skills (the agent's own command, its skills included) has none; one later in the text counts only in the user's own words (`market::Words`) and
     /// on a host that reads it there, the host's rule (`market::expand_command`).
     pub fn skill_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
-        let ids: Vec<String> = self.skill_ids().collect();
-        let is_skill = |word: &str| word.strip_prefix('/').is_some_and(|id| ids.iter().any(|s| s == id));
-        let first = text.split(char::is_whitespace).next().unwrap_or_default();
-        if first.starts_with('/') && !is_skill(first) {
+        if crate::market::slash_command(text).is_some_and(|(name, _)| !self.is_codync_skill(name)) {
             return vec![(false, text)];
         }
+        let ids: Vec<String> = self.skill_ids().collect();
+        let is_skill = |word: &str| word.strip_prefix('/').is_some_and(|id| ids.iter().any(|s| s == id));
         let later =
             words == crate::market::Words::User && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
         let (mut pieces, mut from, mut start) = (Vec::new(), 0, 0);
@@ -213,7 +215,12 @@ impl App {
 
     /// The ids of the skills the chat offers, Codync's and the agent's own.
     fn skill_ids(&self) -> impl Iterator<Item = String> {
-        self.all_commands().into_iter().filter(|c| c.skill).map(|c| c.name)
+        self.all_commands().into_iter().filter(SlashCommand::is_skill).map(|c| c.name)
+    }
+
+    /// `id` is one of Codync's skills the chat offers: the only kind that may lead a message.
+    fn is_codync_skill(&self, id: &str) -> bool {
+        self.all_commands().iter().any(|c| c.action == SlashAction::Skill && c.name == id)
     }
 
     /// The skill leading the draft as one chip: its `/<id>` and then the space the list fills in (`/name` alone is still
@@ -221,7 +228,7 @@ impl App {
     fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && self.skill_ids().any(|id| id == name)).then_some(Chip { head, rest })
+        (rest.starts_with(' ') && self.is_codync_skill(name)).then_some(Chip { head, rest })
     }
 
     /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
@@ -239,12 +246,17 @@ impl App {
                 Some((ChipPlace::Start, Editor { text: chip.rest[1..].to_owned(), cursor: 0 }))
             }
             _ if backspace => {
-                slash_trigger(&draft.text, draft.cursor).filter(|t| self.skill_ids().any(|id| id == t.query)).map(|t| {
-                    let place = if t.start == 0 { ChipPlace::Start } else { ChipPlace::Text };
-                    (
-                        place,
-                        Editor { text: format!("{}{}", &draft.text[..t.start], &draft.text[t.end..]), cursor: t.start },
-                    )
+                // The chip drawn there (`skill_pieces`), so Backspace takes whole only what shows as one.
+                let mut end = 0;
+                let start =
+                    self.skill_pieces(&draft.text, crate::market::Words::User).into_iter().find_map(|(chip, piece)| {
+                        end += piece.len();
+                        (chip && end == draft.cursor).then(|| end - piece.len())
+                    });
+                start.map(|start| {
+                    let place = if start == 0 { ChipPlace::Start } else { ChipPlace::Text };
+                    let text = format!("{}{}", &draft.text[..start], &draft.text[draft.cursor..]);
+                    (place, Editor { text, cursor: start })
                 })
             }
             _ => None,
@@ -276,7 +288,6 @@ impl App {
                 title: s["name"].as_str().unwrap_or(id).to_owned(),
                 detail: s["description"].as_str().unwrap_or_default().to_owned(),
                 action: SlashAction::Skill,
-                skill: true,
             })
         });
         let agent = self.bot().filter(|b| !b.group).into_iter().flat_map(|bot| {
@@ -285,8 +296,7 @@ impl App {
                 name: c.name.clone(),
                 title: named.clone(),
                 detail: c.about.clone(),
-                action: SlashAction::Agent,
-                skill: c.skill,
+                action: SlashAction::Agent { skill: c.skill },
             })
         });
         self.built_in().into_iter().chain(skills).chain(agent).collect()
@@ -330,7 +340,7 @@ impl App {
             KeyCode::Esc => self.slash_closed = self.selected.clone().map(|key| (key, typed)),
             KeyCode::Tab | KeyCode::Enter => {
                 let picked = &commands[sel];
-                let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent);
+                let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent { .. });
                 if k.code == KeyCode::Enter && (place == SlashPlace::MidText || fills && query == picked.name) {
                     return false;
                 }
@@ -367,7 +377,7 @@ impl App {
                 Editor::default()
             }
             // In place of the `/partial`, wherever it is in the text.
-            SlashAction::Skill | SlashAction::Agent | SlashAction::Side => {
+            SlashAction::Skill | SlashAction::Agent { .. } | SlashAction::Side => {
                 let draft = self.draft();
                 slash_trigger(&draft.text, draft.cursor).map_or_else(
                     || Editor::with(&format!("/{} ", command.name)),
@@ -549,6 +559,8 @@ mod tests {
         assert_eq!(app.draft().text, "explain /eli5 ");
         let pieces = app.skill_pieces("explain /eli5 now", crate::market::Words::User);
         assert_eq!(pieces, [(false, "explain "), (true, "/eli5"), (false, " now")], "drawn as a chip");
+        let leading = app.skill_pieces("/eli5 this with /pdf", crate::market::Words::User);
+        assert_eq!(leading, [(false, "/eli5 this with /pdf")], "starting it, the agent's skill is its command");
         app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
         assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace takes it whole");
         assert_eq!(app.draft().text, "explain ");

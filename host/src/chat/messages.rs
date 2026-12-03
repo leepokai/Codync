@@ -68,12 +68,12 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
     if e.data["from"] == "host" {
         return;
     }
+    let text = e.data["text"].as_str().unwrap_or_default();
     let (enabled, agent) = if cfg.is_group() {
         (crate::chat::group::members_skills(hub, cfg), Vec::new())
     } else {
-        (cfg.skills.clone(), crate::agent::bot::agent_skills(&hub.store, cfg))
+        (cfg.skills.clone(), crate::agent::bot::agent_skills(hub, cfg, text))
     };
-    let text = e.data["text"].as_str().unwrap_or_default();
     let skills = crate::market::Askable { enabled: &enabled, agent: &agent };
     if let Some(asked) = crate::market::asked_skills(skills, text, crate::market::Words::of(&e.data)) {
         crate::analytics::skill_command_sent(hub, asked);

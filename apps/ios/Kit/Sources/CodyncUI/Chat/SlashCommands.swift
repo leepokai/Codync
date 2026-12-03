@@ -2,8 +2,9 @@ import CodyncKit
 
 /// A command in the composer's `/` list.
 struct SlashCommand: Identifiable, Equatable {
-    /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row).
-    enum Action: Hashable { case fast, side, skill(String), agent(name: String, agent: String) }
+    /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row); `skill`, one of
+    /// its skills (`AgentCommand.skill`) the host hands to the agent later in the text too.
+    enum Action: Hashable { case fast, side, skill(String), agent(name: String, agent: String, skill: Bool) }
 
     /// What follows the `/`.
     let name: String
@@ -12,16 +13,33 @@ struct SlashCommand: Identifiable, Equatable {
     let detail: String
     let warning: Bool
     let action: Action
-    /// One of the agent's own skills (`AgentCommand.skill`): the host hands it to the agent later in the text too.
-    var agentSkill = false
 
     var id: Action { action }
 
-    /// A skill (Codync's, or the agent's own) is listed mid-text and drawn as a chip wherever its `/<id>` stands as its own
-    /// word; other commands stay text.
+    /// A skill (Codync's, or the agent's own) is listed mid-text and drawn as a chip where its `/<id>` stands as its own
+    /// word (the agent's own only later in the text); other commands stay text.
     var isSkill: Bool {
-        if case .skill = action { true } else { agentSkill }
+        switch action {
+        case .skill, .agent(_, _, skill: true): true
+        case .fast, .side, .agent: false
+        }
     }
+}
+
+/// The skills a chip may stand for, by id: Codync's, which may also lead a message, and the agent's own, which count only
+/// later in the text (leading it, one is the agent's command, which goes as typed). An array literal lists Codync's.
+struct ChipSkills: Equatable, ExpressibleByArrayLiteral {
+    var codync: Set<String>
+    var agent: Set<String>
+
+    init(codync: Set<String>, agent: Set<String> = []) {
+        self.codync = codync
+        self.agent = agent
+    }
+
+    init(arrayLiteral ids: String...) { self.init(codync: Set(ids)) }
+
+    func contains(_ id: String) -> Bool { codync.contains(id) || agent.contains(id) }
 }
 
 /// A `/` being typed at the caret: the `/` starts the text or follows whitespace (so `and/or` and URLs don't count), no
@@ -85,8 +103,9 @@ enum SlashCommands {
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
         let agent = (bot.isGroup ? [] : bot.agentCommands.map {
-            SlashCommand(name: $0.name, icon: "", title: $0.name, detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
-                         warning: false, action: .agent(name: $0.name, agent: bot.runningAgent), agentSkill: $0.skill)
+            SlashCommand(name: $0.name, icon: $0.skill ? "book.pages" : "", title: $0.name,
+                         detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
+                         warning: false, action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill))
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
@@ -97,7 +116,7 @@ enum SlashCommands {
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
     static func groups(_ commands: [SlashCommand]) -> [(agent: String?, commands: [SlashCommand])] {
         commands.reduce(into: []) { groups, command in
-            let agent: String? = if case .agent(_, let agent) = command.action { agent } else { nil }
+            let agent: String? = if case .agent(_, let agent, _) = command.action { agent } else { nil }
             if groups.last?.agent == agent, !groups.isEmpty {
                 groups[groups.count - 1].commands.append(command)
             } else {
@@ -112,47 +131,54 @@ enum SlashCommands {
         return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
     }
 
-    /// `/<id> rest` (or just `/<id>`) for a skill in `commands`: drawn as one chip leading a sent bubble, while the text
-    /// itself stays as typed.
+    /// `/<id> rest` (or just `/<id>`) for one of Codync's skills in `commands`: drawn as one chip leading a sent bubble,
+    /// while the text itself stays as typed.
     static func chip(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
         guard text.hasPrefix("/") else { return nil }
         let body = text.dropFirst()
         let name = body.prefix { !$0.isWhitespace }
         let after = body[name.endIndex...]
         guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name && $0.isSkill }) else { return nil }
+              let command = commands.first(where: { $0.name == name && $0.action == .skill($0.name) }) else { return nil }
         return (command, String(after.dropFirst()))
     }
 
-    /// Backspace at the end of a `/<id>` word naming one of `skills` (a chip in the box) takes the whole word, as the
-    /// desktop's chip goes: `new` is `old` less that word's last character. The text without the word,
-    /// and where the caret goes (in characters).
-    static func wholeSkillDeleted(old: String, new: String, skills: Set<String>) -> (text: String, caret: Int)? {
+    /// Backspace at the end of a skill word drawn as a chip (`skillWords`) takes the whole word, as the desktop's chip
+    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
+    /// characters).
+    static func wholeSkillDeleted(old: String, new: String, skills: ChipSkills, later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
         guard after.count == before.count - 1 else { return nil }
         let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
         guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              cut + 1 == before.count || before[cut + 1].isWhitespace else { return nil }
-        var start = cut
-        while start > 0, !before[start - 1].isWhitespace { start -= 1 }
-        guard start < cut, before[start] == "/", skills.contains(String(before[(start + 1)...cut])) else { return nil }
-        return (String(before[..<start] + before[(cut + 1)...]), start)
+              let word = skillWords(old, skills: skills, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
+        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
     }
 
-    /// The names of the skills among `commands`: what a chip may stand for.
-    static func skills(in commands: [SlashCommand]) -> Set<String> { Set(commands.filter(\.isSkill).map(\.name)) }
+    /// The skills among `commands`: what a chip may stand for.
+    static func skills(in commands: [SlashCommand]) -> ChipSkills {
+        commands.filter(\.isSkill).reduce(into: ChipSkills(codync: [])) { skills, command in
+            if case .skill = command.action { skills.codync.insert(command.name) } else { skills.agent.insert(command.name) }
+        }
+    }
 
     /// The `/<id>` words of `text` naming one of `skills`, as character offsets (the desktop's `draftPieces`, the host's
     /// `asked_ids`): each starts the text or follows whitespace and runs to the next whitespace. None when the text starts
-    /// with another `/name` (the agent's own command); with `later` false only a leading one.
-    static func skillWords(_ text: String, skills: Set<String>, later: Bool) -> [Range<Int>] {
+    /// with a `/name` other than one of Codync's skills (the agent's own command, its skills included); with `later` false
+    /// only a leading one.
+    static func skillWords(_ text: String, skills: ChipSkills, later: Bool) -> [Range<Int>] {
         let chars = Array(text)
         var words: [Range<Int>] = [], start = 0
         for (i, c) in (chars + [" "]).enumerated() where c.isWhitespace {
             let word = String(chars[start..<i])
             if word.hasPrefix("/") {
-                if skills.contains(String(word.dropFirst())), start == 0 || later { words.append(start..<i) }
-                else if start == 0 { return [] }
+                let id = String(word.dropFirst())
+                if start == 0 {
+                    guard skills.codync.contains(id) else { return [] }
+                    words.append(start..<i)
+                } else if later, skills.contains(id) {
+                    words.append(start..<i)
+                }
             }
             start = i + 1
         }

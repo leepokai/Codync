@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftPieces, nodesText, removedChip, sentPieces, slashTrigger, skillInsert, type NodeLike } from './skill-chips.ts'
+import { draftPieces, nodesText, removedChip, sentPieces, slashTrigger, skillInsert, type ChipSkill, type NodeLike } from './skill-chips.ts'
+
+/** Codync's skills `ids`, and the agent's own `agent`, as the composer draws them. */
+const chipsOf = (ids: string[], agent: string[] = []) => new Map<string, ChipSkill>([
+  ...ids.map((id) => [id, { title: id, detail: '', source: 'codync' }] as const),
+  ...agent.map((id) => [id, { title: id, detail: '', source: 'agent' }] as const),
+])
 
 test('a slash opens the list at the start, after a space or at a line start, not inside a word or URL', () => {
   assert.deepEqual(slashTrigger('/', 1), { start: 0, end: 1, query: '', place: 'wholeDraft' })
@@ -24,7 +30,7 @@ test('picking a skill puts it in place of the partial, with one space after it',
 })
 
 test('a skill the bot has on becomes a chip wherever it stands as a word, and the pieces join back', () => {
-  const skills = new Set(['pdf', 'ego-browser'])
+  const skills = chipsOf(['pdf', 'ego-browser'], ['tidy'])
   const draft = '/pdf merge\nthen /ego-browser and/pdf /pdfx https://a/pdf /pdf'
   const pieces = draftPieces(draft, skills)
   assert.deepEqual(pieces.filter((p) => p.kind === 'skill').map((p) => p.text), ['/pdf', '/ego-browser', '/pdf'])
@@ -32,10 +38,12 @@ test('a skill the bot has on becomes a chip wherever it stands as a word, and th
   assert.deepEqual(draftPieces('/compact now', skills), [{ kind: 'text', text: '/compact now' }], 'not a skill')
   assert.deepEqual(draftPieces('/compact keep /pdf', skills), [{ kind: 'text', text: '/compact keep /pdf' }], 'the agent\'s own command goes as typed')
   assert.deepEqual(draftPieces('', skills), [])
+  assert.deepEqual(draftPieces('fix /tidy with /pdf', skills).filter((p) => p.kind === 'skill').map((p) => p.id), ['tidy', 'pdf'], 'the agent\'s skill later in the text')
+  assert.deepEqual(draftPieces('/tidy this with /pdf', skills), [{ kind: 'text', text: '/tidy this with /pdf' }], 'starting it, the agent\'s skill is its command')
 })
 
 test('a sent message from the host or an outside app reads only a leading skill', () => {
-  const skills = new Set(['pdf'])
+  const skills = chipsOf(['pdf'])
   const chips = (written: boolean) => sentPieces('/pdf with /pdf', skills, written).filter((p) => p.kind === 'skill').length
   assert.equal(chips(false), 2)
   assert.equal(chips(true), 1)
@@ -43,7 +51,7 @@ test('a sent message from the host or an outside app reads only a leading skill'
 })
 
 test('taking a chip out says where it stood', () => {
-  const skills = new Set(['pdf'])
+  const skills = chipsOf(['pdf'])
   assert.equal(removedChip('/pdf merge', 'merge', skills), 'start')
   assert.equal(removedChip('merge /pdf now', 'merge  now', skills), 'text')
   assert.equal(removedChip('/pdf merge', '/pdf merges', skills), null)

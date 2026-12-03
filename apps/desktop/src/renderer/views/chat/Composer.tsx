@@ -225,7 +225,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               skills={skills}
               onCaret={setCaret}
               onChange={(text, at) => {
-                const removed = removedChip(draft, text, new Set(skills.keys()))
+                const removed = removedChip(draft, text, skills)
                 if (removed) analytics.track({ event: 'skill_chip_removed', place: removed })
                 setDraft(text)
                 setCaret(at)

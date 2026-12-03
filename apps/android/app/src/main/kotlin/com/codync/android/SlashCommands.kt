@@ -18,8 +18,19 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
     val skill: String? = null, val agent: String? = null, val side: Boolean = false) {
     /** Picking it fills in `/<name> ` rather than running it. */
     val fills: Boolean get() = skill != null || agent != null || side
-    /** A skill shows as a chip wherever its `/<id>` stands as its own word, and counts mid-text; other commands stay text. */
+    /**
+     * A skill shows as a chip where its `/<id>` stands as its own word (the agent's own only later in the text), and counts
+     * mid-text; other commands stay text.
+     */
     val isSkill: Boolean get() = skill != null
+}
+
+/**
+ * The skills a chip may stand for, by id (iOS `ChipSkills`): Codync's, which may also lead a message, and the agent's own,
+ * which count only later in the text (leading it, one is the agent's command, which goes as typed).
+ */
+internal data class ChipSkills(val codync: Set<String> = emptySet(), val agent: Set<String> = emptySet()) {
+    operator fun contains(id: String): Boolean = id in codync || id in agent
 }
 
 /** A skill that starts a sent message, shown as its chip, and the words after it and its space. */
@@ -87,7 +98,7 @@ internal object SlashCommands {
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, false, it.id) }
         val matches = { command: SlashCommand -> query.isEmpty() || command.name.contains(query, true) || command.title.contains(query, true) }
         val agent = if (group) emptyList() else bot.agentCommands.map {
-            SlashCommand(it.name, "book.pages", it.name, it.description.ifEmpty { it.hint.orEmpty() }, false,
+            SlashCommand(it.name, if (it.skill) "book.pages" else "", it.name, it.description.ifEmpty { it.hint.orEmpty() }, false,
                 skill = if (it.skill) it.name else null, agent = bot.runningAgent)
         }.filter { query.isEmpty() || it.name.contains(query, true) }
         if (place == SlashPlace.MidText) {
@@ -105,12 +116,12 @@ internal object SlashCommands {
         }
 
     /**
-     * `/<id> rest` (or just `/<id>`) for a skill in [commands]: drawn as one chip leading a sent bubble, while the text itself stays
-     * as typed (iOS `SlashCommands.chip`).
+     * `/<id> rest` (or just `/<id>`) for one of Codync's skills in [commands]: drawn as one chip leading a sent bubble, while the
+     * text itself stays as typed (iOS `SlashCommands.chip`).
      */
     fun chip(text: String, commands: List<SlashCommand>): LeadingCommand? {
         val match = CHIP.find(text) ?: return null
-        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isSkill } ?: return null
+        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isSkill && it.agent == null } ?: return null
         return LeadingCommand(command, text.substring(match.value.length))
     }
 
@@ -123,33 +134,39 @@ internal object SlashCommands {
 
     /**
      * The `/<id>` words of [text] naming one of [skills] (the desktop's `draftPieces`, the host's `asked_ids`; iOS `skillWords`):
-     * each starts the text or follows whitespace and runs to the next whitespace. None when the text starts with another
-     * `/name` (the agent's own command); with [later] false only a leading one.
+     * each starts the text or follows whitespace and runs to the next whitespace. None when the text starts with a `/name` other
+     * than one of Codync's skills (the agent's own command, its skills included); with [later] false only a leading one.
      */
-    fun skillWords(text: String, skills: Set<String>, later: Boolean): List<IntRange> {
+    fun skillWords(text: String, skills: ChipSkills, later: Boolean): List<IntRange> {
         val words = mutableListOf<IntRange>()
         var start = 0
         for (i in 0..text.length) {
             if (i < text.length && !text[i].isWhitespace()) continue
             val word = text.substring(start, i)
             if (word.startsWith("/")) {
-                if (word.drop(1) in skills && (start == 0 || later)) words += start until i
-                else if (start == 0) return emptyList()
+                val id = word.drop(1)
+                if (start == 0) {
+                    if (id !in skills.codync) return emptyList()
+                    words += start until i
+                } else if (later && id in skills) words += start until i
             }
             start = i + 1
         }
         return words
     }
 
-    /** The skills that are chips in [commands]: what [skillWords] looks for. */
-    fun skillIds(commands: List<SlashCommand>): Set<String> = commands.filter { it.isSkill }.mapTo(HashSet()) { it.name }
+    /** The skills that are chips in [commands]: what [skillWords] looks for (iOS `skills(in:)`). */
+    fun chipSkills(commands: List<SlashCommand>): ChipSkills {
+        val (agent, codync) = commands.filter { it.isSkill }.partition { it.agent != null }
+        return ChipSkills(codync.mapTo(HashSet()) { it.name }, agent.mapTo(HashSet()) { it.name })
+    }
 
     /**
      * Backspace at the end of a chip ([skillWords] of [old], with [later] as there) takes the whole word, as the desktop's chip
      * goes (iOS `wholeSkillDeleted`): [new] is [old] less that word's last character. The text without the word, and where the
      * caret goes.
      */
-    fun wholeSkillDeleted(old: String, new: String, skills: Set<String>, later: Boolean): Pair<String, Int>? {
+    fun wholeSkillDeleted(old: String, new: String, skills: ChipSkills, later: Boolean): Pair<String, Int>? {
         if (new.length != old.length - 1) return null
         val cut = old.indices.firstOrNull { it >= new.length || old[it] != new[it] } ?: return null
         if (old.removeRange(cut, cut + 1) != new) return null

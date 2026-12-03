@@ -5,11 +5,11 @@ import SwiftUI
 struct ComposerText {
     var text = ""
     var selection: TextSelection?
-    /// Backspace at the end of a skill's `/<id>` (a chip, `SkillCapsules`) after the field held `old` takes the whole word,
-    /// as the desktop's chip goes. Returns where the skill stood.
+    /// Backspace at the end of a skill's `/<id>` (a chip, `SkillCapsules`; `later` as there) after the field held `old`
+    /// takes the whole word, as the desktop's chip goes. Returns where the skill stood.
     @discardableResult
-    mutating func edited(from old: String, skills: Set<String>) -> AnalyticsEvent.ChipPlace? {
-        guard let (rest, caret) = SlashCommands.wholeSkillDeleted(old: old, new: text, skills: skills) else { return nil }
+    mutating func edited(from old: String, skills: ChipSkills, later: Bool) -> AnalyticsEvent.ChipPlace? {
+        guard let (rest, caret) = SlashCommands.wholeSkillDeleted(old: old, new: text, skills: skills, later: later) else { return nil }
         replace(with: rest)
         selection = TextSelection(insertionPoint: rest.index(rest.startIndex, offsetBy: caret))
         return caret == 0 ? .start : .text

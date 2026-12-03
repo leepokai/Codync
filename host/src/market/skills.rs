@@ -4,7 +4,7 @@ use super::{SKILLS_REPO, Skill, TIMEOUT, UA, save, skills, skills_dir, slug, uni
 use crate::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -214,7 +214,7 @@ async fn skill_file(url: &str) -> Result<Option<Vec<u8>>> {
 }
 
 /// Downloads a skill folder from anthropics/skills (files up to 1 MB, two levels deep).
-async fn download_dir(repo_path: &str, dest: &std::path::Path, depth: u8) -> Result<()> {
+async fn download_dir(repo_path: &str, dest: &Path, depth: u8) -> Result<()> {
     let listing = tree_entries(repo_path).await?;
     tokio::fs::create_dir_all(dest).await?;
     for entry in listing {
@@ -375,7 +375,7 @@ pub fn slash_command(text: &str) -> Option<(&str, Option<&str>)> {
 
 /// The `/<id>` words of a message: each starts the text or follows whitespace, and runs to the next
 /// whitespace. The composer shows the ones naming a skill as chips anywhere in the text.
-fn slash_words(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn slash_words(text: &str) -> impl Iterator<Item = &str> {
     text.split(char::is_whitespace).filter_map(|word| word.strip_prefix('/')).filter(|id| !id.is_empty())
 }
 
@@ -410,36 +410,42 @@ impl<'a> Askable<'a> {
         Self { enabled, agent: &[] }
     }
 
-    fn agent_file(&self, id: &str) -> Option<&'a PathBuf> {
-        self.agent.iter().find(|(name, _)| name == id).map(|(_, file)| file)
+    fn agent_file(&self, id: &str) -> Option<&'a Path> {
+        self.agent.iter().find(|(name, _)| name == id).map(|(_, file)| file.as_path())
     }
 }
 
-/// A skill a message asked for, as the agent is told it: its name and its file.
-enum Asked<'a> {
-    Codync(&'a str),
-    Agent(&'a str),
+/// A skill a message asked for, by the id written: one of Codync's, or the agent's own with its `SKILL.md`.
+enum Asked<'t, 'a> {
+    Codync(&'t str),
+    Agent { id: &'t str, file: &'a Path },
+}
+
+impl Asked<'_, '_> {
+    fn id(&self) -> &str {
+        match self {
+            Self::Codync(id) | Self::Agent { id, .. } => id,
+        }
+    }
 }
 
 /// The skills a message names as `/<id>` words, each once, in the order written. None when it starts with a `/name`
 /// that isn't one of Codync's (one of the agent's own commands, a path): that message goes as typed.
-fn asked_ids<'t>(skills: Askable<'_>, text: &'t str, words: Words) -> Vec<Asked<'t>> {
+fn asked_ids<'t, 'a>(skills: Askable<'a>, text: &'t str, words: Words) -> Vec<Asked<'t, 'a>> {
     let leading = slash_command(text).map(|(id, _)| id);
     if leading.is_some_and(|id| !skills.enabled.iter().any(|e| e == id)) {
         return Vec::new();
     }
-    let mut ids: Vec<Asked<'t>> = Vec::new();
+    let mut ids: Vec<Asked<'t, 'a>> = Vec::new();
     for id in slash_words(text) {
         let starts = Some(id) == leading;
-        if !(starts || words == Words::User)
-            || ids.iter().any(|a| matches!(a, Asked::Codync(i) | Asked::Agent(i) if *i == id))
-        {
+        if !(starts || words == Words::User) || ids.iter().any(|a| a.id() == id) {
             continue;
         }
         if skills.enabled.iter().any(|e| e == id) {
             ids.push(Asked::Codync(id));
-        } else if !starts && skills.agent_file(id).is_some() {
-            ids.push(Asked::Agent(id));
+        } else if let Some(file) = skills.agent_file(id).filter(|_| !starts) {
+            ids.push(Asked::Agent { id, file });
         }
     }
     ids
@@ -465,7 +471,7 @@ pub struct SkillsAsked {
 pub fn asked_skills(skills: Askable<'_>, text: &str, words: Words) -> Option<SkillsAsked> {
     let ids = asked_ids(skills, text, words);
     let starts = matches!(ids.first()?, Asked::Codync(id) if slash_command(text).is_some_and(|(lead, _)| lead == *id));
-    let agent_skills = ids.iter().filter(|a| matches!(a, Asked::Agent(_))).count();
+    let agent_skills = ids.iter().filter(|a| matches!(a, Asked::Agent { .. })).count();
     Some(SkillsAsked {
         place: if starts { SkillPlace::Start } else { SkillPlace::Text },
         skills: ids.len() - agent_skills,
@@ -489,7 +495,7 @@ pub fn expand_command(store: &crate::store::Store, skills: Askable<'_>, text: &s
             Asked::Codync(id) => {
                 installed.iter().find(|s| s.id == *id).map(|s| (s.name.clone(), s.dir().join("SKILL.md")))
             }
-            Asked::Agent(id) => skills.agent_file(id).map(|file| ((*id).to_owned(), file.clone())),
+            Asked::Agent { id, file } => Some(((*id).to_owned(), file.to_path_buf())),
         })
         .collect();
     if picked.is_empty() {
@@ -506,7 +512,9 @@ pub fn expand_command(store: &crate::store::Store, skills: Askable<'_>, text: &s
         .collect::<Vec<_>>()
         .join("\n");
     let task = match slash_command(text) {
-        Some((id, rest)) if ids.iter().any(|a| matches!(a, Asked::Codync(i) if *i == id)) => rest.unwrap_or_default(),
+        Some((id, rest)) if matches!(ids.first(), Some(Asked::Codync(first)) if *first == id) => {
+            rest.unwrap_or_default()
+        }
         _ => text,
     };
     Some(match task.trim() {
@@ -631,7 +639,7 @@ mod tests {
         assert_eq!(slash_command("/pdf merge\nthese"), Some(("pdf", Some("merge\nthese"))));
         assert_eq!(slash_command("hi /pdf"), None);
 
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let pdf: Skill =
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", std::slice::from_ref(&pdf)).expect("save skills");
@@ -666,7 +674,7 @@ mod tests {
 
     #[test]
     fn a_skill_later_in_the_text_asks_for_it_too() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let pdf: Skill =
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         let xlsx: Skill =
@@ -701,7 +709,7 @@ mod tests {
 
     #[test]
     fn the_agents_own_skill_later_in_the_text_is_read_from_its_file() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let pdf: Skill =
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", &[pdf]).expect("save skills");
@@ -738,7 +746,7 @@ mod tests {
 
     #[test]
     fn only_the_users_words_ask_for_a_skill_later_in_the_text() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let health: Skill =
             serde_json::from_value(json!({"id": "health", "name": "Health", "source": "custom"})).expect("skill");
         save(&store, "skills", &[health]).expect("save skills");
@@ -758,7 +766,7 @@ mod tests {
 
     #[test]
     fn installed_skills_turn_on_once() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("memory store");
         let pdf: Skill =
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", &[pdf]).expect("save skills");

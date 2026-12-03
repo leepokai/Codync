@@ -147,12 +147,13 @@ class SlashCommandsTest {
     }
 
     @Test fun `backspace at the end of a chip takes the whole skill`() {
-        val skills = setOf("pdf", "tidy")
+        val skills = ChipSkills(codync = setOf("pdf"), agent = setOf("tidy"))
         fun deleted(old: String, new: String, later: Boolean = true) = SlashCommands.wholeSkillDeleted(old, new, skills, later)
         assertEquals("merge  now" to 6, deleted("merge /pdf now", "merge /pd now"))
         assertEquals("merge " to 6, deleted("merge /pdf", "merge /pd"))
         assertEquals("a leading one too", " merge" to 0, deleted("/pdf merge", "/pd merge"))
         assertEquals("an agent's skill", "fix  now" to 4, deleted("fix /tidy now", "fix /tid now"))
+        assertNull("leading, an agent's skill is its command: no chip", deleted("/tidy x", "/tid x"))
         assertNull("inside a word", deleted("a/pdf", "a/pd"))
         assertNull("not a skill", deleted("/pdfs", "/pdf"))
         assertNull("not at its end", deleted("/pdf x", "/df x"))
@@ -172,8 +173,12 @@ class SlashCommandsTest {
         assertTrue("an older host", SlashCommands.list(bot, "", skills, hostVersion = "2.56.2", place = SlashPlace.MidText).isEmpty())
         val all = SlashCommands.list(bot, "", skills)
         assertEquals(listOf("side", "pdf", "tidy", "compact"), all.map { it.name })
-        assertEquals("the agent's skill is a chip, its other commands text", setOf("pdf", "tidy"), SlashCommands.skillIds(all))
-        assertEquals(listOf(4 until 9), SlashCommands.skillWords("fix /tidy now", SlashCommands.skillIds(all), later = true))
+        val chips = SlashCommands.chipSkills(all)
+        assertEquals("the agent's skill is a chip, its other commands text", ChipSkills(setOf("pdf"), setOf("tidy")), chips)
+        assertEquals(listOf(4 until 9), SlashCommands.skillWords("fix /tidy now", chips, later = true))
+        assertEquals("starting it, the agent's skill is its command: the message goes as typed", emptyList<IntRange>(),
+            SlashCommands.skillWords("/tidy this with /pdf", chips, later = true))
+        assertNull("no chip leads a bubble for it", SlashCommands.chip("/tidy this", all))
         assertTrue("picking it fills it in", all.first { it.name == "tidy" }.fills)
         assertEquals("a group has no agent commands", listOf("pdf"),
             SlashCommands.list(Bot("g", "Team", kind = "group", members = listOf("b"), agentCommands = bot.agentCommands), "", skills, listOf(bot),
@@ -181,7 +186,7 @@ class SlashCommandsTest {
     }
 
     @Test fun `a sent message marks the skills it names as the host reads them`() {
-        val skills = setOf("pdf")
+        val skills = ChipSkills(setOf("pdf"))
         assertEquals(listOf(0 until 4, 16 until 20), SlashCommands.skillWords("/pdf merge\nthen /pdf and/pdf /pdfx", skills, later = true))
         assertEquals(listOf(4 until 8), SlashCommands.skillWords("use /pdf now", skills, later = true))
         assertEquals("the agent's own command goes as typed", emptyList<IntRange>(), SlashCommands.skillWords("/compact keep /pdf", skills, later = true))

@@ -108,7 +108,7 @@ export function offeredAt(commands: SlashCommand[], place: SlashPlace, hostVersi
  */
 export function chipSkills(commands: SlashCommand[], hostVersion?: string): Map<string, ChipSkill> {
   if (!readsMidText(hostVersion)) return new Map()
-  return new Map(commands.filter(isSkill).map((c) => [c.name, { title: c.title, detail: c.detail }]))
+  return new Map(commands.filter(isSkill).map((c) => [c.name, { title: c.title, detail: c.detail, source: c.action.kind === 'skill' ? 'codync' : 'agent' }]))
 }
 
 /**

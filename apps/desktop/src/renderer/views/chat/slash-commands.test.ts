@@ -23,7 +23,7 @@ test('a slash later in the text offers only the skills', () => {
 test('each skill on shows as a chip with its name and description, on a host that reads skills mid-text', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
-  assert.deepEqual([...chipSkills(all)], [['pdf', { title: 'PDF', detail: 'PDFs' }]])
+  assert.deepEqual([...chipSkills(all)], [['pdf', { title: 'PDF', detail: 'PDFs', source: 'codync' }]])
   assert.equal(chipSkills(all, '2.56.2').size, 0)
 })
 
@@ -32,7 +32,7 @@ test('the agent\'s own skills the host hands over by file are offered later in t
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
   const all = slashCommands(bot, '', installed)
   assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf', 'eli5'], 'not the agent\'s other commands')
-  assert.deepEqual([...chipSkills(all)].map(([id]) => id), ['pdf', 'eli5'])
+  assert.deepEqual([...chipSkills(all)].map(([id, chip]) => [id, chip.source]), [['pdf', 'codync'], ['eli5', 'agent']])
   assert.deepEqual(offeredAt(all, 'midText', '2.56.2'), [])
 })
 

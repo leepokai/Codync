@@ -98,10 +98,13 @@ struct Composer: View {
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
     /// The skills a chip may stand for (Codync's and the agent's own), among the bot's chat's whole `/` list.
-    private var chipSkills: Set<String> {
+    private var chipSkills: ChipSkills {
         guard thread == nil, start == nil else { return [] }
         return SlashCommands.skills(in: SlashCommands.all(for: botId, in: model))
     }
+
+    /// Whether the computer's host reads a skill later in a message: else only a leading one is a chip.
+    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
     /// The `/partial` at the caret, in a bot's or group's own box.
     private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
@@ -283,7 +286,7 @@ struct Composer: View {
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
                 // Each skill it names stands on a chip, wherever it is (only leading it on a host that reads no other).
-                .skillCapsules(chipSkills, later: SlashCommands.readsMidText(model.hostVersion?.version), text: input.text)
+                .skillCapsules(chipSkills, later: readsMidText, text: input.text)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -311,7 +314,7 @@ struct Composer: View {
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, skills: chipSkills) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, skills: chipSkills, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
@@ -441,7 +444,7 @@ struct Composer: View {
             draft = ""
         case .side:
             fill("side")
-        case .skill(let id), .agent(let id, _):
+        case .skill(let id), .agent(let id, _, _):
             fill(id)
         }
         focused = true

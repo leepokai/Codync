@@ -7,7 +7,7 @@ extension View {
     /// `SlashCommands.skillWords`; with `later` false only a leading one) on the chip's capsule, as the desktop's chips.
     /// `text` is the field's: a change made in code (a pick from the list, a draft put back) posts no notification, so
     /// the capsules follow it from here.
-    func skillCapsules(_ skills: Set<String>, later: Bool, text: String) -> some View {
+    func skillCapsules(_ skills: ChipSkills, later: Bool, text: String) -> some View {
         background(SkillCapsuleHook(skills: skills, later: later, text: text).allowsHitTesting(false).accessibilityHidden(true))
     }
 }
@@ -16,7 +16,7 @@ extension View {
 /// touched, so input methods (Zhuyin, Pinyin), dictation, spell check, Return and the caret work as in any field, and the
 /// draft stays the plain `/<id>` text.
 private struct SkillCapsuleHook: UIViewRepresentable {
-    let skills: Set<String>
+    let skills: ChipSkills
     let later: Bool
     let text: String
 
@@ -36,7 +36,7 @@ private struct SkillCapsuleHook: UIViewRepresentable {
 
 /// The capsules of one text view: redrawn when its text, layout or the skills change.
 @MainActor final class SkillCapsuleLayer: NSObject {
-    var words: (skills: Set<String>, later: Bool) = ([], true) {
+    var words: (skills: ChipSkills, later: Bool) = ([], true) {
         // Set on every update (each change of the text too), before the field has put the new text in: drawn on the next turn.
         didSet { Task { [weak self] in self?.redraw() } }
     }

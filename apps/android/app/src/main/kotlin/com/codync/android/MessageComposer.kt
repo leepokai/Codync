@@ -95,9 +95,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     val hostVersion = state.hello?.text("version")
     // The skills a `/<id>` word in the box stands for, drawn as chips in the text, which stays the draft as typed.
-    val skillIds = SlashCommands.skillIds(SlashCommands.all(bot, state))
+    val chipSkills = SlashCommands.chipSkills(SlashCommands.all(bot, state))
     val later = SlashCommands.readsMidText(hostVersion)
-    val chipsNow by rememberUpdatedState(skillIds to later)
+    val chipsNow by rememberUpdatedState(chipSkills to later)
     /** The draft: what the box holds. */
     fun current(): String = text.text.toString()
     /** Puts [value] in the box. */
@@ -206,7 +206,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, chips = { SlashCommands.skillWords(it, skillIds, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, chips = { SlashCommands.skillWords(it, chipSkills, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             leading = { AddFilesButton(store, draftKey, enabled = !queuing) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }

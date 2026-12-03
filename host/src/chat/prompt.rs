@@ -25,7 +25,7 @@ pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
     // The agent's own skills count later in the user's message too: it reads their files first.
-    let agent_skills = crate::agent::bot::agent_skills(&hub.store, bot);
+    let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
     let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills };
     let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.

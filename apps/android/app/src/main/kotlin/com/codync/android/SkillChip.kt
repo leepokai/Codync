@@ -42,7 +42,7 @@ import com.kyant.shapes.Capsule
 }
 
 /**
- * The skills in a composer's text drawn as chips (desktop `chip-editor.ts`, iOS `ComposerText`): each `/<id>` word on the chip's
+ * The skills in a composer's text drawn as chips (desktop `chip-editor.ts`, iOS `SkillCapsules`): each `/<id>` word on the chip's
  * fill, a capsule behind the text. Only drawn, so the text, the caret, input methods, dictation, spell check and paste stay the
  * field's own and the draft stays as typed. Give the field [scroll] and [layout] (its `onTextLayout`), and its decorator's box
  * [drawn], which holds only the field at its top left.

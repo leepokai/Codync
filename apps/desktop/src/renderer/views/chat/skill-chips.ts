@@ -8,11 +8,19 @@ export interface Caret {
   end: number
 }
 
-/** What a chip shows: its skill's name, and its one-line description on hover. */
+/** What a chip shows: its skill's name, and its one-line description on hover; and whose skill it is. */
 export interface ChipSkill {
   title: string
   detail: string
+  /**
+   * Codync's skill counts anywhere; one of the agent's own only later in the text (starting a message it is the
+   * agent's command, which goes as typed).
+   */
+  source: 'codync' | 'agent'
 }
+
+/** The skills drawn as chips, by id. */
+export type ChipSkills = ReadonlyMap<string, ChipSkill>
 
 /**
  * Where a `/` list may show (the phones' `SlashPlace`): a draft that is just `/partial` lists every command; mid-text only
@@ -52,12 +60,12 @@ export type DraftPiece = { kind: 'text'; text: string } | { kind: 'skill'; id: s
 /**
  * The draft as runs of text and skill chips: a `/<id>` of one of `skills` that starts the draft or follows whitespace
  * and ends at whitespace or the draft's end. A chip's `text` is what it sends, so the pieces join back into the draft.
- * A draft that starts with another `/name` (the agent's own command) has none: the host sends it as typed
- * (host/src/market/skills.rs `asked_ids`).
+ * A draft that starts with another `/name` (the agent's own command, its skills included) has none: the host sends it
+ * as typed (host/src/market/skills.rs `asked_ids`).
  */
-export function draftPieces(draft: string, skills: ReadonlySet<string>): DraftPiece[] {
+export function draftPieces(draft: string, skills: ChipSkills): DraftPiece[] {
   const leading = /^\/(\S*)/.exec(draft)?.[1]
-  if (leading !== undefined && !skills.has(leading)) return [{ kind: 'text', text: draft }]
+  if (leading !== undefined && skills.get(leading)?.source !== 'codync') return [{ kind: 'text', text: draft }]
   const pieces: DraftPiece[] = []
   let from = 0
   for (const m of draft.matchAll(/(?<=^|\s)\/(\S+)/g)) {
@@ -71,7 +79,7 @@ export function draftPieces(draft: string, skills: ReadonlySet<string>): DraftPi
 }
 
 /** Where a chip the edit from `before` to `after` took out stood, if it took one out. */
-export function removedChip(before: string, after: string, skills: ReadonlySet<string>): 'start' | 'text' | null {
+export function removedChip(before: string, after: string, skills: ChipSkills): 'start' | 'text' | null {
   const was = draftPieces(before, skills), now = draftPieces(after, skills)
   const chips = (pieces: DraftPiece[]) => pieces.filter((p) => p.kind === 'skill').length
   if (chips(now) >= chips(was)) return null
@@ -82,7 +90,7 @@ export function removedChip(before: string, after: string, skills: ReadonlySet<s
  * A sent message's pieces: the draft's, except in one the host or an outside app wrote, where only a skill starting it
  * counts (host/src/market/skills.rs `Words`).
  */
-export function sentPieces(text: string, skills: ReadonlySet<string>, written: boolean): DraftPiece[] {
+export function sentPieces(text: string, skills: ChipSkills, written: boolean): DraftPiece[] {
   if (!written) return draftPieces(text, skills)
   const lead = /^\S*/.exec(text)![0]
   const rest = text.slice(lead.length)

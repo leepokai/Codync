@@ -1,5 +1,6 @@
-# The remote screen with the soft keyboard up, on the phones: the ⌘ ⌥ ⌃ ⇧ / arrow key row sits right on top of the
-# keyboard, in portrait (the computer's screen fits above them) and landscape (they overlay it). Needs a live screen the
+# The remote screen with the soft keyboard up, on the phones, in portrait and landscape. It asserts the key row only on
+# Android; whether the row sits right on the keyboard (the computer's screen fitting above it in portrait, overlaid in
+# landscape) is judged from the remote-screen-keyboard* screenshots. Needs a live screen the
 # phones can control: a sandbox host (docs/guides/dev-app.md#worktree-sandboxes) with the stand-in screen helper
 # connected in place of Codync Screen (ffmpeg on PATH), and the phone paired with it, so run it apart from `welcome`;
 # the flow makes its own bot there:

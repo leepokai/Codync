@@ -160,7 +160,7 @@ References: [Cloudflare credential issuance](https://developers.cloudflare.com/r
 
 Run cloud tests/type checking, host formatting/Clippy/tests, desktop `npm run typecheck` and `npm test`, iOS Kit package tests, Android `:core:test` and `:app:testDebugUnitTest`, and builds of the iOS app, the Android app and the macOS `Screen` helper target. Run Linux helper tests in a Linux environment with GStreamer and PipeWire development packages.
 
-The phones' keyboard layout runs without Codync Screen: `apps/maestro/remote-screen.yaml` (tag `remote-screen`) opens the viewer in control against a sandbox host with `apps/desktop/e2e/screen-helper-stand-in.mjs` on its `screen.sock` (a WebRTC answer from werift and an ffmpeg test pattern) and checks the key row sits on the keyboard, the screen fitting above it in portrait and overlaid in landscape.
+The phones' keyboard layout runs without Codync Screen: `apps/maestro/remote-screen.yaml` (tag `remote-screen`) opens the viewer in control against a sandbox host with `apps/desktop/e2e/screen-helper-stand-in.mjs` on its `screen.sock` (a WebRTC answer from werift and an ffmpeg test pattern), raises the keyboard and takes the `remote-screen-keyboard` (portrait) and `remote-screen-keyboard-landscape` screenshots. It asserts the key row only on Android (iOS keeps it in a horizontal `ScrollView` Maestro doesn't list); where the row sits is judged from the screenshots: on the keyboard, the screen fitting above it in portrait and overlaid in landscape. The layer's padding math (`FadeLayer.overhang`) has its unit test in `apps/ios/Kit/Tests/CodyncUITests/FadeLayerTests.swift`.
 
 Live acceptance requires the configured Worker and fresh host/helper/phone builds:
 

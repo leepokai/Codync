@@ -20,6 +20,7 @@ const flows = [
   { name: 'welcome.yaml', tags: ['smoke', 'onboarding'] },
   { name: 'connector-detail.yaml', tags: ['extensions'] },
   { name: 'thread-pr.yaml', tags: ['thread-pr'] },
+  { name: 'remote-screen.yaml', tags: ['remote-screen'] },
 ]
 const run = (paths, extra = {}) =>
   plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, ...extra })
@@ -50,6 +51,11 @@ check(p.e2e.wholeSuite && p.e2e.unmapped.length === 1, `an unmapped standard pat
 const history = [['host/src/chat/manage.rs', 'apps/desktop/e2e/thread-pr.spec.ts', 'apps/maestro/thread-pr.yaml']]
 p = run([{ path: 'host/src/chat/manage.rs', lines: 80 }], { history })
 check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]' && p.e2e.maestro.includes('thread-pr'), `co-changed tests map a path: ${p.e2e.specs} ${p.e2e.maestro}`)
+for (const path of ['apps/ios/Kit/Sources/CodyncUI/Screen/ScreenView.swift', 'apps/ios/Kit/Sources/CodyncUI/Chrome.swift',
+  'apps/android/app/src/main/kotlin/com/codync/android/ScreenView.kt', 'apps/desktop/e2e/screen-helper-stand-in.mjs']) {
+  p = run([{ path, lines: 80 }])
+  check(p.e2e.maestro.includes('remote-screen') && !p.e2e.wholeSuite, `${path} runs the remote-screen flow alone: ${p.e2e.maestro} ${p.e2e.wholeSuite}`)
+}
 p = run([{ path: 'apps/desktop/e2e/thread-pr.spec.ts', lines: 50 }])
 check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]', `a changed spec runs itself: ${p.e2e.specs}`)
 p = run([{ path: 'apps/desktop/src/renderer/components/Controls.tsx', lines: 50 }])

@@ -208,8 +208,11 @@ const desktopText = e2e.wholeSuite
   : e2e.specs.length
     ? `Desktop: only these Playwright specs, \`timeout ${Math.min(commandSeconds, 1200)} npm run e2e -- ${e2e.specs.join(' ')}\` in apps/desktop, plus any spec you add for a changed flow; no other spec.`
     : 'Desktop: no Playwright spec (the change reaches no desktop view).'
+const remoteScreenText = e2e.maestro.includes('remote-screen')
+  ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
+  : ''
 const phonesText = e2e.maestro.length
-  ? `Phones: one Maestro run under the Maestro lock with \`--include-tags ${e2e.maestro.join(',')}\` and \`--shard-all\`, wrapped in \`timeout ${Math.min(commandSeconds, 1800)}\`; never the whole Maestro suite.`
+  ? `Phones: one Maestro run under the Maestro lock with \`--include-tags ${e2e.maestro.join(',')}\` and \`--shard-all\`, wrapped in \`timeout ${Math.min(commandSeconds, 1800)}\`; never the whole Maestro suite.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
 
 const walk = (flows, round) => withLimit(e2eMinutes, `e2e:${round}`, agent(`End-to-end test a code change on the real apps. The tier is ${tier} (docs/guides/after-change-tiers.md); tools/after-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}

@@ -16,11 +16,11 @@ import { avatarColor } from '../../lib/theme'
 import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
 import { QUICK_REACTIONS, type BotStore } from '../../store/bot-store'
 import { AttachmentList } from './Attachments'
-import { copyMessageText, messageCopyItems, type MessageMenu } from './use-image-actions'
+import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-actions'
 import { callLength, relativeTime } from './chat-items'
 import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
-import { canReplyToPart, useSelectedPart } from './selected-part'
+import { canReplyToPart, useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SkillText } from './SkillText'
 import { rewindable } from '@shared/rewind'
@@ -166,15 +166,23 @@ function showMessage(from: HTMLElement, id: string): boolean {
   return !!row
 }
 
-/** A message's text with a right-click menu (with quick reactions on top). */
-export function Bubble({ className, items, reactions, children }: { className: string; items: () => MenuItem[]; reactions?: ReactionPick; children: React.ReactNode }) {
+/** A message's text with a right-click menu (with quick reactions on top); `items` gets the text selected in it when the menu opened, for its Copy. */
+export function Bubble({ className, items, reactions, children }: { className: string; items: (selection: string) => MenuItem[]; reactions?: ReactionPick; children: React.ReactNode }) {
   const menu = useContextMenu()
+  const selected = useSelectionAtMenu()
   return (
     <>
-      <div className={className} onContextMenu={menu.onContextMenu}>
+      <div
+        className={className}
+        onPointerDownCapture={selected.keep}
+        onContextMenu={(e) => {
+          selected.take(e)
+          menu.onContextMenu(e)
+        }}
+      >
         {children}
       </div>
-      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={items} reactions={reactions} />
+      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={() => items(selected.selection())} reactions={reactions} />
     </>
   )
 }
@@ -201,8 +209,8 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
           <Bubble
             className="bubble user selectable"
             reactions={reactionPick(store, entry)}
-            items={() => [
-              { title: 'Copy', icon: 'square.on.square', action: () => copyMessageText(entry) },
+            items={(selection) => [
+              textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
             ]}
@@ -263,7 +271,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
         <Bubble
           className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : 'bubble agent'}
           reactions={reactions}
-          items={() => [...messageCopyItems(store, entry), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
+          items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
           {entry.data.artifact ? (
             <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />

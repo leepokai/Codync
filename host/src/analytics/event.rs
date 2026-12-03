@@ -207,6 +207,10 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
+    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
+    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
+    /// ended, in minutes, or none if it reported none).
+    ThreadIdleReport,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -482,6 +486,7 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::ThreadIdleReport => "thread_idle_report",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",

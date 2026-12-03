@@ -468,6 +468,17 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs, and once the last of it ends the idle
+  stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be
+  hours past: Claude begins its own turn a moment after the work ends, and a stop in between left the task working
+  with nothing behind it until the hourly look failed it as lost (2026-12-03, two after-change workflows). A thread
+  that still reaches its idle stop with its task working (`work::works_on`) isn't stopped: a message from the host in
+  its thread asks for its report (`work::ask_idle_report`, `prompts::report_when_idle`), in the same agent and session
+  (`thread_idle_report`), unless its task waits on something else: a turn to go out again (a usage limit's reset, the
+  network) or a sign-in, when it stops as before.
+- **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
+  host takes it over
+  ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
   `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work

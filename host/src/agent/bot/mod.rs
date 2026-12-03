@@ -168,6 +168,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
+        background_ended_at: None,
         relay: fallback::Relay::default(),
         prompt_id: None,
         rewinding: None,
@@ -213,7 +214,8 @@ pub(crate) struct Conn {
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
     servers: ServerWatch,
-    /// Sessions already created or loaded in this process, and when each was last used.
+    /// Sessions already created or loaded in this process, and when each was last used (or when work
+    /// its agent ran in the background last ended: `idle_from_now`).
     loaded: HashMap<String, Instant>,
     /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
@@ -419,6 +421,9 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
+    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
+    /// idle clock), for `thread_idle_report`'s `background` minutes.
+    background_ended_at: Option<Instant>,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).

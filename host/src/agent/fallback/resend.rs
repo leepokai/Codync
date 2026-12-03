@@ -71,6 +71,11 @@ pub fn pending(store: &Store, bot: &str) -> Option<i64> {
     }
 }
 
+/// Whether bot (or thread) `bot` has a turn waiting to go out again, for a time or for the network.
+pub fn waits(store: &Store, bot: &str) -> bool {
+    saved(store, bot).is_some()
+}
+
 fn saved(store: &Store, bot: &str) -> Option<Pending> {
     store.kv_get_json(&key(bot))
 }

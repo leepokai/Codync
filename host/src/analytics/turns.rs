@@ -293,6 +293,16 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
+/// report (`background`: minutes since its last reported background work ended, if any did).
+pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {
+    let mut p = json!({"agent": agent});
+    if let Some(minutes) = background {
+        p["background"] = json!(minutes);
+    }
+    capture(hub, Event::ThreadIdleReport, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
 /// which of the user's thresholds.
 pub fn context_compacted(hub: &Hub, agent: &str, idle: bool, threshold: codync_mem::compaction::Threshold) {

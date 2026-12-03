@@ -2867,9 +2867,7 @@ esac
 async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends() {
     let bin = std::env::temp_dir().join(format!("codync-gh-{}", uuid::Uuid::new_v4()));
     stub_gh(&bin);
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&inherited))).unwrap();
-    let host = Host::start_with(&[("PATH", path.as_os_str())]).await;
+    let host = Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await;
     let views = || {
         let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default();
         calls.lines().filter(|l| l.starts_with("pr view")).count()

@@ -66,8 +66,8 @@ fn well_known_dirs_for(home: &Path, data_local: Option<&Path>) -> Vec<PathBuf> {
     dirs
 }
 
-/// Folders put ahead of the login shell's PATH: the e2e sandbox's stand-in agent CLIs, which must win over a real
-/// CLI of the same name (`apps/desktop/tools/dev.mjs --cdp`).
+/// Folders put ahead of the login shell's PATH: stub CLIs that must win over a real CLI of the same name (the e2e
+/// sandbox's stand-in agents, `apps/desktop/tools/dev.mjs --cdp`, and the host tests' stubs).
 const PATH_FIRST_VAR: &str = "CODYNC_PATH_FIRST";
 
 /// Whether [`hydrate_path`] read the login shell's PATH.
@@ -90,7 +90,8 @@ pub fn hydrate_path() -> LoginPath {
     let current = std::env::var("PATH").unwrap_or_default();
     let login = shell::user_path();
     let state = if login.is_some() { LoginPath::Read } else { LoginPath::Unreadable };
-    let path = search_dirs(&first, login.as_deref().unwrap_or_default(), &current, well_known_dirs());
+    let path =
+        search_dirs(&first, login.as_deref().unwrap_or_default(), &current, well_known_dirs(), node::search_dirs());
     if let Ok(joined) = std::env::join_paths(&path) {
         // SAFETY: called at startup and from the single refresh command, before/between spawns.
         unsafe { std::env::set_var("PATH", joined) };
@@ -100,8 +101,14 @@ pub fn hydrate_path() -> LoginPath {
 }
 
 /// The search path: [`PATH_FIRST_VAR`]'s folders, the login shell's PATH, then the host's own, then the usual
-/// install folders and Codync's Node; existing folders only, each once.
-fn search_dirs(first: &str, login: &str, current: &str, well_known: Vec<PathBuf>) -> Vec<PathBuf> {
+/// install folders (existing ones only), then Codync's Node; each folder once.
+fn search_dirs(
+    first: &str,
+    login: &str,
+    current: &str,
+    well_known: Vec<PathBuf>,
+    node: impl IntoIterator<Item = PathBuf>,
+) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let mut path: Vec<PathBuf> = vec![];
     let given = std::env::split_paths(first).chain(std::env::split_paths(login)).chain(std::env::split_paths(current));
@@ -115,7 +122,7 @@ fn search_dirs(first: &str, login: &str, current: &str, well_known: Vec<PathBuf>
     }
     // Codync's Node last, so the computer's own comes first; listed even before it exists, so
     // adding it (a separate `codync-host node` process) counts without another refresh.
-    for p in node::search_dirs() {
+    for p in node {
         if seen.insert(p.clone()) {
             path.push(p);
         }
@@ -220,11 +227,19 @@ mod tests {
         }
         let join = |dirs: &[&PathBuf]| std::env::join_paths(dirs).unwrap().into_string().unwrap();
         // launchd starts the host on the system folders; the login shell puts the JDK ahead of them.
-        let path = search_dirs("", &join(&[&jdk, &brew, &system]), &join(&[&system, &extra]), vec![]);
-        assert_eq!(path[..4], [jdk.clone(), brew.clone(), system.clone(), extra.clone()]);
+        let path = search_dirs("", &join(&[&jdk, &brew, &system]), &join(&[&system, &extra]), vec![], vec![]);
+        assert_eq!(path, [jdk.clone(), brew.clone(), system.clone(), extra.clone()]);
         // The e2e sandbox's stand-ins lead even the login shell's folders.
-        let path = search_dirs(&join(&[&stand_ins]), &join(&[&jdk, &brew]), &join(&[&system]), vec![]);
-        assert_eq!(path[..4], [stand_ins, jdk, brew, system]);
+        let node = root.join("node-not-yet-installed");
+        let path = search_dirs(
+            &join(&[&stand_ins]),
+            &join(&[&jdk, &brew]),
+            &join(&[&system]),
+            vec![extra.clone()],
+            vec![node.clone()],
+        );
+        // Codync's Node comes last, listed before it exists.
+        assert_eq!(path, [stand_ins, jdk, brew, system, extra, node]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

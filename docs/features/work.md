@@ -1242,7 +1242,10 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
 - Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
-  what [background work left running](#background-work-left-running) sees.
+  what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
+  its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
+  only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
+  after a request's reply is refused (#725, [bot collaboration](bot-collaboration.md)).
 - A worktree is a new checkout: what git ignores in the bot's folder (installed packages, build output, local env
   files) isn't in it, and removing an untouched one deletes what its thread left there ignored.
 - On Windows a worktree whose agent process is still in it can't be removed and stays (kept). A host that stops

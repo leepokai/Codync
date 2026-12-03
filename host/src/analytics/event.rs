@@ -138,6 +138,9 @@ pub enum Event {
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
     ChainContinued,
+    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
+    /// already left behind (#725), and was refused (`agent`).
+    BotMessageAfterTurn,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -461,6 +464,7 @@ impl Event {
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageAfterTurn => "bot_message_after_turn",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",

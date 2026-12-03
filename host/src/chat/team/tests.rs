@@ -543,7 +543,7 @@ async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
     }
     f.hub.team.end_turn("a");
     let result = f.message("late request");
-    assert!(result.unwrap_err().to_string().contains("no longer working"));
+    assert!(result.unwrap_err().to_string().contains("works only while your turn runs"));
     f.hub.team.start_turn("a", Turn::Chat(0));
     f.hub.delete_bot("b").unwrap();
     let result = f.message("deleted recipient");
@@ -783,4 +783,49 @@ fn the_team_tools_are_never_deferred_behind_tool_search() {
     for tool in tools().as_array().expect("tools() is a list") {
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true, "{} is always loaded", tool["name"]);
     }
+}
+
+/// #725: b answers a's request with "started, will report back" while its agent's background subagent goes on; when
+/// that work ends (after b's request turn closed), b's agent calls `message_bot` from the turn it began by itself to
+/// hand a the result. That reply was the request's end, so the late result is refused plainly, and the request's
+/// prompt tells the recipient up front to wait for background work before it replies.
+#[tokio::test]
+async fn a_background_result_after_a_request_turn_ends_is_refused_plainly() {
+    let prompt = request_prompt("Another Codync bot, Ada,", "Ada", Access::Allow, "review it");
+    assert!(prompt.contains("nothing you send after it reaches Ada"), "{prompt}");
+    assert!(prompt.contains("wait for it in the foreground"), "{prompt}");
+    let f = Fixture::new();
+    let receipt = f.message("start the review in the background").unwrap();
+    f.until(|| f.took("b", 1) && f.took("a", 1)).await;
+    for entry in f.notices(&receipt) {
+        assert_eq!(entry.data["status"], "completed");
+    }
+    // The background subagent finishes: no turn of b's runs, as with OpenCode's completion turn. The reply already
+    // went back, so the late result is refused, and the refusal says why and what to do instead.
+    let late = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "a", "message": "review done: 2 findings"}));
+    let refusal = late.unwrap_err().to_string();
+    assert!(refusal.contains("already gone back as the reply"), "{refusal}");
+    assert!(refusal.contains("wait in the foreground for background work"), "{refusal}");
+    f.shutdown().await;
+}
+
+/// #725's failure event: one for a `message_bot` after a request turn's reply, with the agent; none inside a turn, at
+/// the hop limit, or after a turn of the bot's own chat.
+#[test]
+fn only_a_message_after_a_request_reply_reports_bot_message_after_turn() {
+    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let sent = analytics::tests::queued(|hub| {
+        for (turn, end) in
+            [(Turn::Request, false), (Turn::Chat(8), false), (Turn::Chat(0), true), (Turn::Request, true)]
+        {
+            hub.team.start_turn("b", turn);
+            if end {
+                hub.team.end_turn("b");
+            }
+            assert!(reserve(hub, &source, "b").is_err());
+        }
+    });
+    let after: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_after_turn").collect();
+    assert_eq!(after.len(), 1, "{sent:?}");
+    assert_eq!(after[0]["properties"]["agent"], "opencode");
 }

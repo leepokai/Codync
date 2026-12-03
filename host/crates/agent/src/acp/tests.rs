@@ -147,6 +147,16 @@ fn content_text_flattens_blocks() {
 }
 
 #[test]
+fn vibe_usage_limits_count_as_usage_limit_exceeded() {
+    for error in [
+        json!({"code": INTERNAL_ERROR, "message": "Vibe budget exhausted."}),
+        json!({"code": VIBE_RATE_LIMITED, "message": "Payment required", "data": {"reason": "usage_limit"}}),
+    ] {
+        assert_eq!(rpc_error(&error).kind.as_deref(), Some("usage_limit_exceeded"), "{error}");
+    }
+}
+
+#[test]
 fn vibe_usage_classification_requires_the_error_code_and_reason() {
     for (code, data) in [
         (VIBE_RATE_LIMITED, json!({})),

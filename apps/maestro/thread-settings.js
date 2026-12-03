@@ -34,7 +34,7 @@ if (typeof CLEANUP !== 'undefined') {
   }
   output.threadSteps = steps
 } else {
-  const name = `Thread settings ${Math.random().toString(36).slice(2, 6)}`
+  const name = `Threads check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
     name, backend: 'kimi', connectors: [], skills: [], notify: false,
     fallbacks: [{ backend: 'codex', model: null, modelOptions: {} }],

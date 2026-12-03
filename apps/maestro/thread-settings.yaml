@@ -94,6 +94,8 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+# The list settles first: a tap while it still loads can miss the row.
+- waitForAnimationToEnd
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"

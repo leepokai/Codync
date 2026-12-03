@@ -1,0 +1,54 @@
+//! The paragraphs a session's frozen instructions may predate: a host update added or changed them since they were
+//! rendered. Each is told once with the session's next message, then not again until its instructions are rendered
+//! anew (`Snapshot::told`).
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    /// That the user's own settings come first ([`super::PRECEDENCE`]): in every chat a bot works in.
+    Precedence,
+    /// How to talk to the user and share files ([`crate::chat::outbox::instructions`]): the bot's own `chat` server
+    /// only points to it (`outbox::BOT_SERVER`).
+    Messages,
+    /// Coming back later (`routines::BRIEF`).
+    FollowUp,
+    /// The bot's box (`work::BRIEF`).
+    Work,
+}
+
+impl Missing {
+    pub fn text(self) -> String {
+        let paragraph = match self {
+            Self::Precedence => super::PRECEDENCE.to_owned(),
+            Self::Messages => crate::chat::outbox::instructions(false),
+            Self::FollowUp => crate::routines::BRIEF.to_owned(),
+            Self::Work => crate::chat::work::BRIEF.to_owned(),
+        };
+        format!("[Codync: {paragraph}]")
+    }
+
+    /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own
+    /// settings come first; in the bot's own chat (`own_chat`), the rest.
+    pub fn of(system: &str, own_chat: bool) -> Vec<Self> {
+        let messages = crate::chat::outbox::instructions(false);
+        let lacks = [
+            (Self::Precedence, super::PRECEDENCE),
+            (Self::Messages, messages.as_str()),
+            (Self::FollowUp, crate::routines::BRIEF),
+            (Self::Work, "add_task"),
+        ];
+        lacks
+            .into_iter()
+            .filter(|&(m, text)| (own_chat || m == Self::Precedence) && !system.contains(text))
+            .map(|(m, _)| m)
+            .collect()
+    }
+}
+
+/// `Snapshot::told` as stored, leaving out a paragraph this build doesn't know, so the snapshot still loads.
+pub(super) fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Missing>, D::Error> {
+    let told = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(told.into_iter().filter_map(|m| serde_json::from_value(m).ok()).collect())
+}

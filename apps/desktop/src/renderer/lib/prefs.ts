@@ -119,6 +119,8 @@ export const prefs = {
   workflowToolsFolded: pref('workflowToolsFolded', false),
   /** Folded sections of a settings form (a bot's), by the section's key: on this device only. */
   foldedCardSections: pref<string[]>('foldedCardSections', []),
+  /** Agents folded in a bot's Project agent settings, by agent id (every bot's): on this device only. */
+  foldedProjectAgents: pref<string[]>('foldedProjectAgents', []),
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),

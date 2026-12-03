@@ -167,8 +167,8 @@ pub struct BotConfig {
     /// The bot that created this one with `create_bot`; none when the user did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
-    /// Uses the memory shared by all bots ("yours"). Unset: on for a bot in its own workspace, off for one in a
-    /// project folder (see `chat::memory::shared`).
+    /// Uses the memory shared by all bots ("yours"). Unset: on (see `chat::memory::shared`); `false` only when the
+    /// user turned it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_memory: Option<bool>,
     /// Keeps the harness's own memory (Claude Code's auto memory…) on beside Codync's. Off unless the user turns it

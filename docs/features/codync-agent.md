@@ -402,6 +402,8 @@ choose another login, how it signs in (its CLI in a terminal, or ACP `authentica
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.
+Claude Code's global `CLAUDE.md` is linked and listed in the slot's `claudeMdExcludes`, so it loads once, as the
+user's: a bot folder under the user's home would otherwise find `~/.claude/CLAUDE.md` again as a project's.
 `shares_sessions` says whether a session one login opened can be reopened on another: false for OpenCode and Devin,
 whose slot keeps its own sessions. The host uses it when the user switches a bot's or a
 [thread's](work.md#a-threads-model) agent or login ([carrying the turn over](agent-fallback.md#carrying-the-turn-over),

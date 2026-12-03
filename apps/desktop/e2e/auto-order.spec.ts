@@ -59,7 +59,8 @@ test('with "Sort by last active" on, a bot with a new message rises; off, the or
 
     await setAutoOrder(page, false)
     await api(page, 'send', { botId: ids[0], text: 'hi' })
-    await page.waitForTimeout(3000) // The reply lands too, and neither moves the bot.
+    // eslint-disable-next-line no-restricted-syntax -- checks that nothing moves the bot while the reply lands: no state to wait for.
+    await page.waitForTimeout(3000)
     expect(await above(page, lower, upper)).toBe(true)
   } finally {
     if (was !== undefined) await api(page, 'setAutoOrder', { enabled: was }).catch(() => {})

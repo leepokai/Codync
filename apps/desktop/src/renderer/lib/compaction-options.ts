@@ -10,9 +10,11 @@ const PRESETS: { id: Exclude<CompactionThreshold, number>; title: string }[] = [
 /** A size as the apps show it: thousands of tokens, `120K`. */
 export const sizeLabel = (tokens: number) => `${Math.round(tokens / 1000)}K`
 
-/** The pill's text: a preset's English phrase (translated where it shows), or a size as it is. */
-export function compactionLabel(threshold: CompactionThreshold): { title: string; verbatim: boolean } {
+/** The pill's text: a preset's English phrase (translated where it shows), or a size as it is; Auto with `own`, the
+ *  size the agent compacts at by the user's settings, after Default instead (`Default · 400K`). */
+export function compactionLabel(threshold: CompactionThreshold, own: number | null = null): { title: string; verbatim: boolean; own?: string } {
   if (typeof threshold === 'number') return { title: sizeLabel(threshold), verbatim: true }
+  if (threshold === 'off' && own) return { title: 'Default', verbatim: false, own: sizeLabel(own) }
   return { title: PRESETS.find((p) => p.id === threshold)?.title ?? PRESETS[0].title, verbatim: false }
 }
 

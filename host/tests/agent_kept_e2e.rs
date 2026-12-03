@@ -1,6 +1,6 @@
 //! A real host restarting mid-turn: a turn on an agent its shim keeps (`agent::shim`) goes on in the same agent
-//! process, with nothing repeated, and the next host takes it over; a host that crashes leaves no agent behind, and
-//! its turn is resumed as before.
+//! process, with nothing repeated, and the next host takes it over; an idle agent is kept too, with what it runs in the
+//! background; a host that crashes leaves no agent behind, and its turn is resumed as before.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -202,4 +202,59 @@ async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
     idle(&host, &bot).await;
     assert!(!common::alive(&pid), "the old agent stopped with the host");
     assert_eq!(starts(&folder).len(), 2);
+}
+
+#[tokio::test]
+async fn an_idle_agent_and_its_background_work_outlive_a_host_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "bg"})).await;
+    wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+    idle(&host, &bot).await;
+    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+    // What the agent asks while no host runs reaches the next one.
+    host.restart(|_| std::fs::write(folder.join("ping"), "").unwrap()).await;
+    assert!(common::alive(&pid), "the idle agent outlived its host");
+    assert!(common::alive(&bg), "so did what it runs in the background");
+    common::eventually("the next host answers the agent", Duration::from_mins(1), async || {
+        folder.join("pinged").exists()
+    })
+    .await;
+
+    // The next turn goes on in the same agent, as a restart would end what it runs in the background.
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
+    assert!(common::alive(&bg));
+    drop(host);
+    common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::kill(&bg);
+}
+
+#[tokio::test]
+async fn an_idle_agent_kept_through_a_restart_starts_again_before_its_next_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn ends", says("Finished.")).await;
+    idle(&host, &bot).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.restart(|_| {}).await;
+    assert!(common::alive(&pid), "the idle agent outlived its host");
+    // Nothing runs in the background: the next turn starts a process this host sets up, on the same session.
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    common::eventually("the next turn starts", Duration::from_mins(1), async || starts(&folder).len() == 2).await;
+    common::eventually("the kept agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    idle(&host, &bot).await;
 }

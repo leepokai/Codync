@@ -1,5 +1,5 @@
-//! The turns a host left running in their agents' shims as it stopped: a record per bot says which shim holds it,
-//! until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims as it stopped, mid-turn or idle: a record per bot says which shim
+//! holds it, until the next host's actor for that bot takes it over.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
@@ -19,16 +19,17 @@ use std::time::Duration;
 const UNCLAIMED: Duration = Duration::from_mins(2);
 const RECORD: &str = "agent.kept.";
 
-/// A bot's turn the host left running in its agent's shim as it stopped.
+/// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     pub socket: PathBuf,
     /// The last line of the agent's the host handled.
     pub ack: u64,
     /// The turn's `session/prompt`.
-    pub prompt: i64,
+    pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
-    pub turn: i64,
+    pub turn: Option<i64>,
+    /// The turn's session; an idle agent's, the bot's own session.
     pub session: String,
     pub backend: String,
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
@@ -48,6 +49,9 @@ pub(crate) struct Kept {
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
+    /// What the agent reported running in the background (a command, a monitor), which it still runs.
+    #[serde(default)]
+    pub background: Vec<crate::hub::BackgroundTask>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -58,13 +62,13 @@ pub(crate) struct OpenSeg {
     pub text: String,
 }
 
-/// How a kept turn went, for analytics (`turn_kept`).
+/// How a kept agent went, for analytics (`turn_kept`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Keeping {
-    /// This host stopped and left the turn running.
-    Left,
+    /// This host stopped and left the agent running (`idle`: no turn ran).
+    Left { idle: bool },
     /// This host took it over.
-    Adopted,
+    Adopted { idle: bool },
     /// It wasn't taken over (or, `NotSaved`, left): the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// Bots' agents run without shims on this host.
@@ -90,18 +94,21 @@ pub(crate) enum Unkept {
     NotSaved,
     /// The record couldn't be read.
     Unreadable,
+    /// The host stopped while the agent ran without a shim (one didn't start), so the agent stopped with it.
+    Unshimmed,
 }
 
 /// Reports `keeping` for a turn on `backend`.
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
+    let idle = matches!(keeping, Keeping::Left { idle: true } | Keeping::Adopted { idle: true });
     let (outcome, error) = match keeping {
-        Keeping::Left => ("left", None),
-        Keeping::Adopted => ("adopted", None),
+        Keeping::Left { .. } => ("left", None),
+        Keeping::Adopted { .. } => ("adopted", None),
         Keeping::Failed(why) => ("failed", Some(why.name())),
         Keeping::Unavailable(Unavailable::NoCopy) => ("unavailable", Some("no_copy")),
         Keeping::Unavailable(Unavailable::NoStart) => ("unavailable", Some("no_start")),
     };
-    let mut props = Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    let mut props = Map::from_iter([("outcome".to_owned(), outcome.into()), ("idle".to_owned(), idle.into())]);
     if let Some(backend) = backend {
         props.insert("backend".to_owned(), backend.into());
     }
@@ -122,6 +129,7 @@ impl Unkept {
             Self::NotResumed => "not_resumed",
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",
+            Self::Unshimmed => "unshimmed",
         }
     }
 }
@@ -209,8 +217,8 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
-            prompt: 7,
-            turn: 2,
+            prompt: Some(7),
+            turn: Some(2),
             session: "s".into(),
             backend: "claude".into(),
             profile: profile.map(str::to_owned),
@@ -223,6 +231,7 @@ mod tests {
             seg: None,
             message: None,
             renamed: None,
+            background: Vec::new(),
         }
     }
 
@@ -239,5 +248,14 @@ mod tests {
         saved.as_object_mut().unwrap().remove("profile");
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!(read.profile, None);
+    }
+
+    #[test]
+    fn a_turn_record_from_before_idle_agents_still_reads() {
+        let mut saved = serde_json::to_value(kept(None)).unwrap();
+        saved.as_object_mut().unwrap().remove("background");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
+        assert_eq!(read.background, Vec::new());
     }
 }

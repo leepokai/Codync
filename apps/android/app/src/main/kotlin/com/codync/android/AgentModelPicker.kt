@@ -156,7 +156,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
             selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
             models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
             if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
-            if (setMode != null) ModeMenu(mode, catalog, setMode)
+            if (setMode != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { ModeMenu(mode, catalog, setMode) }
             if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }

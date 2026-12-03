@@ -325,6 +325,8 @@ struct Composer: View {
             starting?.cancel()
         }
         .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A draft put back from elsewhere (a rewind's message) shows in the box.
+        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
         // Starting a command (a `/` that opens the list): list the computer's skills again.
         .onChange(of: slash?.query.isEmpty == true) { _, opened in
             if opened { Task { await model.refreshPlugins() } }

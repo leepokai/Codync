@@ -156,6 +156,12 @@ All four show the same things:
   project yet* (untrusted, with the fix in a line under it), *Couldn't link it* (failed; a status a client doesn't
   know shows none), and for `.mcp.json` its servers (`name → as` where renamed) or its `error`. Turning it off
   removes the links; the files stay in the project.
+- **Agents**: each agent's heading (its icon and name) folds all its groups at once, with a turning chevron; folded,
+  it sums up all its files' statuses the same way a group does (*17 linked · 1 not used*, in the attention color when
+  a group has a problem). Agents start open; a fold is kept **on this device** for every bot, by agent id
+  (`foldedProjectAgents`: desktop pref, iPhone `@AppStorage`, Android `codync-ui` shared preferences; the terminal
+  keeps it for the run, like its roster folds). A filter with text opens every agent with a match, and a tap on an agent's
+  heading meanwhile changes nothing.
 - **Groups**: by agent (its icon and name, in the order the host lists them), then by `category` in a fixed order
   (Instructions, Settings, MCP servers, Skills, Subagents, Commands, Rules; a category a client doesn't know, or none,
   is *Files*). A group's heading is foldable: its title, its count, and a summary of its statuses, most problematic
@@ -176,7 +182,8 @@ All four show the same things:
   the chevron turns.
 - **Terminal UI**: the form field shows the switch's lines, then one line per group (`▸ Claude Code · Skills  12
   linked`, `!` and the amber color on a group with a problem), at most 12, then "and N more". Enter on the field
-  opens the files on a sheet of their own: ↑/↓ move, Enter or → opens a group, ← closes it (or goes to its heading),
+  opens the files on a sheet of their own, each agent's heading over its groups: ↑/↓ move, Enter or → opens an agent
+  or a group, ← closes it (or, on a file, goes to its group's heading),
   typing or a paste filters (Backspace erases, Esc clears the filter, then closes), and a file's line shows its full
   path.
 - **An answer** the terminal UI shows at once; when `setProjectSettings` fails, it shows the answer before again (an

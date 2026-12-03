@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use serde_json::json;
+use std::time::Instant;
 
 use super::editor::move_line;
 use super::{
@@ -88,6 +89,9 @@ impl App {
         }
         if !self.overlays.is_empty() {
             self.overlay_key(k);
+            return;
+        }
+        if k.code == KeyCode::Esc && self.find.is_none() && self.double_esc(Instant::now()) {
             return;
         }
         if self.find.is_some() {

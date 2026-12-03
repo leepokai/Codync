@@ -59,6 +59,8 @@ data class Bot(
     val compaction: Compaction? = null,
     /** The sizes its agent's window allows; null until the agent has told its window. */
     val compactionTokens: CompactionTokens? = null,
+    /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+    val agentCompactSize: Long? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,

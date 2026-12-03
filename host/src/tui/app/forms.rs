@@ -66,6 +66,7 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction: b.compaction,
             compaction_sizes: b.compaction_sizes.clone(),
+            agent_compact_size: b.agent_compact_size,
             compaction_typed: String::new(),
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),

@@ -7,39 +7,38 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.1
+## 2.57.2
 ### zh-Hant
+- 模型面板右下角可設摘要長對話的大小。
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
-- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
+- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，可依 agent 收合、篩選。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
 - Thread 右上角：用量圓環、「再試一次」和「…」選單。
-- 接近用量上限而等待的工作會寫原因，附「仍然開始」。
+- 接近用量上限而等待的工作會寫原因。
 - bot 設定新增「接近用量上限時放慢」，預設關閉。
 - 「推理強度」滑桿看得見了，有觸感回饋。
 - Mac/Linux 更新時 bot 不斷線；通知點變小；新載入圖示；可跨電腦拖曳排序。
 - 移除的連接器或技能不再顯示已加入。
 - 很長的訊息改顯示短佔位；點一下看前段。
-- 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
+- 連接器缺執行環境會標示；起不來不再卡住聊天。
 - 權限只剩 agent 的模式，在模型面板右下角選。
-- 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
+- 選的技能顯示為標籤；訊息中間打 / 也列出技能。
 - 確認對話框的按鈕改為並排。
+- 長按自己的訊息可回溯聊天。
 ### en-US
+- Model panel: summary size.
 - Fallbacks: marked, switch back, resend at reset.
-- Group by status, not Sort.
-- Settings: live, grouped, filter.
-- Bot threads hide status (filter).
-- Threads: ring, Try again.
-- Near a limit: why; Slow down.
-- Effort haptics; bots stay up.
-- Smaller dots, loader, cross-PC drag.
-- Removed extensions lose Added.
+- Group by status, not Sort. Settings: live, fold, filter.
+- Bot threads hide status. Ring, Try again, menu.
+- Near limit: why; Slow down. Effort haptics; bots stay up.
+- Smaller dots, loader, cross-PC drag. Removed lose Added.
 - Long message: tap placeholder.
-- Connectors: own page, Connect; runtime mark; chat goes on.
-- Permissions: mode menu.
-- Skill tags; / mid-text.
-- Dialog buttons side by side.
+- Connectors: page; runtime mark; chat goes on.
+- Permissions: mode menu. Skill tags; / mid-text.
+- Dialog buttons in a row.
+- Rewind: long-press your message.
 
 ## 2.56.0
 ### zh-Hant

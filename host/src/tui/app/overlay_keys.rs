@@ -138,6 +138,13 @@ impl App {
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
+                        ConfirmAct::Rewind { bot, entry } => self.rewind(bot, entry, false),
+                    }
+                    None
+                }
+                KeyCode::Char('f') if matches!(c.act, ConfirmAct::Rewind { .. }) => {
+                    if let ConfirmAct::Rewind { bot, entry } = &c.act {
+                        self.rewind(bot, entry, true);
                     }
                     None
                 }

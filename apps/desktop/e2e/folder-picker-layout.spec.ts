@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { api, attach, echoBot, openDetails, setViewport } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, frames, openDetails, setViewport } from './sandbox.ts'
 
 // Choose workspace on a folder with many subfolders: the search field keeps its height, the folders scroll inside
 // their bordered box (never spilling over the footer), and the footer's Cancel and answer share one row, each filled.
@@ -17,7 +17,9 @@ async function checkLayout(page: Page, shot: string) {
   if (dir) {
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
-      await page.waitForTimeout(200) // fills fade between schemes
+      // Fills fade between schemes: a frame for the transitions to start, then their end.
+      await frames(page, 2)
+      await animationsDone(page.locator('.modal-content'))
       await page.screenshot({ path: join(dir, `${shot}-${scheme}.png`) })
     }
     await page.emulateMedia({ colorScheme: null })

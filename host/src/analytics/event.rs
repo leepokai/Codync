@@ -92,6 +92,10 @@ pub enum Event {
     HandoffCarried,
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
+    /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
+    /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
+    /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
+    MemoryNotice,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
@@ -102,6 +106,9 @@ pub enum Event {
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
     SessionReset,
+    /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
+    /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
+    ChatRewound,
     PermissionAnswered,
     DecisionAsked,
     DecisionAnswered,
@@ -154,6 +161,8 @@ pub enum Event {
     BotProjectRemoved,
     /// At host start, once: bots that worked in a project moved to their own folder, the project kept (`count`).
     BotProjectsMigrated,
+    /// At host start, once: bots that moving home had stamped `sharedMemory: false` use "yours" again (`count`).
+    SharedMemoryUnstamped,
     /// The user turned a bot's project agent settings on or off (`on`, `via`: `offer` | `settings`, `files`: how many
     /// the project has, `agent`; `agent::project_settings`).
     ProjectSettingsSet,
@@ -163,6 +172,9 @@ pub enum Event {
     ProjectSettingsMigrated,
     /// A project file couldn't be linked into a bot's folder (`reason`: `permission` | `other`).
     ProjectSettingsLinkFailed,
+    /// An account's slot couldn't be given the user's setup, so its agent didn't start (`agent`, `reason`:
+    /// `permission` | `other`).
+    LoginProfileSetupFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
@@ -405,12 +417,14 @@ impl Event {
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
+            Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::SessionReset => "session_reset",
+            Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
@@ -441,10 +455,12 @@ impl Event {
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
+            Self::SharedMemoryUnstamped => "shared_memory_unstamped",
             Self::ProjectSettingsSet => "project_settings_set",
             Self::ProjectSettingsOffered => "project_settings_offered",
             Self::ProjectSettingsMigrated => "project_settings_migrated",
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
+            Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",

@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -28,21 +27,23 @@ import com.kyant.shapes.Capsule
 @Composable internal fun ModeMenu(mode: String?, catalog: AgentModels?, setMode: (String) -> Unit) {
     val (choices, selected) = ModeChoice.choices(mode, catalog)
     val label = selected.shownLabel()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        DropdownMenu({
-            choices.map { choice ->
-                MenuItem(choice.label, icon = choice.icon, selected = choice.id == selected.id, verbatim = !choice.codync,
-                    detail = choice.note) { if (choice.listed && choice.id != mode) setMode(choice.id) }
-            }
-        }, Modifier.clip(Capsule()).semantics { stateDescription = label }, label = tr("Permissions")) {
-            Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Symbol(selected.icon, size = 13.dp, tint = Palette.secondary)
-                Text(label, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // It opens upward, from the panel's foot.
-                Symbol("chevron.up", size = 9.dp, tint = Palette.tertiary)
-            }
+    DropdownMenu({
+        choices.map { choice ->
+            MenuItem(choice.label, icon = choice.icon, selected = choice.id == selected.id, verbatim = !choice.codync,
+                detail = choice.note) { if (choice.listed && choice.id != mode) setMode(choice.id) }
         }
+    }, Modifier.clip(Capsule()).semantics { stateDescription = label }, label = tr("Permissions")) {
+        PanelChip(selected.icon, label)
+    }
+}
+
+/** A menu's button at the bottom of a model panel (iOS `PanelChipLabel`): an icon, the value and a chevron for the menu opening upward. */
+@Composable internal fun PanelChip(icon: String, value: String) {
+    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Symbol(icon, size = 13.dp, tint = Palette.secondary)
+        Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Symbol("chevron.up", size = 9.dp, tint = Palette.tertiary)
     }
 }
 

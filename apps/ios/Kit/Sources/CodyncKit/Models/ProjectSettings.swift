@@ -145,18 +145,8 @@ public struct ProjectSettingsGroup: Hashable, Sendable, Identifiable {
     /// A file in it is kept, untrusted, failed or unreadable: it starts open, its summary in the attention color.
     public var hasProblem: Bool { files.contains(where: \.hasProblem) }
 
-    /// How many of its files have each status, as (L10n template with `{count}`, count), most problematic last;
-    /// statuses no file has, and files whose status this version doesn't know, are left out.
-    public var summary: [(key: String, count: Int)] {
-        let phrases: [(ProjectSettingsFile.Status, String)] = [
-            (.linked, "{count} linked"), (.layered, "{count} under the bot's own"), (.kept, "{count} not used"),
-            (.untrusted, "{count} not trusted"), (.failed, "{count} couldn't link"),
-        ]
-        return phrases.compactMap { status, key in
-            let count = files.count { $0.status == status }
-            return count > 0 ? (key, count) : nil
-        }
-    }
+    /// How many of its files have each status ([`[ProjectSettingsFile].statusSummary`]).
+    public var summary: [(key: String, count: Int)] { files.statusSummary }
 
     /// `groups` under their agents, each agent once, in the order the groups come.
     public static func byAgent(_ groups: [Self]) -> [(agent: String, groups: [Self])] {
@@ -169,6 +159,22 @@ public struct ProjectSettingsGroup: Hashable, Sendable, Identifiable {
             }
         }
         return agents
+    }
+}
+
+public extension [ProjectSettingsFile] {
+    /// How many of these files have each status, as (L10n template with `{count}`, count), most problematic last;
+    /// statuses no file has, and files whose status this version doesn't know, are left out. A group's summary, or a
+    /// folded agent's.
+    var statusSummary: [(key: String, count: Int)] {
+        let phrases: [(ProjectSettingsFile.Status, String)] = [
+            (.linked, "{count} linked"), (.layered, "{count} under the bot's own"), (.kept, "{count} not used"),
+            (.untrusted, "{count} not trusted"), (.failed, "{count} couldn't link"),
+        ]
+        return phrases.compactMap { status, key in
+            let count = self.count { $0.status == status }
+            return count > 0 ? (key, count) : nil
+        }
     }
 }
 

@@ -134,6 +134,8 @@ private func file(_ path: String, _ category: ProjectSettingsFile.Category, _ st
     #expect(skills.summary.map(\.count) == [2, 1, 1, 1, 1])
     #expect(groups.map(\.hasProblem) == [false, true, true])
     #expect(groups[0].summary.map(\.key) == ["{count} linked"])
+    // A folded agent sums up all its files, the same way.
+    #expect(s.files.statusSummary.map(\.count) == [4, 1, 1, 1, 1])
 }
 
 @Test func projectSettingsFilterMatchesNameOrPathAnyCase() {

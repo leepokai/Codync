@@ -2676,7 +2676,7 @@
   "{count} not trusted": "{count} non approuvés",
   "{count} couldn't link": "{count} impossibles à lier",
   "Enter lists the files": "Entrée liste les fichiers",
-  "Enter or → opens a group, ← closes it, type to filter": "Entrée ou → ouvre un groupe, ← le ferme, tapez pour filtrer",
+  "Enter or → opens an agent or a group, ← closes it, type to filter": "Entrée ou → ouvre un agent ou un groupe, ← le ferme, tapez pour filtrer",
   "Needs {runtime}": "Nécessite {runtime}",
   "Runs with {runtime}, which isn't installed on {name}.": "S’exécute avec {runtime}, qui n’est pas installé sur {name}.",
   "Disconnect {name}?": "Déconnecter {name} ?",

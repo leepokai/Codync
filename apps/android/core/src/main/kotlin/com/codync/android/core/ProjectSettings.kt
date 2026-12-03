@@ -141,22 +141,23 @@ data class ProjectSettingsGroup(
     /** Whether a file needs a look; such a group starts open and its summary shows in the attention color. */
     val hasProblem: Boolean get() = files.any { it.hasProblem }
 
-    /** How many files have each status, most problematic last, as its phrase (to look up, `{count}` filled in) and the
-     *  count; only statuses that occur, an unknown one never. */
-    val summary: List<Pair<String, Int>> get() =
-        summaryPhrases.map { (status, phrase) -> phrase to files.count { it.status == status } }.filter { it.second > 0 }
-
-    companion object {
-        /** The statuses a summary counts, in the order it shows them, each with its phrase. */
-        private val summaryPhrases = listOf(
-            ProjectSettingsFileStatus.Linked to "{count} linked",
-            ProjectSettingsFileStatus.Layered to "{count} under the bot's own",
-            ProjectSettingsFileStatus.Kept to "{count} not used",
-            ProjectSettingsFileStatus.Untrusted to "{count} not trusted",
-            ProjectSettingsFileStatus.Failed to "{count} couldn't link",
-        )
-    }
+    /** How many files have each status ([statusSummary]). */
+    val summary: List<Pair<String, Int>> get() = files.statusSummary()
 }
+
+/** The statuses a summary counts, in the order it shows them, each with its phrase. */
+private val summaryPhrases = listOf(
+    ProjectSettingsFileStatus.Linked to "{count} linked",
+    ProjectSettingsFileStatus.Layered to "{count} under the bot's own",
+    ProjectSettingsFileStatus.Kept to "{count} not used",
+    ProjectSettingsFileStatus.Untrusted to "{count} not trusted",
+    ProjectSettingsFileStatus.Failed to "{count} couldn't link",
+)
+
+/** How many of these files have each status, most problematic last, as its phrase (to look up, `{count}` filled in) and
+ *  the count; only statuses that occur, an unknown one never. A group's summary, or a folded agent's. */
+fun List<ProjectSettingsFile>.statusSummary(): List<Pair<String, Int>> =
+    summaryPhrases.map { (status, phrase) -> phrase to count { it.status == status } }.filter { it.second > 0 }
 
 /** Past this many files the card offers a filter. */
 private const val SEARCHABLE_PAST = 6

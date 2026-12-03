@@ -48,7 +48,7 @@ pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
 pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
-pub use project_groups::Group;
+pub use project_groups::{Group, agent_summary};
 pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
@@ -174,6 +174,8 @@ pub struct App {
     pub unfolded: HashSet<String>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
+    /// Agents folded on the project files sheet (`foldedProjectAgents` on the other clients); this run only.
+    pub folded_project_agents: HashSet<String>,
     /// Section order for this terminal session; the empty name is the unsectioned Bots group.
     pub section_order: Vec<String>,
     /// Voice calls' own messages, by call id (`callEntries`): the chat loaded here may not reach back to them.
@@ -288,6 +290,7 @@ impl App {
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
+            folded_project_agents: HashSet::new(),
             section_order: Vec::new(),
             call_entries: HashMap::new(),
             thread_entries: super::manage::ThreadEntries::default(),

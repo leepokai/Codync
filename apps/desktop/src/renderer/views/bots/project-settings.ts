@@ -62,6 +62,11 @@ const SUMMARY: [string, string][] = [
 /** A file the user has something to do about (or that the chat doesn't get as it is). */
 const isProblem = (file: ProjectSettingsFile) => file.status === 'kept' || file.status === 'untrusted' || file.status === 'failed' || !!file.error
 
+/** How many of `files` have each status, in [`SUMMARY`]'s order: the phrase and the count (a group's, or a folded
+ * agent's). */
+export const statusSummary = (files: ProjectSettingsFile[]) =>
+  SUMMARY.map(([status, phrase]) => ({ phrase, count: files.filter((f) => f.status === status).length })).filter((s) => s.count > 0)
+
 /** One agent's files of one category, as settings fold them. */
 export interface ProjectFileGroup {
   /** `agent:category`, stable across updates, for its fold. */
@@ -107,7 +112,7 @@ export function projectFileGroups(settings: ProjectSettings, filter = ''): Proje
         title,
         files,
         problem: files.some(isProblem),
-        summary: SUMMARY.map(([status, phrase]) => ({ phrase, count: files.filter((f) => f.status === status).length })).filter((s) => s.count > 0),
+        summary: statusSummary(files),
       })
     }
   }

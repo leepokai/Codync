@@ -12,7 +12,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 模型按鈕標出備援、可切回；用量重置時自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
-- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
+- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，可依 agent 收合、篩選。
 - Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
 - Thread 右上角：用量圓環、「再試一次」和「…」選單。
 - 接近用量上限而等待的工作會寫原因，附「仍然開始」。
@@ -28,7 +28,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Fallbacks: marked, Switch back, resend.
 - Group by status replaces Sort.
-- Agent settings: live, grouped.
+- Agent settings: live; fold, filter.
 - Bot threads hide status.
 - Threads: usage ring, Try again, … menu.
 - Near limits: tasks say why; Slow down.

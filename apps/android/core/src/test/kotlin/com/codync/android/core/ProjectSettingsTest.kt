@@ -119,6 +119,14 @@ class ProjectSettingsTest {
         assertEquals(listOf("{count} linked" to 2, "{count} not used" to 1, "{count} couldn't link" to 1), group.summary)
     }
 
+    @Test fun `a folded agent sums up all its groups' files`() {
+        val groups = settings("""{"path":"CLAUDE.md","agent":"claude","status":"linked","category":"instructions"},
+            {"path":"a","agent":"claude","status":"linked","category":"skills"},
+            {"path":"k","agent":"claude","status":"kept","category":"skills"}""").groups()
+        assertEquals(2, groups.size)
+        assertEquals(listOf("{count} linked" to 2, "{count} not used" to 1), groups.flatMap { it.files }.statusSummary())
+    }
+
     @Test fun `a group has a problem when a file isn't used, trusted or linked, or has an error`() {
         fun problem(file: String) = settings(file).groups().single().hasProblem
         assertFalse(problem("""{"path":"a","agent":"claude","status":"linked"}"""))

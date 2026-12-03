@@ -122,8 +122,8 @@ pub struct EndedViewer {
 impl EndedViewer {
     /// What `remote_screen_finished` and the `screen session ended` log line carry: the outcome, whether through
     /// TURN, how long it lasted from `screenPrepare`, and what the helper measured: the selected pair's path,
-    /// median RTT, packet loss, average frame rate, the smallest and largest frames sent and the share of the
-    /// session bandwidth or CPU held the picture back.
+    /// median RTT, packet loss, average frame rate, the smallest and largest frames sent and how long
+    /// bandwidth or CPU held the picture back.
     pub fn fields(&self) -> serde_json::Map<String, Value> {
         let mut p = serde_json::Map::new();
         p.insert("outcome".into(), self.outcome.into());
@@ -151,8 +151,8 @@ impl EndedViewer {
             p.insert("max_width".into(), w.into());
             p.insert("max_height".into(), h.into());
         }
-        if let Some(degraded) = s.degraded() {
-            p.insert("degraded_pct".into(), tenths(degraded * 100.0).into());
+        if let Some(secs) = s.degraded_secs() {
+            p.insert("degraded_secs".into(), secs.into());
         }
         p
     }

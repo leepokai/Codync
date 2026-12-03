@@ -125,7 +125,7 @@ impl Backoff {
 }
 
 /// Since when the relay connection has been down, and how many connections ended or failed since: one
-/// `warn`/`info` line when it goes down, `debug` for each retry, one `info` line when it's back.
+/// `warn`/`info` line when it goes down, `debug` for each retry, and `relay ready` says how long it was down.
 #[derive(Clone, Copy, Debug)]
 struct Outage {
     since: Instant,
@@ -532,7 +532,7 @@ impl Session {
                     self.send(&json!({"t": "ready"})).await?;
                     self.publish_hooks().await?;
                     if let Some(o) = self.outage {
-                        tracing::info!(attempts = o.attempts, down_secs = o.since.elapsed().as_secs(), "relay back");
+                        tracing::info!(attempts = o.attempts, down_secs = o.since.elapsed().as_secs(), "relay ready");
                     } else {
                         tracing::info!(computer_id = self.hub.identity.computer_id(), "relay ready");
                     }

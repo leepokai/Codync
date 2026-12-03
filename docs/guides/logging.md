@@ -9,15 +9,15 @@ from PostHog events ([usage analytics](../features/analytics.md)), not from logs
 
 | Level | What goes there | Builds |
 |---|---|---|
-| `error` / `warn` | Something failed or needs someone. A failure that retries in a loop warns once per streak, the retries are `debug` | all |
+| `error` / `warn` | Something failed or needs someone. A failure retried every few seconds (relay reconnect, screen helper accept and `tune`) warns once per streak, the retries are `debug`; slow retries (cloud registration backing off to 30 min, the 5-min cloud state poll) warn each time | all |
 | `info` | Low-frequency decisions and lifecycle: why an agent was kept or stopped, why fallback switched agents, a connection that went down and came back, a screen session's end summary, one line per turn (`turn usage`) | all |
 | `debug` | Anything per tick, per frame, per poll, per message, or repeated in a retry loop: the 5-s `screen stats`, each relay reconnect attempt, mDNS and vault-key retries, queued network letters | dev builds |
 
 A repeated sequence collapses to one `info`/`warn` line with counts, the detail at `debug`: the relay logs
 `relay connection failed` (warn) or `relay connection closed` once when the connection drops, each further
-attempt at `debug`, and `relay back` (`attempts`, `down_secs`) once it is ready again. A remote screen session logs
+attempt at `debug`, and `relay ready` with `attempts` and `down_secs` once it is back. A remote screen session logs
 `screen stats` every 5 s at `debug` and one `screen session ended` line at `info` carrying the same fields as
-`remote_screen_finished` (path, median RTT, loss, average fps, smallest and largest frame, degraded share).
+`remote_screen_finished` (path, median RTT, loss, average fps, smallest and largest frame, seconds degraded).
 
 ## Filter
 

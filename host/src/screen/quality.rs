@@ -103,11 +103,13 @@ pub struct Tuner {
     profile: Profile,
     /// Reports in a row above [`WIDE_BPS`] while narrow.
     wide: u32,
+    /// A `tune` failed already (each report asks again): later failures only go to `debug`.
+    failed: bool,
 }
 
 impl Tuner {
     pub fn new(profile: Profile) -> Self {
-        Self { profile, wide: 0 }
+        Self { profile, wide: 0, failed: false }
     }
 
     pub fn profile(&self) -> Profile {
@@ -115,11 +117,13 @@ impl Tuner {
     }
 
     /// The helper didn't apply `tried`: back to `previous`, unless a later report has moved on already.
-    pub fn revert(&mut self, tried: Profile, previous: Profile) {
+    /// Whether it's the session's first failed `tune`.
+    pub fn revert(&mut self, tried: Profile, previous: Profile) -> bool {
         if self.profile == tried {
             self.profile = previous;
             self.wide = 0;
         }
+        !std::mem::replace(&mut self.failed, true)
     }
 
     /// The profile to switch to after `sample` (whose pair is on `path`), when it differs from the current one.
@@ -209,6 +213,9 @@ impl Sample {
     }
 }
 
+/// The helper's `stats` cadence.
+const REPORT_SECS: u32 = 5;
+
 /// Bounds the RTT samples kept for the median: hours of 5-second samples.
 const MAX_RTTS: usize = 2048;
 
@@ -274,10 +281,10 @@ impl Summary {
         (self.fps_count > 0).then(|| self.fps_sum / f64::from(self.fps_count))
     }
 
-    /// The share of the session (reports come every 5 s) bandwidth or CPU held the picture back, 0–1;
-    /// none when the helper doesn't say (Linux).
-    pub fn degraded(&self) -> Option<f64> {
-        (self.reported_limits > 0).then(|| f64::from(self.limited) / f64::from(self.reported_limits))
+    /// How long bandwidth or CPU held the picture back, in seconds (a report covers [`REPORT_SECS`]); none when
+    /// the helper doesn't say (Linux).
+    pub fn degraded_secs(&self) -> Option<u32> {
+        (self.reported_limits > 0).then(|| self.limited * REPORT_SECS)
     }
 
     /// Packets the viewer reported lost, out of those sent (0–1).
@@ -401,7 +408,7 @@ mod tests {
         assert_eq!(s.path, Some(Path::Tailscale));
         assert_eq!(s.median_rtt_ms(), Some(60.0));
         assert_eq!(s.avg_fps(), Some(26.5));
-        assert_eq!(s.degraded(), Some(0.25));
+        assert_eq!(s.degraded_secs(), Some(5));
         assert_eq!(s.min_size, Some((960, 540)));
         assert_eq!(s.max_size, Some((1600, 900)));
         assert_eq!(s.loss(), Some(10.0 / 400.0));

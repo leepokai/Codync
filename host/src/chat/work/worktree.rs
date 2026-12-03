@@ -444,7 +444,7 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
 }
 
 /// A worktree that went takes the dev servers that ran in it along: nothing keeps running out of a deleted folder.
-fn end_servers_in(hub: &Hub, worktree: &Worktree) {
+pub(super) fn end_servers_in(hub: &Hub, worktree: &Worktree) {
     let ended = hub.dev_servers.forget_folder(hub, Path::new(&worktree.path));
     if ended > 0 {
         tracing::info!(path = worktree.path, ended, "stopped the dev servers of a worktree that went");
@@ -497,11 +497,19 @@ pub(super) fn settle_then(
     });
 }
 
-/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it.
-pub(super) fn leave(tasks: &[Task]) {
+/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it,
+/// and the dev servers that ran there with it (`hub`; none for a deleted bot, whose servers went with it).
+pub(super) fn leave(hub: Option<&Arc<Hub>>, tasks: &[Task]) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     for worktree in tasks.iter().filter_map(|i| i.worktree.clone()).filter(|w| w.left == Left::InUse) {
-        runtime.spawn(async move { settle(&worktree).await });
+        let hub = hub.cloned();
+        runtime.spawn(async move {
+            if !settle(&worktree).await.there()
+                && let Some(hub) = hub
+            {
+                end_servers_in(&hub, &worktree);
+            }
+        });
     }
 }
 
@@ -767,9 +775,14 @@ mod tests {
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &orphans[0].branch], LIMIT).await.expect("merged");
 
         let hub = crate::chat::calls::context::tests::hub();
+        let servers = &hub.dev_servers;
+        for (id, worktree) in [("merged", &orphans[0]), ("kept", &orphans[1])] {
+            servers.add_stopped(&hub.store, id, &worktree.cwd);
+        }
         assert_eq!(tidy_orphans(&hub, &root().join(&bot), &HashSet::from([known])).await, 1);
         let there = |w: &Worktree| Path::new(&w.path).exists();
         assert!(!there(&orphans[0]) && there(&orphans[1]) && there(&working));
+        assert!(!servers.knows(&hub.store, "merged") && servers.knows(&hub.store, "kept"), "its dev servers with it");
         assert_eq!(branches(&repo).await, "codync/not-merged\ncodync/working");
 
         let _ = std::fs::remove_dir_all(root().join(&bot));

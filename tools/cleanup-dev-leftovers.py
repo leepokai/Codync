@@ -14,8 +14,8 @@ Each step is safe to run again, and daily as a routine:
 2. Processes still running out of a worktree folder that is gone (a sandbox's host and app, a watch build).
 3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account
    and iPhone simulator.
-4. iPhone simulators named `Codync <sandbox>` whose sandbox is gone: its folder's worktree is gone, or there is no
-   folder and the name is a Codync task id. No other simulator, and never an Android emulator.
+4. iPhone simulators named `Codync <task id>` with no sandbox folder (a sandbox that still has one is step 3's).
+   No other simulator, and never an Android emulator.
 5. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
 
@@ -47,6 +47,8 @@ LIVE = {"waiting", "working", "needsYou"}
 # Programs that are an agent at work, or its ACP adapter (`claude-agent-acp`): a worktree one runs in is in use,
 # whatever git says.
 AGENTS = {"claude", "codex", "gemini", "cursor", "opencode", "goose", "amp", "qwen", "droid", "copilot", "kiro"}
+# Untracked files Codync writes into a task's worktree itself (the skill it gives the agent): no one's work.
+CODYNC_FILES = {"skills/system/run-workflow/SKILL.md"}
 # Programs that run a script named next on their command line.
 INTERPRETERS = {"node", "python3", "python", "bun", "deno"}
 TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chromiumdev_profile-", "codync-e2e-")
@@ -94,11 +96,12 @@ def parse_worktrees(porcelain):
 
 
 def worktree_roots(main):
-    return [home / "worktrees" for home in HOST_HOMES] + [main / ".claude" / "worktrees"]
+    """The folders worktrees are in, each with how deep a worktree sits in it: `<bot>/<task>`, or an agent's `<name>`."""
+    return [(home / "worktrees", 2) for home in HOST_HOMES] + [(main / ".claude" / "worktrees", 1)]
 
 
 def under(path, roots):
-    return any(Path(path).is_relative_to(root) for root in roots)
+    return any(Path(path).is_relative_to(root) for root, _ in roots)
 
 
 def live_task_paths():
@@ -123,14 +126,16 @@ def live_task_paths():
 
 
 def processes():
-    """Every process of this user: pid, program name, command line and working folder."""
+    """Every process of this user: pid, program name, command line and working folder. The name is the command line's
+    first word's: macOS cuts `comm` to 16 characters when it isn't the last column."""
     me = os.getuid()
-    listed = run(["ps", "-U", str(me), "-o", "pid=,comm=,command="]).stdout
+    listed = run(["ps", "-U", str(me), "-o", "pid=,command="]).stdout
     found = {}
     for line in listed.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and int(parts[0]) != os.getpid():
-            found[int(parts[0])] = {"pid": int(parts[0]), "name": Path(parts[1]).name, "command": parts[2], "cwd": ""}
+        parts = line.split(None, 1)
+        if len(parts) == 2 and int(parts[0]) != os.getpid():
+            pid, command = int(parts[0]), parts[1]
+            found[pid] = {"pid": pid, "name": Path(command.split(" ")[0]).name, "command": command, "cwd": ""}
     # One lsof for every process's working folder (-F: one field per line, p<pid> then n<path>).
     pid = None
     for line in run(["lsof", "-a", "-d", "cwd", "-u", str(me), "-Fpn"], check=False).stdout.splitlines():
@@ -160,6 +165,11 @@ def idle_hours(path):
     gitdir = Path(git(path, "rev-parse", "--absolute-git-dir").stdout.strip())
     times = [p.stat().st_mtime for p in (gitdir / "index", gitdir / "HEAD", gitdir / "logs" / "HEAD") if p.exists()]
     return (time.time() - max(times, default=0)) / 3600
+
+
+def dirty(status):
+    """Whether `git status --porcelain` shows work of someone's: files Codync itself writes into a worktree don't count."""
+    return any(line[3:] not in CODYNC_FILES for line in status.splitlines() if line.strip())
 
 
 def merged(path, base):
@@ -198,18 +208,17 @@ def program(command):
     return command
 
 
-def stray_processes(procs, roots, main, exists=os.path.exists):
+def stray_processes(procs, roots, exists=os.path.exists):
     """Processes whose program is in a worktree folder that is gone: a sandbox's host and app, its esbuild, a watch
     build. Only the program counts: a process merely started in a folder that went (the shared Android emulator, adb,
     an agent's shell) isn't one of them."""
     stray = []
     for proc in procs:
         runs = program(proc["command"])
-        for root in roots:
+        for root, depth in roots:
             prefix = str(root) + "/"
             if not runs.startswith(prefix):
                 continue
-            depth = 1 if root == main / ".claude" / "worktrees" else 2  # .claude/worktrees/<name>, worktrees/<bot>/<task>
             parts = runs[len(prefix):].split("/")
             if len(parts) > depth and not exists(root.joinpath(*parts[:depth])):
                 stray.append(proc)
@@ -217,18 +226,15 @@ def stray_processes(procs, roots, main, exists=os.path.exists):
     return stray
 
 
-def orphan_simulators(devices, sandboxes):
-    """`Codync <name>` simulators whose sandbox is gone. `sandboxes`: name → whether its worktree is still there."""
-    orphans = []
-    for device in devices:
-        name = device["name"]
-        if not name.startswith(SIMULATOR_PREFIX):
-            continue
-        sandbox = name[len(SIMULATOR_PREFIX):]
-        gone = sandboxes.get(sandbox) is False or (sandbox not in sandboxes and UUID.match(sandbox))
-        if gone:
-            orphans.append(device)
-    return orphans
+def orphan_simulators(devices, has_sandbox):
+    """`Codync <task id>` simulators whose sandbox has no folder (`has_sandbox(name)`): one that has is `--prune`'s."""
+    return [
+        device
+        for device in devices
+        if device["name"].startswith(SIMULATOR_PREFIX)
+        and UUID.match(sandbox := device["name"][len(SIMULATOR_PREFIX):])
+        and not has_sandbox(sandbox)
+    ]
 
 
 def stale(path, hours, now):
@@ -298,10 +304,22 @@ def unlink_shared(path, main):
             entry.unlink()
 
 
+def remove_codync_files(path):
+    """Deletes the files Codync wrote into the worktree ([`CODYNC_FILES`]), and the folders that leaves empty."""
+    for name in CODYNC_FILES:
+        file = path / name
+        file.unlink(missing_ok=True)
+        for folder in file.parents:
+            if folder == path or not folder.is_dir() or any(folder.iterdir()):
+                break
+            folder.rmdir()
+
+
 def remove_worktree(wt, main, procs):
     path = wt["path"]
     stop([p for p in procs if runs_from(p, path)])
     unlink_shared(path, main)
+    remove_codync_files(path)
     git(main, "worktree", "remove", str(path))
     branch = wt["branch"]
     if branch and git(main, "branch", "-d", branch, check=False).returncode != 0:
@@ -326,7 +344,7 @@ def clean_worktrees(r, main, args, procs):
                 "locked": wt["locked"],
                 "live_task": str(path) in live or path.name in live,
                 "agent": ", ".join(sorted({p["name"] for p in working})),
-                "dirty": bool(git(path, "status", "--porcelain", "--untracked-files=all").stdout.strip()),
+                "dirty": dirty(git(path, "status", "--porcelain", "--untracked-files=all").stdout),
                 "merged": merged(path, base),
                 "idle": idle_hours(path),
             }
@@ -342,7 +360,7 @@ def clean_worktrees(r, main, args, procs):
 
 
 def clean_processes(r, main):
-    stray = stray_processes(processes(), worktree_roots(main), main)
+    stray = stray_processes(processes(), worktree_roots(main))
     for proc in stray:
         print(f"  {proc['pid']} {proc['command'][:140]}")
     if stray:
@@ -359,22 +377,13 @@ def prune_sandboxes(r, main):
         r.fail("npm run dev -- --prune", (done.stderr or "exit " + str(done.returncode)).strip())
 
 
-def sandbox_states():
-    states = {}
-    for folder in HOME.glob(SANDBOX_PREFIX + "*"):
-        try:
-            record = json.loads((folder / "sandbox.json").read_text())
-            states[folder.name[len(SANDBOX_PREFIX):]] = Path(record["worktree"]).exists()
-        except (OSError, ValueError, KeyError):
-            continue
-    return states
-
-
 def clean_simulators(r):
     if sys.platform != "darwin" or run(["xcrun", "--find", "simctl"], check=False).returncode != 0:
         return
     listed = json.loads(run(["xcrun", "simctl", "list", "devices", "--json"]).stdout)["devices"]
-    for device in orphan_simulators([d for ds in listed.values() for d in ds], sandbox_states()):
+    for device in orphan_simulators(
+        [d for ds in listed.values() for d in ds], lambda name: (HOME / (SANDBOX_PREFIX + name)).exists()
+    ):
 
         def delete(device=device):
             if device["state"] != "Shutdown":

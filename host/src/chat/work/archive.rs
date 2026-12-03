@@ -167,7 +167,7 @@ fn delete_parked(hub: &Hub, id: &str) {
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
-pub fn prune(hub: &Hub) {
+pub fn prune(hub: &Arc<Hub>) {
     if delete_old(hub) {
         announce(hub);
     }
@@ -175,7 +175,7 @@ pub fn prune(hub: &Hub) {
 
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
-fn delete_old(hub: &Hub) -> bool {
+fn delete_old(hub: &Arc<Hub>) -> bool {
     let days = keep_days(&hub.store);
     if days == 0 {
         return false;
@@ -193,7 +193,7 @@ fn delete_old(hub: &Hub) -> bool {
     }
     let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
     super::plain::forget_folders(&tasks);
-    super::worktree::leave(&tasks);
+    super::worktree::leave(Some(hub), &tasks);
     let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
     for thread in threads {
         // A thread that worked a later task stays with it.

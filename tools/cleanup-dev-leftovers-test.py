@@ -40,13 +40,17 @@ for key, value, reason in [
 ]:
     assert mod.worktree_verdict({**ok, key: value}, 6) == reason, key
 
+# Codync's own skill file in a worktree isn't anyone's work; anything else is.
+assert not mod.dirty("?? skills/system/run-workflow/SKILL.md\n")
+assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n?? notes.md\n") and mod.dirty(" M host/a.rs\n")
+
 # Agents and their ACP adapters, by program name.
 assert mod.is_agent({"name": "claude-agent-acp"}) and mod.is_agent({"name": "codex"})
 assert not mod.is_agent({"name": "node"}) and not mod.is_agent({"name": "Electron"})
 
 # Processes: only what runs a program from a worktree that is gone.
 main = P("/repo")
-roots = [P("/h/.codync-dev/worktrees"), main / ".claude/worktrees"]
+roots = [(P("/h/.codync-dev/worktrees"), 2), (main / ".claude/worktrees", 1)]
 gone = "/h/.codync-dev/worktrees/bot/gone"
 there = "/h/.codync-dev/worktrees/bot/there"
 exists = lambda folder: str(folder) in (there, "/repo/.claude/worktrees/kept")  # noqa: E731
@@ -61,15 +65,28 @@ shell = proc(f"/bin/zsh -c cd {gone}; ls")
 alive = proc(f"{there}/apps/desktop/build/native/codync-host serve")
 kept = proc("/repo/.claude/worktrees/kept/x")
 app = proc("/Applications/Codync Dev.app/Contents/Resources/codync-host serve")
-found = mod.stray_processes([host, helper, vite, claude_wt, emulator, shell, alive, kept, app], roots, main, exists)
+found = mod.stray_processes([host, helper, vite, claude_wt, emulator, shell, alive, kept, app], roots, exists)
 assert found == [host, helper, vite, claude_wt], found
 assert mod.runs_from(host, gone) and not mod.runs_from(emulator, gone) and mod.works_in(emulator, gone)
 
-# Simulators: a sandbox's, once its worktree is gone, or a task id's with no sandbox folder; nothing else.
-task = "0a1b2c3d-0000-4000-8000-000000000001"
-devices = [{"name": n} for n in ["Codync gone", "Codync here", f"Codync {task}", "Codync Dev", "iPhone 17", "Codync fix-x"]]
-picked = [d["name"] for d in mod.orphan_simulators(devices, {"gone": False, "here": True})]
-assert picked == ["Codync gone", f"Codync {task}"], picked
+# Simulators: a task id's with no sandbox folder; nothing else (a sandbox with a folder is `--prune`'s).
+task, kept_task = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-8000-000000000002"
+names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
+picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names], lambda name: name == kept_task)]
+assert picked == [f"Codync {task}"], picked
+
+# A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
+with tempfile.TemporaryDirectory() as bin_dir:
+    long_name = P(bin_dir) / "claude-agent-acp-with-a-long-name"
+    long_name.symlink_to("/bin/sleep")
+    sleeper = subprocess.Popen([str(long_name), "30"])
+    try:
+        listed_procs = {p["pid"]: p for p in mod.processes()}
+        assert listed_procs[sleeper.pid]["name"] == long_name.name, listed_procs.get(sleeper.pid)
+        assert mod.is_agent(listed_procs[sleeper.pid])
+    finally:
+        sleeper.kill()
+        sleeper.wait()
 
 with tempfile.TemporaryDirectory() as scratch:
     scratch = P(scratch)
@@ -88,9 +105,8 @@ with tempfile.TemporaryDirectory() as scratch:
 
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
-    # Without git's hook variables (the pre-commit hook runs this): they would point it at this repository.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    git = lambda cwd, *a: subprocess.run(["git", *a], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout  # noqa: E731
+    # The script's own git: without git's hook variables (the pre-commit hook runs this), which would point it here.
+    git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")
     git(repo, "config", "user.email", "t@t")
@@ -123,6 +139,12 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.remove_worktree({"path": rebased, "branch": "codync/rebased"}, repo, [])
     assert not rebased.exists() and (shared / "keep").exists(), "the main checkout's folder stays"
     assert "codync/rebased" not in git(repo, "branch", "--list")
+    # One whose only untracked file is the skill Codync wrote there goes too (git alone would refuse it).
+    skill = merged / "skills/system/run-workflow/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("s")
     assert mod.idle_hours(merged) < 1
+    mod.remove_worktree({"path": merged, "branch": "codync/merged"}, repo, [])
+    assert not merged.exists()
 
 print("cleanup-dev-leftovers: ok")

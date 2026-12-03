@@ -530,6 +530,10 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
     let Some(worktree) = worktree else {
+        // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+            worktree::end_servers_in(hub, gone);
+        }
         ended(hub, bot, &task);
         return then(hub);
     };
@@ -669,7 +673,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
 pub fn forget(hub: &Hub, bot: &str) {
     let tasks = tasks::load(&hub.store, bot);
     sources::forget_requests(hub, &tasks);
-    worktree::leave(&tasks);
+    worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);

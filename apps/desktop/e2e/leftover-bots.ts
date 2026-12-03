@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { localBots } from './app-model.ts'
-import removeRunTmp from './run-tmp.ts'
+import { removeRunTmp } from './run-tmp.ts'
 import { api, attach, sandbox } from './sandbox.ts'
 
 // A spec deletes the bots it made in its `finally`, but one stopped by its timeout never gets there, and a sandbox

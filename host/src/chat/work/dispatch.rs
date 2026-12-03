@@ -266,6 +266,8 @@ struct Plan {
     again: bool,
     /// Worktrees of tasks that are over, which nothing works in any more: each goes if it is untouched.
     settle: Vec<(String, Worktree)>,
+    /// Worktrees their thread removed meanwhile ([`worktree::hand_on`]): their dev servers end.
+    gone: Vec<Worktree>,
 }
 
 /// Looks over `bot`'s box: waiting tasks go to threads where they can, threads with nothing left end. Run whenever the
@@ -308,6 +310,9 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         if let Err(error) = hub.delete_bot(&thread) {
             tracing::warn!(thread, error = format!("{error:#}"), "couldn't remove a thread");
         }
+    }
+    for gone in &plan.gone {
+        worktree::end_servers_in(hub, gone);
     }
     for (task, left) in plan.settle {
         let bot = bot.to_owned();
@@ -379,9 +384,13 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
         // It goes on where the thread it joins works: a worktree that thread is in is this task's from here.
         // One its thread removed (as the project's rules asked) is gone: the task goes on in its folder.
-        let inherited = before
-            .filter(|_| matches!(standing, Standing::Join(_)))
-            .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
+        let inherited = before.filter(|_| matches!(standing, Standing::Join(_))).and_then(|before| {
+            let handed = worktree::hand_on(&mut tasks[before].worktree);
+            if handed.is_none() {
+                plan.gone.extend(tasks[before].worktree.clone().filter(|w| w.left == worktree::Left::Gone));
+            }
+            handed
+        });
         // The project the work it follows was in: a task that goes on doesn't carry one of its own.
         let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
         let setup = before.map(|b| tasks[b].setup.clone());
